@@ -597,6 +597,188 @@ async fn dedicated_desktop_checks_refuse_wrong_suffix_and_archives() {
     }
 }
 
+#[tokio::test]
+async fn reviewed_hucard_requires_the_original_full_file_fingerprint() {
+    use crate::{RaPreparation, RaPreparedCopyOpen, RaPreparedCopyOpenRequest};
+    use sha2::{Digest, Sha256};
+
+    let temp = tempfile::tempdir().unwrap();
+    let games = temp.path().join("games");
+    fs::create_dir(&games).unwrap();
+    let original = games.join("Orbit.PCE");
+    let output = games.join("Verified.pce");
+    let mut image = vec![0x5a; 512];
+    image.extend(std::iter::repeat_n(0x37, 8192));
+    fs::write(&original, &image).unwrap();
+    let library = Library::open(temp.path().join("library.sqlite3"))
+        .await
+        .unwrap();
+    library.scan(&games).await.unwrap();
+    let source = library.snapshot().await.unwrap().entries.remove(0);
+    let ra_hash = hash(CartridgeSystem::PcEngine, &image);
+    let capture = temp.path().join("capture.json");
+    let listing = serde_json::json!({
+        "formatVersion": 1, "systemId": 8, "pageGameId": 99,
+        "sourceUrl": "https://retroachievements.org/game/99/hashes",
+        "title": "Synthetic HuCard", "capturedAt": "2026-01-01T00:00:00Z",
+        "listedHashCount": 1, "hashes": [{"md5": ra_hash, "labels": []}],
+    })
+    .to_string();
+    fs::write(&capture, &listing).unwrap();
+    library.import_ra_capture(&capture).await.unwrap();
+    let capture_sha256 = hex::encode(Sha256::digest(listing.as_bytes()));
+    let RaPreparation::Prepared { copy } = library
+        .prepare_reviewed_dedicated_desktop_copy(
+            "pce",
+            &source.id,
+            source.sha256.clone(),
+            99,
+            capture_sha256.clone(),
+            &output,
+        )
+        .await
+        .unwrap()
+    else {
+        panic!("Expected a separate verified HuCard image");
+    };
+    assert_eq!(fs::read(&output).unwrap(), image);
+    let request = || RaPreparedCopyOpenRequest {
+        source_copy_id: source.id.clone(),
+        source_sha256: source.sha256.clone(),
+        output: copy.output.clone(),
+        output_sha256: copy.output_sha256.clone(),
+        output_bytes: u32::try_from(copy.output_bytes).unwrap(),
+        ra_hash: ra_hash.clone(),
+        system_id: 8,
+        page_game_id: 99,
+        listing_capture_sha256: capture_sha256.clone(),
+    };
+    assert!(matches!(
+        library.open_prepared_ra_copy(request()).await.unwrap(),
+        RaPreparedCopyOpen::OutputChanged
+    ));
+    image[0] ^= 1;
+    assert_eq!(hash(CartridgeSystem::PcEngine, &image), ra_hash);
+    fs::write(&original, &image).unwrap();
+    assert!(matches!(
+        library
+            .open_desktop_prepared_ra_copy(request())
+            .await
+            .unwrap(),
+        RaPreparedCopyOpen::SourceChanged
+    ));
+    image[0] ^= 1;
+    fs::write(original, &image).unwrap();
+    let RaPreparedCopyOpen::Opened { entry } = library
+        .open_desktop_prepared_ra_copy(request())
+        .await
+        .unwrap()
+    else {
+        panic!("Expected to open the independent copy with the current listing");
+    };
+    assert_ne!(entry.id, source.id);
+    assert_eq!(entry.sha256, source.sha256);
+}
+
+#[tokio::test]
+async fn reviewed_mega_duck_rejects_a_generic_bin_even_with_a_matching_listing() {
+    use crate::{RaPreparation, RaPreparedCopyOpen, RaPreparedCopyOpenRequest};
+    use sha2::{Digest, Sha256};
+
+    let temp = tempfile::tempdir().unwrap();
+    let games = temp.path().join("games");
+    fs::create_dir(&games).unwrap();
+    let mut image = vec![0; 10_923];
+    image[..3].copy_from_slice(&[0xc3, 0, 1]);
+    let raw = games.join("Garden.DUCK");
+    let generic = games.join("Garden.bin");
+    fs::write(&raw, &image).unwrap();
+    fs::write(&generic, &image).unwrap();
+    let library = Library::open(temp.path().join("library.sqlite3"))
+        .await
+        .unwrap();
+    library.scan(&games).await.unwrap();
+    let entries = library.snapshot().await.unwrap().entries;
+    let source = |file_name: &str| {
+        entries
+            .iter()
+            .find(|row| row.file_name == file_name)
+            .unwrap()
+    };
+    let generic = source("Garden.bin");
+    let raw = source("Garden.DUCK");
+    let ra_hash = hash(CartridgeSystem::MegaDuck, &image);
+    let capture = temp.path().join("capture.json");
+    let listing = serde_json::json!({
+        "formatVersion": 1, "systemId": 69, "pageGameId": 99,
+        "sourceUrl": "https://retroachievements.org/game/99/hashes",
+        "title": "Synthetic Mega Duck cartridge", "capturedAt": "2026-01-01T00:00:00Z",
+        "listedHashCount": 1, "hashes": [{"md5": ra_hash, "labels": []}],
+    })
+    .to_string();
+    fs::write(&capture, &listing).unwrap();
+    library.import_ra_capture(&capture).await.unwrap();
+    let capture_sha256 = hex::encode(Sha256::digest(listing.as_bytes()));
+    let output = games.join("Verified.duck");
+    assert!(matches!(
+        library
+            .prepare_reviewed_dedicated_desktop_copy(
+                "duck",
+                &generic.id,
+                generic.sha256.clone(),
+                99,
+                capture_sha256.clone(),
+                &output,
+            )
+            .await
+            .unwrap(),
+        RaPreparation::CopyRejected {
+            reason: RaHashStatus::UnsupportedFormat
+        }
+    ));
+    assert!(!output.exists());
+    let RaPreparation::Prepared { copy } = library
+        .prepare_reviewed_dedicated_desktop_copy(
+            "duck",
+            &raw.id,
+            raw.sha256.clone(),
+            99,
+            capture_sha256.clone(),
+            &output,
+        )
+        .await
+        .unwrap()
+    else {
+        panic!("Expected the dedicated .DUCK source to be accepted");
+    };
+    assert!(matches!(
+        library
+            .open_desktop_prepared_ra_copy(RaPreparedCopyOpenRequest {
+                source_copy_id: generic.id.clone(),
+                source_sha256: generic.sha256.clone(),
+                output: copy.output,
+                output_sha256: copy.output_sha256,
+                output_bytes: u32::try_from(copy.output_bytes).unwrap(),
+                ra_hash,
+                system_id: 69,
+                page_game_id: 99,
+                listing_capture_sha256: capture_sha256,
+            })
+            .await
+            .unwrap(),
+        RaPreparedCopyOpen::SourceChanged
+    ));
+    let generic_output = games.join("From RADen.duck");
+    assert!(matches!(
+        library
+            .prepare_ra_copy(&generic.id, 69, 99, &generic_output)
+            .await
+            .unwrap(),
+        RaPreparation::Prepared { .. }
+    ));
+    assert_eq!(fs::read(generic_output).unwrap(), image);
+}
+
 const APPLE2_CATALOG_START: usize = 17 * 16 * 256;
 
 fn apple2_prodos_disk() -> Vec<u8> {

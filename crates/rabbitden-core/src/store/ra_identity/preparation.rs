@@ -1,12 +1,13 @@
 use super::{
-    ATARI_JAGUAR_SYSTEM_ID, ATARI_LYNX_SYSTEM_ID, ATARI2600_SYSTEM_ID, ATARI7800_SYSTEM_ID,
-    ArchiveReadLimits, CartridgeSystem, FAMICOM_DISK_SYSTEM_ID, GAME_BOY_ADVANCE_SYSTEM_ID,
-    GAME_BOY_COLOR_SYSTEM_ID, GAME_BOY_SYSTEM_ID, GAME_GEAR_SYSTEM_ID, MASTER_SYSTEM_ID,
-    MEGA_DRIVE_SYSTEM_ID, NEO_GEO_POCKET_SYSTEM_ID, NES_SYSTEM_ID, NINTENDO_DS_SYSTEM_ID,
-    NINTENDO_DSI_SYSTEM_ID, NINTENDO64_SYSTEM_ID, POKEMON_MINI_SYSTEM_ID, ProbeSource,
-    RaHashStatus, SEGA32X_SYSTEM_ID, SG1000_SYSTEM_ID, SNES_SYSTEM_ID, VIRTUAL_BOY_SYSTEM_ID,
-    WONDERSWAN_SYSTEM_ID, archive, decode_verified_cartridge, probe_source, read_cartridge_source,
-    selected_listing, verified_seekable_cartridge,
+    ARCADE_SYSTEM_ID, ATARI_JAGUAR_SYSTEM_ID, ATARI_LYNX_SYSTEM_ID, ATARI2600_SYSTEM_ID,
+    ATARI7800_SYSTEM_ID, ArchiveReadLimits, CartridgeSystem, FAMICOM_DISK_SYSTEM_ID,
+    GAME_BOY_ADVANCE_SYSTEM_ID, GAME_BOY_COLOR_SYSTEM_ID, GAME_BOY_SYSTEM_ID, GAME_GEAR_SYSTEM_ID,
+    MASTER_SYSTEM_ID, MEGA_DRIVE_SYSTEM_ID, MEGA_DUCK_SYSTEM_ID, NEO_GEO_POCKET_SYSTEM_ID,
+    NES_SYSTEM_ID, NINTENDO_DS_SYSTEM_ID, NINTENDO_DSI_SYSTEM_ID, NINTENDO64_SYSTEM_ID,
+    PC_ENGINE_SYSTEM_ID, POKEMON_MINI_SYSTEM_ID, ProbeSource, RaHashStatus, SEGA32X_SYSTEM_ID,
+    SG1000_SYSTEM_ID, SNES_SYSTEM_ID, VIRTUAL_BOY_SYSTEM_ID, WONDERSWAN_SYSTEM_ID, archive,
+    decode_verified_cartridge, probe_source, read_cartridge_source, selected_listing,
+    verified_seekable_cartridge,
 };
 use crate::{
     Error, Library, RaListingMatch, Result,
@@ -217,14 +218,17 @@ impl PreparationSourceFormat {
                 .any(|extension| matches_extension(path, extension))
                 .then_some(Self::Raw);
         }
-        if let Some(cartridge) = CartridgeSystem::for_system(system_id)
-            .filter(|system| system.nintendo_ds_mode().is_some())
-        {
-            return cartridge
-                .extensions()
-                .iter()
-                .any(|extension| matches_extension(path, extension))
-                .then_some(Self::Raw);
+        if let Some(cartridge) = CartridgeSystem::for_system(system_id) {
+            if is_dedicated_desktop_cartridge(cartridge) {
+                return matches_extension(path, cartridge.extension()).then_some(Self::Raw);
+            }
+            if cartridge.nintendo_ds_mode().is_some() {
+                return cartridge
+                    .extensions()
+                    .iter()
+                    .any(|extension| matches_extension(path, extension))
+                    .then_some(Self::Raw);
+            }
         }
         if system_id == SNES_SYSTEM_ID {
             return (matches_extension(path, "sfc") || matches_extension(path, "smc"))
@@ -619,6 +623,33 @@ impl Library {
         let system_id = match extension {
             "ngp" => NEO_GEO_POCKET_SYSTEM_ID,
             "ws" => WONDERSWAN_SYSTEM_ID,
+            _ => return Ok(rejected(RaHashStatus::UnsupportedSystem)),
+        };
+        self.prepare_reviewed_cartridge_copy(
+            copy_id,
+            system_id,
+            source_sha256,
+            page_game_id,
+            listing_capture_sha256,
+            output,
+        )
+        .await
+    }
+
+    /// Prepare an independent copy of the checked PC Engine, Mega Duck or Neo Geo cartridge.
+    pub async fn prepare_reviewed_dedicated_desktop_copy(
+        &self,
+        extension: &str,
+        copy_id: &str,
+        source_sha256: String,
+        page_game_id: u32,
+        listing_capture_sha256: String,
+        output: &Path,
+    ) -> Result<RaPreparation> {
+        let system_id = match extension {
+            "pce" => PC_ENGINE_SYSTEM_ID,
+            "duck" => MEGA_DUCK_SYSTEM_ID,
+            "neo" => ARCADE_SYSTEM_ID,
             _ => return Ok(rejected(RaHashStatus::UnsupportedSystem)),
         };
         self.prepare_reviewed_cartridge_copy(
@@ -1201,6 +1232,13 @@ impl Library {
             Err(error) => Err(error),
         }
     }
+}
+
+fn is_dedicated_desktop_cartridge(cartridge: CartridgeSystem) -> bool {
+    matches!(
+        cartridge,
+        CartridgeSystem::PcEngine | CartridgeSystem::MegaDuck | CartridgeSystem::NeoGeoCartridge
+    )
 }
 
 fn desktop_nintendo_ds_extension(cartridge: CartridgeSystem) -> Option<&'static str> {

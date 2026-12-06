@@ -472,6 +472,9 @@ async function openPreparedCartridgeCopy(copy: RaPreparedCopy) {
 const cartridgeCopyFormats = {
   nds: 'Nintendo DS cartridge',
   dsi: 'Nintendo DSi cartridge',
+  pce: 'PC Engine HuCard',
+  duck: 'Mega Duck cartridge',
+  neo: 'Consolidated Neo Geo cartridge',
   nes: 'NES cartridge',
   gb: 'Game Boy cartridge',
   gbc: 'Game Boy Color cartridge',
@@ -614,6 +617,15 @@ export const verifiedNintendoDsCopy = verifiedCopyService('nds', (...args) =>
 );
 export const verifiedNintendoDsiCopy = verifiedCopyService('dsi', (...args) =>
   commands.saveVerifiedNintendoDsCopy(true, ...args),
+);
+export const verifiedPcEngineCopy = verifiedCopyService('pce', (...args) =>
+  commands.saveVerifiedDedicatedCartridgeCopy('pce', ...args),
+);
+export const verifiedMegaDuckCopy = verifiedCopyService('duck', (...args) =>
+  commands.saveVerifiedDedicatedCartridgeCopy('duck', ...args),
+);
+export const verifiedNeoGeoCopy = verifiedCopyService('neo', (...args) =>
+  commands.saveVerifiedDedicatedCartridgeCopy('neo', ...args),
 );
 export const verifiedFamicomDiskCopy = verifiedCopyService(
   'fds',
