@@ -22,7 +22,7 @@ pub struct LastRetroArchPlay {
 
 /// A system represented by a checked desktop play target.
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RetroArchPlayTargetSystem {
     NesFamicom,
@@ -224,6 +224,7 @@ impl Library {
         ra_hash: &str,
         started_at: Timestamp,
         launch_order: i64,
+        owner_game_id: Option<u32>,
     ) -> Result<()> {
         let system_id = i64::from(system_id);
         let page_game_id = i64::from(scope.page_game_id);
@@ -232,8 +233,8 @@ impl Library {
         // source bytes and most recent start can replace the saved evidence.
         sqlx::query!(
             "INSERT INTO last_retroarch_play
-                (copy_id, session_id, source_sha256, system_id, page_game_id, ra_hash, started_at, launch_order)
-             SELECT id, lower(hex(randomblob(16))), sha256, ?, ?, ?, ?, ?
+                (copy_id, session_id, source_sha256, system_id, page_game_id, ra_hash, started_at, launch_order, owner_game_id)
+             SELECT id, lower(hex(randomblob(16))), sha256, ?, ?, ?, ?, ?, ?
              FROM library_entries WHERE id = ? AND sha256 = ?
                AND ? > (SELECT invalid_through_order FROM retroarch_play_order WHERE singleton = 1)
              ON CONFLICT(copy_id) DO UPDATE SET
@@ -243,13 +244,15 @@ impl Library {
                 page_game_id = excluded.page_game_id,
                 ra_hash = excluded.ra_hash,
                 started_at = excluded.started_at,
-                launch_order = excluded.launch_order
+                launch_order = excluded.launch_order,
+                owner_game_id = excluded.owner_game_id
              WHERE excluded.launch_order > last_retroarch_play.launch_order",
             system_id,
             page_game_id,
             ra_hash,
             started_at,
             launch_order,
+            owner_game_id,
             scope.copy_id,
             scope.source_sha256,
             launch_order,
@@ -298,6 +301,7 @@ mod tests {
                 &hash,
                 later,
                 later_order,
+                None,
             )
             .await
             .unwrap();
@@ -313,6 +317,7 @@ mod tests {
                 &hash,
                 earlier,
                 earlier_order,
+                None,
             )
             .await
             .unwrap();
@@ -377,6 +382,7 @@ mod tests {
                     &hash,
                     time,
                     order,
+                    None,
                 )
                 .await
                 .unwrap();
@@ -461,6 +467,7 @@ mod tests {
                     &hash,
                     time,
                     order,
+                    None,
                 )
                 .await
                 .unwrap();
@@ -571,6 +578,7 @@ mod tests {
                 &hash,
                 time,
                 first_order,
+                None,
             )
             .await
             .unwrap();
@@ -584,6 +592,7 @@ mod tests {
                 &hash,
                 time,
                 second_order,
+                None,
             )
             .await
             .unwrap();
@@ -606,6 +615,7 @@ mod tests {
                 &hash,
                 time,
                 open_before_replacement,
+                None,
             )
             .await
             .unwrap();
@@ -646,6 +656,7 @@ mod tests {
                 &hash,
                 time,
                 next_order,
+                None,
             )
             .await
             .unwrap();

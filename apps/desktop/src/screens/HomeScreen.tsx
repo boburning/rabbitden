@@ -22,8 +22,8 @@ import {
   applicationKeys,
   capabilitiesQueryOptions,
   retroArchPlayProfile,
+  useHomeRetroArchPlayTarget,
   useRetroArchGameMatch,
-  useRetroArchPlayTarget,
   type RetroAchievementsRequest,
   type RetroArchPlayCapabilities,
   type RetroArchPlayTarget,
@@ -165,7 +165,7 @@ function HomeRetroArchPlay({
     recent,
     launch,
     target: selected,
-  } = useRetroArchPlayTarget(clientId, service, capabilities, true, true);
+  } = useHomeRetroArchPlayTarget(clientId, service, capabilities);
   // A recent-play refresh can omit a refused copy. Keep its recovery visible
   // while allowing a newly verified listing for that copy to take over.
   const target =
@@ -175,7 +175,21 @@ function HomeRetroArchPlay({
   const colorTarget = target?.system === 'game_boy' && target.listingCaptureSha256 !== undefined;
   const profile = target && retroArchPlayProfile(capabilities, target.system, colorTarget);
   const listingCaptureSha256 = target?.listingCaptureSha256;
-  const refreshingRecent = !launch && recent.isError && recent.isFetching;
+  const isGameBoyAdvance = target?.system === 'game_boy_advance';
+  const { match, saved } = useRetroArchGameMatch(
+    clientId,
+    client.retroAchievements,
+    isGameBoyAdvance && !launch ? target : undefined,
+  );
+  const ownerGameId = launch
+    ? launch.ownerGameId
+    : match?.listing?.pageGameId === target?.pageGameId &&
+        match?.listing?.captureSha256 === listingCaptureSha256
+      ? match?.game.gameId
+      : undefined;
+  const refreshingRecent = !launch && recent.isFetching;
+  const readingOwner =
+    isGameBoyAdvance && !launch && client.retroAchievements !== null && saved.isFetching;
 
   return (
     <>
@@ -220,11 +234,12 @@ function HomeRetroArchPlay({
             pageGameId={target.pageGameId}
             raHash={target.raHash}
             surface="home"
-            onPrimaryAction={refreshingRecent ? undefined : onPrimaryAction}
+            onPrimaryAction={refreshingRecent || readingOwner ? undefined : onPrimaryAction}
             onCopyRecoveryChange={
               target.system === 'game_boy_advance' ? setRecoveryTarget : undefined
             }
-            allowStart={!refreshingRecent}
+            allowStart={!refreshingRecent && !readingOwner}
+            expectedOwnerGameId={isGameBoyAdvance ? ownerGameId : undefined}
             system={target.system}
             profile={profile}
             listingCaptureSha256={listingCaptureSha256}

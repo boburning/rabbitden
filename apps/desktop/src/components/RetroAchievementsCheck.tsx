@@ -449,8 +449,9 @@ export function RetroAchievementsCheck(
   const canSaveCopy = !requiresRawSave || result?.observation?.rawInput === true;
   const status = checkError || (result ? describeSavedRaIdentity(result) : null);
   const hash = result?.observation?.raHash;
+  const scopedRawPlay = rawGameBoyColor || rawGameBoyAdvance;
   const gamePlayCopy: RetroArchPlayTarget | undefined =
-    (supportedCartridge || (rawGameBoyColor && result?.observation?.rawInput === true)) &&
+    (supportedCartridge || (scopedRawPlay && result?.observation?.rawInput === true)) &&
     confirmedListing &&
     hash
       ? {
@@ -459,8 +460,8 @@ export function RetroAchievementsCheck(
           fileName: request.fileName,
           pageGameId: confirmedListing.pageGameId,
           raHash: hash,
-          system,
-          ...(rawGameBoyColor ? { listingCaptureSha256: confirmedListing.captureSha256 } : {}),
+          system: playSystem,
+          ...(scopedRawPlay ? { listingCaptureSha256: confirmedListing.captureSha256 } : {}),
         }
       : undefined;
 
@@ -612,6 +613,7 @@ export function RetroAchievementsCheck(
               : undefined
           }
           isFileCheckPending={rawGameBoyAdvance ? isChecking : undefined}
+          expectedOwnerGameId={rawGameBoyAdvance ? game?.gameId : undefined}
           gameBoyColorRaw={rawGameBoyColor && result?.observation?.rawInput === true}
           raHash={result?.observation?.raHash}
           profile={playProfile}
