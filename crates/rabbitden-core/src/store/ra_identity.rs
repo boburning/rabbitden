@@ -587,7 +587,9 @@ impl Library {
             {
                 CartridgeRead::DedicatedRaw
             }
-            MSX_SYSTEM_ID => CartridgeRead::DedicatedRaw,
+            MSX_SYSTEM_ID | ELEKTOR_TV_GAMES_COMPUTER_SYSTEM_ID | UZEBOX_SYSTEM_ID => {
+                CartridgeRead::DedicatedRaw
+            }
             ARDUBOY_SYSTEM_ID => CartridgeRead::ArduboyPackage,
             MASTER_SYSTEM_ID
             | GAME_GEAR_SYSTEM_ID
