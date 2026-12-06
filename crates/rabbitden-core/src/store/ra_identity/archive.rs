@@ -267,12 +267,51 @@ fn read_image(
     read_member_image(source, selection, limits).map(|(bytes, _)| bytes)
 }
 
+/// Decode one matching regular member of a verified ZIP snapshot.
+pub(in crate::store) fn read_zip_member(
+    source: File,
+    extensions: &[&str],
+    limits: ArchiveReadLimits,
+) -> crate::Result<Result<Vec<u8>, ArchiveReadError>> {
+    let access_error = |source| crate::Error::Io {
+        path: std::env::temp_dir(),
+        source,
+    };
+    let length = source.metadata().map_err(access_error)?.len();
+    let mut source = ScratchFile::new(source, length);
+    let selection = MemberSelection {
+        extensions,
+        max_bytes: usize::try_from(limits.decoded_bytes).unwrap_or(usize::MAX),
+        arduboy: false,
+        wrapped_disk_names: false,
+    };
+    let result = inspect_input(&mut source, limits).and_then(|input| {
+        if input.kind != ImageKind::Zip {
+            return Err(ArchiveReadError::UnsupportedLayout);
+        }
+        read_inspected_member(&mut source, input, selection, limits).map(|(bytes, _)| bytes)
+    });
+    if let Some(error) = source.error {
+        return Err(access_error(error));
+    }
+    Ok(result)
+}
+
 fn read_member_image(
     mut source: impl Read + Seek,
     selection: MemberSelection<'_>,
     limits: ArchiveReadLimits,
 ) -> Result<(Vec<u8>, Option<usize>), ArchiveReadError> {
     let input = inspect_input(&mut source, limits)?;
+    read_inspected_member(source, input, selection, limits)
+}
+
+fn read_inspected_member(
+    source: impl Read + Seek,
+    input: InspectedInput,
+    selection: MemberSelection<'_>,
+    limits: ArchiveReadLimits,
+) -> Result<(Vec<u8>, Option<usize>), ArchiveReadError> {
     let mut output = Cursor::new(Vec::new());
     let decoded = decode_into(source, input, selection, limits, &mut output)?;
     let matching_extension = decoded.matching_extension;

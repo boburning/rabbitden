@@ -1,6 +1,13 @@
-use super::{pbp::pbp_section_offsets, ra_identity::probe_source};
-use crate::{Error, Library, Result, scanner::read_verified_copy};
+use super::{
+    pbp::pbp_section_offsets,
+    ra_identity::{ProbeSource, probe_source, read_zip_member},
+};
+use crate::{
+    ArchiveReadError, ArchiveReadLimits, ArchiveResource, Error, Library, Result,
+    scanner::{read_verified_copy, snapshot_verified_copy},
+};
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use std::path::Path;
 
 mod android;
@@ -15,10 +22,12 @@ pub struct PspHomebrewInspection {
     pub copy_id: String,
     pub sha256: String,
     pub size_bytes: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub archive_sha256: Option<String>,
 }
 
 impl Library {
-    /// Verify a local PBP against its latest scan and inspect its executable header.
+    /// Check a raw PBP or one PBP in a ZIP against its latest scan and executable header.
     pub async fn inspect_psp_homebrew(&self, copy_id: &str) -> Result<PspHomebrewInspection> {
         let (inspection, _) = self.read_psp_homebrew(copy_id, None).await?;
         Ok(inspection)
@@ -52,26 +61,34 @@ impl Library {
         }
         let size = u64::try_from(source.size_bytes)
             .map_err(|_| Error::InvalidStoredValue("Negative homebrew size".into()))?;
-        if size > MAX_PBP_BYTES as u64
-            || !Path::new(&source.relative_path)
-                .extension()
-                .is_some_and(|value| value.eq_ignore_ascii_case("pbp"))
-        {
+        let relative = Path::new(&source.relative_path);
+        let extension = relative.extension().unwrap_or_default();
+        let zipped = extension.eq_ignore_ascii_case("zip");
+        if !zipped && (!extension.eq_ignore_ascii_case("pbp") || size > MAX_PBP_BYTES as u64) {
             return Err(Error::InvalidEmulatorContent(
-                "Choose a PSP homebrew PBP of 16 MiB or less",
+                "Choose a PSP homebrew PBP of 16 MiB or less, or a ZIP containing one such PBP",
             ));
         }
-        let (source, bytes) = tokio::task::spawn_blocking(move || {
-            let bytes = read_verified_copy(
-                Path::new(&source.locator),
-                Path::new(&source.relative_path),
-                size,
-                &source.sha256,
-                MAX_PBP_BYTES,
-            )?
-            .ok_or(Error::LibraryChanged)?;
+        let (source, bytes, sha256) = tokio::task::spawn_blocking(move || {
+            let bytes = if zipped {
+                read_homebrew_zip(&source, size)?
+            } else {
+                read_verified_copy(
+                    Path::new(&source.locator),
+                    Path::new(&source.relative_path),
+                    size,
+                    &source.sha256,
+                    MAX_PBP_BYTES,
+                )?
+                .ok_or(Error::LibraryChanged)?
+            };
             validate_pbp(&bytes)?;
-            Ok::<_, Error>((source, bytes))
+            let sha256 = if zipped {
+                hex::encode(Sha256::digest(&bytes))
+            } else {
+                source.sha256.clone()
+            };
+            Ok::<_, Error>((source, bytes, sha256))
         })
         .await??;
 
@@ -82,12 +99,36 @@ impl Library {
         Ok((
             PspHomebrewInspection {
                 copy_id: copy_id.into(),
-                sha256: source.sha256,
-                size_bytes: size,
+                sha256,
+                size_bytes: bytes.len() as u64,
+                archive_sha256: zipped.then_some(source.sha256),
             },
             bytes,
         ))
     }
+}
+
+fn read_homebrew_zip(source: &ProbeSource, size: u64) -> Result<Vec<u8>> {
+    let limits = ArchiveReadLimits {
+        decoded_bytes: MAX_PBP_BYTES as u64,
+        ..ArchiveReadLimits::default()
+    };
+    if size > limits.source_bytes {
+        return Err(Error::InvalidPspHomebrewZip(
+            ArchiveReadError::ResourceLimit {
+                resource: ArchiveResource::SourceBytes,
+                limit: limits.source_bytes,
+            },
+        ));
+    }
+    let snapshot = snapshot_verified_copy(
+        Path::new(&source.locator),
+        Path::new(&source.relative_path),
+        size,
+        &source.sha256,
+    )?
+    .ok_or(Error::LibraryChanged)?;
+    read_zip_member(snapshot, &["pbp"], limits)?.map_err(Error::InvalidPspHomebrewZip)
 }
 
 fn validate_pbp(bytes: &[u8]) -> Result<()> {
@@ -115,9 +156,12 @@ fn validate_pbp(bytes: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{AndroidPspHomebrewCheck, validate_pbp};
-    use crate::{AndroidInventoryFile, Error, Library, storage::DocumentTree};
+    use crate::{AndroidInventoryFile, ArchiveReadError, Error, Library, storage::DocumentTree};
     use sha2::{Digest, Sha256};
-    use std::{fs, io::Cursor};
+    use std::{
+        fs,
+        io::{Cursor, Write as _},
+    };
 
     fn homebrew_pbp() -> [u8; 92] {
         let mut bytes = [0_u8; 92];
@@ -145,6 +189,79 @@ mod tests {
         assert!(validate_pbp(&short_header).is_err());
         bytes[40..44].copy_from_slice(b"~PSP");
         assert!(validate_pbp(&bytes).is_err());
+    }
+
+    #[tokio::test]
+    async fn homebrew_zip_keeps_the_archive_and_member_fingerprints_separate() {
+        let temp = tempfile::tempdir().unwrap();
+        let games = temp.path().join("games");
+        fs::create_dir(&games).unwrap();
+        let pbp = homebrew_pbp();
+        for (name, members) in [
+            ("game.zip", &["game/EBOOT.PBP"][..]),
+            ("multiple.zip", &["first.pbp", "second.PBP"][..]),
+        ] {
+            let file = fs::File::create(games.join(name)).unwrap();
+            let mut zip = zip::ZipWriter::new(file);
+            for member in members {
+                zip.start_file(*member, zip::write::SimpleFileOptions::default())
+                    .unwrap();
+                zip.write_all(&pbp).unwrap();
+            }
+            zip.finish().unwrap();
+        }
+        fs::write(games.join("mislabeled.zip"), pbp).unwrap();
+        let library = Library::open(temp.path().join("workspace/library.sqlite3"))
+            .await
+            .unwrap();
+        library.scan(&games).await.unwrap();
+        let entries = library.snapshot().await.unwrap().entries;
+        let entry = |name: &str| {
+            entries
+                .iter()
+                .find(|entry| entry.file_name == name)
+                .unwrap()
+        };
+
+        let archive = entry("game.zip");
+        let archive_path = games.join("game.zip");
+        let original = fs::read(&archive_path).unwrap();
+        let (inspection, bytes) = library
+            .read_psp_homebrew(&archive.id, Some(&archive.sha256))
+            .await
+            .unwrap();
+        assert_eq!(bytes, pbp);
+        assert_eq!(inspection.copy_id, archive.id);
+        assert_eq!(
+            inspection.archive_sha256.as_deref(),
+            Some(archive.sha256.as_str())
+        );
+        assert_eq!(inspection.sha256, hex::encode(Sha256::digest(pbp)));
+        assert_eq!(inspection.size_bytes, pbp.len() as u64);
+        assert_eq!(fs::read(&archive_path).unwrap(), original);
+        assert!(matches!(
+            library
+                .inspect_psp_homebrew(&entry("multiple.zip").id)
+                .await,
+            Err(Error::InvalidPspHomebrewZip(
+                ArchiveReadError::AmbiguousMembers
+            ))
+        ));
+        assert!(matches!(
+            library
+                .inspect_psp_homebrew(&entry("mislabeled.zip").id)
+                .await,
+            Err(Error::InvalidPspHomebrewZip(
+                ArchiveReadError::UnsupportedLayout
+            ))
+        ));
+        let mut changed = original;
+        *changed.last_mut().unwrap() ^= 1;
+        fs::write(archive_path, changed).unwrap();
+        assert!(matches!(
+            library.inspect_psp_homebrew(&archive.id).await,
+            Err(Error::LibraryChanged)
+        ));
     }
 
     #[tokio::test]

@@ -196,6 +196,8 @@ pub enum Error {
     InvalidEmulatorInstallation(&'static str),
     #[error("{0}")]
     InvalidEmulatorContent(&'static str),
+    #[error("Could not read a PSP homebrew PBP from ZIP. {0}")]
+    InvalidPspHomebrewZip(crate::ArchiveReadError),
     #[error("Could not access the RetroArch window: {0}")]
     EmulatorWindowUnavailable(#[source] std::io::Error),
     #[error("Cannot inspect workspace backup: {0}")]
@@ -269,7 +271,9 @@ impl Error {
             Self::InvalidSaveSnapshot(_) => ErrorCode::InvalidSaveSnapshot,
             Self::InvalidDiscPlaylist(_) => ErrorCode::InvalidDiscPlaylist,
             Self::InvalidEmulatorInstallation(_) => ErrorCode::InvalidEmulatorInstallation,
-            Self::InvalidEmulatorContent(_) => ErrorCode::InvalidEmulatorContent,
+            Self::InvalidEmulatorContent(_) | Self::InvalidPspHomebrewZip(_) => {
+                ErrorCode::InvalidEmulatorContent
+            }
             Self::EmulatorWindowUnavailable(_) => ErrorCode::EmulatorWindowUnavailable,
             Self::InvalidWorkspaceBackup(_) => ErrorCode::InvalidWorkspaceBackup,
             Self::WorkspaceIsBackup(_) => ErrorCode::WorkspaceIsBackup,

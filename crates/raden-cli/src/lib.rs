@@ -723,7 +723,7 @@ enum Command {
         #[arg(long)]
         appimage: Option<PathBuf>,
     },
-    /// Play a verified PSP homebrew copy in a temporary session.
+    /// Play a verified raw PSP homebrew PBP or one PBP in a ZIP temporarily.
     #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
     PlayPpsspp {
         copy_id: String,
