@@ -63,6 +63,8 @@ export const commands = {
 	getRaWorkingOnPage: (gameId: number, setId: number, accountUlid: string, pageSize: number, cursor: string | null, options?: InvokeOptions) => typedError<RaWorkingOnPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_working_on_page", { gameId, setId, accountUlid, pageSize, cursor }, options)),
 	removeRaWorkingOn: (gameId: number, setId: number, accountUlid: string, achievementId: number, options?: InvokeOptions) => typedError<boolean, CommandError_Serialize>(__TAURI_INVOKE("remove_ra_working_on", { gameId, setId, accountUlid, achievementId }, options)),
 	addRaWorkingOn: (gameId: number, setId: number, accountUlid: string, achievementId: number, options?: InvokeOptions) => typedError<RaWorkingOnAdd, CommandError_Serialize>(__TAURI_INVOKE("add_ra_working_on", { gameId, setId, accountUlid, achievementId }, options)),
+	getRaWorkingOnNote: (gameId: number, setId: number, accountUlid: string, achievementId: number, options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_working_on_note", { gameId, setId, accountUlid, achievementId }, options)),
+	saveRaWorkingOnNote: (gameId: number, setId: number, accountUlid: string, achievementId: number, expectedNotes: string | null, notes: string, options?: InvokeOptions) => typedError<RaWorkingOnNoteSave, CommandError_Serialize>(__TAURI_INVOKE("save_ra_working_on_note", { gameId, setId, accountUlid, achievementId, expectedNotes, notes }, options)),
 	getSelectedRaProfile: (options?: InvokeOptions) => typedError<RaAccountProfile | null, CommandError_Serialize>(__TAURI_INVOKE("get_selected_ra_profile", undefined, options)),
 	findRaProfile: (identifier: string, options?: InvokeOptions) => typedError<RaAccountProfile, CommandError_Serialize>(__TAURI_INVOKE("find_ra_profile", { identifier }, options)),
 	selectRaProfile: (accountUlid: string | null, options?: InvokeOptions) => typedError<RaAccountProfile | null, CommandError_Serialize>(__TAURI_INVOKE("select_ra_profile", { accountUlid }, options)),
@@ -1612,6 +1614,8 @@ export type RaWorkingOnEntry_Serialize = {
 	achievementId: number,
 	publishedInSavedSet: boolean | null,
 };
+
+export type RaWorkingOnNoteSave = "saved" | "objective_unavailable" | "invalid_note_length" | "note_changed";
 
 export type RaWorkingOnPage = RaWorkingOnPage_Serialize | RaWorkingOnPage_Deserialize;
 

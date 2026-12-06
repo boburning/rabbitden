@@ -13,7 +13,9 @@ import {
   raWorkingOnPageQueryOptions,
   type RaProfileClient,
   type RaWorkingOnClient,
+  type RaWorkingOnNotesClient,
 } from '../lib/library-queries';
+import { GameWorkingOnNote } from './GameWorkingOnNote';
 import { LibraryPageNavigation } from './LibraryPageNavigation';
 
 type Props = {
@@ -22,6 +24,7 @@ type Props = {
   setId: number;
   profiles: RaProfileClient;
   service: RaWorkingOnClient;
+  notes?: RaWorkingOnNotesClient | null;
 };
 
 function isProfileError(error: unknown) {
@@ -94,6 +97,7 @@ function WorkingOnPage({
   gameId,
   setId,
   service,
+  notes,
   accountUlid,
   displayName,
   focusHeading,
@@ -113,6 +117,16 @@ function WorkingOnPage({
   });
   const [reloading, setReloading] = useState(false);
   const [draft, setDraft] = useState('');
+  const [note, setNote] = useState<{ achievementId: number; trigger: HTMLElement } | null>(null);
+  const [noteProfileChanged, setNoteProfileChanged] = useState(false);
+  const invalidateNoteProfile = useCallback(
+    (restoreFocus: boolean) => {
+      if (restoreFocus) focusHeading(false);
+      setNoteProfileChanged(true);
+      setNote(null);
+    },
+    [focusHeading],
+  );
   const addId = useId();
   const addDisclosure = useRef<HTMLDetailsElement | null>(null);
   const setAddDisclosure = useCallback(
@@ -178,7 +192,10 @@ function WorkingOnPage({
   });
   const busy = useIsMutating({ mutationKey: scope }) > 0;
   const profileChanged =
-    isProfileError(page.error) || isProfileError(removal.error) || isProfileError(addition.error);
+    noteProfileChanged ||
+    isProfileError(page.error) ||
+    isProfileError(removal.error) ||
+    isProfileError(addition.error);
   const data = profileChanged ? undefined : page.data;
   const next = data?.nextCursor;
   const canNavigate = !page.isFetching && !profileChanged && !busy && !reloading;
@@ -223,6 +240,7 @@ function WorkingOnPage({
       if ((await refreshProfile()) === accountUlid) {
         removal.reset();
         addition.reset();
+        setNoteProfileChanged(false);
         await page.refetch();
       } else if (
         hadFocus &&
@@ -254,6 +272,9 @@ function WorkingOnPage({
           {errorMessage(page.error)}
         </p>
       )}
+      {noteProfileChanged && (
+        <p role="status">The selected RetroAchievements profile changed. Reload objectives.</p>
+      )}
       {removal.isError && (
         <p role="status">Couldn’t remove the objective. {errorMessage(removal.error)}</p>
       )}
@@ -284,6 +305,21 @@ function WorkingOnPage({
             <li key={entry.achievementId}>
               <div className="ra-working-on-row">
                 <span>Achievement {entry.achievementId}</span>
+                {notes && (
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    aria-label={`Edit private note for achievement ${entry.achievementId}`}
+                    disabled={note !== null || busy || page.isFetching || reloading}
+                    focusableWhenDisabled
+                    onClick={(event) =>
+                      setNote({ achievementId: entry.achievementId, trigger: event.currentTarget })
+                    }
+                  >
+                    Edit note
+                  </Button>
+                )}
                 <Button
                   type="button"
                   variant="link"
@@ -326,6 +362,23 @@ function WorkingOnPage({
                   })
               : undefined
           }
+        />
+      )}
+      {!profileChanged && notes && note && (
+        <GameWorkingOnNote
+          clientId={clientId}
+          gameId={gameId}
+          setId={setId}
+          accountUlid={accountUlid}
+          achievementId={note.achievementId}
+          service={notes}
+          onProfileChanged={invalidateNoteProfile}
+          onScopeClosed={focusHeading}
+          onClose={() => {
+            if (note.trigger.isConnected) note.trigger.focus();
+            else focusHeading(false);
+            setNote(null);
+          }}
         />
       )}
       {!profileChanged && (

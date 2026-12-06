@@ -957,6 +957,29 @@ export const raWorkingOn = {
     unwrapCommand(await commands.getRaWorkingOnPage(gameId, setId, accountUlid, 20, cursor)),
 };
 
+export const raWorkingOnNotes = {
+  read: async (gameId: number, setId: number, accountUlid: string, achievementId: number) =>
+    unwrapCommand(await commands.getRaWorkingOnNote(gameId, setId, accountUlid, achievementId)),
+  save: async (
+    gameId: number,
+    setId: number,
+    accountUlid: string,
+    achievementId: number,
+    expectedNotes: string | null,
+    notes: string,
+  ) =>
+    unwrapCommand(
+      await commands.saveRaWorkingOnNote(
+        gameId,
+        setId,
+        accountUlid,
+        achievementId,
+        expectedNotes,
+        notes,
+      ),
+    ),
+};
+
 export const retroAchievementsCredentials = {
   status: async () => unwrapCommand(await commands.getRaCredentialStatus()),
   store: async (key: string) => unwrapCommand(await commands.storeRaWebApiKey(key)),

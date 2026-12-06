@@ -150,6 +150,9 @@ pub(crate) async fn run(location: &LibraryLocation, request: &Request, json: boo
                         RaWorkingOnNoteSave::ObjectiveUnavailable => println!(
                             "Add this objective to Working on before saving its first note."
                         ),
+                        RaWorkingOnNoteSave::NoteChanged => {
+                            println!("The saved note changed. Read it again before editing.")
+                        }
                         RaWorkingOnNoteSave::InvalidNoteLength => {
                             println!("Choose a nonempty UTF-8 notes file of at most 64 KiB.")
                         }

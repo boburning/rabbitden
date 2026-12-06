@@ -3062,6 +3062,188 @@ export const GameAddsAnObjectiveToTheViewedWorkingOnSet: Story = {
   },
 };
 
+type WorkingOnNotes = NonNullable<ApplicationClient['raWorkingOnNotes']>;
+let savedObjectiveNote = 'Synthetic private note for the Base objective.';
+let notifyNoteScanCompleted: (() => void) | undefined;
+const readObjectiveNote = fn<WorkingOnNotes['read']>(async (_, setId) =>
+  setId === 70 ? savedObjectiveNote : null,
+);
+const saveObjectiveNote = fn<WorkingOnNotes['save']>(
+  async (_, _set, _account, _id, expected, text) => {
+    if (expected !== savedObjectiveNote) return 'note_changed';
+    savedObjectiveNote = text;
+    return 'saved';
+  },
+);
+
+export const GameEditsOnePrivateWorkingOnNote: Story = {
+  args: {
+    initialEntry: `/game/${owningGameId}`,
+    client: {
+      ...gamePageClient,
+      retroAchievementsSets: { read: async (gameId) => setCapture(gameId), refresh: refreshSets },
+      retroAchievementsProfiles: {
+        selected: workingOnProfile,
+        find: async () => goalProfile,
+        select: async () => goalProfile,
+      },
+      raWorkingOn: {
+        read: async (gameId, setId, account, cursor) => {
+          const page = await readWorkingOn(gameId, setId, account, cursor);
+          return setId === 70 && account === accountUlid && cursor === null
+            ? {
+                ...page,
+                entries: [
+                  ...page.entries,
+                  ...Array.from({ length: 19 }, (_, offset) => ({
+                    achievementId: 7201 + offset,
+                    publishedInSavedSet: true,
+                  })),
+                ],
+                nextCursor: null,
+              }
+            : page;
+        },
+        remove: async () => false,
+        add: async () => 'membership_unavailable',
+      },
+      raWorkingOnNotes: { read: readObjectiveNote, save: saveObjectiveNote },
+      watchScanUpdates: async (listener) => {
+        notifyNoteScanCompleted = () => listener(null);
+        return () => {
+          notifyNoteScanCompleted = undefined;
+        };
+      },
+    },
+  },
+  beforeEach: () => {
+    savedObjectiveNote = 'Synthetic private note for the Base objective.';
+    readWorkingOn.mockReset();
+    workingOnProfile.mockReset();
+    readObjectiveNote.mockReset();
+    saveObjectiveNote.mockReset();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const plan = within(await canvas.findByRole('region', { name: 'Working on' }));
+    const trigger = await plan.findByRole('button', {
+      name: 'Edit private note for achievement 7001',
+    });
+    await expect(readObjectiveNote).not.toHaveBeenCalled();
+    await expect(plan.queryByText(savedObjectiveNote)).not.toBeInTheDocument();
+    trigger.focus();
+    await userEvent.keyboard('{Enter}');
+    const editor = within(
+      await plan.findByRole('region', { name: 'Private note for achievement 7001' }),
+    );
+    const note = await editor.findByRole('textbox', { name: 'Private note' });
+    await expect(editor.getByRole('heading')).toHaveFocus();
+    const inViewport = (element: HTMLElement) => {
+      const { top, bottom } = element.getBoundingClientRect();
+      return bottom > 0 && top < (element.ownerDocument.defaultView?.innerHeight ?? 0);
+    };
+    await waitFor(() => expect(inViewport(editor.getByRole('heading'))).toBe(true));
+    await expect(note).toHaveValue(savedObjectiveNote);
+    await expect(readObjectiveNote).toHaveBeenLastCalledWith(owningGameId, 70, accountUlid, 7001);
+    const prior = savedObjectiveNote;
+    const draft = 'A new private draft.';
+    await userEvent.clear(note);
+    await userEvent.type(note, draft);
+    saveObjectiveNote.mockRejectedValueOnce(new Error('The workspace write failed.'));
+    const save = editor.getByRole('button', { name: 'Save note' });
+    save.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await editor.findByText(/The workspace write failed/)).toBeVisible();
+    await expect(note).toHaveValue(draft);
+    await expect(save).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await editor.findByText('Private note saved.')).toBeVisible();
+    await expect(saveObjectiveNote).toHaveBeenLastCalledWith(
+      owningGameId,
+      70,
+      accountUlid,
+      7001,
+      prior,
+      draft,
+    );
+
+    const otherDraft = 'Draft after a second edit.';
+    await userEvent.clear(note);
+    await userEvent.type(note, otherDraft);
+    savedObjectiveNote = 'Another client edited the saved note.';
+    const noteReads = readObjectiveNote.mock.calls.length;
+    await waitFor(() => expect(notifyNoteScanCompleted).toBeDefined());
+    notifyNoteScanCompleted?.();
+    await waitFor(() => expect(readObjectiveNote.mock.calls.length).toBeGreaterThan(noteReads));
+    await expect(note).toHaveValue(otherDraft);
+    await userEvent.click(save);
+    await expect(await editor.findByText(/The saved note changed/)).toBeVisible();
+    await expect(note).toHaveValue(otherDraft);
+    await userEvent.click(
+      editor.getByRole('button', { name: 'Discard draft and load saved note' }),
+    );
+    await waitFor(() => expect(note).toHaveValue(savedObjectiveNote));
+    await userEvent.click(editor.getByRole('button', { name: 'Close note' }));
+    await expect(note).not.toBeInTheDocument();
+    await expect(trigger).toHaveFocus();
+    await waitFor(() => expect(inViewport(trigger)).toBe(true));
+    await expect(plan.queryByText(savedObjectiveNote)).not.toBeInTheDocument();
+
+    await userEvent.keyboard('{Enter}');
+    const pendingNote = await plan.findByRole('textbox', { name: 'Private note' });
+    const lateText = 'An edit that finishes after the set changes.';
+    let finishLateSave: () => void = () => {};
+    const lateSave = new Promise<void>((resolve) => {
+      finishLateSave = resolve;
+    });
+    saveObjectiveNote.mockImplementationOnce(async () => {
+      await lateSave;
+      savedObjectiveNote = lateText;
+      return 'saved';
+    });
+    const calls = saveObjectiveNote.mock.calls.length;
+    try {
+      await userEvent.clear(pendingNote);
+      await userEvent.type(pendingNote, lateText);
+      await userEvent.click(plan.getByRole('button', { name: 'Save note' }));
+      await waitFor(() => expect(saveObjectiveNote).toHaveBeenCalledTimes(calls + 1));
+      const viewSet = canvas.getByRole('combobox', { name: 'View set' });
+      await userEvent.selectOptions(viewSet, '71');
+      await expect(await plan.findByText('Achievement 7112', { exact: true })).toBeVisible();
+      await expect(pendingNote).not.toBeInTheDocument();
+      finishLateSave();
+      await waitFor(() => expect(savedObjectiveNote).toBe(lateText));
+      savedObjectiveNote = 'The newer saved version while the note was closed.';
+      await userEvent.selectOptions(viewSet, '');
+    } finally {
+      finishLateSave();
+    }
+    const reopenedTrigger = await plan.findByRole('button', {
+      name: 'Edit private note for achievement 7001',
+    });
+    const readsBeforeReopen = readObjectiveNote.mock.calls.length;
+    await userEvent.click(reopenedTrigger);
+    await expect(await plan.findByRole('textbox', { name: 'Private note' })).toHaveValue(
+      savedObjectiveNote,
+    );
+    await expect(readObjectiveNote).toHaveBeenCalledTimes(readsBeforeReopen + 1);
+    await userEvent.click(plan.getByRole('button', { name: 'Close note' }));
+    await expect(reopenedTrigger).toHaveFocus();
+
+    readObjectiveNote.mockRejectedValueOnce(
+      new ApplicationError({
+        code: 'invalid_ra_account_identifier',
+        message: 'The selected RetroAchievements profile changed.',
+      }),
+    );
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await plan.findByText(/The selected RetroAchievements profile changed/),
+    ).toBeVisible();
+    await expect(plan.queryByRole('textbox', { name: 'Private note' })).not.toBeInTheDocument();
+    await expect(plan.getByRole('heading', { name: 'Working on' })).toHaveFocus();
+  },
+};
+
 const refreshedDateSource = {
   ...dateSource,
   fetchedAt: '2026-12-04T23:08:12Z',

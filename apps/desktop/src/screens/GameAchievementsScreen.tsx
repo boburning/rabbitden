@@ -225,6 +225,7 @@ export function GameAchievementsScreen() {
                       clientId={client.id}
                       profiles={profiles}
                       service={workingOn}
+                      notes={client.raWorkingOnNotes}
                     />
                   ),
                 }

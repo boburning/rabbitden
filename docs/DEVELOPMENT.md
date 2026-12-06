@@ -941,6 +941,8 @@ A new objective needs the achievement's exact ID in that set's saved published m
 
 In the desktop Game **Working on** list, open **Add by achievement ID** to add an achievement from the viewed set’s saved published membership. Use **Remove** next to an objective to take it out of the selected profile and exact set. Its private note stays available if you add the same objective again.
 
+Choose **Edit note** next to an objective to open its private note. A failed write keeps the draft in the editor. If another client changes the saved note, the editor keeps the draft and lets you load the saved version before editing again.
+
 Working on belongs to the local plan. It does not change the saved finish goal, the next launch setup or official progress. Full workspace recovery keeps the saved objectives and their order.
 
 Run `raden ra-working-on <game-id> <set-id> notes <achievement-id>` to read one private note. Add `set <file>` to save nonempty UTF-8 text from a local file up to 64 KiB. Add the objective to Working on before its first note. You can still read or edit the note after removing the objective or losing saved set evidence. Use `clear` to delete the note. The normal objective list omits note text. A full workspace backup includes private notes.

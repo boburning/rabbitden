@@ -1,4 +1,4 @@
-use super::{route_database_path, saved_account};
+use super::{route_database_path, saved_account, working_on_account};
 use crate::{
     Error, Library, LibraryLocation, Result,
     backup::file_error,
@@ -6,14 +6,22 @@ use crate::{
     store::private_notes::{MAX_NOTES_BYTES, read_notes_file},
 };
 use serde::Serialize;
+use sqlx::SqliteConnection;
 use std::{io, num::NonZeroU32, path::Path};
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RaWorkingOnNoteSave {
     Saved,
     ObjectiveUnavailable,
     InvalidNoteLength,
+    NoteChanged,
+}
+
+struct ExpectedNote<'a> {
+    account_ulid: &'a str,
+    notes: Option<&'a str>,
 }
 
 impl LibraryLocation {
@@ -21,6 +29,36 @@ impl LibraryLocation {
     pub async fn ra_working_on_note(
         &self,
         account: Option<&str>,
+        game_id: NonZeroU32,
+        set_id: NonZeroU32,
+        achievement_id: NonZeroU32,
+    ) -> Result<Option<String>> {
+        self.read_working_on_note(account, None, game_id, set_id, achievement_id)
+            .await
+    }
+
+    /// Read one note only while the requested profile remains selected.
+    pub async fn ra_selected_working_on_note(
+        &self,
+        expected_account: &str,
+        game_id: NonZeroU32,
+        set_id: NonZeroU32,
+        achievement_id: NonZeroU32,
+    ) -> Result<Option<String>> {
+        self.read_working_on_note(
+            None,
+            Some(expected_account),
+            game_id,
+            set_id,
+            achievement_id,
+        )
+        .await
+    }
+
+    async fn read_working_on_note(
+        &self,
+        account: Option<&str>,
+        expected_account: Option<&str>,
         game_id: NonZeroU32,
         set_id: NonZeroU32,
         achievement_id: NonZeroU32,
@@ -33,20 +71,8 @@ impl LibraryLocation {
                 "Open this workspace in RAbbitDen to update it before reading Working on notes.",
             ));
         }
-        let account = saved_account(&mut read, account).await?;
-        let game = i64::from(game_id.get());
-        let set = i64::from(set_id.get());
-        let achievement = i64::from(achievement_id.get());
-        let notes = sqlx::query_scalar!(
-            "SELECT notes FROM ra_working_on_notes
-             WHERE account_ulid = ? AND game_id = ? AND set_id = ? AND achievement_id = ?",
-            account,
-            game,
-            set,
-            achievement,
-        )
-        .fetch_optional(&mut *read)
-        .await?;
+        let account = working_on_account(&mut read, account, expected_account).await?;
+        let notes = read_note_text(&mut read, &account, game_id, set_id, achievement_id).await?;
         read.commit().await?;
         pool.close().await;
         Ok(notes)
@@ -63,11 +89,57 @@ impl Library {
         achievement_id: NonZeroU32,
         notes: &str,
     ) -> Result<RaWorkingOnNoteSave> {
+        self.save_working_on_note(account, None, game_id, set_id, achievement_id, notes)
+            .await
+    }
+
+    /// Save only while the requested profile and previously read note still match.
+    pub async fn save_selected_ra_working_on_note(
+        &self,
+        expected_account: &str,
+        game_id: NonZeroU32,
+        set_id: NonZeroU32,
+        achievement_id: NonZeroU32,
+        expected_notes: Option<&str>,
+        notes: &str,
+    ) -> Result<RaWorkingOnNoteSave> {
+        self.save_working_on_note(
+            None,
+            Some(ExpectedNote {
+                account_ulid: expected_account,
+                notes: expected_notes,
+            }),
+            game_id,
+            set_id,
+            achievement_id,
+            notes,
+        )
+        .await
+    }
+
+    async fn save_working_on_note(
+        &self,
+        account: Option<&str>,
+        expected: Option<ExpectedNote<'_>>,
+        game_id: NonZeroU32,
+        set_id: NonZeroU32,
+        achievement_id: NonZeroU32,
+        notes: &str,
+    ) -> Result<RaWorkingOnNoteSave> {
         if notes.is_empty() || notes.len() > MAX_NOTES_BYTES {
             return Ok(RaWorkingOnNoteSave::InvalidNoteLength);
         }
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        let account = saved_account(&mut write, account).await?;
+        let expected_account = expected.as_ref().map(|snapshot| snapshot.account_ulid);
+        let account = working_on_account(&mut write, account, expected_account).await?;
+        if let Some(expected) = expected
+            && read_note_text(&mut write, &account, game_id, set_id, achievement_id)
+                .await?
+                .as_deref()
+                != expected.notes
+        {
+            return Ok(RaWorkingOnNoteSave::NoteChanged);
+        }
         let game = i64::from(game_id.get());
         let set = i64::from(set_id.get());
         let achievement = i64::from(achievement_id.get());
@@ -147,4 +219,26 @@ impl Library {
         write.commit().await?;
         Ok(change.rows_affected() != 0)
     }
+}
+
+async fn read_note_text(
+    read: &mut SqliteConnection,
+    account: &str,
+    game_id: NonZeroU32,
+    set_id: NonZeroU32,
+    achievement_id: NonZeroU32,
+) -> Result<Option<String>> {
+    let game = i64::from(game_id.get());
+    let set = i64::from(set_id.get());
+    let achievement = i64::from(achievement_id.get());
+    Ok(sqlx::query_scalar!(
+        "SELECT notes FROM ra_working_on_notes
+             WHERE account_ulid = ? AND game_id = ? AND set_id = ? AND achievement_id = ?",
+        account,
+        game,
+        set,
+        achievement,
+    )
+    .fetch_optional(read)
+    .await?)
 }
