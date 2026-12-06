@@ -138,6 +138,9 @@ const locatedSuffixes = [
   ['Horizon.VB', 'vb'],
   ['Summit.VBOY', 'vboy'],
   ['Ocean.MIN', 'min'],
+  ['Orbit.NDS', 'nds'],
+  ['Garden.DSI', 'dsi'],
+  ['Trail.IDS', 'ids'],
 ] as const;
 const unsupportedRelinkFiles = ['Cartridges.ZIP', 'Generic.BIN', 'Generic.ROM', 'Generic.NPC'];
 const fileRelinkCases = [
