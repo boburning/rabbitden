@@ -67,7 +67,12 @@ pub(crate) fn known_save_context(
         }
         _ => return false,
     };
-    known_session_context(context, page_game_id, ra_hash, system) && context.format == "srm"
+    known_session_context(
+        context,
+        page_game_id,
+        ra_hash,
+        CartridgeProfile::Standard(system),
+    ) && context.format == "srm"
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -75,13 +80,13 @@ fn known_session_context(
     context: &crate::RetroArchSaveContext,
     page_game_id: u32,
     ra_hash: &str,
-    system: RetroArchSystem,
+    profile: CartridgeProfile,
 ) -> bool {
     context.page_game_id == page_game_id
         && context.ra_hash == ra_hash
         && context.retroarch_version == RETROARCH_VERSION
         && context.executable_sha256 == RETROARCH_SHA256
-        && context.core_sha256 == qualified_core_sha256(CartridgeProfile::Standard(system))
+        && context.core_sha256 == qualified_core_sha256(profile)
         && context.account_observed.is_none()
         && context.mode_observed.is_none()
 }

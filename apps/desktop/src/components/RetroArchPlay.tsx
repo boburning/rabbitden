@@ -81,7 +81,6 @@ export function RetroArchPlay({
   const superNintendo = system === 'super_nintendo';
   const gameBoyAdvance = system === 'game_boy_advance';
   const rawTemporary = superNintendo || gameBoyAdvance;
-  const standardSystem = rawTemporary ? null : system;
   const needsListingCapture = gameBoyColor || rawTemporary;
   const gameBoy = system === 'game_boy' && !gameBoyColor;
   const windows =
@@ -93,7 +92,11 @@ export function RetroArchPlay({
   const canKeepCartridgeSave = !rawTemporary && (!gameBoyColor || gameBoyColorRaw);
   const keepLocalSave = canKeepCartridgeSave && keepLocalSaveSelected;
   const hasSaveScope = canKeepCartridgeSave && pageGameId !== undefined && raHash !== undefined;
-  const hasCheckpointScope = hasSaveScope && (!gameBoyColor || listingCaptureSha256 !== undefined);
+  const hasCheckpointScope =
+    (canKeepCartridgeSave || gameBoyAdvance) &&
+    pageGameId !== undefined &&
+    raHash !== undefined &&
+    (!needsListingCapture || listingCaptureSha256 !== undefined);
   const keepCheckpoint = hasCheckpointScope && keepCheckpointSelected;
   const queryClient = useQueryClient();
   const savedOptions = savedRetroArchQueryOptions(clientId, service, system);
@@ -195,18 +198,17 @@ export function RetroArchPlay({
   });
   const checkpoint = useQuery({
     queryKey: checkpointKey,
-    queryFn:
-      hasCheckpointScope && standardSystem
-        ? () =>
-            service.readCheckpoint(
-              copyId,
-              sourceSha256,
-              pageGameId,
-              raHash,
-              standardSystem,
-              ...(gameBoyColor ? ([true] as const) : ([] as const)),
-            )
-        : skipToken,
+    queryFn: hasCheckpointScope
+      ? () =>
+          service.readCheckpoint(
+            copyId,
+            sourceSha256,
+            pageGameId,
+            raHash,
+            system,
+            ...(gameBoyColor ? ([true] as const) : ([] as const)),
+          )
+      : skipToken,
     networkMode: 'always',
     retry: false,
   });
@@ -315,7 +317,7 @@ export function RetroArchPlay({
   const reportedCheckpoint =
     checkpointCapture?.state === 'failed' ? checkpointCapture.retainedFile : null;
   const canExportCheckpoint =
-    !rawTemporary && surface !== 'home' && (!gameBoyColor || surface === 'library');
+    !superNintendo && surface !== 'home' && (!gameBoyColor || surface === 'library');
   const setupRequired = saved.data === null;
   const needsCopyCheck = rawTemporary
     ? retroArchCopyRefused(play?.result, play?.error ?? null)

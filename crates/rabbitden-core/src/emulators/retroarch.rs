@@ -32,11 +32,13 @@ mod linux;
 mod windows;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(crate) use linux::battery_save::{
-    known_checkpoint_context, known_game_boy_color_checkpoint_context, known_save_context,
+    known_checkpoint_context, known_game_boy_advance_checkpoint_context,
+    known_game_boy_color_checkpoint_context, known_save_context,
 };
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) use windows::checkpoint::{
-    known_checkpoint_context, known_game_boy_color_checkpoint_context,
+    known_checkpoint_context, known_game_boy_advance_checkpoint_context,
+    known_game_boy_color_checkpoint_context,
 };
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) use windows::known_save_context;
@@ -295,14 +297,14 @@ pub async fn play_retroarch_super_nintendo(
     selection: RetroArchSelection<'_>,
     cancelled: impl Future<Output = ()>,
 ) -> Result<RetroArchSessionResult> {
-    run_raw_session(
+    run_retroarch_content(
         library,
         channel,
         selection,
+        RetroArchSession::TemporaryPlay,
         cancelled,
         None,
-        RawCartridge::SuperNintendo,
-        None,
+        RetroArchContent::Raw(RawCartridge::SuperNintendo, None),
     )
     .await
 }
@@ -315,14 +317,14 @@ pub async fn play_retroarch_game_boy_advance(
     selection: RetroArchSelection<'_>,
     cancelled: impl Future<Output = ()>,
 ) -> Result<RetroArchSessionResult> {
-    run_raw_session(
+    run_retroarch_content(
         library,
         channel,
         selection,
+        RetroArchSession::TemporaryPlay,
         cancelled,
         None,
-        RawCartridge::GameBoyAdvance,
-        None,
+        RetroArchContent::Raw(RawCartridge::GameBoyAdvance, None),
     )
     .await
 }
@@ -343,31 +345,6 @@ pub async fn checkpoint_retroarch_game_boy_advance(
         cancelled,
         None,
         RetroArchContent::Raw(RawCartridge::GameBoyAdvance, None),
-    )
-    .await
-}
-
-#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-pub(super) async fn run_raw_session(
-    library: &Library,
-    channel: Option<Channel>,
-    selection: RetroArchSelection<'_>,
-    cancelled: impl Future<Output = ()>,
-    active: Option<&ActiveRetroArchPlay>,
-    cartridge: RawCartridge,
-    listing_capture_sha256: Option<&str>,
-) -> Result<RetroArchSessionResult> {
-    run_retroarch_content(
-        library,
-        channel,
-        selection,
-        RetroArchSession::TemporaryPlay,
-        cancelled,
-        active.map(|active| ManagedRetroArchPlay {
-            active,
-            expected_owner_game_id: None,
-        }),
-        RetroArchContent::Raw(cartridge, listing_capture_sha256),
     )
     .await
 }
@@ -462,7 +439,7 @@ pub(super) enum RawCartridge {
     GameBoyAdvance,
 }
 
-enum RetroArchContent<'a> {
+pub(super) enum RetroArchContent<'a> {
     Standard(Option<RetroArchProbe<'a>>),
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     GameBoyColor(Option<&'a str>),
@@ -470,7 +447,7 @@ enum RetroArchContent<'a> {
     Raw(RawCartridge, Option<&'a str>),
 }
 
-async fn run_retroarch_content(
+pub(super) async fn run_retroarch_content(
     library: &Library,
     channel: Option<Channel>,
     selection: RetroArchSelection<'_>,

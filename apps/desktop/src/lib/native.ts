@@ -32,7 +32,6 @@ import {
   type RetroArchRecoveryKind,
   type RetroArchSession,
   type RetroArchSetupSystem,
-  type RetroArchSystem,
 } from '@rabbitden/contracts/native';
 import { convertFileSrc, isTauri } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
@@ -412,7 +411,7 @@ export const retroArchSetup = {
     sourceSha256: string,
     pageGameId: number,
     raHash: string,
-    system: RetroArchSystem,
+    system: RetroArchSetupSystem,
     gameBoyColor = false,
   ) =>
     unwrapCommand(

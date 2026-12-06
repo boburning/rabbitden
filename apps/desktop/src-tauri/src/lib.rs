@@ -1560,22 +1560,33 @@ async fn play_retroarch(
     let Some(system) = system.standard() else {
         #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
         if let Some(capture) = raw_listing_capture_sha256.as_deref()
-            && matches!(session, RetroArchSession::TemporaryPlay)
-            && input_snapshot_id.is_none()
             && expected_owner_game_id.is_none()
         {
-            let library = state.library().await?;
+            let temporary =
+                matches!(session, RetroArchSession::TemporaryPlay) && input_snapshot_id.is_none();
             let active = &state.retroarch_play;
             return match system {
-                RetroArchSetupSystem::GameBoyAdvance => {
+                RetroArchSetupSystem::GameBoyAdvance
+                    if temporary || matches!(session, RetroArchSession::RecordCheckpoint) =>
+                {
                     rabbitden_core::play_saved_retroarch_game_boy_advance(
-                        library, channel, active, &scope, capture,
+                        state.library().await?,
+                        channel,
+                        active,
+                        &scope,
+                        capture,
+                        session,
+                        input_snapshot_id.as_deref(),
                     )
                     .await
                 }
-                RetroArchSetupSystem::SuperNintendo => {
+                RetroArchSetupSystem::SuperNintendo if temporary => {
                     rabbitden_core::play_saved_retroarch_super_nintendo(
-                        library, channel, active, &scope, capture,
+                        state.library().await?,
+                        channel,
+                        active,
+                        &scope,
+                        capture,
                     )
                     .await
                 }
@@ -1636,7 +1647,7 @@ async fn get_retroarch_checkpoint(
     source_sha256: String,
     page_game_id: u32,
     ra_hash: String,
-    system: RetroArchSystem,
+    system: RetroArchSetupSystem,
     game_boy_color: bool,
 ) -> Result<Option<rabbitden_core::SaveSnapshot>, CommandError> {
     let scope = RetroArchPlayScope {
@@ -1644,9 +1655,22 @@ async fn get_retroarch_checkpoint(
         source_sha256,
         page_game_id,
     };
+    let Some(standard) = system.standard() else {
+        #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+        if matches!(system, RetroArchSetupSystem::GameBoyAdvance) && !game_boy_color {
+            return rabbitden_core::read_retroarch_game_boy_advance_checkpoint(
+                state.library().await?,
+                &scope,
+                &ra_hash,
+            )
+            .await
+            .map_err(CommandError::inventory);
+        }
+        return Ok(None);
+    };
     if game_boy_color {
         if !(capabilities().retroarch_game_boy_color_temporary_play
-            && matches!(system, RetroArchSystem::GameBoy))
+            && matches!(standard, RetroArchSystem::GameBoy))
         {
             return Ok(None);
         }
@@ -1658,10 +1682,10 @@ async fn get_retroarch_checkpoint(
         .await
         .map_err(CommandError::inventory);
     }
-    if !retroarch_play_available(system) {
+    if !retroarch_play_available(standard) {
         return Ok(None);
     }
-    rabbitden_core::read_retroarch_checkpoint(state.library().await?, &scope, &ra_hash, system)
+    rabbitden_core::read_retroarch_checkpoint(state.library().await?, &scope, &ra_hash, standard)
         .await
         .map_err(CommandError::inventory)
 }
