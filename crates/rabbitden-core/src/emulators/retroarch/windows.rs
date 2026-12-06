@@ -240,9 +240,10 @@ pub(super) async fn start_session(
     dll_search: &OsStr,
     session: RetroArchSession,
     system: RetroArchSystem,
+    cartridge_name: &'static str,
     use_snapshot: bool,
 ) -> io::Result<(SessionChild, impl AsyncRead + Unpin + use<>)> {
-    let (_, cartridge_name, core_name) = system.as_cartridge();
+    let (_, _, core_name) = system.as_cartridge();
     let (stderr, writer) = emulator_capture_pipe().await?;
     let executable = directory.join(EXECUTABLE_NAME);
     // The session passes only fixed ASCII filenames and arguments. Windows

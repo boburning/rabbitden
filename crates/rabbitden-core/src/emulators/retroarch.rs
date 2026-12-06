@@ -226,8 +226,8 @@ pub async fn play_retroarch_game_boy(
     .await
 }
 
-/// Play a verified raw Game Boy Color cartridge in a private Linux x64 session.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+/// Play a verified raw Game Boy Color cartridge in a private x64 session.
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub async fn play_retroarch_game_boy_color(
     library: &Library,
     channel: Channel,
@@ -237,7 +237,7 @@ pub async fn play_retroarch_game_boy_color(
     run_game_boy_color_session(library, channel, selection, cancelled, None, None).await
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub(super) async fn run_game_boy_color_session(
     library: &Library,
     channel: Channel,
@@ -314,7 +314,7 @@ pub(super) async fn run_retroarch_session_tracked(
 
 enum RetroArchContent<'a> {
     Standard(Option<RetroArchProbe<'a>>),
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     GameBoyColor(Option<&'a str>),
 }
 
@@ -370,15 +370,17 @@ async fn run_retroarch_content(
             "Select a snapshot only when keeping a RetroArch save or checkpoint",
         ));
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     let (game_boy_color, game_boy_color_listing) = match &content {
         RetroArchContent::GameBoyColor(capture) => (true, *capture),
         RetroArchContent::Standard(_) => (false, None),
     };
+    #[cfg(all(windows, not(target_arch = "x86_64")))]
+    let game_boy_color = false;
     let (system, patch) = match content {
         RetroArchContent::Standard(Some(probe)) => (probe.system, probe.patch),
         RetroArchContent::Standard(None) => (RetroArchSystem::NesFamicom, None),
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
         RetroArchContent::GameBoyColor(_) => (RetroArchSystem::GameBoy, None),
     };
     #[cfg(target_os = "linux")]
@@ -424,7 +426,7 @@ async fn run_retroarch_content(
         ));
     }
     let (system_id, cartridge_name, expected_core) = system.as_cartridge();
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     let cartridge_name = if game_boy_color {
         "cartridge.gbc"
     } else {
@@ -477,7 +479,7 @@ async fn run_retroarch_content(
     // The core owns the publication task. Let it settle before removing the workspace.
     let cartridge = directory.join(cartridge_name);
     let preparation = match patch {
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
         None if game_boy_color => {
             library
                 .prepare_raw_game_boy_color_play(
@@ -754,7 +756,8 @@ async fn run_retroarch_content(
             save_context = Some((context, expected_bytes));
         }
         // Home can reopen the scanned copy. An in-session patch has no separately
-        // scanned output to reopen as the played version.
+        // scanned output to reopen as the played version. Game Boy Color play
+        // still reserves an order to fence the launch, but records no play.
         let play_order = if copy.patch.is_some() {
             None
         } else if let Some(order) = checkpoint_order {
@@ -769,7 +772,7 @@ async fn run_retroarch_content(
             }
         };
         #[cfg(target_arch = "x86_64")]
-        let launch_guard = if save_checkpoint || expected_owner.is_some() {
+        let mut launch_guard = if save_checkpoint || expected_owner.is_some() || game_boy_color {
             let order = match play_order {
                 Some(Ok(order)) => order,
                 Some(Err(error)) => return Err(error),
@@ -794,23 +797,35 @@ async fn run_retroarch_content(
         } else {
             None
         };
+        #[cfg(target_arch = "x86_64")]
+        let game_boy_color_source = match launch_guard.as_mut() {
+            Some(guard) if game_boy_color => {
+                Some(Library::observe_current_game_boy_color_play(guard, &copy).await?)
+            }
+            _ => None,
+        };
         tokio::select! {
             biased;
             () = &mut cancelled => return Ok(RetroArchSessionResult::Interrupted),
             () = ready(()) => {},
         }
         let started_at = jiff::Timestamp::now();
+        #[cfg(target_arch = "x86_64")]
+        if let Some(source) = &game_boy_color_source {
+            source.recheck().map_err(|_| Error::LibraryChanged)?;
+        }
         let (child, stderr) = windows::start_session(
             &directory,
             &dll_search,
             session,
             system,
+            cartridge_name,
             input_snapshot_id.is_some(),
         )
         .await
         .map_err(|error| file_error(Path::new(&executable), error))?;
         #[cfg(target_arch = "x86_64")]
-        drop(launch_guard);
+        drop((game_boy_color_source, launch_guard));
         #[cfg(target_arch = "x86_64")]
         if let Some(active) = active {
             active.attach_window(child.window());
@@ -957,6 +972,7 @@ async fn run_retroarch_content(
     #[cfg(windows)]
     if let Some(play_order) = play_order
         && receipt.completed()
+        && !game_boy_color
     {
         let record = match play_order {
             Ok(order) => {

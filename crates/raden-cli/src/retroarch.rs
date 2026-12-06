@@ -140,7 +140,7 @@ pub(super) async fn run(
     Ok(exit_code(&result, session))
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub(super) async fn run_game_boy_color(
     library: &Library,
     channel: Channel,

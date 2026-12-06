@@ -268,7 +268,7 @@ pub async fn play_saved_retroarch(
     }
 }
 
-/// Start temporary Game Boy Color play with the saved Linux Gambatte setup.
+/// Start temporary Game Boy Color play with the saved x64 Gambatte setup.
 pub async fn play_saved_retroarch_game_boy_color(
     library: &Library,
     channel: Channel,
@@ -276,7 +276,7 @@ pub async fn play_saved_retroarch_game_boy_color(
     scope: &RetroArchPlayScope,
     listing_capture_sha256: &str,
 ) -> Result<RetroArchPlayResult> {
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
         let Some(_reservation) = active.reserve(scope) else {
             return Ok(RetroArchPlayResult::AlreadyRunning);
@@ -285,6 +285,10 @@ pub async fn play_saved_retroarch_game_boy_color(
         else {
             return Ok(RetroArchPlayResult::SetupRequired);
         };
+        #[cfg(target_os = "linux")]
+        let cancelled = active.cancelled();
+        #[cfg(windows)]
+        let cancelled = std::future::pending();
         let result = super::retroarch::run_game_boy_color_session(
             library,
             channel,
@@ -296,14 +300,14 @@ pub async fn play_saved_retroarch_game_boy_color(
                 core: Path::new(&files.core),
                 input_snapshot_id: None,
             },
-            active.cancelled(),
+            cancelled,
             Some(active),
             Some(listing_capture_sha256),
         )
         .await?;
         Ok(play_result(result))
     }
-    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     {
         let _ = (library, channel, active, scope, listing_capture_sha256);
         Ok(RetroArchPlayResult::UnsupportedPlatform)

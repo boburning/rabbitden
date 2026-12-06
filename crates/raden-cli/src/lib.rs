@@ -690,8 +690,8 @@ enum Command {
         #[arg(long, requires = "keep_checkpoint", value_name = "SNAPSHOT_ID")]
         use_checkpoint: Option<String>,
     },
-    /// Play a verified raw Game Boy Color cartridge temporarily on Linux x64 X11.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    /// Play a verified raw Game Boy Color cartridge temporarily on Linux x64 X11 or Windows x64.
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     PlayRetroarchGameBoyColor {
         #[command(flatten)]
         selection: RetroArchArguments,
@@ -2490,7 +2490,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             )
             .await
         }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
         Command::PlayRetroarchGameBoyColor { selection } => {
             retroarch::run_game_boy_color(
                 &library,

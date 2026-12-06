@@ -77,9 +77,9 @@ export function RetroArchPlay({
   const inputId = useId();
   const snapshotSelect = useRef<HTMLSelectElement>(null);
   const checkpointDetails = useRef<HTMLDetailsElement>(null);
-  const gameBoyColor = profile === 'linux_game_boy_color';
+  const gameBoyColor = profile === 'linux_game_boy_color' || profile === 'windows_game_boy_color';
   const gameBoy = system === 'game_boy' && !gameBoyColor;
-  const windows = profile === 'windows';
+  const windows = profile === 'windows' || profile === 'windows_game_boy_color';
   const hasSaveScope = !gameBoyColor && pageGameId !== undefined && raHash !== undefined;
   const queryClient = useQueryClient();
   const savedOptions = savedRetroArchQueryOptions(clientId, service, system);
@@ -350,7 +350,9 @@ export function RetroArchPlay({
     <section className="ra-play">
       {surface === 'library' && <h5>RetroArch play</h5>}
       <p>
-        {!windows && !keepLocalSave && 'Cartridge saves from this session are temporary. '}
+        {(gameBoyColor || !windows) &&
+          !keepLocalSave &&
+          'Cartridge saves from this session are temporary. '}
         RetroAchievements tracking is turned off for this session.
       </p>
       {!gameBoyColor && (

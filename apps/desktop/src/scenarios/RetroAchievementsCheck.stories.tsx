@@ -4812,3 +4812,87 @@ export const LinuxGameBoyColorTemporaryPlay: Story = {
     await expect(readGameBoyColorRecovery).not.toHaveBeenCalled();
   },
 };
+
+export const WindowsGameBoyColorReturnsToItsWindow: Story = {
+  args: {
+    client: {
+      ...temporaryPlayClient,
+      readCapabilities: async () => ({
+        ...(await temporaryPlayClient.readCapabilities()),
+        retroarchGameBoyColorTemporaryPlay: true,
+      }),
+      retroAchievements: {
+        ...temporaryPlayClient.retroAchievements,
+        check: checkGameBoyColor,
+        read: async (copyId, systemId) => ({
+          identity: checkGameBoyColor.mock.calls.length
+            ? gameBoyColorIdentity
+            : { copyId, systemId, observation: null, state: 'unobserved' },
+          ownership: { state: 'hash_unavailable' },
+        }),
+      },
+      retroArchSetup: { ...temporaryPlayClient.retroArchSetup, readActiveWindow, returnToWindow },
+    },
+  },
+  beforeEach: () => {
+    windowOpen = false;
+    checkGameBoyColor.mockClear();
+    temporaryPlay.mockClear();
+    readActiveWindow.mockClear();
+    returnToWindow.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Moonlit Meadow.gbc' }),
+    );
+    await userEvent.click(await canvas.findByRole('button', { name: 'Check file' }));
+    const play = await canvas.findByRole('button', { name: 'Play temporarily' });
+    await waitFor(() => expect(play).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(canvas.queryByText('Keep a new cartridge save')).not.toBeInTheDocument();
+    await expect(canvas.queryByText('Checkpoint', { selector: 'summary' })).not.toBeInTheDocument();
+    await expect(
+      canvas.getByText(/Cartridge saves from this session are temporary\./),
+    ).toBeVisible();
+    let finish: (() => void) | undefined;
+    temporaryPlay.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          windowOpen = true;
+          finish = () => resolve({ state: 'interrupted' });
+        }),
+    );
+    play.focus();
+    await userEvent.keyboard('{Enter}');
+    try {
+      const active = await canvas.findByRole('button', { name: 'Return to session' });
+      await expect(temporaryPlay).toHaveBeenCalledWith(
+        gameBoyColorCopyId,
+        gameBoyColorObservation.fileSha256,
+        gameBoyColorIdentity.listing.pageGameId,
+        'temporary_play',
+        null,
+        'game_boy',
+        null,
+        gameBoyColorIdentity.listing.captureSha256,
+      );
+      await expect(readActiveWindow).toHaveBeenCalledWith(
+        gameBoyColorCopyId,
+        gameBoyColorObservation.fileSha256,
+        gameBoyColorIdentity.listing.pageGameId,
+      );
+      await expect(active).toHaveFocus();
+      await userEvent.keyboard('{Enter}');
+      await expect(returnToWindow).toHaveBeenCalledWith(
+        gameBoyColorCopyId,
+        gameBoyColorObservation.fileSha256,
+        gameBoyColorIdentity.listing.pageGameId,
+        windowSessionId,
+      );
+    } finally {
+      windowOpen = false;
+      finish?.();
+    }
+    await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
+    await expect(play).toHaveAccessibleName('Play temporarily');
+  },
+};

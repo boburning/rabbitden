@@ -36,7 +36,7 @@ pub use desktop_notifications::{DesktopNotifications, DesktopWatchTrigger};
 pub use diagnostics::{DiagnosticPreview, DiagnosticSelection};
 #[cfg(any(target_os = "linux", all(windows, target_arch = "x86_64")))]
 pub use emulators::retroarch::play_retroarch_game_boy;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub use emulators::retroarch::play_retroarch_game_boy_color;
 #[cfg(any(target_os = "linux", windows))]
 pub use emulators::retroarch::{RetroArchProbe, run_retroarch_probe, run_retroarch_session};
@@ -187,7 +187,7 @@ pub fn capabilities() -> Capabilities {
         emulator_launch: cfg!(all(windows, target_arch = "x86_64")),
         retroarch_game_boy_play: cfg!(all(target_os = "linux", target_arch = "x86_64")),
         retroarch_game_boy_color_temporary_play: cfg!(all(
-            target_os = "linux",
+            any(windows, target_os = "linux"),
             target_arch = "x86_64"
         )),
         retroarch_nes_temporary_play: cfg!(all(target_os = "linux", target_arch = "x86_64")),
