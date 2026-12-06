@@ -21,7 +21,7 @@ import {
   retroArchCopyRefused,
   retroArchPlayKey,
   retroArchLaunchOwner,
-  retroArchSuperNintendoPlayKey,
+  retroArchRawCartridgePlayKey,
   type retroArchPlayProfile,
   savedRetroArchQueryOptions,
   type RetroArchPlayOutcome,
@@ -44,6 +44,7 @@ export function RetroArchPlay({
   raHash,
   surface = 'library',
   allowStart = true,
+  isFileCheckPending,
   onPrimaryAction,
   expectedOwnerGameId,
   listingCaptureSha256,
@@ -60,6 +61,7 @@ export function RetroArchPlay({
   raHash?: string | undefined;
   surface?: 'game' | 'home' | 'library';
   allowStart?: boolean;
+  isFileCheckPending?: (() => boolean) | undefined;
   onPrimaryAction?: ((action: HTMLElement | null) => void) | undefined;
   expectedOwnerGameId?: number;
   listingCaptureSha256?: string | undefined;
@@ -77,13 +79,15 @@ export function RetroArchPlay({
   const checkpointDetails = useRef<HTMLDetailsElement>(null);
   const gameBoyColor = profile === 'linux_game_boy_color' || profile === 'windows_game_boy_color';
   const superNintendo = system === 'super_nintendo';
-  const standardSystem = superNintendo ? null : system;
-  const needsListingCapture = gameBoyColor || superNintendo;
+  const gameBoyAdvance = system === 'game_boy_advance';
+  const rawTemporary = superNintendo || gameBoyAdvance;
+  const standardSystem = rawTemporary ? null : system;
+  const needsListingCapture = gameBoyColor || rawTemporary;
   const gameBoy = system === 'game_boy' && !gameBoyColor;
   const windows = profile === 'windows' || profile === 'windows_game_boy_color';
   const homeColor = surface === 'home' && profile === 'linux_game_boy_color';
   const canKeepCartridgeSave =
-    !superNintendo && (!gameBoyColor || (profile === 'linux_game_boy_color' && gameBoyColorRaw));
+    !rawTemporary && (!gameBoyColor || (profile === 'linux_game_boy_color' && gameBoyColorRaw));
   const keepLocalSave = canKeepCartridgeSave && keepLocalSaveSelected;
   const hasSaveScope = canKeepCartridgeSave && pageGameId !== undefined && raHash !== undefined;
   const hasCheckpointScope = hasSaveScope && (!gameBoyColor || listingCaptureSha256 !== undefined);
@@ -92,8 +96,8 @@ export function RetroArchPlay({
   const savedOptions = savedRetroArchQueryOptions(clientId, service, system);
   const saved = useQuery(savedOptions);
   const playKey = retroArchPlayKey(clientId);
-  const mutationKey = superNintendo
-    ? retroArchSuperNintendoPlayKey(clientId, copyId, sourceSha256)
+  const mutationKey = rawTemporary
+    ? retroArchRawCartridgePlayKey(clientId, copyId, sourceSha256, system)
     : ([
         ...playKey,
         copyId,
@@ -288,7 +292,8 @@ export function RetroArchPlay({
         await queryClient.invalidateQueries(savedCheckpoint);
       }
       if (
-        ((!gameBoyColor || profile === 'linux_game_boy_color') &&
+        (!gameBoyAdvance &&
+          (!gameBoyColor || profile === 'linux_game_boy_color') &&
           result?.state === 'process_exited') ||
         ((homeColor || (surface === 'home' && superNintendo)) && copyRefused)
       ) {
@@ -309,11 +314,11 @@ export function RetroArchPlay({
   const reportedCheckpoint =
     checkpointCapture?.state === 'failed' ? checkpointCapture.retainedFile : null;
   const canExportCheckpoint =
-    !superNintendo &&
+    !rawTemporary &&
     surface !== 'home' &&
     (!gameBoyColor || (surface === 'library' && profile === 'linux_game_boy_color'));
   const setupRequired = saved.data === null;
-  const needsCopyCheck = superNintendo
+  const needsCopyCheck = rawTemporary
     ? retroArchCopyRefused(play?.result, play?.error ?? null)
     : (expectedOwnerGameId !== undefined || homeColor) &&
       retroArchCopyRefused(launch.data, launch.error);
@@ -389,7 +394,12 @@ export function RetroArchPlay({
   }, [onPrimaryAction, primaryDisabled]);
 
   function startPlay(fromCheckpoint: boolean) {
-    if (!canStart || pageGameId === undefined || queryClient.isMutating({ mutationKey: playKey })) {
+    if (
+      !canStart ||
+      pageGameId === undefined ||
+      isFileCheckPending?.() ||
+      queryClient.isMutating({ mutationKey: playKey })
+    ) {
       return;
     }
     const id = fromCheckpoint ? resumePoint?.id : null;
@@ -406,6 +416,7 @@ export function RetroArchPlay({
       ownerGameId: expectedOwnerGameId ?? null,
       listingCaptureSha256,
       playTarget:
+        gameBoyAdvance ||
         raHash === undefined ||
         (profile === 'windows_game_boy_color' && expectedOwnerGameId === undefined)
           ? null
@@ -751,7 +762,7 @@ export function RetroArchPlay({
           )}
         {saved.isPending && <p>Opening saved emulator setup…</p>}
         {saved.isError && !saved.data && <p>{errorMessage(saved.error)}</p>}
-        {(pageGameId === undefined || (superNintendo && !listingCaptureSha256)) && (
+        {(pageGameId === undefined || (rawTemporary && !listingCaptureSha256)) && (
           <p>Check this file for a single matching public listing.</p>
         )}
         {receipt?.cleanupWarning && <p>Some session files could not be cleaned up.</p>}
@@ -776,7 +787,7 @@ export function RetroArchPlay({
           <p>No cartridge saves for this copy yet.</p>
         )}
       </div>
-      {needsCopyCheck && (!superNintendo || surface === 'home') && (
+      {needsCopyCheck && (!rawTemporary || surface === 'home') && (
         <Link
           ref={primaryDisabled ? onPrimaryAction : undefined}
           to="/library"
@@ -801,7 +812,9 @@ export function RetroArchPlay({
               ? 'Set up Gambatte'
               : superNintendo
                 ? 'Set up Snes9x'
-                : 'Set up RetroArch'
+                : gameBoyAdvance
+                  ? 'Set up mGBA'
+                  : 'Set up RetroArch'
             : 'Review RetroArch setup'}
         </Link>
       )}
@@ -912,7 +925,7 @@ export function RetroArchPlay({
           </dl>
         </details>
       )}
-      {!superNintendo &&
+      {!rawTemporary &&
         (windows || surface === 'library') &&
         (!gameBoyColor || (canKeepCartridgeSave && (keepLocalSave || reportedPath))) && (
           <RetroArchRecoveryFiles

@@ -235,6 +235,7 @@ export type Capabilities_Deserialize = {
 	retroarchGameBoyPlay: boolean,
 	retroarchGameBoyColorTemporaryPlay: boolean,
 	retroarchSuperNintendoTemporaryPlay: boolean,
+	retroarchGameBoyAdvanceTemporaryPlay: boolean,
 	retroarchNesTemporaryPlay: boolean,
 	ppssppHomebrewPlay: boolean,
 	ppssppPackage?: PpssppPackage | null,
@@ -268,6 +269,7 @@ export type Capabilities_Serialize = {
 	retroarchGameBoyPlay: boolean,
 	retroarchGameBoyColorTemporaryPlay: boolean,
 	retroarchSuperNintendoTemporaryPlay: boolean,
+	retroarchGameBoyAdvanceTemporaryPlay: boolean,
 	retroarchNesTemporaryPlay: boolean,
 	ppssppHomebrewPlay: boolean,
 	ppssppPackage: PpssppPackage | null,
@@ -1750,7 +1752,7 @@ export type RetroArchSetup = { state: "unsupported_platform" } | { state: "unqua
 
 export type RetroArchSetupProfile = "windows_portable" | "linux_x11";
 
-export type RetroArchSetupSystem = "nes_famicom" | "game_boy" | "super_nintendo";
+export type RetroArchSetupSystem = "nes_famicom" | "game_boy" | "super_nintendo" | "game_boy_advance";
 
 export type RetroArchSystem = "nes_famicom" | "game_boy";
 

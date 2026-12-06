@@ -207,20 +207,33 @@ export function retroAchievementsCheckMutationOptions(
     onSuccess: async (checked) => {
       if (!checked.identity) return;
       const sameObservation = checked.identity.observation?.fileSha256 === request.sha256;
+      const rawPlaySystem =
+        request.systemId === SUPER_NINTENDO_SYSTEM_ID
+          ? 'super_nintendo'
+          : request.systemId === GAME_BOY_ADVANCE_SYSTEM_ID
+            ? 'game_boy_advance'
+            : null;
       if (
-        request.systemId === SUPER_NINTENDO_SYSTEM_ID &&
+        rawPlaySystem &&
         sameObservation &&
         checked.identity.observation?.rawInput === true &&
         checked.identity.state === 'listed_compatible'
       ) {
         const key = [
-          ...retroArchSuperNintendoPlayKey(request.clientId, request.copyId, request.sha256),
+          ...retroArchRawCartridgePlayKey(
+            request.clientId,
+            request.copyId,
+            request.sha256,
+            rawPlaySystem,
+          ),
           'outcome',
         ] as const;
         const clearRefusal = (outcome: RetroArchPlayOutcome | null | undefined) =>
           outcome && retroArchCopyRefused(outcome.result, outcome.error) ? null : outcome;
         cache.setQueryData(key, clearRefusal);
-        cache.setQueryData([...key, checked.identity.listing.captureSha256], clearRefusal);
+        if (rawPlaySystem === 'super_nintendo') {
+          cache.setQueryData([...key, checked.identity.listing.captureSha256], clearRefusal);
+        }
       }
       const playTargets = { queryKey: applicationKeys.raGamePlayTargets(request.clientId) };
       await Promise.all([
@@ -362,8 +375,9 @@ export function useRetroAchievementsCheck(request: RetroAchievementsRequest) {
   const saved = useSavedRetroAchievementsCheck(request);
   const options = retroAchievementsCheckMutationOptions(request, cache);
   const check = useMutation(options);
-  const checking = useIsMutating({ mutationKey: options.mutationKey, exact: true }) > 0;
-  return { saved, check, checking };
+  const mutation = { mutationKey: options.mutationKey, exact: true };
+  const checking = useIsMutating(mutation) > 0;
+  return { saved, check, checking, isChecking: () => cache.isMutating(mutation) > 0 };
 }
 
 export const scanIssueQueryOptions = (client: ApplicationClient, request: ScanIssuePageRequest) =>
@@ -428,7 +442,12 @@ export type RetroArchPlayCapabilities = Pick<
   'emulatorLaunch' | 'retroarchGameBoyPlay' | 'retroarchNesTemporaryPlay'
 > &
   Partial<
-    Pick<Capabilities, 'retroarchGameBoyColorTemporaryPlay' | 'retroarchSuperNintendoTemporaryPlay'>
+    Pick<
+      Capabilities,
+      | 'retroarchGameBoyColorTemporaryPlay'
+      | 'retroarchSuperNintendoTemporaryPlay'
+      | 'retroarchGameBoyAdvanceTemporaryPlay'
+    >
   >;
 
 export function retroArchPlayProfile(
@@ -438,6 +457,9 @@ export function retroArchPlayProfile(
 ) {
   if (system === 'super_nintendo') {
     return capabilities?.retroarchSuperNintendoTemporaryPlay ? 'linux_super_nintendo' : null;
+  }
+  if (system === 'game_boy_advance') {
+    return capabilities?.retroarchGameBoyAdvanceTemporaryPlay ? 'linux_game_boy_advance' : null;
   }
   if (gameBoyColor) {
     if (!capabilities?.retroarchGameBoyColorTemporaryPlay) return null;
@@ -552,8 +574,12 @@ export function usePreparedCopyReceiptExport(
 
 export const retroArchPlayKey = (clientId: string) => ['retroarch-play', clientId] as const;
 
-export const retroArchSuperNintendoPlayKey = (clientId: string, copyId: string, sha256: string) =>
-  [...retroArchPlayKey(clientId), copyId, sha256, 'super_nintendo'] as const;
+export const retroArchRawCartridgePlayKey = (
+  clientId: string,
+  copyId: string,
+  sha256: string,
+  system: 'super_nintendo' | 'game_boy_advance',
+) => [...retroArchPlayKey(clientId), copyId, sha256, system] as const;
 
 export type RetroArchPlayOutcome = {
   result: Awaited<ReturnType<RetroArchSetupClient['play']>> | undefined;

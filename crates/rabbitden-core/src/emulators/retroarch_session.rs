@@ -344,13 +344,62 @@ pub async fn play_saved_retroarch_super_nintendo(
     scope: &RetroArchPlayScope,
     listing_capture_sha256: &str,
 ) -> Result<RetroArchPlayResult> {
+    play_saved_linux_raw_cartridge(
+        library,
+        channel,
+        active,
+        scope,
+        super::retroarch::LinuxRawCartridge::SuperNintendo,
+        listing_capture_sha256,
+    )
+    .await
+}
+
+/// Start a temporary Game Boy Advance session from a checked raw Library copy.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub async fn play_saved_retroarch_game_boy_advance(
+    library: &Library,
+    channel: Channel,
+    active: &ActiveRetroArchPlay,
+    scope: &RetroArchPlayScope,
+    listing_capture_sha256: &str,
+) -> Result<RetroArchPlayResult> {
+    play_saved_linux_raw_cartridge(
+        library,
+        channel,
+        active,
+        scope,
+        super::retroarch::LinuxRawCartridge::GameBoyAdvance,
+        listing_capture_sha256,
+    )
+    .await
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+async fn play_saved_linux_raw_cartridge(
+    library: &Library,
+    channel: Channel,
+    active: &ActiveRetroArchPlay,
+    scope: &RetroArchPlayScope,
+    cartridge: super::retroarch::LinuxRawCartridge,
+    listing_capture_sha256: &str,
+) -> Result<RetroArchPlayResult> {
+    use super::retroarch::LinuxRawCartridge;
     let Some(_reservation) = active.reserve(scope) else {
         return Ok(RetroArchPlayResult::AlreadyRunning);
     };
-    let Some(files) = crate::read_linux_super_nintendo_retroarch(channel).await? else {
+    let files = match cartridge {
+        LinuxRawCartridge::SuperNintendo => {
+            crate::read_linux_super_nintendo_retroarch(channel).await?
+        }
+        LinuxRawCartridge::GameBoyAdvance => {
+            crate::read_linux_game_boy_advance_retroarch(channel).await?
+        }
+    };
+    let Some(files) = files else {
         return Ok(RetroArchPlayResult::SetupRequired);
     };
-    match super::retroarch::run_super_nintendo_session(
+    match super::retroarch::run_linux_raw_session(
         library,
         channel,
         RetroArchSelection {
@@ -363,6 +412,7 @@ pub async fn play_saved_retroarch_super_nintendo(
         },
         active.cancelled(),
         Some(active),
+        cartridge,
         Some(listing_capture_sha256),
     )
     .await
@@ -371,9 +421,13 @@ pub async fn play_saved_retroarch_super_nintendo(
         Err(crate::Error::ScanSource { .. }) => Ok(RetroArchPlayResult::CopyRejected {
             reason: RaHashStatus::CopyUnavailable,
         }),
-        Err(crate::Error::RootBindingChanged) => Ok(RetroArchPlayResult::CopyRejected {
-            reason: RaHashStatus::CopyChanged,
-        }),
+        // Raw temporary play has no snapshot. The launch guard uses this error
+        // when the prepared copy or its workspace is no longer current.
+        Err(crate::Error::RootBindingChanged | crate::Error::InvalidSaveSnapshot(_)) => {
+            Ok(RetroArchPlayResult::CopyRejected {
+                reason: RaHashStatus::CopyChanged,
+            })
+        }
         Err(error) => Err(error),
     }
 }

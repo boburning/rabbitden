@@ -5,7 +5,7 @@ import type {
   RaListingMatch,
   RaOwnerState,
 } from '@rabbitden/contracts';
-import { useQuery } from '@tanstack/react-query';
+import { useIsMutating, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useRouter } from '@tanstack/react-router';
 import { useRef, type MouseEvent, type ReactNode } from 'react';
 
@@ -54,6 +54,7 @@ import {
   UZEBOX_SYSTEM_ID,
   capabilitiesQueryOptions,
   retroArchPlayProfile,
+  retroArchRawCartridgePlayKey,
   useRetroAchievementsCheck,
   type RetroAchievementsRequest,
   type RetroArchPlayTarget,
@@ -398,13 +399,31 @@ export function RetroAchievementsCheck(
   const rawGameBoy = extension === 'gb' && request.fileName.toLowerCase().endsWith('.gb');
   const rawSuperNintendo =
     request.systemId === SUPER_NINTENDO_SYSTEM_ID && /\.(sfc|smc)$/i.test(request.fileName);
+  const rawGameBoyAdvance =
+    request.systemId === GAME_BOY_ADVANCE_SYSTEM_ID && /\.gba$/i.test(request.fileName);
+  const rawTemporary = rawSuperNintendo || rawGameBoyAdvance;
   const supportedCartridge = rawGameBoy || extension === 'nes';
-  const playSystem = rawSuperNintendo ? 'super_nintendo' : system;
+  const playSystem = rawGameBoyAdvance
+    ? 'game_boy_advance'
+    : rawSuperNintendo
+      ? 'super_nintendo'
+      : system;
   const playProfile =
-    supportedCartridge || rawGameBoyColor || rawSuperNintendo
+    supportedCartridge || rawGameBoyColor || rawTemporary
       ? retroArchPlayProfile(capabilities.data, playSystem, rawGameBoyColor)
       : null;
-  const { saved, check, checking } = useRetroAchievementsCheck(request);
+  const queryClient = useQueryClient();
+  const gbaPlay = {
+    mutationKey: retroArchRawCartridgePlayKey(
+      request.clientId,
+      request.copyId,
+      request.sha256,
+      'game_boy_advance',
+    ),
+    exact: true,
+  };
+  const gbaPlayPending = useIsMutating(gbaPlay) > 0;
+  const { saved, check, checking, isChecking } = useRetroAchievementsCheck(request);
   const probeFailure =
     check.data && !check.data.identity
       ? probeStatus(check.data.probe.result, systemName, extension)
@@ -480,9 +499,11 @@ export function RetroAchievementsCheck(
           type="button"
           size="sm"
           variant="secondary"
-          disabled={!request.available || checking || saved.isPending}
+          disabled={!request.available || checking || saved.isPending || gbaPlayPending}
           focusableWhenDisabled
-          onClick={() => check.mutate()}
+          onClick={() => {
+            if (!queryClient.isMutating(gbaPlay)) check.mutate();
+          }}
         >
           Check file
         </Button>
@@ -577,17 +598,18 @@ export function RetroAchievementsCheck(
           fileName={request.fileName}
           sourceSha256={request.sha256}
           pageGameId={
-            rawGameBoyColor || rawSuperNintendo
+            rawGameBoyColor || rawTemporary
               ? confirmedListing?.pageGameId
               : request.available
                 ? listing?.pageGameId
                 : undefined
           }
           listingCaptureSha256={
-            rawGameBoyColor || (rawSuperNintendo && result?.observation?.rawInput === true)
+            rawGameBoyColor || (rawTemporary && result?.observation?.rawInput === true)
               ? confirmedListing?.captureSha256
               : undefined
           }
+          isFileCheckPending={rawGameBoyAdvance ? isChecking : undefined}
           gameBoyColorRaw={rawGameBoyColor && result?.observation?.rawInput === true}
           raHash={result?.observation?.raHash}
           profile={playProfile}

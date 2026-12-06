@@ -347,6 +347,7 @@ export const retroArchSetup = {
       nes_famicom: 'fceumm_libretro',
       game_boy: 'gambatte_libretro',
       super_nintendo: 'snes9x_libretro',
+      game_boy_advance: 'mgba_libretro',
     }[system];
     const extension = linux ? 'so' : 'dll';
     const filter = executable

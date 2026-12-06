@@ -275,6 +275,41 @@ pub async fn check_linux_super_nintendo_retroarch(
     .await?
 }
 
+/// Read the channel's saved Linux x64 RetroArch and mGBA paths.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub async fn read_linux_game_boy_advance_retroarch(
+    channel: Channel,
+) -> Result<Option<RetroArchFiles>> {
+    tokio::task::spawn_blocking(move || {
+        device_preferences::read_linux_retroarch(channel, CartridgeProfile::GameBoyAdvance)
+    })
+    .await?
+}
+
+/// Verify and remember the Debian RetroArch and mGBA pair for this channel.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub async fn save_linux_game_boy_advance_retroarch(
+    channel: Channel,
+    files: RetroArchFiles,
+) -> Result<RetroArchSetup> {
+    tokio::task::spawn_blocking(move || {
+        device_preferences::save_linux_retroarch(channel, CartridgeProfile::GameBoyAdvance, &files)
+    })
+    .await?
+}
+
+/// Check the currently selected RetroArch and mGBA files.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub async fn check_linux_game_boy_advance_retroarch(
+    executable: PathBuf,
+    core: PathBuf,
+) -> Result<RetroArchSetup> {
+    tokio::task::spawn_blocking(move || {
+        retroarch::check_linux_setup(&executable, &core, CartridgeProfile::GameBoyAdvance)
+    })
+    .await?
+}
+
 /// Read the channel's saved Linux PPSSPP AppImage path without creating configuration.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub async fn read_ppsspp_appimage(channel: Channel) -> Result<Option<String>> {
