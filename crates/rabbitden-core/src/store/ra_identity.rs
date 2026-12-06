@@ -530,6 +530,8 @@ impl Library {
             | ATARI7800_SYSTEM_ID
             | ATARI_LYNX_SYSTEM_ID
             | ATARI_JAGUAR_SYSTEM_ID
+            | NEO_GEO_POCKET_SYSTEM_ID
+            | WONDERSWAN_SYSTEM_ID
             | FAMICOM_DISK_SYSTEM_ID => CartridgeRead::RawOnly,
             _ => CartridgeRead::RawOrArchive,
         };
@@ -1030,6 +1032,17 @@ mod tests {
         let mut jaguar = vec![0; 0x2002];
         jaguar[0x400..0x408].copy_from_slice(&[4, 4, 4, 4, 0, 0x80, 0x20, 0]);
         jaguar[0x2000..].copy_from_slice(&[0x60, 0xfe]);
+        let mut pocket = vec![0; 128];
+        pocket[..28].copy_from_slice(b" LICENSED BY SNK CORPORATION");
+        pocket[0x1c..0x20].copy_from_slice(&0x20_0040_u32.to_le_bytes());
+        pocket[0x23] = 0x10;
+        pocket[127] = 0x37;
+        let mut wonderswan = vec![0; 2 * 65_536];
+        wonderswan[0] = 0x50;
+        let footer = wonderswan.last_chunk_mut::<16>().unwrap();
+        footer[..5].copy_from_slice(&[0xea, 0, 0, 0, 0xfc]);
+        footer[7] = 1;
+        footer[15] = 0x37;
         let cases = [
             ("Game.SMS", MASTER_SYSTEM_ID, sega_8bit(0x4c)),
             ("Game.GG", GAME_GEAR_SYSTEM_ID, sega_8bit(0x6c)),
@@ -1039,6 +1052,8 @@ mod tests {
             ("Game.A78", ATARI7800_SYSTEM_ID, atari_7800),
             ("Game.LNX", ATARI_LYNX_SYSTEM_ID, lynx),
             ("Game.JAG", ATARI_JAGUAR_SYSTEM_ID, jaguar),
+            ("Game.NGPC", NEO_GEO_POCKET_SYSTEM_ID, pocket),
+            ("Game.WSC", WONDERSWAN_SYSTEM_ID, wonderswan),
         ];
         for (name, _, bytes) in &cases {
             let mut package = ZipWriter::new(fs::File::create(sources.join(name)).unwrap());

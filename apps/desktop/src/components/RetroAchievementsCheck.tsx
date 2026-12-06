@@ -20,6 +20,8 @@ import {
   ATARI_7800_SYSTEM_ID,
   ATARI_JAGUAR_SYSTEM_ID,
   ATARI_LYNX_SYSTEM_ID,
+  NEO_GEO_POCKET_SYSTEM_ID,
+  WONDERSWAN_SYSTEM_ID,
   GAME_BOY_ADVANCE_SYSTEM_ID,
   GAME_BOY_COLOR_SYSTEM_ID,
   NES_FAMICOM_SYSTEM_ID,
@@ -145,6 +147,12 @@ export function RetroAchievementsCheck(
         systemName: 'Atari Jaguar',
         copyService: capabilities.data?.verifiedAtariCopy && client.verifiedAtariJaguarCopy,
       },
+      [NEO_GEO_POCKET_SYSTEM_ID]: {
+        extension: 'ngp',
+        systemName: 'Neo Geo Pocket / Color',
+        copyService: false,
+      },
+      [WONDERSWAN_SYSTEM_ID]: { extension: 'ws', systemName: 'WonderSwan', copyService: false },
       [FAMICOM_DISK_SYSTEM_ID]: {
         extension: 'fds',
         systemName: 'Famicom Disk System',
