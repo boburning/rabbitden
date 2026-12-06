@@ -275,6 +275,7 @@ pub async fn play_saved_retroarch_game_boy_color(
     active: &ActiveRetroArchPlay,
     scope: &RetroArchPlayScope,
     listing_capture_sha256: &str,
+    expected_owner_game_id: Option<u32>,
 ) -> Result<RetroArchPlayResult> {
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
@@ -301,7 +302,10 @@ pub async fn play_saved_retroarch_game_boy_color(
                 input_snapshot_id: None,
             },
             cancelled,
-            Some(active),
+            Some(super::retroarch::ManagedRetroArchPlay {
+                active,
+                expected_owner_game_id,
+            }),
             Some(listing_capture_sha256),
         )
         .await?;
@@ -309,7 +313,14 @@ pub async fn play_saved_retroarch_game_boy_color(
     }
     #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     {
-        let _ = (library, channel, active, scope, listing_capture_sha256);
+        let _ = (
+            library,
+            channel,
+            active,
+            scope,
+            listing_capture_sha256,
+            expected_owner_game_id,
+        );
         Ok(RetroArchPlayResult::UnsupportedPlatform)
     }
 }

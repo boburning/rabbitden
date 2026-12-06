@@ -116,7 +116,7 @@ async fn refresh_rematches_a_saved_hash_and_preserves_rows_on_invalid_pages() {
     .unwrap();
     library.import_ra_capture(&listing).await.unwrap();
     let targets =
-        || library.game_retroarch_play_targets(101, &[crate::RetroArchSystem::NesFamicom]);
+        || library.game_retroarch_play_targets(101, &[crate::RetroArchSystem::NesFamicom], false);
     let ready = targets().await.unwrap();
     assert_eq!(ready.len(), 1);
     assert_eq!(&ready[0].copy_id, copy_id);
@@ -125,7 +125,7 @@ async fn refresh_rematches_a_saved_hash_and_preserves_rows_on_invalid_pages() {
     assert_eq!(ready[0].ra_hash, observation.ra_hash);
     assert!(
         library
-            .game_retroarch_play_targets(101, &[crate::RetroArchSystem::GameBoy])
+            .game_retroarch_play_targets(101, &[crate::RetroArchSystem::GameBoy], true)
             .await
             .unwrap()
             .is_empty()
@@ -142,7 +142,7 @@ async fn refresh_rematches_a_saved_hash_and_preserves_rows_on_invalid_pages() {
             &scope,
             &observation.ra_hash,
             None,
-            Some((crate::RetroArchSystem::NesFamicom, 101)),
+            Some((crate::RetroArchSystem::NesFamicom.system_id(), 101)),
         )
     };
     launch().await.unwrap().rollback().await.unwrap();

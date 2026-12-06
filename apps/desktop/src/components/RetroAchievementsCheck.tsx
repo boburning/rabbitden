@@ -329,7 +329,9 @@ export function RetroAchievementsCheck(
   const status = checkError || (result ? describeSavedRaIdentity(result) : null);
   const hash = result?.observation?.raHash;
   const gamePlayCopy: RetroArchPlayTarget | undefined =
-    supportedCartridge && confirmedListing && hash
+    (supportedCartridge || (rawGameBoyColor && result?.observation?.rawInput === true)) &&
+    confirmedListing &&
+    hash
       ? {
           copyId: request.copyId,
           sourceSha256: request.sha256,
@@ -337,6 +339,7 @@ export function RetroAchievementsCheck(
           pageGameId: confirmedListing.pageGameId,
           raHash: hash,
           system,
+          ...(rawGameBoyColor ? { gameBoyColorListingSha256: confirmedListing.captureSha256 } : {}),
         }
       : undefined;
 

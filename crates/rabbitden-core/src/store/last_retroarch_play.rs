@@ -28,6 +28,8 @@ pub struct RetroArchPlayTarget {
     pub source_sha256: String,
     pub file_name: String,
     pub system: RetroArchSystem,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub game_boy_color_listing_sha256: Option<String>,
     pub page_game_id: u32,
     pub ra_hash: String,
 }
@@ -91,6 +93,7 @@ impl Library {
                 source_sha256: play.source_sha256,
                 file_name: play.file_name,
                 system: RetroArchSystem::from_system_id(play.system_id)?,
+                game_boy_color_listing_sha256: None,
                 page_game_id: u32::try_from(play.page_game_id).map_err(|_| {
                     Error::InvalidStoredValue("Invalid RetroArch listing ID".into())
                 })?,

@@ -541,7 +541,7 @@ impl Library {
         scope: &crate::RetroArchPlayScope,
         ra_hash: &str,
         expected_latest: Option<&str>,
-        expected_owner: Option<(crate::RetroArchSystem, u32)>,
+        expected_owner: Option<(u32, u32)>,
     ) -> Result<sqlx::Transaction<'_, sqlx::Sqlite>> {
         // Hold the writer slot until the child opens to keep the copy, owner and
         // checkpoint evidence current through launch.
@@ -562,13 +562,10 @@ impl Library {
                 "The workspace changed while preparing the RetroArch launch",
             ));
         }
-        if let Some((system, game_id)) = expected_owner {
-            let current = super::ra_game_index::read_game_ownership(
-                &mut launch,
-                &scope.copy_id,
-                system.system_id(),
-            )
-            .await?;
+        if let Some((system_id, game_id)) = expected_owner {
+            let current =
+                super::ra_game_index::read_game_ownership(&mut launch, &scope.copy_id, system_id)
+                    .await?;
             let matching_owner = matches!(
                 current.ownership,
                 crate::RaOwnerState::Matched { game } if game.game_id == game_id

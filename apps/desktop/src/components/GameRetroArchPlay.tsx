@@ -44,16 +44,20 @@ export function GameRetroArchPlay(props: Props) {
     recent,
     launch,
     target: recentOrActive,
-  } = useRetroArchPlayTarget(clientId, service, capabilities, !selectedCopy);
+  } = useRetroArchPlayTarget(clientId, service, capabilities, !selectedCopy, surface !== 'home');
   const preferred = selectedCopy ?? recentOrActive ?? undefined;
-  const preferredProfile = preferred && retroArchPlayProfile(capabilities, preferred.system);
+  const preferredProfile = preferred && profileForTarget(capabilities, preferred);
   const { match, saved } = useRetroArchGameMatch(
     clientId,
     props.identity,
     preferredProfile ? preferred : undefined,
   );
   const matchesGame = match?.game.gameId === gameId;
-  const currentListing = matchesGame && match.listing?.pageGameId === preferred?.pageGameId;
+  const capture = preferred?.gameBoyColorListingSha256;
+  const currentListing =
+    matchesGame &&
+    match.listing?.pageGameId === preferred?.pageGameId &&
+    (capture === undefined || match.listing?.captureSha256 === capture);
   const launchPending = samePlayTarget(launch?.target, preferred);
   const startedFromGame = launchPending && launch?.ownerGameId === gameId;
   const usePreferred =
@@ -69,6 +73,10 @@ export function GameRetroArchPlay(props: Props) {
   const lookup = useQuery({
     queryKey: [...applicationKeys.raGamePlayTargets(clientId), gameId],
     queryFn: () => service.readGamePlayTargets(gameId),
+    select: (targets) =>
+      surface === 'home'
+        ? targets.filter((target) => target.gameBoyColorListingSha256 === undefined)
+        : targets,
     enabled: findingCopy,
     gcTime: 0,
     networkMode: 'always',
@@ -78,7 +86,7 @@ export function GameRetroArchPlay(props: Props) {
   const found =
     !selectedCopy && lookup.isSuccess && lookup.data.length === 1 ? lookup.data[0] : undefined;
   const target = usePreferred ? preferred : found;
-  const profile = target && retroArchPlayProfile(capabilities, target.system);
+  const profile = target && profileForTarget(capabilities, target);
 
   if (recentFailed) {
     return (
@@ -141,6 +149,7 @@ export function GameRetroArchPlay(props: Props) {
           target.pageGameId,
           target.raHash,
           target.system,
+          target.gameBoyColorListingSha256,
           profile,
         ].join(':')}
         {...props}
@@ -215,7 +224,16 @@ function samePlayTarget(
     left.sourceSha256 === right.sourceSha256 &&
     left.pageGameId === right.pageGameId &&
     left.raHash === right.raHash &&
-    left.system === right.system
+    left.system === right.system &&
+    left.gameBoyColorListingSha256 === right.gameBoyColorListingSha256
+  );
+}
+
+function profileForTarget(capabilities: RetroArchPlayCapabilities, target: RetroArchPlayTarget) {
+  return retroArchPlayProfile(
+    capabilities,
+    target.system,
+    target.gameBoyColorListingSha256 !== undefined,
   );
 }
 

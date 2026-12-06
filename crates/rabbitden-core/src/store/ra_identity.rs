@@ -67,7 +67,7 @@ const NINTENDO64_SYSTEM_ID: u32 = 2;
 const SNES_SYSTEM_ID: u32 = 3;
 const GAME_BOY_SYSTEM_ID: u32 = 4;
 const GAME_BOY_ADVANCE_SYSTEM_ID: u32 = 5;
-const GAME_BOY_COLOR_SYSTEM_ID: u32 = 6;
+pub(super) const GAME_BOY_COLOR_SYSTEM_ID: u32 = 6;
 const NES_SYSTEM_ID: u32 = 7;
 const PC_ENGINE_SYSTEM_ID: u32 = 8;
 const SEGA32X_SYSTEM_ID: u32 = 10;
@@ -478,6 +478,9 @@ pub enum RaIdentityState {
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaObservation {
+    /// The desktop reader verified a raw input rather than archive contents.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub raw_input: bool,
     pub ra_hash: String,
     pub file_sha256: String,
     pub engine_version: String,
@@ -796,8 +799,9 @@ pub(super) async fn interpret(
     let system = i64::from(system_id);
     let observation = sqlx::query_as!(
         RaObservation,
-        "SELECT ra_hash, file_sha256, engine_version, reader_version, validator_version, observed_at
-         FROM ra_copy_hash_observations WHERE copy_id = ? AND system_id = ?",
+        r#"SELECT ra_hash, file_sha256, engine_version, reader_version, validator_version,
+                  observed_at, raw_input AS "raw_input!: bool"
+           FROM ra_copy_hash_observations WHERE copy_id = ? AND system_id = ?"#,
         copy_id,
         system,
     )
