@@ -5,6 +5,7 @@ import { createFixtureClient, type ApplicationClient } from '../lib/application-
 import {
   MEGA_DUCK_SYSTEM_ID,
   NEO_GEO_CARTRIDGE_SYSTEM_ID,
+  NES_FAMICOM_SYSTEM_ID,
   PC_ENGINE_SYSTEM_ID,
 } from '../lib/library-queries';
 import { sampleLibrary } from '../lib/samples';
@@ -91,6 +92,11 @@ export const ChecksDedicatedCartridgeFiles: Story = {
     await userEvent.click(
       await canvas.findByRole('button', { name: 'View details for Ambiguous.BIN' }),
     );
-    await expect(canvas.queryByRole('button', { name: 'Check file' })).not.toBeInTheDocument();
+    await expect(await canvas.findByRole('heading', { name: 'Ambiguous.BIN' })).toBeVisible();
+    await expect(
+      canvas.queryByRole('combobox', { name: 'Cartridge system' }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(await canvas.findByRole('button', { name: 'Check file' }));
+    await expect(check).toHaveBeenLastCalledWith('Ambiguous.BIN', NES_FAMICOM_SYSTEM_ID);
   },
 };
