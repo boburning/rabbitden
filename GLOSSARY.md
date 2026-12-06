@@ -84,7 +84,14 @@ A **Subset** that requires its own patched game and loads with the **Base set** 
 **Exclusive set**:
 An **Achievement set** that loads by itself, without the other sets for the **Game**.
 
-Sources: [How RA Works](https://docs.retroachievements.org/general/how-ra-works.html) and [Multiset and Subset Types](https://docs.retroachievements.org/guidelines/content/subsets.html).
+**Achievement Group**:
+A named, ordered group of **Achievements** within an official **Achievement set**.
+_Distinguish from_: A **Subset** or a player's **Personal plan** chapters.
+
+**Content warning**:
+An advisory RetroAchievements associates with a **Game**, such as Mature Content or Photosensitive Epilepsy Warning. It is separate from a player's spoiler preferences.
+
+Sources: [How RA Works](https://docs.retroachievements.org/general/how-ra-works.html), [Multiset and Subset Types](https://docs.retroachievements.org/guidelines/content/subsets.html), [Achievement Groups](https://github.com/RetroAchievements/RAWeb/blob/dc90e4cef79229cb442e015a6a272853cb71b2f8/app/Models/AchievementGroup.php) and [content warnings](https://github.com/RetroAchievements/RAWeb/blob/dc90e4cef79229cb442e015a6a272853cb71b2f8/resources/js/features/games/components/GameContentWarnings/GameContentWarnings.tsx).
 
 ### Achievements and progress
 
@@ -278,6 +285,9 @@ _Distinguish from_: **Requested mode**, which does not establish the running mod
 **Progress view**:
 The **Casual** or **Hardcore** progress a player is browsing, independent of the **Requested mode** and **Observed mode**.
 
+**RA-reported playtime**:
+The playtime total RetroAchievements reports for an account and **Game**. It is separate from RAbbitDen's measured local **Play sessions**.
+
 **Pending achievement unlock**:
 A local record of an achievement event whose acceptance by RetroAchievements remains unresolved.
 _Existing wording_: Pending award in RAbbitDen's workflow contracts.
@@ -286,7 +296,7 @@ _Existing wording_: Pending award in RAbbitDen's workflow contracts.
 An **Achievement unlock** reported by RetroAchievements for the relevant account and mode.
 _Distinguish from_: A local observation, pending record, or personal checklist.
 
-Sources: [Official glossary](https://docs.retroachievements.org/general/glossary.html), [RAbbitDen's account and session model](docs/INTEGRATIONS.md#account-and-session-model), [set preferences](docs/WORKFLOW-CONTRACTS.md#wf-03--player-counts-preferences-and-attributed-context), [the companion observation contract](docs/WORKFLOW-CONTRACTS.md#wf-05--companion-and-native-capability-boundaries), and [saved launch preferences](docs/DEVELOPMENT.md#remember-a-launch-mode).
+Sources: [Official glossary](https://docs.retroachievements.org/general/glossary.html), [RA player-game data](https://github.com/RetroAchievements/RAWeb/blob/dc90e4cef79229cb442e015a6a272853cb71b2f8/app/Api/V2/PlayerGames/PlayerGameResource.php), [RAbbitDen's account and session model](docs/INTEGRATIONS.md#account-and-session-model), [set preferences](docs/WORKFLOW-CONTRACTS.md#wf-03--player-counts-preferences-and-attributed-context), [the companion observation contract](docs/WORKFLOW-CONTRACTS.md#wf-05--companion-and-native-capability-boundaries), and [saved launch preferences](docs/DEVELOPMENT.md#remember-a-launch-mode).
 
 ### Library and workspace
 
@@ -347,10 +357,13 @@ _Distinguish from_: Official achievement progress and a published **Play guide**
 **Play-along collection**:
 A shared, versioned selection of **Games** that people can pursue together.
 
+**RA checklist**:
+A game or achievement list supplied through a RetroAchievements checklist URL, with optional headings and entry order. The named account's sourced progress is separate from that list.
+
 **Collection participation**:
 A player's private progress through a selected revision of a **Play-along collection**. It exists independently of its linked personal **Shelf**.
 
-Sources: RAbbitDen's [save continuity](docs/WORKFLOW-CONTRACTS.md#wf-02--optional-remote-library-and-save-continuity), [travel](docs/WORKFLOW-CONTRACTS.md#wf-06--travel-import-departure-and-return), and [guide and collection](docs/WORKFLOW-CONTRACTS.md#wf-07--guide-and-collection-adoption) contracts.
+Sources: RAbbitDen's [save continuity](docs/WORKFLOW-CONTRACTS.md#wf-02--optional-remote-library-and-save-continuity), [travel](docs/WORKFLOW-CONTRACTS.md#wf-06--travel-import-departure-and-return), and [guide and collection](docs/WORKFLOW-CONTRACTS.md#wf-07--guide-and-collection-adoption) contracts, plus RA's [game checklist parser](https://github.com/RetroAchievements/RAWeb/blob/dc90e4cef79229cb442e015a6a272853cb71b2f8/app/Community/Actions/BuildGameChecklistAction.php) and [achievement checklist parser](https://github.com/RetroAchievements/RAWeb/blob/dc90e4cef79229cb442e015a6a272853cb71b2f8/app/Community/Actions/BuildAchievementChecklistAction.php).
 
 ### Achievement development
 
@@ -378,6 +391,13 @@ A RetroAchievements list of games a user is interested in creating achievements 
 A RetroAchievements bug report about an **Achievement** or **Leaderboard**.
 _Distinguish from_: A RAbbitDen GitHub issue.
 
+**Ticket claim**:
+An official assignment to work on a **Ticket**.
+_Distinguish from_: A **Claim** for an achievement set or revision.
+
+**Developer Feed**:
+RetroAchievements' view of contribution totals and recent player activity for an **Achievement developer**. Its metrics can cover different authored or maintained content and time windows.
+
 **RAbbitDen Studio**:
 The part of RAbbitDen used for achievement authoring, validation, evidence, and review handoff.
 _Also called_: Creator Studio as a functional label.
@@ -387,4 +407,6 @@ A local authoring project containing achievement work and its supporting materia
 
 Sources: [Official glossary](https://docs.retroachievements.org/general/glossary.html), [How RA Works](https://docs.retroachievements.org/general/how-ra-works.html), [Code Notes](https://docs.retroachievements.org/guidelines/content/code-notes.html), [Claims System](https://docs.retroachievements.org/guidelines/developers/claims-system.html), [Developer welcome](https://docs.retroachievements.org/developer-docs/developer-welcome.html), [RA ticket resource](https://github.com/RetroAchievements/RAWeb/blob/dc90e4cef79229cb442e015a6a272853cb71b2f8/app/Api/V2/Tickets/TicketResource.php), and RAbbitDen's [creator contract](docs/WORKFLOW-CONTRACTS.md#wf-08--creator-entry-learning-and-evidence) and [participation workflow](docs/WORKFLOW-CONTRACTS.md#wf-13--ra-account-participation-and-support-follow-through).
 
-Official terminology checked on 2026-12-03. Award, account access, set request, Want to Develop and ticket definitions were refined against the dated source review on 2026-12-05.
+Sources for ticket claiming and creator feedback: [ticket-claim status](https://github.com/RetroAchievements/RAWeb/blob/dc90e4cef79229cb442e015a6a272853cb71b2f8/app/Platform/Actions/GetTicketClaimStatusAction.php) and [Developer Feed](https://github.com/RetroAchievements/RAWeb/blob/dc90e4cef79229cb442e015a6a272853cb71b2f8/app/Community/Actions/BuildDeveloperFeedDataAction.php).
+
+Official terminology checked on 2026-12-03. Award, account access, set request, Want to Develop and ticket definitions were refined against the dated source review on 2026-12-05. Checklist, group, content warning, ticket-claim, creator-feedback and reported-time definitions follow the December 5 source inventory accepted on December 6.

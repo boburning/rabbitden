@@ -10,6 +10,8 @@ The later **2026-12-04** update adds WF-12 for the published v27/v28 Discover, L
 
 The **2026-12-05** RA coverage review adds WF-13 for account access, development interests, requests, support follow-up, awards, events and recap handoffs. These refinements stay within the existing scope IDs and delivery issues; they add no F1 gate.
 
+The **2026-12-06** approved follow-through extends WF-13 with RA checklist exchange, official content advisories and Achievement Groups, creator feedback, and precise claim, privacy, notification, revision and time semantics. The [integration reference](INTEGRATIONS.md#ra-capability-follow-through--2026-12-06) retains the December 5 source evidence and qualification limits.
+
 Historical recommendations, prototype demonstrations, official authority, and actual native observations have different status. Use current, versioned sources when implementing policy-sensitive behavior. Do not embed the archive's eligibility thresholds, vote windows, platform lists, or tool versions as timeless constants. A source-linked handoff can satisfy a workflow boundary without recreating an official service.
 
 ## WF-01 — Player compatibility testing
@@ -260,7 +262,9 @@ Prefer supported V2 reads through the existing integration owner, with documente
 
 ## WF-13 — RA account, participation and support follow-through
 
-Related scope: DIS-07, PLAY-02/08/09/10, COM-08, HIST-01/03/04, UX-01 and STU-01/04/15. Existing owners are #11/#12 for source data, #22/#26 for Studio, #32 for discovery, #33 for player support, #34 for community and #35 for history and notifications, with #415 for artwork. Policy guidance under #13 and presentation under #29 consume these contracts. Stage presentation on available shared contracts without making completion of whole downstream issues a prerequisite. The [dated integration reference](INTEGRATIONS.md#ra-participation-api-reference--2026-12-05) records the inspected contracts and their limits. This workflow supplements WF-04/08/09/12 without changing their acceptance.
+Related scope: DIS-01/07, PLAY-02–05/08–10, COM-04/05/08, HIST-01/03/04, UX-01–03/06 and STU-01–04/06/14–16/18. Existing owners are #11/#12 for source data, #22/#23/#26 for Studio, #29 for the game workspace, #30 for adoption and exchange, #32 for discovery, #33 for player support, #34 for community and #35 for history and notifications, with #415 for artwork. Policy guidance remains under #13.
+
+Stage presentation on available shared contracts without making completion of whole downstream issues a prerequisite. The [participation reference](INTEGRATIONS.md#ra-participation-api-reference--2026-12-05) and [approved capability follow-through](INTEGRATIONS.md#ra-capability-follow-through--2026-12-06) record source contracts and their limits. This workflow supplements WF-04/07/08/09/12 without changing their acceptance or the F1 gate.
 
 ### Account access and recovery
 
@@ -268,9 +272,17 @@ Keep the connected account, selected or viewed profile, Web API key owner and em
 
 Qualify the deployed API and a supported native/public-client flow for desktop, Android or RADen before offering an OAuth connection on that surface. Authorization-code and device support remain capability-gated. Source routes, scope declarations and a feature flag's default do not establish production availability. Retain the supported V2 preference and narrowly justified V1 fallback. No account connection establishes an emulator session, and this work requires no new service, paid dependency, password injection or website-session scraping.
 
+Provide official destinations for block, contact and privacy preferences. Native activity or discussion views respect known source visibility and masking, including when cached content is available. Identify any RAbbitDen hide or mute choice as local. The inspected public APIs do not expose a complete block list, so an absent relationship or failed lookup cannot establish blocking. A local preference cannot enforce RA's contact rules or change an official block.
+
 ### Want to Develop and Studio projects
 
 Read the connected user's Want to Develop list only through an authorized supported source. Preserve its account, game identity and retrieval date. Let the creator deliberately import an interest as a local project idea or create a Studio project from it, without duplicating an existing local project silently. An interest, a local project and an official claim remain separate records. An interest or local project cannot reserve a game, create an official claim or prove approval. Unsupported list changes and claim actions open the appropriate RA destination; creating or removing a local idea cannot change the official list.
+
+### Claims and creator feedback
+
+Preserve a set claim's lifecycle status, claim type, set type and special type separately. Retain the source capture, supplied claim/finish/update dates, extension count and remaining-time context. Release Scheduled is special-type context, not a lifecycle status. Local reminders and progress-report drafts can point to the official action. Local project counts cannot establish available claim slots. Refresh applicable rules and retain source conflicts rather than hardcoding quotas or extension limits. Claim creation, extension, completion and scheduling remain official actions.
+
+Offer an optional later Studio entry to the intended account's official Developer Profile/Feed. Supported contribution totals retain their source, capture, population and time scope. Preserve original authorship, active maintainership and other contribution roles separately. The website feed has eligibility and visibility rules, and its recent queries are bounded. Public yield totals do not supply the complete feed. Use the official destination until an equivalent read is qualified, without assembling a misleading aggregate through unbounded activity requests.
 
 ### Set requests and development watches
 
@@ -278,11 +290,29 @@ Show the account's active requests, request history, maximum allowance and point
 
 Keep requested, observed in development and released states separate, with source and observation date. A request does not promise development or release. Official request actions use supported authorized operations or a labeled RA handoff. Existing watches can notify the user of a sourced change without claiming to create a request or reserve work.
 
+### RA checklist adoption and exchange
+
+Recognize supported RA game and achievement checklist links through a qualified URL format. Preview headings, order, account context and canonical game/set/achievement references before deliberate adoption into the existing collection or personal-plan owner. Resolve game/set pairs through #11 and retain unavailable entries honestly. Keep the source link and imported public structure separate from personal notes, progress and later local edits. Apply WF-07's adoption rules when updating an adopted collection or plan.
+
+The URL supplies a list definition and target-account context. Read progress separately through the permitted account owner. A checklist does not establish authorship, event enrollment, eligibility or earned credit. It is not a mutable remote account list. Compatible link export includes only the IDs and text the user chooses to share and excludes private notes and participation state. Checklist import/export requires no new hosted community service.
+
+### Official advisories and Achievement Groups
+
+Preserve known official Mature Content and Photosensitive Epilepsy Warning notices with their source, capture and selected backing game/set context. Keep advisory preferences separate from Blind and spoiler controls. Make a known advisory available without exposing spoiler-protected content, and apply deliberate reveal behavior to affected artwork. Use an official game-page destination when the native source is unavailable. Verified relevant positive hub membership can support a qualified advisory, but missing or incomplete data cannot establish absence or safety. Missing advisory metadata alone leaves ordinary artwork eligible for display; known advisories and active Blind/spoiler rules still govern reveal. Do not infer advisories from titles, genres, images or spoiler settings.
+
+When a qualified read or permitted import supplies official Achievement Groups, preserve group ID, owning set, label, order and achievement membership. Present grouped and ungrouped achievements without changing earning identity. Retain the same relationships through Studio import, revision comparison and release preview. Additional sets and personal plan chapters keep their separate identities and owners. The inspected public API/runtime data does not supply structured groups, so use the ordinary achievement list and an official-page handoff until a source is qualified. Achievement order or titles cannot establish group membership. A local group proposal does not edit RA or establish the required official role.
+
 ### Player reports and creator maintenance
 
 Before preparing a report, help the player find existing reports for the relevant achievement or leaderboard. Associate a local support case with the actual RA ticket ID and link when known. Read the user's reported tickets across all supported states, including Open, Request, Pending Review, Resolved and Closed, with their resolution and permitted official follow-up or manual-unlock destination. Preserve what each state means for the next action. Keep captured session, game/set, mode, runtime, proof and source context under PLAY-08/09. A failed or partial read cannot mean there are no reports.
 
 The player's reported-ticket view and a developer's assigned maintenance queue are separate queries and roles. Qualify reporter-scoped all-state reads and complete paging for history; the inspected ticket collection defaults to open reports. Selecting only open and closed states can omit Pending Review. Refreshing a linked ticket can drive an opt-in local notification under #35. A local watch does not subscribe the user on RA. Filing, replying, reopening and subscribing remain official handoffs unless a supported authorized operation is qualified. The permission-gated `signalVerdict` field cannot be promised to every player. The inspected ticket resource does not expose a quarantine reason. Preparation, follow-up and a closed ticket do not themselves grant an unlock.
+
+Keep ticket claiming separate from set claiming. Refresh the supported assignee and status, and link to the official ticket for claim actions. Show a claim warning or expiry countdown only when a qualified source supplies the necessary state. The public ticket's `updatedAt` cannot reconstruct the server timer. Retain conflicts between older comment-based claim guidance and current server behavior under #13.
+
+### Subscriptions and local watches
+
+Provide official subscription, email preference and Daily Digest destinations for the relevant subject. RA subjects include forum topics, user/game walls, achievements, leaderboards, game tickets, game achievement changes, screenshot decisions and set releases. Keep local source-observation watches separately labeled, with the existing opt-in, quiet, spoiler, account and deduplication rules. A local watch does not subscribe the account, mirror official unread state or provide an RA message inbox. Internal website controllers and legacy preference bits do not establish a supported public notification contract.
 
 ### Awards and event participation
 
@@ -295,6 +325,12 @@ An official event definition and its window, a pinned personal goal, an observed
 Reconcile current published requirements, current unlocks, account point totals and retained award history from their own sources. RA may retain credit for demoted achievements, so a current set total cannot replace historical earned credit or explain every profile adjustment. Preserve source dates and incomplete-history labels. Prefer qualified upstream achievement-set-version snapshots for revision comparisons; sparse snapshots cannot establish every past definition or change.
 
 Reconcile each response within its confirmed account, game/set, mode and visibility scope. A complete canonical profile-award list establishes which awards may be displayed; an absent award can reflect hiding or a superseded tier and does not by itself establish lost earned credit. Update the permitted display without reconstructing hidden awards on another surface. Confirm changed or removed current unlocks and earned credit only through a complete source authoritative for that underlying state. Attribute a reset only when its cause is evidenced. Failed, partial or stale reads cannot prove a removal or reset. Preserve private notes and permitted, separately labeled local history, but never replay a cache or Encore result to restore removed official credit. Existing offline outcome reconciliation remains in force.
+
+Studio revision packets preserve original and proposed achievement IDs, source/destination game and set context, equivalence rationale, prerequisites and evidence. Distinguish unchanged identity, changed concept, rescore, reauthoring, merge and a proposed transfer of earned credit. Keep equivalent IDs where current policy requires them. Export a clear old-ID to new-ID mapping when requesting a transfer. A local packet cannot move earners, award achievements, reset progress or authenticate approval. Player-side reconciliation remains with #12 and history under #35.
+
+### Reported time and local sessions
+
+Label supported RA-reported cumulative playtime and elapsed time-to-beat/completion with their source, capture and account/game/set scope. Keep them separate from locally measured session duration, community medians, presence and unlock timestamps. Do not add overlapping totals or derive missing elapsed time from unlock dates. Null or unavailable fields remain unavailable. An upstream duration does not establish that RAbbitDen independently measured it or can import a privileged RA session-investigation timeline.
 
 ### Official and local recaps
 
