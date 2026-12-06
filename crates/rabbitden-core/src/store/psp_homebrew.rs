@@ -72,12 +72,19 @@ impl Library {
         let (source, bytes, sha256) = tokio::task::spawn_blocking(move || {
             let root = Path::new(&source.locator);
             let relative = Path::new(&source.relative_path);
+            let ntfs_key = source.windows_ntfs_identity.as_deref();
             let bytes = if zipped {
-                read_homebrew_zip(root, relative, size, &source.sha256)?.0
+                read_homebrew_zip(root, relative, size, &source.sha256, ntfs_key)?.0
             } else {
-                let bytes =
-                    read_verified_copy(root, relative, size, &source.sha256, MAX_PBP_BYTES, None)?
-                        .ok_or(Error::LibraryChanged)?;
+                let bytes = read_verified_copy(
+                    root,
+                    relative,
+                    size,
+                    &source.sha256,
+                    MAX_PBP_BYTES,
+                    ntfs_key,
+                )?
+                .ok_or(Error::LibraryChanged)?;
                 validate_pbp(&bytes)?;
                 bytes
             };
@@ -111,6 +118,7 @@ pub(super) fn read_homebrew_zip(
     relative: &Path,
     size: u64,
     archive_sha256: &str,
+    expected_ntfs_key: Option<&[u8]>,
 ) -> Result<(Vec<u8>, CopyObservation)> {
     let limits = ArchiveReadLimits {
         decoded_bytes: MAX_PBP_BYTES as u64,
@@ -125,7 +133,7 @@ pub(super) fn read_homebrew_zip(
         ));
     }
     let (snapshot, observation) =
-        observe_verified_snapshot(root, relative, size, archive_sha256, None)?
+        observe_verified_snapshot(root, relative, size, archive_sha256, expected_ntfs_key)?
             .ok_or(Error::LibraryChanged)?;
     let bytes =
         read_zip_member(snapshot, &["pbp"], limits)?.map_err(Error::InvalidPspHomebrewZip)?;
@@ -213,6 +221,7 @@ mod tests {
             zip.finish().unwrap();
         }
         fs::write(games.join("mislabeled.zip"), pbp).unwrap();
+        fs::write(games.join("game.pbp"), pbp).unwrap();
         let library = Library::open(temp.path().join("workspace/library.sqlite3"))
             .await
             .unwrap();
@@ -257,6 +266,56 @@ mod tests {
                 ArchiveReadError::UnsupportedLayout
             ))
         ));
+        let raw = entry("game.pbp");
+        let raw_inspection = library.inspect_psp_homebrew(&raw.id).await.unwrap();
+        assert_eq!(raw_inspection.sha256, inspection.sha256);
+        assert!(raw_inspection.archive_sha256.is_none());
+
+        #[cfg(windows)]
+        {
+            let mut read = library.pool.acquire().await.unwrap();
+            let source = super::probe_source(&mut read, &archive.id)
+                .await
+                .unwrap()
+                .unwrap();
+            drop(read);
+            if source.windows_ntfs_identity.is_some() {
+                let saved = temp.path().join("registered-original");
+                let replacement = temp.path().join("substitute");
+                fs::rename(&games, &saved).unwrap();
+                fs::create_dir(&games).unwrap();
+                fs::write(&archive_path, &original).unwrap();
+                fs::write(games.join("game.pbp"), pbp).unwrap();
+
+                for selected in [archive, raw] {
+                    assert!(matches!(
+                        library
+                            .inspect_selected_psp_homebrew(&selected.id, &selected.sha256)
+                            .await,
+                        Err(Error::RootBindingChanged)
+                    ));
+                }
+                assert_eq!(
+                    serde_json::to_value(library.snapshot().await.unwrap().entries).unwrap(),
+                    serde_json::to_value(&entries).unwrap()
+                );
+
+                fs::rename(&games, &replacement).unwrap();
+                fs::rename(&saved, &games).unwrap();
+                for selected in [archive, raw] {
+                    let (current, bytes) = library
+                        .read_psp_homebrew(&selected.id, Some(&selected.sha256))
+                        .await
+                        .unwrap();
+                    assert_eq!(current.copy_id, selected.id);
+                    assert_eq!(current.sha256, inspection.sha256);
+                    assert_eq!(bytes, pbp);
+                }
+                assert_eq!(fs::read(replacement.join("game.zip")).unwrap(), original);
+                assert_eq!(fs::read(replacement.join("game.pbp")).unwrap(), pbp);
+            }
+        }
+
         let mut changed = original;
         *changed.last_mut().unwrap() ^= 1;
         fs::write(archive_path, changed).unwrap();
