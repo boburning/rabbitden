@@ -1883,6 +1883,12 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     ) {
         return Box::pin(saves::run(location, args.command, args.json)).await;
     }
+    if let Command::RaLibraryShelf {
+        command: ra_library_shelf::Command::CompareChecklist { shelf_id, link },
+    } = &args.command
+    {
+        return ra_library_shelf::compare_checklist(&location, shelf_id, link, args.json).await;
+    }
     let library = location
         .open()
         .await?
@@ -3397,27 +3403,34 @@ fn print_ra_checklist(
             println!("{}", terminal_label(heading));
         }
         for reference in &group.references {
-            match reference {
-                Reference::Game { game_id } => println!("- Game {game_id}"),
+            let description = match reference {
+                Reference::GameSet { set_id, .. } if ambiguous.contains(set_id) => {
+                    " (unresolved, multiple parents in this group)".to_owned()
+                }
                 Reference::GameSet { game_id, set_id } => {
-                    let description = match (&saved, ambiguous.contains(set_id)) {
-                        (_, true) => " (unresolved, multiple parents in this group)".to_owned(),
-                        (Some(routes), false) => match routes.get(&(*game_id, *set_id)) {
+                    saved.as_ref().map_or_else(String::new, |routes| {
+                        match routes.get(&(*game_id, *set_id)) {
                             Some(route) => format!(
                                 " (backing game {}, saved {})",
                                 route.backing_game_id, route.captured_at
                             ),
                             None => " (unresolved from saved set routes)".to_owned(),
-                        },
-                        (None, false) => String::new(),
-                    };
-                    println!("- Game {game_id}, set {set_id}{description}");
+                        }
+                    })
                 }
-                Reference::Achievement { achievement_id } => {
-                    println!("- Achievement {achievement_id}");
-                }
-            }
+                _ => String::new(),
+            };
+            println!("- {}{description}", checklist_reference_label(reference));
         }
+    }
+}
+
+fn checklist_reference_label(reference: &rabbitden_core::RaChecklistReference) -> String {
+    use rabbitden_core::RaChecklistReference as Reference;
+    match reference {
+        Reference::Game { game_id } => format!("Game {game_id}"),
+        Reference::GameSet { game_id, set_id } => format!("Game {game_id}, set {set_id}"),
+        Reference::Achievement { achievement_id } => format!("Achievement {achievement_id}"),
     }
 }
 

@@ -150,7 +150,7 @@ pub use store::{LastRetroArchPlay, RetroArchPlayTarget, RetroArchPlayTargetSyste
 #[cfg(feature = "ra-public-html")]
 pub use store::{
     RaAdoptedChecklistContents, RaAdoptedChecklistEntry, RaAdoptedChecklistGroup,
-    RaAdoptedChecklistSet, RaAdoptedGameChecklist,
+    RaAdoptedChecklistSet, RaAdoptedGameChecklist, RaGameChecklistComparison,
 };
 #[cfg(feature = "ra-web-api")]
 pub use store::{

@@ -3,13 +3,15 @@ use super::ra_library_shelves::{
 };
 use super::ra_public_set_routes::checklist_route_evidence;
 use crate::{
-    Error, Library, RaChecklistGroup, RaChecklistKind, RaChecklistReference, RaLibraryShelf,
-    Result, preview_ra_checklist,
+    Error, Library, LibraryLocation, RaChecklistGroup, RaChecklistKind, RaChecklistPreview,
+    RaChecklistReference, RaLibraryShelf, Result, backup::file_error, preview_ra_checklist, schema,
 };
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use sqlx::SqliteConnection;
 use std::collections::{HashMap, HashSet, hash_map::Entry};
+
+const CHECKLIST_ADOPTION_SCHEMA_VERSION: i64 = 55;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -51,6 +53,18 @@ pub struct RaAdoptedChecklistSet {
     pub page_sha256: String,
 }
 
+/// Compare two public definitions without moving the shelf's pin.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaGameChecklistComparison {
+    pub pinned: RaChecklistPreview,
+    pub candidate: RaChecklistPreview,
+    pub target_account_changed: bool,
+    pub ordered_groups_changed: bool,
+    pub added_references: Vec<RaChecklistReference>,
+    pub absent_references: Vec<RaChecklistReference>,
+}
+
 #[derive(Debug)]
 struct StoredAdoption {
     shelf_id: String,
@@ -67,12 +81,7 @@ impl Library {
         link: &str,
     ) -> Result<RaAdoptedGameChecklist> {
         let name = validated_shelf_name(name)?;
-        let preview = preview_ra_checklist(link)?;
-        if preview.kind != RaChecklistKind::Game {
-            return Err(Error::InvalidRaChecklistLink(
-                "Choose a game checklist link to adopt into a Library shelf",
-            ));
-        }
+        let preview = preview_game_checklist(link)?;
 
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let existing = sqlx::query_as!(
@@ -163,24 +172,122 @@ impl Library {
         let shelf_id = normalize_shelf_id(shelf_id)?;
         let mut read = self.pool.begin().await?;
         let shelf = read_shelf(&mut read, &shelf_id).await?;
-        let stored = sqlx::query_as!(
-            StoredAdoption,
-            "SELECT shelf_id, source_url, adopted_at, contents FROM ra_game_checklist_adoptions
-             WHERE shelf_id = ?",
-            shelf_id
-        )
-        .fetch_optional(&mut *read)
-        .await?;
+        let stored = read_checklist_source(&mut read, &shelf_id).await?;
         read.commit().await?;
         stored.map(|record| record.into_adoption(shelf)).transpose()
     }
 }
 
+impl LibraryLocation {
+    /// Compare the pinned source with a proposed game checklist link.
+    pub async fn compare_ra_library_shelf_checklist(
+        &self,
+        shelf_id: &str,
+        link: &str,
+    ) -> Result<Option<RaGameChecklistComparison>> {
+        let candidate = preview_game_checklist(link)?;
+        let shelf_id = normalize_shelf_id(shelf_id)?;
+        let path = match self {
+            Self::Channel(channel) => channel.checked_database_path()?,
+            Self::Explicit(path) => {
+                std::fs::canonicalize(path).map_err(|error| file_error(path, error))?
+            }
+        };
+        let pool = schema::open_read_only(&path).await?;
+        let mut read = pool.begin().await?;
+        let (version, _) = schema::inspect_workspace_version(&mut read, &path).await?;
+        if version < CHECKLIST_ADOPTION_SCHEMA_VERSION {
+            return Err(Error::InvalidWorkspaceSchema(
+                "This workspace predates checklist adoption. Choose a workspace with a pinned checklist.",
+            ));
+        }
+        read_shelf(&mut read, &shelf_id).await?;
+        let stored = read_checklist_source(&mut read, &shelf_id).await?;
+        read.commit().await?;
+        pool.close().await;
+        let Some(stored) = stored else {
+            return Ok(None);
+        };
+        let contents = stored.contents()?;
+        let pinned = RaChecklistPreview {
+            kind: RaChecklistKind::Game,
+            source_url: stored.source_url,
+            target_account: contents.target_account,
+            groups: contents
+                .groups
+                .into_iter()
+                .map(|group| RaChecklistGroup {
+                    heading: group.heading,
+                    references: group
+                        .entries
+                        .into_iter()
+                        .map(|entry| entry.reference)
+                        .collect(),
+                })
+                .collect(),
+        };
+        Ok(Some(RaGameChecklistComparison {
+            target_account_changed: pinned.target_account != candidate.target_account,
+            ordered_groups_changed: pinned.groups != candidate.groups,
+            added_references: extra_references(&candidate.groups, &pinned.groups),
+            absent_references: extra_references(&pinned.groups, &candidate.groups),
+            pinned,
+            candidate,
+        }))
+    }
+}
+
+async fn read_checklist_source(
+    read: &mut SqliteConnection,
+    shelf_id: &str,
+) -> Result<Option<StoredAdoption>> {
+    Ok(sqlx::query_as!(
+        StoredAdoption,
+        "SELECT shelf_id, source_url, adopted_at, contents FROM ra_game_checklist_adoptions
+             WHERE shelf_id = ?",
+        shelf_id
+    )
+    .fetch_optional(read)
+    .await?)
+}
+
+fn preview_game_checklist(link: &str) -> Result<RaChecklistPreview> {
+    let preview = preview_ra_checklist(link)?;
+    if preview.kind != RaChecklistKind::Game {
+        return Err(Error::InvalidRaChecklistLink(
+            "Choose a game checklist link",
+        ));
+    }
+    Ok(preview)
+}
+
+fn extra_references(
+    groups: &[RaChecklistGroup],
+    baseline: &[RaChecklistGroup],
+) -> Vec<RaChecklistReference> {
+    let mut remaining = HashMap::new();
+    for reference in baseline.iter().flat_map(|group| &group.references) {
+        *remaining.entry(reference).or_insert(0_usize) += 1;
+    }
+    let mut extra = Vec::new();
+    for reference in groups.iter().flat_map(|group| &group.references) {
+        match remaining.get_mut(reference) {
+            Some(count) if *count > 0 => *count -= 1,
+            _ => extra.push(reference.clone()),
+        }
+    }
+    extra
+}
+
 impl StoredAdoption {
-    fn into_adoption(self, shelf: RaLibraryShelf) -> Result<RaAdoptedGameChecklist> {
-        let contents = serde_json::from_str(&self.contents).map_err(|_| {
+    fn contents(&self) -> Result<RaAdoptedChecklistContents> {
+        serde_json::from_str(&self.contents).map_err(|_| {
             Error::InvalidStoredValue("The shelf's saved checklist source cannot be read".into())
-        })?;
+        })
+    }
+
+    fn into_adoption(self, shelf: RaLibraryShelf) -> Result<RaAdoptedGameChecklist> {
+        let contents = self.contents()?;
         Ok(RaAdoptedGameChecklist {
             shelf,
             source_url: self.source_url,

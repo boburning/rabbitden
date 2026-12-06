@@ -1,7 +1,7 @@
-use crate::{emit_json, terminal_label};
+use crate::{checklist_reference_label, emit_json, print_ra_checklist, terminal_label};
 use clap::{Subcommand, ValueEnum};
 use rabbitden_core::{
-    Library, RaAdoptedGameChecklist, RaChecklistReference, RaLibraryShelf,
+    Library, LibraryLocation, RaAdoptedGameChecklist, RaChecklistReference, RaLibraryShelf,
     RaLibraryShelfMoveDirection, Result,
 };
 use serde::Serialize;
@@ -49,6 +49,8 @@ pub(crate) enum Command {
     AdoptChecklist { name: String, link: String },
     /// Show the pinned checklist source and its initial matches.
     ChecklistSource { shelf_id: String },
+    /// Compare a proposed checklist link with the pinned source.
+    CompareChecklist { shelf_id: String, link: String },
     /// Rename a saved shelf.
     Rename { shelf_id: String, name: String },
     /// Read or change one shelf's private notes.
@@ -196,6 +198,7 @@ pub(crate) async fn run(library: &Library, command: Command, json: bool) -> Resu
                 println!("This shelf has no adopted checklist source.");
             }
         }
+        Command::CompareChecklist { .. } => unreachable!("comparison opens an existing workspace"),
         Command::Rename { shelf_id, name } => {
             let shelf = library.rename_ra_library_shelf(&shelf_id, &name).await?;
             if json {
@@ -268,15 +271,7 @@ fn print_checklist_source(adoption: &RaAdoptedGameChecklist) {
             println!("{}", terminal_label(heading));
         }
         for entry in &group.entries {
-            let reference = match entry.reference {
-                RaChecklistReference::Game { game_id } => format!("Game {game_id}"),
-                RaChecklistReference::GameSet { game_id, set_id } => {
-                    format!("Game {game_id}, set {set_id}")
-                }
-                RaChecklistReference::Achievement { achievement_id } => {
-                    format!("Achievement {achievement_id}")
-                }
-            };
+            let reference = checklist_reference_label(&entry.reference);
             let status = match (
                 &entry.verified_set,
                 entry.initial_shelf_game_id,
@@ -294,6 +289,55 @@ fn print_checklist_source(adoption: &RaAdoptedGameChecklist) {
             println!("- {reference} ({status})");
         }
     }
+}
+
+pub(crate) async fn compare_checklist(
+    location: &LibraryLocation,
+    shelf_id: &str,
+    link: &str,
+    json: bool,
+) -> Result<u8> {
+    let comparison = location
+        .compare_ra_library_shelf_checklist(shelf_id, link)
+        .await?;
+    if json {
+        emit_json(&comparison)?;
+    } else if let Some(comparison) = comparison {
+        print_checklist_comparison(&comparison);
+    } else {
+        println!("This shelf has no adopted checklist source.");
+    }
+    Ok(0)
+}
+
+fn print_checklist_comparison(comparison: &rabbitden_core::RaGameChecklistComparison) {
+    if comparison.target_account_changed {
+        println!("The target account name changed.");
+    }
+    if comparison.ordered_groups_changed {
+        println!("The ordered checklist groups changed.");
+    }
+    if !comparison.target_account_changed && !comparison.ordered_groups_changed {
+        println!("Both links describe the same checklist.");
+    }
+    for reference in &comparison.added_references {
+        println!(
+            "Added in proposed link · {}",
+            checklist_reference_label(reference)
+        );
+    }
+    for reference in &comparison.absent_references {
+        println!(
+            "Absent from proposed link · {}",
+            checklist_reference_label(reference)
+        );
+    }
+    println!("\nPinned checklist");
+    print_ra_checklist(&comparison.pinned, None);
+    println!("{}", terminal_label(&comparison.pinned.source_url));
+    println!("\nProposed checklist");
+    print_ra_checklist(&comparison.candidate, None);
+    println!("{}", terminal_label(&comparison.candidate.source_url));
 }
 
 fn print_change(json: bool, updated: bool, changed: &str, unchanged: &str) -> Result<()> {

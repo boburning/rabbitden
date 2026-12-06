@@ -148,6 +148,14 @@ async fn inspect_read_only(path: &Path) -> Result<()> {
 
 /// Validate the workspace on the caller's read snapshot. Return whether its schema is current.
 pub(crate) async fn inspect_workspace(read: &mut SqliteConnection, path: &Path) -> Result<bool> {
+    Ok(inspect_workspace_version(read, path).await?.1)
+}
+
+/// Return the validated schema version and whether it is current.
+pub(crate) async fn inspect_workspace_version(
+    read: &mut SqliteConnection,
+    path: &Path,
+) -> Result<(i64, bool)> {
     match application_id(read).await? {
         0 => (),
         BACKUP_APPLICATION_ID => return Err(Error::WorkspaceIsBackup(path.into())),
@@ -165,7 +173,7 @@ pub(crate) async fn inspect_workspace(read: &mut SqliteConnection, path: &Path) 
     .await?;
     if !has_receipts {
         if schema_objects(read, 1).await?.is_empty() {
-            return Ok(false);
+            return Ok((0, false));
         }
         return Err(Error::InvalidWorkspaceSchema(
             "Migration records are missing",
@@ -196,7 +204,7 @@ pub(crate) async fn inspect_workspace(read: &mut SqliteConnection, path: &Path) 
             ));
         }
     }
-    Ok(current)
+    Ok((version, current))
 }
 
 pub(crate) async fn applied_version(connection: &mut SqliteConnection) -> Result<(i64, bool)> {
