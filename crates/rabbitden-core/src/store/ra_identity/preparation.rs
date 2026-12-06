@@ -880,7 +880,11 @@ impl Library {
         let Some(cartridge) = CartridgeSystem::for_system(system_id) else {
             return Ok(rejected(RaHashStatus::UnsupportedSystem));
         };
-        if let Some(refusal) = invalid_requested_output(&output, cartridge) {
+        let uses_verified_output_extension = reviewed_source_sha256.is_some()
+            && matches!(system_id, NEO_GEO_POCKET_SYSTEM_ID | WONDERSWAN_SYSTEM_ID);
+        if !uses_verified_output_extension
+            && let Some(refusal) = invalid_requested_output(&output, cartridge)
+        {
             return Ok(refusal);
         }
         require_serializable_path(&output)?;
@@ -1329,12 +1333,14 @@ mod tests {
                         .unwrap()
                 }
             };
-            let wrong = games.join(format!("Wrong.{input}"));
-            assert!(matches!(
-                prepare(source, &wrong).await,
-                RaPreparation::InvalidOutputExtension { expected: suffix } if suffix == expected
-            ));
-            assert!(!wrong.exists());
+            for wrong_suffix in [input, if input == "ngp" { "ngpc" } else { "bin" }] {
+                let wrong = games.join(format!("Wrong.{wrong_suffix}"));
+                assert!(matches!(
+                    prepare(source, &wrong).await,
+                    RaPreparation::InvalidOutputExtension { expected: suffix } if suffix == expected
+                ));
+                assert!(!wrong.exists());
+            }
             let output = games.join(format!("Verified.{expected}"));
             assert!(matches!(
                 prepare(archive, &output).await,
