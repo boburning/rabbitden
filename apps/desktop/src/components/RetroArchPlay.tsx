@@ -76,9 +76,9 @@ export function RetroArchPlay({
   const inputId = useId();
   const snapshotSelect = useRef<HTMLSelectElement>(null);
   const checkpointDetails = useRef<HTMLDetailsElement>(null);
-  const gameBoyColor = profile === 'linux_game_boy_color';
+  const gameBoyColor = profile === 'linux_game_boy_color' || profile === 'windows_game_boy_color';
   const gameBoy = system === 'game_boy' && !gameBoyColor;
-  const windows = profile === 'windows';
+  const windows = profile === 'windows' || profile === 'windows_game_boy_color';
   const hasSaveScope = !gameBoyColor && pageGameId !== undefined && raHash !== undefined;
   const queryClient = useQueryClient();
   const savedOptions = savedRetroArchQueryOptions(clientId, service, system);

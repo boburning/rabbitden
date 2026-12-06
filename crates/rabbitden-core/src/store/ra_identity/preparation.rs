@@ -195,7 +195,7 @@ struct ListingSelection {
 enum PreparationSource {
     Current,
     Reviewed(String),
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     RawGameBoyColor,
 }
 
@@ -328,7 +328,7 @@ impl Library {
         .await
     }
 
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     pub(crate) async fn prepare_raw_game_boy_color_play(
         &self,
         copy_id: &str,
@@ -349,7 +349,7 @@ impl Library {
         .await
     }
 
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     pub(crate) async fn observe_current_game_boy_color_play(
         read: &mut sqlx::SqliteConnection,
         copy: &RaPreparedCopy,
@@ -1039,7 +1039,7 @@ impl Library {
                 };
                 format
             }
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
             PreparationSource::RawGameBoyColor => {
                 if !matches_extension(path, "gbc") {
                     return Ok(rejected(RaHashStatus::UnsupportedFormat));

@@ -268,7 +268,7 @@ pub async fn play_saved_retroarch(
     }
 }
 
-/// Start temporary Game Boy Color play with the saved Linux Gambatte setup.
+/// Start temporary Game Boy Color play with the saved x64 Gambatte setup.
 pub async fn play_saved_retroarch_game_boy_color(
     library: &Library,
     channel: Channel,
@@ -276,7 +276,7 @@ pub async fn play_saved_retroarch_game_boy_color(
     scope: &RetroArchPlayScope,
     listing_capture_sha256: &str,
 ) -> Result<RetroArchPlayResult> {
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
         let Some(_reservation) = active.reserve(scope) else {
             return Ok(RetroArchPlayResult::AlreadyRunning);
@@ -303,7 +303,7 @@ pub async fn play_saved_retroarch_game_boy_color(
         .await?;
         Ok(play_result(result))
     }
-    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     {
         let _ = (library, channel, active, scope, listing_capture_sha256);
         Ok(RetroArchPlayResult::UnsupportedPlatform)

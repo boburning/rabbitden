@@ -396,8 +396,10 @@ export function retroArchPlayProfile(
   system: RetroArchSystem,
   gameBoyColor = false,
 ) {
-  if (gameBoyColor)
-    return capabilities?.retroarchGameBoyColorTemporaryPlay ? 'linux_game_boy_color' : null;
+  if (gameBoyColor) {
+    if (!capabilities?.retroarchGameBoyColorTemporaryPlay) return null;
+    return capabilities.emulatorLaunch ? 'windows_game_boy_color' : 'linux_game_boy_color';
+  }
   if (capabilities?.emulatorLaunch) return 'windows';
   if (system === 'game_boy' && capabilities?.retroarchGameBoyPlay) return 'linux_game_boy';
   if (system === 'nes_famicom' && capabilities?.retroarchNesTemporaryPlay) return 'linux_nes';

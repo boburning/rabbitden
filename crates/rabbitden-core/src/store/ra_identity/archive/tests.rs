@@ -221,7 +221,7 @@ async fn reviewed_game_boy_color_copy_reopens_as_its_own_library_entry() {
     for (name, bytes) in sources {
         fs::write(games.join(name), bytes).unwrap();
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     fs::write(games.join("wrapped.gbc"), &archive).unwrap();
     let library = Library::open(temp.path().join("library.sqlite3"))
         .await
@@ -288,7 +288,7 @@ async fn reviewed_game_boy_color_copy_reopens_as_its_own_library_entry() {
         assert_eq!(fs::read(games.join(name)).unwrap(), source_bytes);
     }
 
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
         let raw = snapshot
             .entries
