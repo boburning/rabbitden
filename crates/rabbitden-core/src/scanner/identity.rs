@@ -86,6 +86,35 @@ impl FileIdentity {
     pub(super) fn is_legacy(&self) -> bool {
         matches!(self, Self::DeviceIndex { .. })
     }
+
+    #[cfg(windows)]
+    pub(super) fn local_ntfs_key(&self, file: &File) -> Option<[u8; 24]> {
+        use windows_namespace_request_sys::{
+            final_path::{FinalPathFlags, QueryFinalPath},
+            volume::QueryVolumeInformation,
+        };
+
+        let Self::Windows(id) = self else { return None };
+        let query = QueryVolumeInformation::new(file.try_clone().ok()?);
+        let volume = query.perform().ok()?;
+        if !volume
+            .filesystem_name()
+            .to_string_lossy()
+            .eq_ignore_ascii_case("NTFS")
+        {
+            return None;
+        }
+        // Network shares have no volume GUID path, even when mapped to a drive letter.
+        QueryFinalPath::new(query.handle().clone())
+            .with_flags(FinalPathFlags::VOLUME_NAME_GUID | FinalPathFlags::NAME_OPENED)
+            .perform()
+            .ok()?;
+
+        let mut key = [0; 24];
+        key[..8].copy_from_slice(&id.volume_serial_number().to_le_bytes());
+        key[8..].copy_from_slice(&id.file_id());
+        Some(key)
+    }
 }
 
 #[cfg(windows)]

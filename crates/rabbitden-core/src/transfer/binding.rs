@@ -62,12 +62,13 @@ async fn write_binding(
         return Err(Error::RootPathInUse(folder.clone()));
     }
     let root_written = sqlx::query(
-        "INSERT INTO library_roots (id, locator, added_at)
-         VALUES (?, ?, ?) ON CONFLICT(id) DO NOTHING",
+        "INSERT INTO library_roots (id, locator, added_at, windows_ntfs_identity)
+         VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING",
     )
     .bind(root)
     .bind(folder_text)
     .bind(jobs::now())
+    .bind(selected.ntfs_key())
     .execute(&mut *write)
     .await?;
     if root_written.rows_affected() == 0 {

@@ -86,7 +86,8 @@ pub(super) async fn attached_inventory(
         "SELECT count(*) FILTER (WHERE local.id IS NULL),
                 count(*) FILTER (WHERE saved.id IS NULL),
                 count(*) FILTER (WHERE saved.id IS NOT NULL AND local.id IS NOT NULL
-                    AND (saved.locator IS NOT local.locator OR saved.storage_kind IS NOT local.storage_kind))
+                    AND (saved.locator IS NOT local.locator OR saved.storage_kind IS NOT local.storage_kind
+                        OR saved.windows_ntfs_identity IS NOT local.windows_ntfs_identity))
          FROM main.library_roots AS local
          FULL OUTER JOIN incoming.library_roots AS saved ON local.id = saved.id",
     )

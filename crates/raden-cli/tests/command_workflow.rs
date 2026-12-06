@@ -1000,6 +1000,19 @@ fn portable_folder_binding_retains_copy_ids_until_real_local_observation() {
         0,
     );
 
+    #[cfg(windows)]
+    {
+        let bound = temp.path().join("local-games");
+        let original = temp.path().join("original-local-games");
+        fs::rename(&bound, &original).unwrap();
+        fs::create_dir_all(&local).unwrap();
+        fs::write(local.join("first.bin"), b"unrelated replacement").unwrap();
+        let refused = run("restored", &["refresh-root", root], 1);
+        assert_eq!(refused["error"]["code"], "root_binding_changed");
+        assert_eq!(run("restored", &["library"], 0), initial);
+        fs::rename(&bound, temp.path().join("replacement-local-games")).unwrap();
+        fs::rename(original, bound).unwrap();
+    }
     run("restored", &["refresh-root", root], 0);
     let observed = run("restored", &["library"], 0);
     let entries = observed["entries"].as_array().unwrap();
@@ -1230,6 +1243,90 @@ fn saved_root_retries_refuse_a_superseded_binding() {
     assert_eq!(run(&["scan-jobs"], 0), history);
     assert_eq!(fs::read(moved.join("fixture.bin")).unwrap(), b"next");
     assert_eq!(fs::read(games.join("new.bin")).unwrap(), b"unrelated");
+}
+
+#[test]
+#[cfg(windows)]
+fn ntfs_refresh_refuses_another_folder_at_the_saved_path() {
+    let temp = TempDir::new().unwrap();
+    let data = temp.path().join("work");
+    let games = temp.path().join("registered");
+    let original = temp.path().join("original");
+    let run = |args: &[&str], expected| {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .arg("--data-dir")
+            .arg(&data)
+            .arg("--json")
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(expected), "{output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+
+    fs::create_dir(&games).unwrap();
+    let file = games.join("cartridge.nes");
+    fs::write(&file, b"original").unwrap();
+    let path = games.to_str().unwrap();
+    let first = run(&["scan", path], 0);
+    let root = first["rootId"].as_str().unwrap();
+    let overview = run(&["library-overview"], 0);
+    let inventory = run(&["library"], 0);
+    let copy = &inventory["entries"][0];
+    let history = run(&["scan-jobs"], 0);
+    let archive = temp.path().join("original.sqlite3");
+    let archive = archive.to_str().unwrap();
+    run(&["backup-workspace", archive], 0);
+
+    fs::rename(&games, &original).unwrap();
+    fs::create_dir(&games).unwrap();
+    let replacement = run(&["reconcile"], 3);
+    assert_eq!(replacement["failedRoots"], 1);
+    assert_eq!(replacement["firstProblem"]["rootId"], root);
+    assert_eq!(replacement["firstProblem"]["code"], "root_binding_changed");
+    for args in [["refresh-root", root], ["scan", path]] {
+        let refused = run(&args, 1);
+        assert_eq!(refused["error"]["code"], "root_binding_changed");
+    }
+    assert_eq!(run(&["library-overview"], 0), overview);
+    assert_eq!(run(&["library"], 0), inventory);
+    assert_eq!(run(&["scan-jobs"], 0), history);
+
+    // Explicit relocation can adopt a reviewed folder even at the former path.
+    fs::write(&file, b"original").unwrap();
+    let rebound = run(&["rebind", root, path], 0);
+    assert_eq!(rebound["rootId"], root);
+    assert_eq!(rebound["filesUnchanged"], 1);
+    let after = run(&["library"], 0);
+    assert_eq!(after["entries"][0]["id"], copy["id"]);
+    assert_eq!(after["entries"][0]["sha256"], copy["sha256"]);
+    assert_eq!(
+        fs::read(original.join("cartridge.nes")).unwrap(),
+        b"original"
+    );
+
+    let preserved = temp.path().join("preserved.sqlite3");
+    let preserved = preserved.to_str().unwrap();
+    run(&["backup-workspace", preserved], 0);
+    let review = run(
+        &[
+            "preview-replace",
+            archive,
+            data.to_str().unwrap(),
+            "--preserved-backup",
+            preserved,
+        ],
+        0,
+    );
+    assert_eq!(review["inventoryComparison"]["roots"]["changed"], 1);
+    assert_eq!(review["inventoryComparison"]["files"]["changed"], 0);
+
+    // It is safe to publish missing files when the registered folder itself remains.
+    fs::remove_file(&file).unwrap();
+    assert_eq!(run(&["refresh-root", root], 0)["filesMissing"], 1);
+    let after = run(&["library"], 0);
+    assert_eq!(after["entries"][0]["id"], copy["id"]);
+    assert_eq!(after["entries"][0]["availability"], "missing");
 }
 
 #[test]

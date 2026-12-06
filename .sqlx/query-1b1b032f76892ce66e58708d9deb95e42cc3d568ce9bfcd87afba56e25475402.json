@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT windows_ntfs_identity FROM library_roots WHERE locator = ? AND storage_kind = 'desktop_directory'",
+  "describe": {
+    "columns": [
+      {
+        "name": "windows_ntfs_identity",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "library_roots",
+            "name": "windows_ntfs_identity"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "1b1b032f76892ce66e58708d9deb95e42cc3d568ce9bfcd87afba56e25475402"
+}
