@@ -181,6 +181,7 @@ export function GameAchievementsScreen() {
               gameId={game.gameId}
               clientId={client.id}
               service={client.savedGameMembership}
+              shelves={client.manualShelves}
             />
           )}
           {canPlay && playCapabilities && client.retroArchSetup && (

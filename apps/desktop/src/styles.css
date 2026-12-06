@@ -2156,6 +2156,24 @@ input[type='search']::-webkit-search-cancel-button {
   color: var(--muted);
   font-size: 0.875rem;
 }
+.game-manual-shelf-picker,
+.game-manual-shelf-picker > div:not([hidden]),
+.game-manual-shelf-picker form {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  min-inline-size: 0;
+}
+.game-manual-shelf-picker form,
+.game-manual-shelf-picker .select-field {
+  inline-size: min(100%, 24rem);
+}
+.game-manual-shelf-picker select {
+  inline-size: 100%;
+}
+.game-manual-shelf-receipt {
+  overflow-wrap: anywhere;
+}
 .manual-shelf-create,
 .manual-shelf-create form {
   display: grid;

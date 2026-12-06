@@ -3,6 +3,7 @@ import { createMemoryHistory } from '@tanstack/react-router';
 import { expect, fireEvent, fn, waitFor, within } from 'storybook/test';
 
 import { createFixtureClient, type ApplicationClient } from '../lib/application-client';
+import { ApplicationError } from '../lib/errors';
 import { emptyLibrary } from '../lib/library-state';
 import { ApplicationScenario } from './ApplicationScenario';
 import { createPagedLibraryScenario, unavailableAchievementDates } from './library-scenarios';
@@ -596,5 +597,163 @@ export const ManagesLibraryMembershipFromTheGame: Story = {
     await expect(undoCanonicalMembership).toHaveBeenCalledWith(first.gameId, receipt);
     await userEvent.click(canvas.getByRole('link', { name: 'Open Library' }));
     await expect(await canvas.findByRole('link', { name: first.title })).toBeVisible();
+  },
+};
+
+type Shelves = NonNullable<ApplicationClient['manualShelves']>;
+const earlierShelf = { shelfId: 'a'.repeat(32), name: 'Earlier shelf' };
+const changedShelf = { shelfId: 'b'.repeat(32), name: 'Recently archived shelf' };
+const targetShelf = { shelfId: 'd'.repeat(32), name: 'For later' };
+let shelfArchivedDuringChoice = false;
+let gameAddedToShelf = false;
+let gameStillInLibrary = true;
+let rejectShelfRefresh = false;
+let completeShelfAdd: (() => void) | undefined;
+const addSavedGameToShelf = fn<Shelves['addGame']>(async (shelfId) => {
+  if (!gameStillInLibrary) {
+    throw new ApplicationError({
+      code: 'invalid_ra_library_shelf',
+      message: 'Save this game to Library before adding it to a shelf',
+    });
+  }
+  if (shelfId === changedShelf.shelfId) {
+    shelfArchivedDuringChoice = true;
+    throw new ApplicationError({
+      code: 'invalid_ra_library_shelf',
+      message: 'This shelf could not be found in the selected workspace',
+    });
+  }
+  if (gameAddedToShelf) return false;
+  return new Promise((resolve) => {
+    completeShelfAdd = () => {
+      gameAddedToShelf = true;
+      resolve(true);
+    };
+  });
+});
+
+export const AddsASavedGameToAManualShelf: Story = {
+  args: {
+    initialEntry: `/game/${first.gameId}`,
+    client: {
+      ...savedGameClient,
+      savedGameMembership: {
+        read: async () => ({ ...first, inLibrary: gameStillInLibrary }),
+        save: saveCanonicalMembership,
+        remove: removeCanonicalMembership,
+        undo: undoCanonicalMembership,
+      },
+      manualShelves: {
+        create: async () => earlierShelf,
+        addGame: addSavedGameToShelf,
+        list: async (after, archived) => {
+          if (rejectShelfRefresh) {
+            rejectShelfRefresh = false;
+            throw new Error('The saved shelves could not refresh.');
+          }
+          return archived
+            ? { shelves: shelfArchivedDuringChoice ? [changedShelf] : [], nextAfterShelfId: null }
+            : after
+              ? {
+                  shelves: shelfArchivedDuringChoice ? [targetShelf] : [changedShelf, targetShelf],
+                  nextAfterShelfId: null,
+                }
+              : { shelves: [earlierShelf], nextAfterShelfId: earlierShelf.shelfId };
+        },
+        games: async () => ({
+          shelf: targetShelf,
+          games: gameAddedToShelf
+            ? [{ gameId: first.gameId, title: first.title, inLibrary: true }]
+            : [],
+          nextAfterPosition: null,
+        }),
+        archive: async () => false,
+        restore: async () => false,
+        checklistSource: async () => null,
+      },
+    },
+  },
+  beforeEach: () => {
+    shelfArchivedDuringChoice = false;
+    gameAddedToShelf = false;
+    gameStillInLibrary = true;
+    rejectShelfRefresh = false;
+    completeShelfAdd = undefined;
+    addSavedGameToShelf.mockReset();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const membership = await canvas.findByRole('region', { name: 'Library membership' });
+    const panel = within(membership);
+    const open = await panel.findByRole('button', { name: 'Add to shelf' });
+    open.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await panel.findByRole('button', { name: 'Add game' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    await userEvent.click(await panel.findByRole('button', { name: 'Next page' }));
+    const choices = await panel.findByRole('combobox', { name: 'Manual shelf' });
+    await userEvent.selectOptions(choices, changedShelf.shelfId);
+    await userEvent.click(panel.getByRole('button', { name: 'Add game' }));
+    await expect(await panel.findByRole('alert')).toHaveTextContent(
+      'This shelf could not be found',
+    );
+    await expect(choices).toHaveValue(changedShelf.shelfId);
+    rejectShelfRefresh = true;
+    await userEvent.click(panel.getByRole('button', { name: 'Reload shelves' }));
+    await expect(membership).toHaveFocus();
+    await expect(await panel.findByText(/Showing the last loaded choices/)).toBeVisible();
+    await expect(choices).toHaveValue('');
+    await expect(panel.getByRole('option', { name: changedShelf.name })).toBeInTheDocument();
+    await expect(panel.getByRole('button', { name: 'Previous page' })).toBeEnabled();
+    await userEvent.click(panel.getByRole('button', { name: 'Reload shelves' }));
+    await waitFor(() =>
+      expect(panel.queryByRole('option', { name: changedShelf.name })).not.toBeInTheDocument(),
+    );
+    await userEvent.selectOptions(choices, targetShelf.shelfId);
+    const submit = panel.getByRole('button', { name: 'Add game' });
+    submit.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await panel.findByRole('button', { name: 'Adding game…' })).toBeVisible();
+    await userEvent.click(open);
+    await expect(panel.queryByRole('combobox', { name: 'Manual shelf' })).toBeNull();
+    await userEvent.click(open);
+    await expect(panel.getByRole('button', { name: 'Adding game…' })).toBeVisible();
+    completeShelfAdd?.();
+    await expect(await panel.findByText(`Added to ${targetShelf.name}.`)).toBeVisible();
+    await expect(addSavedGameToShelf.mock.lastCall?.slice(0, 2)).toEqual([
+      targetShelf.shelfId,
+      first.gameId,
+    ]);
+    await expect(open).toHaveFocus();
+    submit.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await panel.findByText(`Already on ${targetShelf.name}.`)).toBeVisible();
+    await userEvent.click(panel.getByRole('link', { name: 'Open shelf' }));
+    const shelf = within(await canvas.findByRole('region', { name: targetShelf.name }));
+    await expect(await shelf.findByRole('link', { name: first.title })).toHaveAttribute(
+      'href',
+      `/game/${first.gameId}`,
+    );
+  },
+};
+
+export const RecoversFromARemovedGameDuringShelfChoice: Story = {
+  ...AddsASavedGameToAManualShelf,
+  play: async ({ canvas, userEvent }) => {
+    const membership = await canvas.findByRole('region', { name: 'Library membership' });
+    const panel = within(membership);
+    await userEvent.click(await panel.findByRole('button', { name: 'Add to shelf' }));
+    const choices = await panel.findByRole('combobox', { name: 'Manual shelf' });
+    await userEvent.selectOptions(choices, earlierShelf.shelfId);
+    gameStillInLibrary = false;
+    await userEvent.click(panel.getByRole('button', { name: 'Add game' }));
+    await expect(await panel.findByRole('alert')).toHaveTextContent('Save this game to Library');
+    await userEvent.click(panel.getByRole('button', { name: 'Reload shelves' }));
+    await expect(await panel.findByText('Add to Library', { exact: true })).toBeVisible();
+    await expect(panel.queryByRole('button', { name: 'In Library' })).toBeNull();
+    await expect(panel.queryByRole('button', { name: 'Add to shelf' })).toBeNull();
+    await expect(membership).toHaveFocus();
+    await expect(gameAddedToShelf).toBe(false);
   },
 };
