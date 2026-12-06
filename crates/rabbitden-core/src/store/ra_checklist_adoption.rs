@@ -8,8 +8,17 @@ use crate::{
 };
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use sqlx::SqliteConnection;
-use std::collections::{HashMap, HashSet, hash_map::Entry};
+use std::{
+    collections::{HashMap, HashSet, hash_map::Entry},
+    num::NonZeroU32,
+    path::PathBuf,
+};
+
+mod revisions;
+pub use revisions::RaGameChecklistRevisionAdoption;
+use revisions::{CHECKLIST_REVISION_SCHEMA_VERSION, read_checklist_pin};
 
 const CHECKLIST_ADOPTION_SCHEMA_VERSION: i64 = 55;
 
@@ -17,6 +26,7 @@ const CHECKLIST_ADOPTION_SCHEMA_VERSION: i64 = 55;
 #[serde(rename_all = "camelCase")]
 pub struct RaAdoptedGameChecklist {
     pub shelf: RaLibraryShelf,
+    pub revision: NonZeroU32,
     pub source_url: String,
     pub adopted_at: String,
     pub contents: RaAdoptedChecklistContents,
@@ -57,6 +67,8 @@ pub struct RaAdoptedChecklistSet {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RaGameChecklistComparison {
+    pub pinned_revision: NonZeroU32,
+    pub pinned_revision_token: String,
     pub pinned: RaChecklistPreview,
     pub candidate: RaChecklistPreview,
     pub target_account_changed: bool,
@@ -96,42 +108,13 @@ impl Library {
         if let Some(existing) = existing {
             let shelf = read_shelf(&mut write, &existing.shelf_id).await?;
             write.commit().await?;
-            return existing.into_adoption(shelf);
+            return existing.into_adoption(shelf, NonZeroU32::MIN);
         }
 
-        let mut groups = gather_checklist_entries(&mut write, preview.groups).await?;
-        let candidate_ids: HashSet<_> = groups
-            .iter()
-            .flat_map(|group| &group.entries)
-            .filter_map(RaAdoptedChecklistEntry::candidate_game_id)
-            .collect();
-        let candidate_ids = serde_json::to_string(&candidate_ids)?;
-        let available: HashSet<_> = sqlx::query_scalar!(
-            r#"SELECT games.game_id AS "game_id!: u32" FROM json_each(?) AS selected
-               JOIN ra_library_game_membership AS games ON games.game_id = selected.value
-               WHERE games.removed_at IS NULL"#,
-            candidate_ids
-        )
-        .fetch_all(&mut *write)
-        .await?
-        .into_iter()
-        .collect();
-
-        let mut members = Vec::new();
-        let mut seen = HashSet::new();
-        for entry in groups.iter_mut().flat_map(|group| &mut group.entries) {
-            entry.initial_shelf_game_id = entry
-                .candidate_game_id()
-                .filter(|id| available.contains(id));
-            if let Some(game_id) = entry.initial_shelf_game_id.filter(|id| seen.insert(*id)) {
-                members.push(game_id);
-            }
-        }
+        let (contents, members) =
+            resolve_checklist_contents(&mut write, preview.target_account, preview.groups, None)
+                .await?;
         let members = serde_json::to_string(&members)?;
-        let contents = RaAdoptedChecklistContents {
-            target_account: preview.target_account,
-            groups,
-        };
         let serialized = serde_json::to_string(&contents)?;
         let adopted_at = format!("{:.9}", Timestamp::now());
         let shelf = insert_shelf(&mut write, name).await?;
@@ -158,23 +141,27 @@ impl Library {
         write.commit().await?;
         Ok(RaAdoptedGameChecklist {
             shelf,
+            revision: NonZeroU32::MIN,
             source_url: preview.source_url,
             adopted_at,
             contents,
         })
     }
 
-    /// Read the adopted source independently of later personal edits to a shelf.
+    /// Read the current pin or one earlier public revision.
     pub async fn ra_library_shelf_checklist_source(
         &self,
         shelf_id: &str,
+        revision: Option<NonZeroU32>,
     ) -> Result<Option<RaAdoptedGameChecklist>> {
         let shelf_id = normalize_shelf_id(shelf_id)?;
         let mut read = self.pool.begin().await?;
         let shelf = read_shelf(&mut read, &shelf_id).await?;
-        let stored = read_checklist_source(&mut read, &shelf_id).await?;
+        let stored = read_checklist_pin(&mut read, &shelf_id, revision, true).await?;
         read.commit().await?;
-        stored.map(|record| record.into_adoption(shelf)).transpose()
+        stored
+            .map(|(record, revision)| record.into_adoption(shelf, revision))
+            .transpose()
     }
 }
 
@@ -187,12 +174,7 @@ impl LibraryLocation {
     ) -> Result<Option<RaGameChecklistComparison>> {
         let candidate = preview_game_checklist(link)?;
         let shelf_id = normalize_shelf_id(shelf_id)?;
-        let path = match self {
-            Self::Channel(channel) => channel.checked_database_path()?,
-            Self::Explicit(path) => {
-                std::fs::canonicalize(path).map_err(|error| file_error(path, error))?
-            }
-        };
+        let path = existing_workspace_database_path(self)?;
         let pool = schema::open_read_only(&path).await?;
         let mut read = pool.begin().await?;
         let (version, _) = schema::inspect_workspace_version(&mut read, &path).await?;
@@ -202,13 +184,20 @@ impl LibraryLocation {
             ));
         }
         read_shelf(&mut read, &shelf_id).await?;
-        let stored = read_checklist_source(&mut read, &shelf_id).await?;
+        let stored = read_checklist_pin(
+            &mut read,
+            &shelf_id,
+            None,
+            version >= CHECKLIST_REVISION_SCHEMA_VERSION,
+        )
+        .await?;
         read.commit().await?;
         pool.close().await;
-        let Some(stored) = stored else {
+        let Some((stored, pinned_revision)) = stored else {
             return Ok(None);
         };
         let contents = stored.contents()?;
+        let pinned_revision_token = checklist_revision_token(pinned_revision, &stored.source_url);
         let pinned = RaChecklistPreview {
             kind: RaChecklistKind::Game,
             source_url: stored.source_url,
@@ -227,6 +216,8 @@ impl LibraryLocation {
                 .collect(),
         };
         Ok(Some(RaGameChecklistComparison {
+            pinned_revision,
+            pinned_revision_token,
             target_account_changed: pinned.target_account != candidate.target_account,
             ordered_groups_changed: pinned.groups != candidate.groups,
             added_references: extra_references(&candidate.groups, &pinned.groups),
@@ -234,6 +225,19 @@ impl LibraryLocation {
             pinned,
             candidate,
         }))
+    }
+}
+
+fn checklist_revision_token(revision: NonZeroU32, source_url: &str) -> String {
+    hex::encode(Sha256::digest(format!("{revision}\n{source_url}")))
+}
+
+fn existing_workspace_database_path(location: &LibraryLocation) -> Result<PathBuf> {
+    match location {
+        LibraryLocation::Channel(channel) => channel.checked_database_path(),
+        LibraryLocation::Explicit(path) => {
+            std::fs::canonicalize(path).map_err(|error| file_error(path, error))
+        }
     }
 }
 
@@ -286,10 +290,15 @@ impl StoredAdoption {
         })
     }
 
-    fn into_adoption(self, shelf: RaLibraryShelf) -> Result<RaAdoptedGameChecklist> {
+    fn into_adoption(
+        self,
+        shelf: RaLibraryShelf,
+        revision: NonZeroU32,
+    ) -> Result<RaAdoptedGameChecklist> {
         let contents = self.contents()?;
         Ok(RaAdoptedGameChecklist {
             shelf,
+            revision,
             source_url: self.source_url,
             adopted_at: self.adopted_at,
             contents,
@@ -307,6 +316,53 @@ impl RaAdoptedChecklistEntry {
             RaChecklistReference::Achievement { .. } => None,
         }
     }
+}
+
+async fn resolve_checklist_contents(
+    connection: &mut SqliteConnection,
+    target_account: String,
+    groups: Vec<RaChecklistGroup>,
+    shelf_id: Option<&str>,
+) -> Result<(RaAdoptedChecklistContents, Vec<u32>)> {
+    let mut groups = gather_checklist_entries(connection, groups).await?;
+    let candidate_ids: HashSet<_> = groups
+        .iter()
+        .flat_map(|group| &group.entries)
+        .filter_map(RaAdoptedChecklistEntry::candidate_game_id)
+        .collect();
+    let candidate_ids = serde_json::to_string(&candidate_ids)?;
+    let available: HashSet<_> = sqlx::query_scalar!(
+        r#"SELECT games.game_id AS "game_id!: u32" FROM json_each(?) AS selected
+           JOIN ra_library_game_membership AS games ON games.game_id = selected.value
+           WHERE games.removed_at IS NULL AND NOT EXISTS (
+               SELECT 1 FROM ra_library_shelf_games AS shelf
+               WHERE shelf.shelf_id = ? AND shelf.game_id = games.game_id AND shelf.removed_at IS NOT NULL
+           )"#,
+        candidate_ids,
+        shelf_id,
+    )
+    .fetch_all(connection)
+    .await?
+    .into_iter()
+    .collect();
+
+    let mut members = Vec::new();
+    let mut seen = HashSet::new();
+    for entry in groups.iter_mut().flat_map(|group| &mut group.entries) {
+        entry.initial_shelf_game_id = entry
+            .candidate_game_id()
+            .filter(|id| available.contains(id));
+        if let Some(game_id) = entry.initial_shelf_game_id.filter(|id| seen.insert(*id)) {
+            members.push(game_id);
+        }
+    }
+    Ok((
+        RaAdoptedChecklistContents {
+            target_account,
+            groups,
+        },
+        members,
+    ))
 }
 
 async fn gather_checklist_entries(

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO ra_library_shelf_games (shelf_id, game_id, position)\n             SELECT ?, incoming.value,\n                    COALESCE((SELECT MAX(position) FROM ra_library_shelf_games WHERE shelf_id = ?), 0)\n                    + ROW_NUMBER() OVER (ORDER BY incoming.key)\n             FROM json_each(?) AS incoming\n             WHERE NOT EXISTS (\n                 SELECT 1 FROM ra_library_shelf_games AS existing\n                 WHERE existing.shelf_id = ? AND existing.game_id = incoming.value\n             )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "256b66df386c312960c619fb237e86bead9e775f8a7b99469be453a5ee2d4dae"
+}
