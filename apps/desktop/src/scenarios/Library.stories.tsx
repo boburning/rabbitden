@@ -135,6 +135,9 @@ const locatedSuffixes = [
   ['Alternate.NGPC', 'ngpc'],
   ['Harbor.WS', 'ws'],
   ['Trail.WSC', 'wsc'],
+  ['Horizon.VB', 'vb'],
+  ['Summit.VBOY', 'vboy'],
+  ['Ocean.MIN', 'min'],
 ] as const;
 const unsupportedRelinkFiles = ['Cartridges.ZIP', 'Generic.BIN', 'Generic.ROM', 'Generic.NPC'];
 const fileRelinkCases = [
