@@ -1,6 +1,7 @@
 use super::{
-    DiscMemberVerification, DiscReference, IndexedMember, MAX_MANIFEST_BYTES, indexed_disc_files,
-    open_disc_review_workspace, probe_source, relative_target, verify_indexed_disc_files,
+    DiscMemberVerification, DiscReference, IndexedMember, MAX_MANIFEST_BYTES, ProbeSource,
+    indexed_disc_files, open_disc_review_workspace, probe_source, relative_target,
+    verify_indexed_disc_files,
 };
 use crate::{Error, Library, LibraryLocation, Result, scanner::observe_verified_prefix};
 use serde::Serialize;
@@ -154,16 +155,14 @@ async fn review_usb_extreme(
             "Choose a USBExtreme configuration of 64 KiB or less",
         ));
     }
-    let locator = source.locator.clone();
-    let path = source.relative_path.clone();
-    let sha256 = source.sha256.clone();
+    let inspected_source = source.clone();
     let (entries, configuration) = tokio::task::spawn_blocking(move || {
         let (bytes, configuration) = observe_verified_prefix::<MAX_MANIFEST_BYTES>(
-            Path::new(&locator),
-            Path::new(&path),
+            Path::new(&inspected_source.locator),
+            Path::new(&inspected_source.relative_path),
             size,
-            &sha256,
-            None,
+            &inspected_source.sha256,
+            inspected_source.windows_ntfs_identity.as_deref(),
         )?
         .ok_or_else(changed)?;
         Ok::<_, Error>((parse_entries(&bytes)?, configuration))
@@ -176,9 +175,9 @@ async fn review_usb_extreme(
         .unwrap_or_default();
     let paths_json = serde_json::to_string(&paths)?;
     let indexed = indexed_disc_files(pool, copy_id, &source, &paths_json, changed()).await?;
-    let root = source.locator.clone();
+    let inspected_source = source.clone();
     let (parts, indexed) = tokio::task::spawn_blocking(move || {
-        let parts = review_parts(Path::new(&root), paths, &indexed, verify_files)?;
+        let parts = review_parts(&inspected_source, paths, &indexed, verify_files)?;
         configuration.recheck().map_err(|_| changed())?;
         Ok::<_, Error>((parts, indexed))
     })
@@ -322,7 +321,7 @@ fn crc_word(byte: u8) -> u32 {
 }
 
 fn review_parts(
-    root: &Path,
+    source: &ProbeSource,
     paths: Vec<String>,
     indexed: &[IndexedMember],
     verify_files: bool,
@@ -332,7 +331,7 @@ fn review_parts(
         .map(|member| (member.relative_path.as_str(), member))
         .collect();
     let verification = if verify_files {
-        verify_indexed_disc_files(root, indexed)?
+        verify_indexed_disc_files(source, indexed)?
     } else {
         HashMap::new()
     };

@@ -193,7 +193,34 @@ fn disc_review_refuses_a_substitute_ntfs_folder_with_identical_files() {
     let root = temp.path().join("games");
     let replacement = temp.path().join("replacement");
     let original = temp.path().join("original");
-    let files: [(&str, &[u8]); 4] = [
+    let mut chd = [0; 256];
+    chd[..16].copy_from_slice(b"MComprHD\x00\x00\x00\x7c\x00\x00\x00\x05");
+    chd[16..20].copy_from_slice(b"cdzl");
+    chd[32..40].copy_from_slice(&8512_u64.to_be_bytes());
+    chd[40..48].copy_from_slice(&192_u64.to_be_bytes());
+    chd[56..60].copy_from_slice(&4096_u32.to_be_bytes());
+    chd[60..64].copy_from_slice(&512_u32.to_be_bytes());
+    let mut wbfs = [0; 32 * 1024];
+    wbfs[..4].copy_from_slice(b"WBFS");
+    wbfs[4..8].copy_from_slice(&128_u32.to_be_bytes());
+    wbfs[8..10].copy_from_slice(&[9, 15]);
+    let mut usb_extreme = [0; 64];
+    usb_extreme[..12].copy_from_slice(b"First Volume");
+    usb_extreme[32..46].copy_from_slice(b"ul.SLUS_123.45");
+    usb_extreme[47] = 1;
+    usb_extreme[48] = 0x14;
+    usb_extreme[53] = 0x08;
+    let mut pbp = [0; 0x2000];
+    pbp[..4].copy_from_slice(b"\0PBP");
+    for offset in pbp[8..36].as_chunks_mut::<4>().0 {
+        *offset = 40_u32.to_le_bytes();
+    }
+    pbp[36..40].copy_from_slice(&0x1000_u32.to_le_bytes());
+    pbp[0x1000..0x100c].copy_from_slice(b"PSISOIMG0000");
+    for (offset, value) in [(2, 0xa0), (7, 1), (12, 0xa1), (17, 1), (22, 0xa2), (32, 1)] {
+        pbp[0x1800 + offset] = value;
+    }
+    let files: [(&str, &[u8]); 10] = [
         ("Game.m3u", b"Game.cue\n"),
         (
             "Game.cue",
@@ -201,6 +228,12 @@ fn disc_review_refuses_a_substitute_ntfs_folder_with_identical_files() {
         ),
         ("Track.bin", &[0x25; 2352]),
         ("Game.srm", b"existing save"),
+        ("Game.chd", &chd),
+        ("Game.pbp", &pbp),
+        ("Volume.wbfs", &wbfs),
+        ("Volume.wbf1", &[0x35; 32 * 1024]),
+        ("ul.cfg", &usb_extreme),
+        ("ul.D50254E9.SLUS_123.45.00", b"indexed split image part"),
     ];
     for directory in [&root, &replacement] {
         fs::create_dir(directory).unwrap();
@@ -252,16 +285,36 @@ fn disc_review_refuses_a_substitute_ntfs_folder_with_identical_files() {
     };
     let playlist = id("Game.m3u");
     let cue = id("Game.cue");
-    let inspections: [&[&str]; 4] = [
+    let inspections: [&[&str]; 8] = [
         &["inspect-disc-playlist", playlist],
         &["inspect-disc-playlist", playlist, "--verify-members"],
         &["inspect-disc-playlist", playlist, "--verify-tracks"],
         &["inspect-disc-cue", cue, "--verify-files"],
+        &["inspect-disc-chd", id("Game.chd")],
+        &["inspect-disc-pbp", id("Game.pbp")],
+        &["inspect-disc-wbfs", id("Volume.wbfs"), "--verify-files"],
+        &[
+            "inspect-disc-usb-extreme",
+            id("ul.cfg"),
+            "--entry",
+            "1",
+            "--verify-files",
+        ],
     ];
     let expected = inspections.map(|args| run(args, 0));
     assert_eq!(expected[2]["members"][0]["verification"], "verified");
     assert_eq!(expected[2]["trackReviews"][cue]["state"], "cue");
     assert_eq!(expected[3]["files"][0]["verification"], "verified");
+    assert_eq!(expected[4]["header"]["logicalBytes"], 8512);
+    assert_eq!(
+        expected[5]["discHeaderOffsets"],
+        serde_json::json!([0x1000])
+    );
+    assert_eq!(expected[6]["continuations"][0]["verification"], "verified");
+    assert_eq!(
+        expected[7]["selected"]["parts"][0]["verification"],
+        "verified"
+    );
 
     fs::rename(&root, &original).unwrap();
     fs::rename(&replacement, &root).unwrap();
