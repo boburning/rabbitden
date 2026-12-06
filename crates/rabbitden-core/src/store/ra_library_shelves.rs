@@ -5,6 +5,8 @@ use serde::Serialize;
 use sqlx::{Sqlite, SqliteConnection, Transaction};
 use std::{num::NonZeroU32, path::Path};
 
+pub(super) const SHELF_ARCHIVE_SCHEMA_VERSION: i64 = 58;
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
@@ -430,14 +432,7 @@ async fn read_shelf_games(
     }
 
     let shelf = if active_only {
-        sqlx::query_as!(
-            RaLibraryShelf,
-            "SELECT shelf_id, name FROM ra_library_shelves WHERE shelf_id = ? AND archived = 0",
-            shelf_id
-        )
-        .fetch_optional(&mut *connection)
-        .await?
-        .ok_or_else(shelf_missing)?
+        read_active_shelf(connection, &shelf_id).await?
     } else {
         read_shelf(connection, &shelf_id).await?
     };
@@ -467,6 +462,20 @@ async fn read_shelf_games(
         games,
         next_after_position,
     })
+}
+
+pub(super) async fn read_active_shelf(
+    connection: &mut SqliteConnection,
+    shelf_id: &str,
+) -> Result<RaLibraryShelf> {
+    sqlx::query_as!(
+        RaLibraryShelf,
+        "SELECT shelf_id, name FROM ra_library_shelves WHERE shelf_id = ? AND archived = 0",
+        shelf_id
+    )
+    .fetch_optional(connection)
+    .await?
+    .ok_or_else(shelf_missing)
 }
 
 pub(super) async fn read_shelf(
