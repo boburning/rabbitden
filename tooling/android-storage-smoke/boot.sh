@@ -32,6 +32,11 @@ PY
 "$command_tools/avdmanager" create avd --name rabbitden-storage --package "$image" \
   --device pixel_2 --path "$ANDROID_AVD_HOME/rabbitden-storage.avd"
 sed -n 's/^hw\.ramSize=/Generated AVD hw.ramSize=/p' "$ANDROID_AVD_HOME/rabbitden-storage.avd/config.ini"
+# The API 36.1 image generates a data partition too small to install the app.
+avd_config="$ANDROID_AVD_HOME/rabbitden-storage.avd/config.ini"
+sed -i '/^disk\.dataPartition\.size=/d' "$avd_config"
+printf 'disk.dataPartition.size=6G\n' >> "$avd_config"
+sed -n 's/^disk\.dataPartition\.size=/Configured AVD data partition: /p' "$avd_config"
 emulator="$ANDROID_HOME/emulator/emulator"
 "$emulator" -list-avds | grep -Fx rabbitden-storage
 adb start-server
@@ -77,6 +82,7 @@ for boot_attempt in 1 2; do
   fi
   test "$("${device[@]}" shell getconf PAGE_SIZE | tr -d '\r')" = 16384
   "${device[@]}" shell wm dismiss-keyguard
+  "${device[@]}" shell df -h /data | sed 's/^/Guest data partition: /'
 
   # SystemUI's startup timeout can arrive after sys.boot_completed.
   systemui_failed=false
