@@ -1402,6 +1402,14 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     "Selected set {} uses backing game {}.",
                     report.selected_set_id, report.backing_game_id
                 );
+                if let Some(ids) = report.published_achievement_ids {
+                    println!(
+                        "Saved selected set contains {} published achievement IDs.",
+                        ids.len()
+                    );
+                } else {
+                    println!("Published achievement IDs are unavailable in this capture.");
+                }
                 print_public_game_overview(report.game);
             }
             return Ok(0);

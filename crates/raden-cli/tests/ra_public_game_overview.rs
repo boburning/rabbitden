@@ -188,6 +188,7 @@ fn reports_release_and_selectable_set_identity_from_the_default_game_page() {
     assert_eq!(selected_report["backingGameId"], 193);
     assert_eq!(selected_report["selectedSetId"], 789);
     assert_eq!(selected_report["sourceUrl"], format!("{source}?set=789"));
+    assert!(selected_report.get("publishedAchievementIds").is_none());
     assert_eq!(selected_report["contributorCredits"], credits);
     assert_eq!(selected_report["selectableSets"][1]["relationshipId"], 456);
     assert_eq!(
@@ -205,6 +206,7 @@ fn reports_release_and_selectable_set_identity_from_the_default_game_page() {
     assert!(plain.contains("Contributor credits published for game 81"));
     assert!(plain.contains(r"Achievement writing · Writer\u{202e}Example"));
     assert!(!plain.contains('\u{202e}'));
+    assert!(plain.contains("Published achievement IDs are unavailable in this capture."));
     let duplicate = saved_html.replace(
         r#""displayName":"AuthorExample""#,
         r#""displayName":"AuthorExample","displayName":"AnotherName""#,
@@ -229,6 +231,74 @@ fn reports_release_and_selectable_set_identity_from_the_default_game_page() {
         assert!(report.status.success(), "{report:?}");
         let report: Value = serde_json::from_slice(&report.stdout).unwrap();
         assert!(report.get("contributorCredits").is_none());
+    }
+
+    let mut published = selected.clone();
+    published["props"]["game"]["gameAchievementSets"] = json!([
+        {"id":456,"achievementSet":{"id":789,"achievementsPublished":0,"achievements":[]}}
+    ]);
+    let empty = run_selected(&published);
+    assert!(empty.status.success(), "{empty:?}");
+    let empty: Value = serde_json::from_slice(&empty.stdout).unwrap();
+    assert_eq!(empty["publishedAchievementIds"], json!([]));
+    published["props"]["selectableGameAchievementSets"][1]["achievementSet"]["achievementsPublished"] =
+        3.into();
+    published["props"]["game"]["gameAchievementSets"][0]["achievementSet"] = json!({
+        "id":789, "achievementsPublished":3,
+        "achievements":[{"id":301,"title":"spoiler-fixture"},{"id":33},{"id":9}]
+    });
+    let evidence = run_selected(&published);
+    assert!(evidence.status.success(), "{evidence:?}");
+    assert!(!String::from_utf8_lossy(&evidence.stdout).contains("spoiler-fixture"));
+    let evidence: Value = serde_json::from_slice(&evidence.stdout).unwrap();
+    assert_eq!(evidence["publishedAchievementIds"], json!([301, 33, 9]));
+    assert_eq!(evidence["selectedSetId"], 789);
+    assert_eq!(evidence["backingGameId"], 193);
+    let duplicate_id = fs::read_to_string(&file).unwrap().replace(
+        r#""id":301,"title":"spoiler-fixture""#,
+        r#""id":301,"id":55,"title":"spoiler-fixture""#,
+    );
+    assert!(duplicate_id.contains(r#""id":301,"id":55"#));
+    fs::write(&file, duplicate_id).unwrap();
+    let evidence = run_saved("inspect-ra-game-set-page");
+    assert!(evidence.status.success(), "{evidence:?}");
+    let evidence: Value = serde_json::from_slice(&evidence.stdout).unwrap();
+    assert!(evidence.get("publishedAchievementIds").is_none());
+
+    for (path, invalid) in [
+        ("/props/game/gameAchievementSets/0/id", json!(123)),
+        (
+            "/props/game/gameAchievementSets/0/achievementSet/id",
+            json!(123),
+        ),
+        (
+            "/props/game/gameAchievementSets/0/achievementSet/achievementsPublished",
+            json!(4),
+        ),
+        (
+            "/props/game/gameAchievementSets/0/achievementSet/achievements",
+            json!([{"id":301},{"id":9}]),
+        ),
+        (
+            "/props/game/gameAchievementSets/0/achievementSet/achievements/0/id",
+            json!(33),
+        ),
+        (
+            "/props/game/gameAchievementSets/0/achievementSet/achievements/0/id",
+            json!(0),
+        ),
+        (
+            "/props/game/gameAchievementSets/0/achievementSet/achievements/0/id",
+            json!("301"),
+        ),
+        ("/props/game/gameAchievementSets", json!([])),
+    ] {
+        let mut malformed = published.clone();
+        *malformed.pointer_mut(path).unwrap() = invalid;
+        let result = run_selected(&malformed);
+        assert!(result.status.success(), "{path} {result:?}");
+        let record: Value = serde_json::from_slice(&result.stdout).unwrap();
+        assert!(record.get("publishedAchievementIds").is_none(), "{path}");
     }
     for (rows, count) in [
         (r#"{"id":17,"id":25577}"#, 1),
