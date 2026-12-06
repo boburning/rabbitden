@@ -350,6 +350,27 @@ pub(crate) async fn insert_prepared_copy(
     Ok(entry)
 }
 
+pub(crate) async fn restore_prepared_copy(
+    connection: &mut SqliteConnection,
+    mut entry: LibraryEntry,
+    checked_at: String,
+) -> Result<LibraryEntry> {
+    let updated = sqlx::query!(
+        "UPDATE library_entries SET availability = 'present', scanned_at = ?
+         WHERE id = ? AND availability = 'missing'",
+        checked_at,
+        entry.id,
+    )
+    .execute(connection)
+    .await?;
+    if updated.rows_affected() != 1 {
+        return Err(Error::LibraryChanged);
+    }
+    entry.availability = Availability::Present;
+    entry.scanned_at = checked_at;
+    Ok(entry)
+}
+
 pub(crate) async fn snapshot_entries(
     connection: &mut SqliteConnection,
 ) -> Result<Vec<LibraryEntry>> {

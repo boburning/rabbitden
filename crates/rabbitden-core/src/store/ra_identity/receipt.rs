@@ -764,6 +764,54 @@ mod tests {
         assert_eq!(entry.relative_path, "prepared.nes");
         assert_eq!(entry.sha256, original.sha256);
         assert_eq!(library.snapshot().await.unwrap().entries.len(), 3);
+
+        let save_path = temp.path().join("prepared.srm");
+        fs::write(&save_path, b"synthetic local save").unwrap();
+        let save = library
+            .snapshot_selected_save(&entry.id, &entry.sha256, &save_path)
+            .await
+            .unwrap();
+        fs::remove_file(&output).unwrap();
+        library.scan(&games).await.unwrap();
+        let missing_revision = library.library_overview().await.unwrap().revision;
+        assert!(matches!(
+            reopen().await.unwrap(),
+            RaPreparedCopyOpen::OutputChanged
+        ));
+        fs::write(&output, &changed).unwrap();
+        assert!(matches!(
+            reopen().await.unwrap(),
+            RaPreparedCopyOpen::OutputChanged
+        ));
+        assert_eq!(
+            library.library_overview().await.unwrap().revision,
+            missing_revision
+        );
+        assert_eq!(fs::read(&output).unwrap(), changed);
+
+        fs::write(&output, &image).unwrap();
+        let RaPreparedCopyOpen::Opened { entry: restored } = reopen().await.unwrap() else {
+            panic!("the receipt should reopen the restored copy");
+        };
+        assert_eq!(restored.id, entry.id);
+        assert_eq!(restored.first_seen_at, entry.first_seen_at);
+        assert_eq!(restored.availability, crate::Availability::Present);
+        assert_ne!(
+            library.library_overview().await.unwrap().revision,
+            missing_revision
+        );
+        let stored = library.snapshot().await.unwrap().entries;
+        assert_eq!(stored.len(), 4);
+        let stored = stored.iter().find(|item| item.id == entry.id).unwrap();
+        assert_eq!(stored.availability, crate::Availability::Present);
+        let saves = library
+            .manual_save_snapshots(&restored.id, None)
+            .await
+            .unwrap();
+        assert_eq!(saves.snapshots.len(), 1);
+        assert_eq!(saves.snapshots[0].id, save.id);
+        assert_eq!(saves.snapshots[0].copy_sha256, entry.sha256);
+        assert_eq!(fs::read(save_path).unwrap(), b"synthetic local save");
         assert_eq!(fs::read(source).unwrap(), image);
         assert_eq!(fs::read(output).unwrap(), image);
         assert_eq!(fs::read_to_string(receipt).unwrap(), receipt_json);
