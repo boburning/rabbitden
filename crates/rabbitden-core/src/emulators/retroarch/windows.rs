@@ -45,6 +45,10 @@ const GAMBATTE_SHA256: &str = "c5ff161df48f2905140d06d3e70bd22a9dbc3b01c6cafa9df
 const SNES9X_SHA256: &str = "d0ed1140957a30d893c5eaa573f9edb2ded7515a6a8c92e08c21e02c10432793";
 #[cfg(target_arch = "x86_64")]
 pub(super) const SNES_CORE_NAME: &str = "snes9x_libretro.dll";
+#[cfg(target_arch = "x86_64")]
+const MGBA_SHA256: &str = "0209adf404a8e0525f66a5dbc9cbc62be2733ce48d0a113a25b94df91118e8eb";
+#[cfg(target_arch = "x86_64")]
+pub(super) const GBA_CORE_NAME: &str = "mgba_libretro.dll";
 
 const EXECUTABLE_NAME: &str = "retroarch.exe";
 #[cfg(target_arch = "x86_64")]
@@ -121,32 +125,41 @@ fn game_boy_color_save_requires_the_qualified_gambatte_context() {
 
 #[cfg(all(test, target_arch = "x86_64"))]
 #[test]
-fn super_nintendo_play_requires_the_pinned_snes9x_core() {
+fn raw_cartridge_play_requires_its_pinned_core() {
     let observed = |core: &str| RetroArchBinaryFingerprints {
         executable_sha256: RETROARCH_SHA256.into(),
         core_sha256: core.into(),
     };
-    assert!(
-        observed(SNES9X_SHA256)
-            .require_windowed_play_profile(CartridgeProfile::SuperNintendo)
-            .is_ok()
-    );
-    for other in [GAMBATTE_SHA256, FCEUMM_SHA256] {
+    let profiles = [
+        (
+            CartridgeProfile::SuperNintendo,
+            SNES9X_SHA256,
+            SNES_CORE_NAME,
+        ),
+        (CartridgeProfile::GameBoyAdvance, MGBA_SHA256, GBA_CORE_NAME),
+    ];
+    for (profile, pinned, core_name) in profiles {
         assert!(
-            observed(other)
-                .require_windowed_play_profile(CartridgeProfile::SuperNintendo)
+            observed(pinned)
+                .require_windowed_play_profile(profile)
+                .is_ok()
+        );
+        for other in [SNES9X_SHA256, MGBA_SHA256, GAMBATTE_SHA256, FCEUMM_SHA256] {
+            if other != pinned {
+                assert!(
+                    observed(other)
+                        .require_windowed_play_profile(profile)
+                        .is_err()
+                );
+            }
+        }
+        assert!(
+            observed(pinned)
+                .require_windowed_play_profile(CartridgeProfile::Standard(RetroArchSystem::GameBoy))
                 .is_err()
         );
+        assert_eq!(profile.as_cartridge().2, core_name);
     }
-    assert!(
-        observed(SNES9X_SHA256)
-            .require_windowed_play_profile(CartridgeProfile::Standard(RetroArchSystem::GameBoy))
-            .is_err()
-    );
-    assert_eq!(
-        CartridgeProfile::SuperNintendo.as_cartridge().2,
-        SNES_CORE_NAME
-    );
 }
 
 fn qualified_core_sha256(profile: CartridgeProfile) -> &'static str {
@@ -155,6 +168,8 @@ fn qualified_core_sha256(profile: CartridgeProfile) -> &'static str {
         CartridgeProfile::Standard(RetroArchSystem::GameBoy) => GAMBATTE_SHA256,
         #[cfg(target_arch = "x86_64")]
         CartridgeProfile::SuperNintendo => SNES9X_SHA256,
+        #[cfg(target_arch = "x86_64")]
+        CartridgeProfile::GameBoyAdvance => MGBA_SHA256,
     }
 }
 
@@ -188,6 +203,10 @@ impl RetroArchBinaryFingerprints {
                 #[cfg(target_arch = "x86_64")]
                 CartridgeProfile::SuperNintendo => {
                     "Super Nintendo play requires the verified Windows x64 RetroArch 1.22.2 and Snes9x builds"
+                }
+                #[cfg(target_arch = "x86_64")]
+                CartridgeProfile::GameBoyAdvance => {
+                    "Game Boy Advance play requires the verified Windows x64 RetroArch 1.22.2 and mGBA builds"
                 }
             })),
         }

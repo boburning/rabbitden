@@ -116,11 +116,20 @@ pub(super) enum CartridgeProfile {
     Standard(RetroArchSystem),
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     SuperNintendo,
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     GameBoyAdvance,
 }
 
 impl CartridgeProfile {
+    /// Game Boy Advance sessions have no Home continuation yet.
+    fn records_recent_play(self) -> bool {
+        match self {
+            #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+            Self::GameBoyAdvance => false,
+            _ => true,
+        }
+    }
+
     fn as_cartridge(self) -> (u32, &'static str, &'static str) {
         match self {
             Self::Standard(system) => system.as_cartridge(),
@@ -133,11 +142,14 @@ impl CartridgeProfile {
                 #[cfg(windows)]
                 windows::SNES_CORE_NAME,
             ),
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
             Self::GameBoyAdvance => (
                 crate::store::GAME_BOY_ADVANCE_SYSTEM_ID,
                 "cartridge.gba",
+                #[cfg(target_os = "linux")]
                 linux::installation::GBA_CORE_NAME,
+                #[cfg(windows)]
+                windows::GBA_CORE_NAME,
             ),
         }
     }
@@ -294,8 +306,8 @@ pub async fn play_retroarch_super_nintendo(
     .await
 }
 
-/// Play a verified raw Game Boy Advance cartridge in a private Linux x64 session.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+/// Play a verified raw Game Boy Advance cartridge in a private x64 session.
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub async fn play_retroarch_game_boy_advance(
     library: &Library,
     channel: Channel,
@@ -446,7 +458,6 @@ pub(super) async fn run_retroarch_session_tracked(
 #[derive(Clone, Copy)]
 pub(super) enum RawCartridge {
     SuperNintendo,
-    #[cfg(target_os = "linux")]
     GameBoyAdvance,
 }
 
@@ -534,7 +545,6 @@ async fn run_retroarch_content(
         RetroArchContent::Raw(cartridge, _) => (
             match cartridge {
                 RawCartridge::SuperNintendo => CartridgeProfile::SuperNintendo,
-                #[cfg(target_os = "linux")]
                 RawCartridge::GameBoyAdvance => CartridgeProfile::GameBoyAdvance,
             },
             None,
@@ -577,7 +587,7 @@ async fn run_retroarch_content(
     #[cfg(all(windows, target_arch = "x86_64"))]
     if raw_profile && !matches!(session, RetroArchSession::TemporaryPlay) {
         return Err(Error::InvalidEmulatorInstallation(
-            "Super Nintendo play on Windows supports temporary play only",
+            "This Windows emulator setup supports temporary play only",
         ));
     }
     #[cfg(windows)]
@@ -1115,7 +1125,7 @@ async fn run_retroarch_content(
                 );
             }
         }
-        if !matches!(profile, CartridgeProfile::GameBoyAdvance)
+        if profile.records_recent_play()
             && (!(raw_profile || game_boy_color) || active.is_some())
             && receipt.completed()
             && receipt.checkpoint_load_confirmed != Some(false)
@@ -1175,6 +1185,7 @@ async fn run_retroarch_content(
     if let Some(play_order) = play_order
         && receipt.completed()
         && (!raw_cartridge || active.is_some())
+        && profile.records_recent_play()
         && receipt.checkpoint_load_confirmed != Some(false)
     {
         let record = match play_order {

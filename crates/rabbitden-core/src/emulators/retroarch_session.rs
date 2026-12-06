@@ -356,7 +356,7 @@ pub async fn play_saved_retroarch_super_nintendo(
 }
 
 /// Start a temporary Game Boy Advance session from a checked raw Library copy.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub async fn play_saved_retroarch_game_boy_advance(
     library: &Library,
     channel: Channel,
@@ -390,10 +390,7 @@ async fn play_saved_raw_cartridge(
     };
     let files = match cartridge {
         RawCartridge::SuperNintendo => crate::read_super_nintendo_retroarch(channel).await?,
-        #[cfg(target_os = "linux")]
-        RawCartridge::GameBoyAdvance => {
-            crate::read_linux_game_boy_advance_retroarch(channel).await?
-        }
+        RawCartridge::GameBoyAdvance => crate::read_game_boy_advance_retroarch(channel).await?,
     };
     let Some(files) = files else {
         return Ok(RetroArchPlayResult::SetupRequired);

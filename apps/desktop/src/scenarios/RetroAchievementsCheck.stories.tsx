@@ -6245,69 +6245,82 @@ const playGameBoyAdvance = fn<NonNullable<ApplicationClient['retroArchSetup']>['
     }),
 );
 
+function gameBoyAdvanceClient(
+  windows: boolean,
+  setup: Partial<NonNullable<ApplicationClient['retroArchSetup']>>,
+) {
+  const library = sampleLibrary();
+  const original = library.entries[0];
+  if (!original) throw new Error('The Game Boy Advance story needs a scanned file.');
+  const fileName = 'Orchard Circuit.GBA';
+  const copy = {
+    ...original,
+    id: 'synthetic-gba',
+    fileName,
+    relativePath: fileName,
+    path: `/example/Games/${fileName}`,
+    extension: 'gba',
+  };
+  const fixture = createFixtureClient('game-boy-advance-temporary-play', {
+    ...library,
+    entries: [copy],
+  });
+  const identity = {
+    ...compatible,
+    copyId: copy.id,
+    systemId: GAME_BOY_ADVANCE_SYSTEM_ID,
+    observation: { ...observation, fileSha256: copy.sha256, rawInput: true },
+  };
+  let saved: RaIdentity = {
+    copyId: copy.id,
+    systemId: GAME_BOY_ADVANCE_SYSTEM_ID,
+    state: 'unobserved',
+    observation: null,
+  };
+  const platform = windows ? temporaryPlayClient : linuxNesTemporaryPlayClient;
+  return {
+    ...fixture,
+    readCapabilities: async () => ({
+      ...(await platform.readCapabilities()),
+      raIdentification: true,
+      retroarchGameBoyAdvanceTemporaryPlay: true,
+    }),
+    retroAchievements: {
+      ...temporaryPlayClient.retroAchievements,
+      check: async (copyId, systemId) => {
+        saved = identity;
+        return {
+          identity,
+          probe: { copyId, systemId, result: { state: 'computed', ...identity.observation } },
+        };
+      },
+      read: async () => ({ identity: saved, ownership: { state: 'unknown' } }),
+    },
+    retroArchSetup: {
+      ...platform.retroArchSetup,
+      readSaved: async () =>
+        windows
+          ? { executable: 'C:\\Example\\retroarch.exe', core: 'C:\\Example\\mgba_libretro.dll' }
+          : {
+              executable: '/opt/debian/usr/bin/retroarch',
+              core: '/opt/libretro/mgba_libretro.so',
+            },
+      ...setup,
+    },
+  } satisfies ApplicationClient;
+}
+
 export const LinuxGameBoyAdvanceRequiresACurrentRawListing: Story = {
   beforeEach: () => {
     finishGameBoyAdvancePlay = undefined;
     playGameBoyAdvance.mockClear();
   },
-  render: (args) => {
-    const library = sampleLibrary();
-    const original = library.entries[0];
-    if (!original) throw new Error('The Game Boy Advance story needs a scanned file.');
-    const fileName = 'Orchard Circuit.GBA';
-    const copy = {
-      ...original,
-      id: 'synthetic-gba',
-      fileName,
-      relativePath: fileName,
-      path: `/example/Games/${fileName}`,
-      extension: 'gba',
-    };
-    const fixture = createFixtureClient('game-boy-advance-temporary-play', {
-      ...library,
-      entries: [copy],
-    });
-    const identity = {
-      ...compatible,
-      copyId: copy.id,
-      systemId: GAME_BOY_ADVANCE_SYSTEM_ID,
-      observation: { ...observation, fileSha256: copy.sha256, rawInput: true },
-    };
-    let saved: RaIdentity = {
-      copyId: copy.id,
-      systemId: GAME_BOY_ADVANCE_SYSTEM_ID,
-      state: 'unobserved',
-      observation: null,
-    };
-    const client = {
-      ...fixture,
-      readCapabilities: async () => ({
-        ...(await linuxNesTemporaryPlayClient.readCapabilities()),
-        raIdentification: true,
-        retroarchGameBoyAdvanceTemporaryPlay: true,
-      }),
-      retroAchievements: {
-        ...temporaryPlayClient.retroAchievements,
-        check: async (copyId, systemId) => {
-          saved = identity;
-          return {
-            identity,
-            probe: { copyId, systemId, result: { state: 'computed', ...identity.observation } },
-          };
-        },
-        read: async () => ({ identity: saved, ownership: { state: 'unknown' } }),
-      },
-      retroArchSetup: {
-        ...linuxNesTemporaryPlayClient.retroArchSetup,
-        readSaved: async () => ({
-          executable: '/opt/debian/usr/bin/retroarch',
-          core: '/opt/libretro/mgba_libretro.so',
-        }),
-        play: playGameBoyAdvance,
-      },
-    } satisfies ApplicationClient;
-    return <ApplicationScenario {...args} client={client} />;
-  },
+  render: (args) => (
+    <ApplicationScenario
+      {...args}
+      client={gameBoyAdvanceClient(false, { play: playGameBoyAdvance })}
+    />
+  ),
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(
       await canvas.findByRole('button', { name: 'View details for Orchard Circuit.GBA' }),
@@ -6339,5 +6352,79 @@ export const LinuxGameBoyAdvanceRequiresACurrentRawListing: Story = {
     launch.click();
     await waitFor(() => expect(launch).not.toHaveAttribute('aria-disabled', 'true'));
     await expect(playGameBoyAdvance).toHaveBeenCalledTimes(1);
+  },
+};
+
+let gameBoyAdvanceWindowOpen = false;
+const playWindowsGameBoyAdvance = fn<NonNullable<ApplicationClient['retroArchSetup']>['play']>();
+const readGameBoyAdvanceWindow = fn<
+  NonNullable<ApplicationClient['retroArchSetup']>['readActiveWindow']
+>(async () => (gameBoyAdvanceWindowOpen ? 29 : null));
+const returnToGameBoyAdvanceWindow = fn<
+  NonNullable<ApplicationClient['retroArchSetup']>['returnToWindow']
+>(async () => 'activated');
+
+export const WindowsGameBoyAdvanceReturnsToItsWindow: Story = {
+  beforeEach: () => {
+    gameBoyAdvanceWindowOpen = false;
+    playWindowsGameBoyAdvance.mockReset();
+    readGameBoyAdvanceWindow.mockClear();
+    returnToGameBoyAdvanceWindow.mockClear();
+  },
+  render: (args) => (
+    <ApplicationScenario
+      {...args}
+      client={gameBoyAdvanceClient(true, {
+        play: playWindowsGameBoyAdvance,
+        readActiveWindow: readGameBoyAdvanceWindow,
+        returnToWindow: returnToGameBoyAdvanceWindow,
+      })}
+    />
+  ),
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orchard Circuit.GBA' }),
+    );
+    const launch = await canvas.findByRole('button', { name: 'Play temporarily' });
+    await userEvent.click(await canvas.findByRole('button', { name: 'Check file' }));
+    await waitFor(() => expect(launch).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(
+      canvas.getByText(/Cartridge saves from this session are temporary\./),
+    ).toBeVisible();
+    await expect(canvas.queryByRole('checkbox', { name: 'Keep a new cartridge save' })).toBeNull();
+    let finish = () => {};
+    playWindowsGameBoyAdvance.mockReturnValueOnce(
+      new Promise((resolve) => {
+        gameBoyAdvanceWindowOpen = true;
+        finish = () => resolve({ state: 'interrupted' });
+      }),
+    );
+    launch.focus();
+    await userEvent.keyboard('{Enter}');
+    try {
+      const active = await canvas.findByRole('button', { name: 'Return to session' });
+      await expect(active).toHaveFocus();
+      await userEvent.keyboard('{Enter}');
+      await expect(returnToGameBoyAdvanceWindow).toHaveBeenCalledWith(
+        'synthetic-gba',
+        expect.any(String),
+        compatible.listing.pageGameId,
+        29,
+      );
+    } finally {
+      gameBoyAdvanceWindowOpen = false;
+      finish();
+    }
+    await expect(playWindowsGameBoyAdvance).toHaveBeenCalledWith(
+      'synthetic-gba',
+      expect.any(String),
+      compatible.listing.pageGameId,
+      'temporary_play',
+      null,
+      'game_boy_advance',
+      null,
+      expect.any(String),
+    );
+    await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
   },
 };

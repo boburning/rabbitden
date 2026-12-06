@@ -769,17 +769,19 @@ enum Command {
         #[command(flatten)]
         files: RetroArchPathArguments,
     },
-    /// Play a verified raw Game Boy Advance cartridge on Linux x64 X11.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    /// Play a verified raw Game Boy Advance cartridge on Linux x64 X11, or temporarily on Windows x64.
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     PlayRetroarchGameBoyAdvance {
         #[command(flatten)]
         copy: RetroArchCopyArguments,
         #[command(flatten)]
         files: RetroArchPathArguments,
         /// Keep a checkpoint with the verified mGBA setup.
+        #[cfg(target_os = "linux")]
         #[arg(long)]
         keep_checkpoint: bool,
         /// Continue from an exact checkpoint for this copy and emulator build.
+        #[cfg(target_os = "linux")]
         #[arg(long, requires = "keep_checkpoint", value_name = "SNAPSHOT_ID")]
         use_checkpoint: Option<String>,
     },
@@ -1743,7 +1745,6 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 retroarch::raw_play_paths(channel, files, system).await?,
             ))
         }
-        #[cfg(target_os = "linux")]
         Command::PlayRetroarchGameBoyAdvance { files, .. } => {
             let system = retroarch::RawPlay::GameBoyAdvance;
             Some((
@@ -2907,25 +2908,30 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             )
             .await
         }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
         Command::PlayRetroarchGameBoyAdvance {
             copy,
+            #[cfg(target_os = "linux")]
             keep_checkpoint,
+            #[cfg(target_os = "linux")]
             use_checkpoint,
             ..
         } => {
-            let session = if keep_checkpoint {
-                RetroArchSession::RecordCheckpoint
+            #[cfg(target_os = "linux")]
+            let (session, checkpoint) = if keep_checkpoint {
+                (RetroArchSession::RecordCheckpoint, use_checkpoint)
             } else {
-                RetroArchSession::TemporaryPlay
+                (RetroArchSession::TemporaryPlay, None)
             };
+            #[cfg(windows)]
+            let (session, checkpoint) = (RetroArchSession::TemporaryPlay, None::<String>);
             run_raw_play(
                 &library,
                 channel,
                 &copy,
                 raw_play.as_ref(),
                 session,
-                use_checkpoint.as_deref(),
+                checkpoint.as_deref(),
                 args.json,
             )
             .await

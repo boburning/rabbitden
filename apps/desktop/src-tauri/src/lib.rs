@@ -1183,13 +1183,9 @@ async fn check_retroarch_setup(
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
         match system {
-            #[cfg(target_os = "linux")]
             RetroArchSetupSystem::GameBoyAdvance => {
-                rabbitden_core::check_linux_game_boy_advance_retroarch(
-                    executable.into(),
-                    core.into(),
-                )
-                .await
+                rabbitden_core::check_game_boy_advance_retroarch(executable.into(), core.into())
+                    .await
             }
             RetroArchSetupSystem::SuperNintendo => {
                 rabbitden_core::check_super_nintendo_retroarch(executable.into(), core.into()).await
@@ -1276,9 +1272,8 @@ async fn get_retroarch_files(
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
         match system {
-            #[cfg(target_os = "linux")]
             RetroArchSetupSystem::GameBoyAdvance => {
-                rabbitden_core::read_linux_game_boy_advance_retroarch(channel).await
+                rabbitden_core::read_game_boy_advance_retroarch(channel).await
             }
             RetroArchSetupSystem::SuperNintendo => {
                 rabbitden_core::read_super_nintendo_retroarch(channel).await
@@ -1309,9 +1304,8 @@ async fn save_retroarch_files(
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
         match system {
-            #[cfg(target_os = "linux")]
             RetroArchSetupSystem::GameBoyAdvance => {
-                rabbitden_core::save_linux_game_boy_advance_retroarch(channel, files).await
+                rabbitden_core::save_game_boy_advance_retroarch(channel, files).await
             }
             RetroArchSetupSystem::SuperNintendo => {
                 rabbitden_core::save_super_nintendo_retroarch(channel, files).await
@@ -1572,7 +1566,6 @@ async fn play_retroarch(
             let library = state.library().await?;
             let active = &state.retroarch_play;
             return match system {
-                #[cfg(target_os = "linux")]
                 RetroArchSetupSystem::GameBoyAdvance => {
                     rabbitden_core::play_saved_retroarch_game_boy_advance(
                         library, channel, active, &scope, capture,

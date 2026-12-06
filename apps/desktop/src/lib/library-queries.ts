@@ -460,7 +460,8 @@ export function retroArchPlayProfile(
     return capabilities.emulatorLaunch ? 'windows_super_nintendo' : 'linux_super_nintendo';
   }
   if (system === 'game_boy_advance') {
-    return capabilities?.retroarchGameBoyAdvanceTemporaryPlay ? 'linux_game_boy_advance' : null;
+    if (!capabilities?.retroarchGameBoyAdvanceTemporaryPlay) return null;
+    return capabilities.emulatorLaunch ? 'windows_game_boy_advance' : 'linux_game_boy_advance';
   }
   if (gameBoyColor) {
     if (!capabilities?.retroarchGameBoyColorTemporaryPlay) return null;

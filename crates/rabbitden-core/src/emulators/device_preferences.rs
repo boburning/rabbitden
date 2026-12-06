@@ -25,6 +25,7 @@ fn retroarch_filename(profile: CartridgeProfile) -> &'static str {
         CartridgeProfile::Standard(RetroArchSystem::NesFamicom) => "retroarch.json",
         CartridgeProfile::Standard(RetroArchSystem::GameBoy) => "retroarch-game-boy.json",
         CartridgeProfile::SuperNintendo => "retroarch-super-nintendo.json",
+        CartridgeProfile::GameBoyAdvance => "retroarch-game-boy-advance.json",
     }
 }
 
