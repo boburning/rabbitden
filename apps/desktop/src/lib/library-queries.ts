@@ -98,6 +98,7 @@ export const GAME_BOY_SYSTEM_ID = 4;
 export const GAME_BOY_ADVANCE_SYSTEM_ID = 5;
 export const GAME_BOY_COLOR_SYSTEM_ID = 6;
 export const NES_FAMICOM_SYSTEM_ID = 7;
+export const PC_ENGINE_SYSTEM_ID = 8;
 export const SEGA_32X_SYSTEM_ID = 10;
 export const MASTER_SYSTEM_ID = 11;
 export const ATARI_LYNX_SYSTEM_ID = 13;
@@ -107,10 +108,12 @@ export const ATARI_JAGUAR_SYSTEM_ID = 17;
 export const NINTENDO_DS_SYSTEM_ID = 18;
 export const POKEMON_MINI_SYSTEM_ID = 24;
 export const ATARI_2600_SYSTEM_ID = 25;
+export const NEO_GEO_CARTRIDGE_SYSTEM_ID = 27;
 export const VIRTUAL_BOY_SYSTEM_ID = 28;
 export const SG_1000_SYSTEM_ID = 33;
 export const ATARI_7800_SYSTEM_ID = 51;
 export const WONDERSWAN_SYSTEM_ID = 53;
+export const MEGA_DUCK_SYSTEM_ID = 69;
 export const NINTENDO_DSI_SYSTEM_ID = 78;
 export const FAMICOM_DISK_SYSTEM_ID = 81;
 
@@ -126,6 +129,9 @@ export interface RetroAchievementsRequest {
     | typeof GAME_BOY_ADVANCE_SYSTEM_ID
     | typeof GAME_BOY_COLOR_SYSTEM_ID
     | typeof NES_FAMICOM_SYSTEM_ID
+    | typeof PC_ENGINE_SYSTEM_ID
+    | typeof MEGA_DUCK_SYSTEM_ID
+    | typeof NEO_GEO_CARTRIDGE_SYSTEM_ID
     | typeof SEGA_32X_SYSTEM_ID
     | typeof ATARI_2600_SYSTEM_ID
     | typeof ATARI_7800_SYSTEM_ID

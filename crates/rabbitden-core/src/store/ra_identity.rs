@@ -486,7 +486,14 @@ pub(super) struct ProbeSource {
 #[derive(Clone, Copy)]
 enum CartridgeRead {
     RawOnly,
+    DedicatedRaw,
     RawOrArchive,
+}
+
+impl CartridgeRead {
+    fn supports_archive(self) -> bool {
+        matches!(self, Self::RawOrArchive)
+    }
 }
 
 impl Library {
@@ -526,6 +533,9 @@ impl Library {
         system_id: u32,
     ) -> Result<RaIdentification> {
         let read = match system_id {
+            PC_ENGINE_SYSTEM_ID | MEGA_DUCK_SYSTEM_ID | ARCADE_SYSTEM_ID => {
+                CartridgeRead::DedicatedRaw
+            }
             MASTER_SYSTEM_ID
             | GAME_GEAR_SYSTEM_ID
             | SEGA32X_SYSTEM_ID
@@ -633,6 +643,13 @@ impl Library {
         };
         if source.availability != "present" {
             return Ok((None, RaHashStatus::CopyUnavailable));
+        }
+        if matches!(input, CartridgeRead::DedicatedRaw)
+            && !Path::new(&source.relative_path)
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case(cartridge.extension()))
+        {
+            return Ok((Some(source), RaHashStatus::UnsupportedFormat));
         }
         let limits = self
             .ra_read_limits
@@ -825,11 +842,11 @@ fn analyze_cartridge(
     };
     let package_required = cartridge.requires_arduboy_package(&source.relative_path);
     let bytes = match snapshot {
-        VerifiedCopyInput::Seekable(_) if matches!(input, CartridgeRead::RawOnly) => {
+        VerifiedCopyInput::Seekable(_) if !input.supports_archive() => {
             return Ok(RaHashStatus::UnsupportedFormat);
         }
         VerifiedCopyInput::Buffered(bytes) => {
-            if matches!(input, CartridgeRead::RawOnly) && archive::archive_signature(&bytes) {
+            if !input.supports_archive() && archive::archive_signature(&bytes) {
                 return Ok(RaHashStatus::UnsupportedFormat);
             }
             return Ok(hash_verified_cartridge(
@@ -876,7 +893,7 @@ fn verified_seekable_cartridge(
     else {
         return Ok(Err(RaHashStatus::CopyChanged));
     };
-    if matches!(input, CartridgeRead::RawOnly)
+    if !input.supports_archive()
         && snapshot
             .rewind()
             .and_then(|()| archive::probe_archive_signature(&mut snapshot, size))
