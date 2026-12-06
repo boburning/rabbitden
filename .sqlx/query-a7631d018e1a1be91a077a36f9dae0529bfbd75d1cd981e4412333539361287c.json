@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT shelf_id, name FROM ra_library_shelves WHERE shelf_id = ? AND archived = 0",
+  "describe": {
+    "columns": [
+      {
+        "name": "shelf_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_library_shelves",
+            "name": "shelf_id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_library_shelves",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "a7631d018e1a1be91a077a36f9dae0529bfbd75d1cd981e4412333539361287c"
+}

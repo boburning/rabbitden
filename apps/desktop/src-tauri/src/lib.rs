@@ -45,6 +45,7 @@ mod ra_checklist;
 mod ra_credentials;
 mod ra_launch_mode;
 mod ra_library_games;
+mod ra_library_shelves;
 mod ra_player_goal;
 mod ra_public_catalog;
 mod ra_sets;
@@ -1790,6 +1791,8 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             ra_sets::get_ra_saved_set_advisories,
             ra_sets::get_ra_saved_artwork_advisories,
             ra_player_goal::get_ra_player_goal,
+            ra_library_shelves::get_manual_shelves,
+            ra_library_shelves::get_manual_shelf_games,
             ra_player_goal::get_ra_player_goal_page,
             ra_player_goal::get_ra_player_goal_assessment,
             ra_player_goal::save_ra_player_goal,

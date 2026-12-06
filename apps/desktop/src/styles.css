@@ -2110,24 +2110,38 @@ input[type='search']::-webkit-search-cancel-button {
   border-block-start: 1px solid var(--line);
 }
 
-.library-finish-goals {
+:is(.library-finish-goals, .manual-shelves) {
   margin-block: 0 1rem;
   overflow-wrap: anywhere;
 }
-.library-goal-page {
+:is(.library-goal-page, .manual-shelf-page) {
   display: grid;
   gap: 0.5rem;
   margin-block: 0.5rem;
 }
-.library-goal-page :is(h2, p, ul) {
+:is(.library-goal-page, .manual-shelf-page) :is(h2, p, ul) {
   margin-block: 0;
 }
-.library-goal-page h2 {
+:is(.library-goal-page, .manual-shelf-page) h2 {
   font-size: 1rem;
 }
-.library-goal-page ul {
+:is(.library-goal-page, .manual-shelf-page) ul {
   display: grid;
   gap: 0.55rem;
+}
+.manual-shelf-page > button {
+  justify-self: start;
+}
+.manual-shelf-page li > button {
+  max-inline-size: 100%;
+  block-size: auto;
+  white-space: normal;
+  text-align: start;
+}
+.manual-shelf-state {
+  display: block;
+  color: var(--muted);
+  font-size: 0.875rem;
 }
 .saved-library-games {
   display: grid;

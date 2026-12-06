@@ -1,4 +1,5 @@
 import type { LibraryEntry, LibraryPageRequest } from '@rabbitden/contracts';
+import type { HistoryState } from '@tanstack/react-router';
 
 type AvailabilityFilter = 'all' | 'present' | 'missing';
 
@@ -9,6 +10,15 @@ export interface LibrarySearch {
   cursor?: string;
   savedQuery?: string;
   savedAfter?: number;
+  manualShelf?: string;
+  shelfListAfter?: string;
+  shelfGamesAfter?: string;
+}
+
+interface ManualShelfPageHistory {
+  shelf: string;
+  after: string;
+  previous: readonly (string | undefined)[];
 }
 
 interface LibraryPageHistory {
@@ -30,6 +40,9 @@ declare module '@tanstack/react-router' {
     savedLibraryPages?: { cursor: number; query?: string; previous: readonly (number | null)[] };
     savedLibraryGameOrigin?: number;
     libraryGoalReturn?: LibraryGoalReturn;
+    manualShelfListPages?: ManualShelfPageHistory;
+    manualShelfGamePages?: ManualShelfPageHistory;
+    manualShelfGameOrigin?: number;
     librarySelectedCopy?: Pick<LibraryEntry, 'id' | 'sha256'>;
   }
 }
@@ -51,7 +64,32 @@ export function validateLibrarySearch(raw: Record<string, unknown>): LibrarySear
   ) {
     search.savedAfter = raw.savedAfter;
   }
+  if (raw.manualShelf === 'all' || isShelfId(raw.manualShelf)) {
+    search.manualShelf = raw.manualShelf;
+    if (isShelfId(raw.shelfListAfter)) search.shelfListAfter = raw.shelfListAfter;
+    if (
+      raw.manualShelf !== 'all' &&
+      typeof raw.shelfGamesAfter === 'string' &&
+      /^[1-9]\d{0,18}$/.test(raw.shelfGamesAfter)
+    ) {
+      search.shelfGamesAfter = raw.shelfGamesAfter;
+    }
+  }
   return search;
+}
+
+function isShelfId(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
+}
+
+export function manualShelfPaginationState({
+  manualShelfListPages,
+  manualShelfGamePages,
+}: HistoryState) {
+  return {
+    ...(manualShelfListPages && { manualShelfListPages }),
+    ...(manualShelfGamePages && { manualShelfGamePages }),
+  };
 }
 
 export function libraryPageRequest(search: LibrarySearch): LibraryPageRequest {

@@ -213,6 +213,12 @@ export const savedLibraryGames = {
     unwrapCommand(await commands.undoSavedLibraryGameRemoval(gameId, removalId)),
 };
 
+export const manualShelves = {
+  list: async (after: string | null) => unwrapCommand(await commands.getManualShelves(after)),
+  games: async (shelfId: string, after: string | null) =>
+    unwrapCommand(await commands.getManualShelfGames(shelfId, after)),
+};
+
 export const savedGameMembership = {
   read: async (gameId: number) =>
     unwrapCommand(await commands.getSavedLibraryGameMembership(gameId)),

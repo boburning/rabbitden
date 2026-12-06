@@ -59,6 +59,8 @@ export const commands = {
 	getRaSavedSetAdvisories: (gameId: number, setId: number, options?: InvokeOptions) => typedError<SavedSetAdvisories_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_set_advisories", { gameId, setId }, options)),
 	getRaSavedArtworkAdvisories: (gameId: number, options?: InvokeOptions) => typedError<RaSavedArtworkAdvisory[], CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_artwork_advisories", { gameId }, options)),
 	getRaPlayerGoal: (gameId: number, accountUlid: string, options?: InvokeOptions) => typedError<RaPlayerGoal | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_player_goal", { gameId, accountUlid }, options)),
+	getManualShelves: (after: string | null, options?: InvokeOptions) => typedError<RaLibraryShelfPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_manual_shelves", { after }, options)),
+	getManualShelfGames: (shelfId: string, after: string | null, options?: InvokeOptions) => typedError<ManualShelfGamePage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_manual_shelf_games", { shelfId, after }, options)),
 	getRaPlayerGoalPage: (accountUlid: string, afterGameId: number | null, pageSize: number, options?: InvokeOptions) => typedError<RaPlayerGoalPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_player_goal_page", { accountUlid, afterGameId, pageSize }, options)),
 	getRaPlayerGoalAssessment: (gameId: number, accountUlid: string, options?: InvokeOptions) => typedError<RaPlayerGoalAssessment_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_player_goal_assessment", { gameId, accountUlid }, options)),
 	saveRaPlayerGoal: (gameId: number, accountUlid: string, setId: number, kind: RaPlayerGoalKind, mode: PlayMode, options?: InvokeOptions) => typedError<RaPlayerGoalSave, CommandError_Serialize>(__TAURI_INVOKE("save_ra_player_goal", { gameId, accountUlid, setId, kind, mode }, options)),
@@ -849,6 +851,26 @@ export type LibraryRoot_Serialize = {
 	lastScannedAt: string | null,
 };
 
+export type ManualShelfGame = {
+	gameId: number,
+	title: string,
+	inLibrary: boolean,
+};
+
+export type ManualShelfGamePage = ManualShelfGamePage_Serialize | ManualShelfGamePage_Deserialize;
+
+export type ManualShelfGamePage_Deserialize = {
+	shelf: RaLibraryShelf,
+	games: ManualShelfGame[],
+	nextAfterPosition?: string | null,
+};
+
+export type ManualShelfGamePage_Serialize = {
+	shelf: RaLibraryShelf,
+	games: ManualShelfGame[],
+	nextAfterPosition: string | null,
+};
+
 export type PbpDiscDetails = {
 	discHeaderOffsets: string[],
 };
@@ -1268,6 +1290,23 @@ export type RaLibraryGameUndo = RaLibraryGameUndo_Serialize | RaLibraryGameUndo_
 export type RaLibraryGameUndo_Deserialize = { state: "restored"; membership: RaLibraryGameMembership_Deserialize } | { state: "unavailable" };
 
 export type RaLibraryGameUndo_Serialize = { state: "restored"; membership: RaLibraryGameMembership_Serialize } | { state: "unavailable" };
+
+export type RaLibraryShelf = {
+	shelfId: string,
+	name: string,
+};
+
+export type RaLibraryShelfPage = RaLibraryShelfPage_Serialize | RaLibraryShelfPage_Deserialize;
+
+export type RaLibraryShelfPage_Deserialize = {
+	shelves: RaLibraryShelf[],
+	nextAfterShelfId?: string | null,
+};
+
+export type RaLibraryShelfPage_Serialize = {
+	shelves: RaLibraryShelf[],
+	nextAfterShelfId: string | null,
+};
 
 export type RaListingMatch = {
 	pageGameId: number,
