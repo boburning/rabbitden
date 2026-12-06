@@ -19,6 +19,8 @@ use std::{
     path::{Path, PathBuf},
 };
 use windows_namespace_request_sys::file_id::QueryFileIdInfo;
+#[cfg(target_arch = "x86_64")]
+use windows_namespace_request_sys::final_path::QueryFinalPath;
 
 const PREFIX: &str = "session-";
 const LEASE_EXTENSION: &str = "lease";
@@ -154,33 +156,32 @@ impl SessionWorkspace {
     }
 
     #[cfg(target_arch = "x86_64")]
-    pub(super) fn retain_retroarch_file(mut self, name: &str) -> io::Result<Option<io::Error>> {
+    pub(super) fn retain_retroarch_file(mut self, retained: File) -> io::Result<Option<io::Error>> {
         let (directory, sentinel) = self
             .stage_guard
             .take()
             .ok_or_else(|| io::Error::other("The private session is no longer open"))?;
-        let retained = open_no_follow(&self.stage.join(name))?;
-        if !retained.metadata()?.is_file() {
-            return Err(io::Error::other("The retained save must be a regular file"));
-        }
+        // Windows can resolve the requested name with a different stored casing.
+        let stored_path = PathBuf::from(
+            QueryFinalPath::new(retained.try_clone()?)
+                .perform()
+                .map_err(io::Error::other)?
+                .to_os_string(),
+        );
 
         let lease_warning = if let Some(lease) = self.lease.take() {
-            // Disable abandoned-session reclaim while the lease is still locked.
-            // A later launch ignores an empty lease even if unlinking fails.
-            let invalidated = lease.owner.set_len(0).and_then(|()| lease.owner.sync_all());
+            // Invalidate the record while it is locked. Reclaim ignores the
+            // empty lease even if a reader prevents us from removing it.
+            lease.owner.set_len(0)?;
+            lease.owner.sync_all()?;
             drop(lease.owner);
-            match remove_lease(&lease.path) {
-                Ok(()) => None,
-                Err(error) => {
-                    invalidated?;
-                    Some(error)
-                }
-            }
+            remove_lease(&lease.path).err()
         } else {
             None
         };
 
-        let contents_warning = remove_stage_contents(&self.stage, Some(name)).err();
+        let contents_warning =
+            remove_stage_contents(&self.stage, Some(component(&stored_path)?)).err();
         drop(sentinel);
         let sentinel_warning = fs::remove_file(self.stage.join(STAGE_GUARD_FILE)).err();
         drop((retained, directory));
@@ -377,7 +378,7 @@ fn remove_stage(path: &Path, directory: File, sentinel: File) -> io::Result<()> 
     remove_empty_stage(path, directory)
 }
 
-fn remove_stage_contents(path: &Path, retained: Option<&str>) -> io::Result<()> {
+fn remove_stage_contents(path: &Path, retained: Option<&OsStr>) -> io::Result<()> {
     for entry in fs::read_dir(path)? {
         let entry = entry?;
         let name = entry.file_name();
@@ -460,7 +461,8 @@ fn remove_lease(path: &Path) -> io::Result<()> {
 #[cfg(all(test, target_arch = "x86_64"))]
 mod tests {
     use super::*;
-    use std::fs::OpenOptions;
+    use std::{fs::OpenOptions, os::windows::fs::OpenOptionsExt as _};
+    use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
 
     #[test]
     fn retained_retroarch_file_survives_the_next_session_cleanup() {
@@ -473,11 +475,26 @@ mod tests {
         let cache_path = stage_cache.path.clone();
         let previous = SessionWorkspace::new(stage_cache, WorkspaceKind::RetroArch).unwrap();
         let stage = previous.path().to_owned();
-        let name = "cartridge.state.auto";
-        let file = stage.join(name);
+        let stored_name = "Cartridge.state.auto";
+        let file = stage.join(stored_name);
         fs::write(&file, b"verified checkpoint").unwrap();
         fs::write(stage.join("retroarch.cfg"), b"private configuration").unwrap();
-        assert!(previous.retain_retroarch_file(name).unwrap().is_none());
+
+        let retained =
+            crate::paths::hold_file_for_read(&stage.join("cartridge.state.auto")).unwrap();
+        assert!(fs::write(&file, b"replacement content").is_err());
+        assert!(fs::rename(&file, stage.join("replacement.state.auto")).is_err());
+
+        let lease = &previous.lease.as_ref().unwrap().path;
+        let blocking_reader = OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+            .open(lease)
+            .unwrap();
+        assert!(blocking_reader.metadata().unwrap().len() > 0);
+        assert!(previous.retain_retroarch_file(retained).unwrap().is_some());
+        assert_eq!(blocking_reader.metadata().unwrap().len(), 0);
+        drop(blocking_reader);
 
         let next = SessionWorkspace::new(cache(), WorkspaceKind::RetroArch).unwrap();
         assert_eq!(fs::read(&file).unwrap(), b"verified checkpoint");
@@ -486,7 +503,7 @@ mod tests {
                 .unwrap()
                 .map(|entry| entry.unwrap().file_name())
                 .collect::<Vec<_>>(),
-            [OsString::from(name)]
+            [OsString::from(stored_name)]
         );
         next.close().unwrap();
         fs::remove_dir_all(cache_path).unwrap();
