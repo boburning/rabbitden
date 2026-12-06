@@ -1153,19 +1153,28 @@ async fn run_retroarch_content(
         }
     }
     #[cfg(all(windows, target_arch = "x86_64"))]
+    let (save_path, held_save) = {
+        let name = if save_checkpoint {
+            checkpoint::FILE_NAME
+        } else {
+            windows::CARTRIDGE_SAVE
+        };
+        let path = directory.join(name);
+        // Pin the file before capture so any staged fallback still names the
+        // bytes verified for publication.
+        let held = save_context
+            .as_ref()
+            .map(|_| crate::paths::hold_file_for_read(&path));
+        (path, held)
+    };
+    #[cfg(all(windows, target_arch = "x86_64"))]
     if let Some((context, expected_bytes)) = save_context {
         if let Some(Ok(order)) = play_order.as_ref().filter(|_| save_checkpoint) {
             receipt.checkpoint_load_confirmed = load_checkpoint
                 .then(|| !receipt.observation.log_truncated && checkpoint::load_confirmed(&log));
             receipt.checkpoint_capture = Some(
                 checkpoint::capture(
-                    library,
-                    channel,
-                    &receipt,
-                    &log,
-                    context,
-                    &directory.join(checkpoint::FILE_NAME),
-                    *order,
+                    library, channel, &receipt, &log, context, &save_path, *order,
                 )
                 .await,
             );
@@ -1178,7 +1187,7 @@ async fn run_retroarch_content(
                     &log,
                     context,
                     super::retroarch_session::RetroArchSaveFile {
-                        path: &directory.join(windows::CARTRIDGE_SAVE),
+                        path: &save_path,
                         expected_bytes,
                     },
                     play_order
@@ -1236,7 +1245,27 @@ async fn run_retroarch_content(
             workspace.close()
         }
     };
-    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    let cleanup = {
+        if let Some(held_save) = held_save
+            && let Some(crate::RetroArchSaveCapture::Failed { retained_file, .. }) = receipt
+                .checkpoint_capture
+                .as_mut()
+                .or(receipt.save_capture.as_mut())
+            && retained_file.as_deref() == Some(save_path.to_string_lossy().as_ref())
+        {
+            match held_save.and_then(|file| workspace.retain_retroarch_file(file)) {
+                Ok(warning) => warning.map_or(Ok(()), Err),
+                Err(error) => {
+                    *retained_file = None;
+                    Err(error)
+                }
+            }
+        } else {
+            workspace.close()
+        }
+    };
+    #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     let cleanup = workspace.close();
     if let Err(error) = cleanup {
         let error = file_error(&directory, error);

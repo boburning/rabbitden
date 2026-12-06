@@ -578,7 +578,6 @@ impl Library {
         use crate::{RetroArchRecoveryKind, RetroArchSaveCapture};
 
         let file_name = snapshot_file_name(file.path)?;
-        #[cfg(target_os = "linux")]
         let recovery_path = file.path.to_string_lossy().into_owned();
         let path = file.path.to_owned();
         let database = self.database_path.clone();
@@ -624,9 +623,6 @@ impl Library {
                     kind,
                 )
                 .await;
-                #[cfg(windows)]
-                let retained_file = retained.ok();
-                #[cfg(target_os = "linux")]
                 let retained_file = Some(retained.unwrap_or(recovery_path));
                 RetroArchSaveCapture::Failed {
                     code: error.code(),

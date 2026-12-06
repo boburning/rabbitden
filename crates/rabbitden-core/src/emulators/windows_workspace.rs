@@ -19,6 +19,8 @@ use std::{
     path::{Path, PathBuf},
 };
 use windows_namespace_request_sys::file_id::QueryFileIdInfo;
+#[cfg(target_arch = "x86_64")]
+use windows_namespace_request_sys::final_path::QueryFinalPath;
 
 const PREFIX: &str = "session-";
 const LEASE_EXTENSION: &str = "lease";
@@ -151,6 +153,39 @@ impl SessionWorkspace {
     pub(super) fn close(mut self) -> io::Result<()> {
         self.clean()?;
         self.recovery_warning.take().map_or(Ok(()), Err)
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    pub(super) fn retain_retroarch_file(mut self, retained: File) -> io::Result<Option<io::Error>> {
+        let (directory, sentinel) = self
+            .stage_guard
+            .take()
+            .ok_or_else(|| io::Error::other("The private session is no longer open"))?;
+        // Windows can resolve the requested name with a different stored casing.
+        let stored_path = PathBuf::from(
+            QueryFinalPath::new(retained.try_clone()?)
+                .perform()
+                .map_err(io::Error::other)?
+                .to_os_string(),
+        );
+
+        let lease_warning = if let Some(lease) = self.lease.take() {
+            // Invalidate the record while it is locked. Reclaim ignores the
+            // empty lease even if a reader prevents us from removing it.
+            lease.owner.set_len(0)?;
+            lease.owner.sync_all()?;
+            drop(lease.owner);
+            remove_lease(&lease.path).err()
+        } else {
+            None
+        };
+
+        let contents_warning =
+            remove_stage_contents(&self.stage, Some(component(&stored_path)?)).err();
+        drop(sentinel);
+        let sentinel_warning = fs::remove_file(self.stage.join(STAGE_GUARD_FILE)).err();
+        drop((retained, directory));
+        Ok(lease_warning.or(contents_warning).or(sentinel_warning))
     }
 
     #[cfg(target_arch = "x86_64")]
@@ -335,9 +370,19 @@ fn is_lease(path: &Path) -> bool {
 fn remove_stage(path: &Path, directory: File, sentinel: File) -> io::Result<()> {
     // Keep the identified stage pinned while removing its contents. Once the
     // handle is closed, only remove an empty directory at its former path.
+    remove_stage_contents(path, None)?;
+    // Keep the stage nonempty until the last removal; Windows requires an
+    // empty directory before replacing it with a reparse point.
+    drop(sentinel);
+    fs::remove_file(path.join(STAGE_GUARD_FILE))?;
+    remove_empty_stage(path, directory)
+}
+
+fn remove_stage_contents(path: &Path, retained: Option<&OsStr>) -> io::Result<()> {
     for entry in fs::read_dir(path)? {
         let entry = entry?;
-        if entry.file_name() == STAGE_GUARD_FILE {
+        let name = entry.file_name();
+        if name == STAGE_GUARD_FILE || retained.is_some_and(|retained| name == retained) {
             continue;
         }
         let kind = entry.file_type()?;
@@ -347,11 +392,7 @@ fn remove_stage(path: &Path, directory: File, sentinel: File) -> io::Result<()> 
             fs::remove_file(entry.path())?;
         }
     }
-    // Keep the stage nonempty until the last removal; Windows requires an
-    // empty directory before replacing it with a reparse point.
-    drop(sentinel);
-    fs::remove_file(path.join(STAGE_GUARD_FILE))?;
-    remove_empty_stage(path, directory)
+    Ok(())
 }
 
 fn remove_empty_stage(path: &Path, directory: File) -> io::Result<()> {
@@ -420,7 +461,53 @@ fn remove_lease(path: &Path) -> io::Result<()> {
 #[cfg(all(test, target_arch = "x86_64"))]
 mod tests {
     use super::*;
-    use std::fs::OpenOptions;
+    use std::{fs::OpenOptions, os::windows::fs::OpenOptionsExt as _};
+    use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
+
+    #[test]
+    fn retained_retroarch_file_survives_the_next_session_cleanup() {
+        let workspace = tempfile::tempdir().unwrap();
+        let database = fs::canonicalize(workspace.path())
+            .unwrap()
+            .join("library.sqlite3");
+        let cache = || crate::channel::hold_retroarch_cache(None, &database).unwrap();
+        let stage_cache = cache();
+        let cache_path = stage_cache.path.clone();
+        let previous = SessionWorkspace::new(stage_cache, WorkspaceKind::RetroArch).unwrap();
+        let stage = previous.path().to_owned();
+        let stored_name = "Cartridge.state.auto";
+        let file = stage.join(stored_name);
+        fs::write(&file, b"verified checkpoint").unwrap();
+        fs::write(stage.join("retroarch.cfg"), b"private configuration").unwrap();
+
+        let retained =
+            crate::paths::hold_file_for_read(&stage.join("cartridge.state.auto")).unwrap();
+        assert!(fs::write(&file, b"replacement content").is_err());
+        assert!(fs::rename(&file, stage.join("replacement.state.auto")).is_err());
+
+        let lease = &previous.lease.as_ref().unwrap().path;
+        let blocking_reader = OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+            .open(lease)
+            .unwrap();
+        assert!(blocking_reader.metadata().unwrap().len() > 0);
+        assert!(previous.retain_retroarch_file(retained).unwrap().is_some());
+        assert_eq!(blocking_reader.metadata().unwrap().len(), 0);
+        drop(blocking_reader);
+
+        let next = SessionWorkspace::new(cache(), WorkspaceKind::RetroArch).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"verified checkpoint");
+        assert_eq!(
+            fs::read_dir(&stage)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .collect::<Vec<_>>(),
+            [OsString::from(stored_name)]
+        );
+        next.close().unwrap();
+        fs::remove_dir_all(cache_path).unwrap();
+    }
 
     #[test]
     fn recovers_only_a_proven_profile_and_its_owned_stage() {
