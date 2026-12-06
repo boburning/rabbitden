@@ -1,5 +1,5 @@
 use serde_json::{Value, json};
-use std::{fs, process::Command};
+use std::{fs, path::Path, process::Command};
 use tempfile::TempDir;
 
 #[test]
@@ -92,9 +92,11 @@ fn reviews_cdrdao_track_files_and_preserves_unresolved_sources() {
     assert_eq!(tracks[0]["subchannelMode"], "RW_RAW");
     assert_eq!(tracks[1]["files"][0]["directive"], "AUDIOFILE");
     assert_eq!(tracks[1]["files"][1]["directive"], "FILE");
+    // Library relative paths use the platform separator.
+    let audio_path = Path::new("Disc").join("Audio").join("Track.wav");
     assert_eq!(
         tracks[1]["files"][0]["relativePath"],
-        "Disc/Audio/Track.wav"
+        audio_path.to_str().unwrap()
     );
     assert_eq!(
         tracks[1]["files"][0]["reference"],
