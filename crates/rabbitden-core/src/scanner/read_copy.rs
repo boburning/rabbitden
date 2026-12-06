@@ -65,9 +65,14 @@ pub(crate) fn observe_verified_snapshot(
     expected_sha256: &str,
     expected_ntfs_key: Option<&[u8]>,
 ) -> Result<Option<(File, CopyObservation)>> {
-    observe_open_copy(root, relative, expected_bytes, expected_ntfs_key, |file| {
-        snapshot_open_copy(file, expected_bytes, expected_sha256)
-    })
+    observe_open_copy(
+        root,
+        relative,
+        expected_bytes,
+        expected_ntfs_key,
+        open_at_current_path,
+        |file| snapshot_open_copy(file, expected_bytes, expected_sha256),
+    )
     .map_err(classify_scratch_error)
 }
 
@@ -227,6 +232,35 @@ pub(crate) fn observe_verified_copy(
     .map(|(_, observation)| observation))
 }
 
+/// Verify the registered source without allowing a Windows writer to edit
+/// it until the native handoff has started.
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+pub(crate) fn observe_launch_copy(
+    root: &Path,
+    relative: &Path,
+    expected_bytes: u64,
+    expected_sha256: &str,
+    expected_ntfs_key: Option<&[u8]>,
+) -> Result<Option<CopyObservation>> {
+    #[cfg(windows)]
+    let open = super::hold_at_current_path;
+    #[cfg(target_os = "linux")]
+    let open = open_at_current_path;
+    Ok(observe_open_copy(
+        root,
+        relative,
+        expected_bytes,
+        expected_ntfs_key,
+        open,
+        |file| match fingerprint_reader(file, Some(expected_bytes), || Ok(())) {
+            Ok(value) => Ok((value.sha256 == expected_sha256).then_some(())),
+            Err(FingerprintError::LengthChanged { .. }) => Ok(None),
+            Err(FingerprintError::Io(error) | FingerprintError::Cancelled(error)) => Err(error),
+        },
+    )?
+    .map(|(_, observation)| observation))
+}
+
 /// Capture a prefix and retain the open source for a final path and metadata check.
 pub(crate) fn observe_verified_prefix<const N: usize>(
     root: &Path,
@@ -235,24 +269,31 @@ pub(crate) fn observe_verified_prefix<const N: usize>(
     expected_sha256: &str,
     expected_ntfs_key: Option<&[u8]>,
 ) -> Result<Option<(Vec<u8>, CopyObservation)>> {
-    let observed = observe_open_copy(root, relative, expected_bytes, expected_ntfs_key, |file| {
-        let mut prefix = vec![0; expected_bytes.min(N as u64) as usize];
-        match file.read_exact(&mut prefix) {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
-            Err(error) => return Err(error),
-        }
-        match fingerprint_reader(prefix.as_slice().chain(file), Some(expected_bytes), || {
-            Ok(())
-        }) {
-            // Recheck the open file and its path after a complete read, even if its hash differs.
-            Ok(fingerprint) => Ok(Some(
-                (fingerprint.sha256 == expected_sha256).then_some(prefix),
-            )),
-            Err(FingerprintError::LengthChanged { .. }) => Ok(None),
-            Err(FingerprintError::Io(error) | FingerprintError::Cancelled(error)) => Err(error),
-        }
-    })?;
+    let observed = observe_open_copy(
+        root,
+        relative,
+        expected_bytes,
+        expected_ntfs_key,
+        open_at_current_path,
+        |file| {
+            let mut prefix = vec![0; expected_bytes.min(N as u64) as usize];
+            match file.read_exact(&mut prefix) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
+                Err(error) => return Err(error),
+            }
+            match fingerprint_reader(prefix.as_slice().chain(file), Some(expected_bytes), || {
+                Ok(())
+            }) {
+                // Recheck the open file and its path after a complete read, even if its hash differs.
+                Ok(fingerprint) => Ok(Some(
+                    (fingerprint.sha256 == expected_sha256).then_some(prefix),
+                )),
+                Err(FingerprintError::LengthChanged { .. }) => Ok(None),
+                Err(FingerprintError::Io(error) | FingerprintError::Cancelled(error)) => Err(error),
+            }
+        },
+    )?;
     Ok(observed.and_then(|(prefix, observation)| prefix.map(|prefix| (prefix, observation))))
 }
 
@@ -263,10 +304,15 @@ fn observe_copy<T>(
     expected_ntfs_key: Option<&[u8]>,
     read: impl FnOnce(&mut File) -> io::Result<Option<T>>,
 ) -> Result<Option<T>> {
-    Ok(
-        observe_open_copy(root, relative, expected_bytes, expected_ntfs_key, read)?
-            .map(|(result, _)| result),
-    )
+    Ok(observe_open_copy(
+        root,
+        relative,
+        expected_bytes,
+        expected_ntfs_key,
+        open_at_current_path,
+        read,
+    )?
+    .map(|(result, _)| result))
 }
 
 pub(crate) struct CopyObservation {
@@ -299,6 +345,24 @@ impl CopyObservation {
         verify_root(&self.root, Some(&self.source)).map_err(access_error)?;
         verify_saved_root_path(&self.root)
     }
+
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    pub(crate) fn recheck_for_launch(&self) -> Result<()> {
+        self.recheck().map_err(|_| Error::LibraryChanged)?;
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::fs::MetadataExt as _;
+
+            // Resetting mtime after an edit still advances ctime on Linux.
+            let current = self.file.metadata().map_err(|_| Error::LibraryChanged)?;
+            if self.opened.ctime() != current.ctime()
+                || self.opened.ctime_nsec() != current.ctime_nsec()
+            {
+                return Err(Error::LibraryChanged);
+            }
+        }
+        Ok(())
+    }
 }
 
 pub(crate) fn open_current_copy_root(
@@ -323,6 +387,7 @@ fn observe_open_copy<T>(
     relative: &Path,
     expected_bytes: u64,
     expected_ntfs_key: Option<&[u8]>,
+    open: impl FnOnce(&cap_std::fs::Dir, &Path) -> io::Result<File>,
     read: impl FnOnce(&mut File) -> io::Result<Option<T>>,
 ) -> Result<Option<(T, CopyObservation)>> {
     if relative.as_os_str().is_empty()
@@ -340,7 +405,7 @@ fn observe_open_copy<T>(
         source,
     };
     let source = open_current_copy_root(root, expected_ntfs_key, &path)?;
-    let mut file = open_at_current_path(&source.directory, relative).map_err(access_error)?;
+    let mut file = open(&source.directory, relative).map_err(access_error)?;
     let opened = file.metadata().map_err(access_error)?;
     if !opened.is_file() || opened.len() != expected_bytes {
         return Ok(None);
@@ -363,6 +428,53 @@ fn observe_open_copy<T>(
 mod tests {
     use super::*;
     use std::fs;
+
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    #[test]
+    fn launch_observation_checks_for_an_edit_through_handoff() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let relative = Path::new("game.pbp");
+        let path = root.join(relative);
+        let original = b"original";
+        let replacement = b"modified";
+        fs::write(&path, original).unwrap();
+        let fingerprint = fingerprint_reader(original.as_slice(), None, || Ok(())).unwrap();
+        let observation = observe_launch_copy(
+            &root,
+            relative,
+            fingerprint.size_bytes,
+            &fingerprint.sha256,
+            None,
+        )
+        .unwrap()
+        .unwrap();
+        observation.recheck_for_launch().unwrap();
+
+        #[cfg(windows)]
+        {
+            assert_eq!(
+                fs::write(&path, replacement).unwrap_err().raw_os_error(),
+                Some(32)
+            );
+            assert_eq!(fs::read(&path).unwrap(), original);
+            drop(observation);
+            fs::write(path, replacement).unwrap();
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+            let prior = file.metadata().unwrap().modified().unwrap();
+            fs::write(&path, replacement).unwrap();
+            file.set_times(fs::FileTimes::new().set_modified(prior))
+                .unwrap();
+            observation.recheck().unwrap();
+            assert!(matches!(
+                observation.recheck_for_launch(),
+                Err(Error::LibraryChanged)
+            ));
+        }
+    }
 
     #[test]
     fn observed_length_mismatch_is_returned_before_the_post_read_check() {

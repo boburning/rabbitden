@@ -53,9 +53,9 @@ pub async fn play_ppsspp_homebrew(
             "Temporary PPSSPP play requires Bubblewrap",
         ));
     }
-    let (content, bytes) = library.read_psp_homebrew(copy_id, expected_sha256).await?;
+    let (selected, bytes) = library.read_psp_homebrew(copy_id, expected_sha256).await?;
     let appimage = appimage.to_owned();
-    let (workspace, build, content) = tokio::task::spawn_blocking(move || {
+    let (workspace, build, selected) = tokio::task::spawn_blocking(move || {
         let workspace = tempfile::Builder::new()
             .prefix("raden-ppsspp-")
             .permissions(fs::Permissions::from_mode(0o700))
@@ -63,7 +63,11 @@ pub async fn play_ppsspp_homebrew(
             .map_err(|error| file_error(&env::temp_dir(), error))?;
         let program = workspace.path().join("PPSSPP.AppImage");
         let build = appimage_profile(stage_emulator_binary(&appimage, &program)?)?;
-        stage_content(&workspace.path().join("game.pbp"), &bytes, &content)?;
+        stage_content(
+            &workspace.path().join("game.pbp"),
+            &bytes,
+            &selected.content,
+        )?;
         let state = workspace.path().join("state");
         let config = state.join("config/ppsspp/PSP/SYSTEM");
         for directory in [
@@ -76,7 +80,7 @@ pub async fn play_ppsspp_homebrew(
         }
         let settings = config.join("ppsspp.ini");
         fs::write(&settings, SETTINGS).map_err(|error| file_error(&settings, error))?;
-        Ok::<_, Error>((workspace, build, content))
+        Ok::<_, Error>((workspace, build, selected))
     })
     .await??;
     tokio::pin!(cancelled);
@@ -108,7 +112,8 @@ pub async fn play_ppsspp_homebrew(
         )
     })?;
     let mut log = Vec::new();
-    let (exit, output_complete) = tokio::select! {
+    let sandbox_error = |error| file_error(Path::new(SANDBOX), error);
+    let outcome = tokio::select! {
         biased;
         () = &mut cancelled => {
             // Closing the pipe also stops a sandbox that has not finished setup.
@@ -118,20 +123,29 @@ pub async fn play_ppsspp_homebrew(
         }
         outcome = async {
             let mut marker = [0; b"ready\n".len()];
-            readiness.read_exact(&mut marker).await?;
+            readiness.read_exact(&mut marker).await.map_err(sandbox_error)?;
             if &marker != b"ready\n" {
-                return Err(std::io::Error::other("PPSSPP sandbox setup did not confirm readiness"));
+                return Err(sandbox_error(std::io::Error::other("PPSSPP sandbox setup did not confirm readiness")));
             }
-            control.write_all(b"play\n").await?;
-            collect_exit(child.wait(), stderr, &mut log, MAX_LOG_BYTES).await
-        } => {
-            outcome.map_err(|error| file_error(Path::new(SANDBOX), error))?
+            let (launch, source) = library.guard_psp_homebrew_launch(&selected).await?;
+            source.recheck_for_launch()?;
+            control.write_all(b"play\n").await.map_err(sandbox_error)?;
+            drop((source, launch));
+            collect_exit(child.wait(), stderr, &mut log, MAX_LOG_BYTES).await.map_err(sandbox_error)
+        } => outcome,
+    };
+    let (exit, output_complete) = match outcome {
+        Ok(result) => result,
+        Err(error) => {
+            drop(control);
+            let _ = child.kill().await;
+            return Err(error);
         }
     };
     let cleanup_warning = workspace.close().err().map(|error| error.to_string());
     Ok(exited(
         build,
-        content,
+        selected.content,
         exit,
         BootEvidence {
             log: &log,
