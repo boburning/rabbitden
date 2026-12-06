@@ -750,6 +750,8 @@ button {
 }
 .recovery-fields {
   display: grid;
+  /* Let wide controls shrink instead of sizing the column to their content. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 .recovery-field,
@@ -1133,8 +1135,11 @@ input[type='search']::-webkit-search-cancel-button {
 .select-field {
   position: relative;
   flex-shrink: 0;
+  /* A long option must not widen the control past its container. */
+  max-inline-size: 100%;
 }
 .select-field select {
+  max-inline-size: 100%;
   appearance: none;
   background: var(--input-bg);
   border: 1px solid var(--input-line);
