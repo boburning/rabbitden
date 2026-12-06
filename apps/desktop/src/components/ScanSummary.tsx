@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 
 import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
-import { folderName, formatDate, plural } from '../lib/format';
+import { displayPath, folderName, formatDate, plural } from '../lib/format';
 import { scanIssueQueryOptions } from '../lib/library-queries';
 import { IndeterminateProgress } from './ui/indeterminate-progress';
 
@@ -107,7 +107,7 @@ function ScanIssueDetails({ report }: { report: ScanReport }) {
             <ul>
               {page.data.issues.map((issue, index) => (
                 <li key={`${cursor}:${issue.path}:${issue.code}:${index}`}>
-                  <strong>{issue.path}</strong>
+                  <strong>{displayPath(issue.path)}</strong>
                   <span>{issue.message}</span>
                 </li>
               ))}

@@ -10,6 +10,10 @@ describe('displayPath', () => {
       '\\\\nas\\games\\GBC\\Copy.gbc',
     );
     expect(displayPath('\\\\?\\unc\\nas\\games')).toBe('\\\\nas\\games');
+    // A plain path of 259 characters fits MAX_PATH with its terminator.
+    const longest = `C:\\${'a'.repeat(247)}\\game.gbc`;
+    expect(longest).toHaveLength(259);
+    expect(displayPath(`\\\\?\\${longest}`)).toBe(longest);
   });
 
   it('keeps the verbatim form when the plain path could name a different file', () => {
@@ -20,6 +24,12 @@ describe('displayPath', () => {
       '\\\\?\\C:\\Games\\CON',
       '\\\\?\\C:\\Games\\nul.gbc',
       '\\\\?\\C:\\Games\\com1 .sav',
+      '\\\\?\\C:\\Games\\COM\u00b9.sav',
+      '\\\\?\\C:\\Games\\lpt\u00b3',
+      '\\\\?\\C:\\Games\\CONOUT$',
+      // Dot and question-mark servers would become device paths.
+      '\\\\?\\UNC\\.\\pipe\\game',
+      '\\\\?\\UNC\\?\\C:\\game',
       '\\\\?\\C:\\Games\\trailing.',
       '\\\\?\\C:\\Games\\trailing \\game.gbc',
       '\\\\?\\C:\\Games\\..\\game.gbc',

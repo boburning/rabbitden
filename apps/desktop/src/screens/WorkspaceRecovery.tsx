@@ -14,7 +14,7 @@ import { ScanHistory } from '../components/ScanHistory';
 import type { ApplicationClient } from '../lib/application-client';
 import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
-import { formatDate, plural } from '../lib/format';
+import { displayPath, formatDate, plural } from '../lib/format';
 import { refreshWorkspaceEvidence } from '../lib/library-queries';
 import { PortableFolderTransfer } from './PortableFolderTransfer';
 import { SaveHandoff } from './SaveHandoff';
@@ -90,7 +90,7 @@ function BackUpWorkspace({ client }: { client: RecoveryClient }) {
           <p className="recovery-error">{errorMessage(backup.error)}</p>
         ) : backup.data ? (
           <p>
-            Backup saved to <code>{backup.data.path}</code>
+            Backup saved to <code>{displayPath(backup.data.path)}</code>
           </p>
         ) : null}
       </div>
@@ -331,7 +331,7 @@ function RestoreWorkspace({
           >
             {archiveLabel}
           </Button>
-          {archive && <code>{archive}</code>}
+          {archive && <code>{displayPath(archive)}</code>}
         </div>
         <div className="recovery-field">
           <label htmlFor={destinationLabel}>{isUndo ? 'Workspace' : 'Restore to'}</label>
@@ -362,7 +362,7 @@ function RestoreWorkspace({
               Choose folder
             </Button>
           )}
-          {channel === null && directory && <code>{directory}</code>}
+          {channel === null && directory && <code>{displayPath(directory)}</code>}
         </div>
         {isUndo && (
           <div className="recovery-field">
@@ -374,7 +374,7 @@ function RestoreWorkspace({
             >
               {currentBackupLabel}
             </Button>
-            {currentBackup && <code>{currentBackup}</code>}
+            {currentBackup && <code>{displayPath(currentBackup)}</code>}
           </div>
         )}
       </div>
@@ -401,7 +401,7 @@ function RestoreWorkspace({
           <p>{isUndo ? 'Ready to undo.' : 'Ready to replace.'}</p>
         ) : destinationBackup.data ? (
           <p>
-            Destination backup saved to <code>{destinationBackup.data.path}</code>
+            Destination backup saved to <code>{displayPath(destinationBackup.data.path)}</code>
           </p>
         ) : result ? (
           <p>{restoreStatus[result.status]}</p>
@@ -442,7 +442,7 @@ function RestoreWorkspace({
           >
             {currentBackupLabel}
           </Button>
-          {currentBackup && <code>{currentBackup}</code>}
+          {currentBackup && <code>{displayPath(currentBackup)}</code>}
           {currentBackup && (
             <Button
               variant="secondary"
@@ -484,15 +484,15 @@ function ChangeDetails({ id, plan }: { id: string; plan: ChangeReview }) {
       <dl id={id}>
         <dt>Workspace</dt>
         <dd>
-          <code>{plan.databasePath}</code>
+          <code>{displayPath(plan.databasePath)}</code>
         </dd>
         <dt>Restore from</dt>
         <dd>
-          <code>{plan.incoming.path}</code>
+          <code>{displayPath(plan.incoming.path)}</code>
         </dd>
         <dt>Current backup</dt>
         <dd>
-          <code>{plan.preserved.path}</code>
+          <code>{displayPath(plan.preserved.path)}</code>
         </dd>
       </dl>
       <InventoryComparison
@@ -512,7 +512,7 @@ function RestoreDetails({ id, plan }: { id: string; plan: WorkspaceRestorePlan }
         <dd>{formatDate(plan.backup.createdAt)}</dd>
         <dt>Destination</dt>
         <dd>
-          <code>{plan.databasePath}</code>
+          <code>{displayPath(plan.databasePath)}</code>
         </dd>
         <dt>Backup contents</dt>
         <dd>

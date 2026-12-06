@@ -30,6 +30,17 @@ const reservedNames = new Set([
   'NUL',
   ...Array.from({ length: 9 }, (_, index) => `COM${index + 1}`),
   ...Array.from({ length: 9 }, (_, index) => `LPT${index + 1}`),
+  // Windows also reserves these device names, including superscript digits.
+  'COM0',
+  'LPT0',
+  'COM\u00b9',
+  'COM\u00b2',
+  'COM\u00b3',
+  'LPT\u00b9',
+  'LPT\u00b2',
+  'LPT\u00b3',
+  'CONIN$',
+  'CONOUT$',
 ]);
 
 // Every character Windows rejects in a file name is ASCII, so UTF-16 code units suffice.

@@ -153,7 +153,7 @@ export function RetroArchRecoveryFiles({
         {awaitingVerification && (
           <>
             <p>Latest session path, awaiting verification</p>
-            <p className="path-text">{awaitingVerification}</p>
+            <p className="path-text">{displayPath(awaitingVerification)}</p>
           </>
         )}
         {!paths.length && !hasNotice && <p>No recovery files found for this copy.</p>}

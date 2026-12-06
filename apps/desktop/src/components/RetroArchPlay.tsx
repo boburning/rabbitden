@@ -644,7 +644,7 @@ export function RetroArchPlay({
                 )}
                 {sameReceipt && exportSaveReceipt.data && (
                   <p>
-                    Saved receipt to {exportSaveReceipt.data.output}.
+                    Saved receipt to {displayPath(exportSaveReceipt.data.output)}.
                     {exportSaveReceipt.data.directorySyncError &&
                       ' Could not confirm the folder update.'}
                   </p>
