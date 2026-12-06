@@ -239,7 +239,7 @@ pub async fn play_saved_retroarch(
         let cancelled = std::future::pending();
         let result = super::retroarch::run_retroarch_session_tracked(
             library,
-            channel,
+            Some(channel),
             RetroArchSelection {
                 copy_id: &scope.copy_id,
                 expected_source_sha256: Some(&scope.source_sha256),
@@ -301,7 +301,7 @@ pub async fn play_saved_retroarch_game_boy_color(
         let cancelled = std::future::pending();
         let result = super::retroarch::run_game_boy_color_session(
             library,
-            channel,
+            Some(channel),
             RetroArchSelection {
                 copy_id: &scope.copy_id,
                 expected_source_sha256: Some(&scope.source_sha256),
@@ -402,7 +402,7 @@ async fn play_saved_raw_cartridge(
     let cancelled = std::future::pending();
     match super::retroarch::run_raw_session(
         library,
-        channel,
+        Some(channel),
         RetroArchSelection {
             copy_id: &scope.copy_id,
             expected_source_sha256: Some(&scope.source_sha256),

@@ -568,7 +568,7 @@ impl Library {
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     pub(crate) async fn snapshot_retroarch_save(
         &self,
-        channel: crate::Channel,
+        channel: Option<crate::Channel>,
         copy_id: &str,
         source_sha256: &str,
         file: crate::emulators::retroarch_session::RetroArchSaveFile<'_>,
@@ -616,6 +616,7 @@ impl Library {
             Err(error) => {
                 let retained = crate::emulators::retroarch_recovery::retain(
                     channel,
+                    &self.database_path,
                     copy_id.to_owned(),
                     source_sha256.to_owned(),
                     save.content,
@@ -1355,7 +1356,7 @@ mod tests {
                 .unwrap();
             let result = library
                 .snapshot_retroarch_save(
-                    crate::Channel::Stable,
+                    None,
                     &copy.id,
                     &copy.sha256,
                     crate::emulators::retroarch_session::RetroArchSaveFile {
@@ -1367,6 +1368,34 @@ mod tests {
                 )
                 .await;
             assert!(matches!(result, Err(Error::InvalidSaveSnapshot(_))));
+            let order = library.reserve_retroarch_play_order().await.unwrap();
+            let recovered = library
+                .snapshot_retroarch_save(
+                    None,
+                    &copy.id,
+                    &"0".repeat(64),
+                    crate::emulators::retroarch_session::RetroArchSaveFile {
+                        path: &truncated,
+                        expected_bytes: Some(8192),
+                    },
+                    context(),
+                    Some(order),
+                )
+                .await
+                .unwrap();
+            let crate::RetroArchSaveCapture::Failed {
+                code,
+                retained_file: Some(retained),
+                ..
+            } = recovered
+            else {
+                panic!("Expected the unrecorded RetroArch save to be retained");
+            };
+            assert_eq!(code, Error::InvalidSaveSnapshot("").code());
+            let retained = Path::new(&retained);
+            let cache = fs::canonicalize(temp.path()).unwrap().join("cache");
+            assert!(retained.starts_with(cache));
+            assert_eq!(fs::read(retained).unwrap(), fs::read(&truncated).unwrap());
             assert!(
                 library
                     .save_snapshots(&copy.id, None)

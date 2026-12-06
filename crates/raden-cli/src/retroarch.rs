@@ -170,7 +170,7 @@ fn absolute_path(path: &Path) -> Result<String, Error> {
 
 pub(super) async fn run(
     library: &Library,
-    channel: Channel,
+    channel: Option<Channel>,
     selection: RetroArchSelection<'_>,
     session: RetroArchSession,
     probe: Option<RetroArchProbe<'_>>,
@@ -217,7 +217,7 @@ pub(super) async fn run(
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub(super) async fn run_game_boy_color(
     library: &Library,
-    channel: Channel,
+    channel: Option<Channel>,
     selection: RetroArchSelection<'_>,
     session: RetroArchSession,
     json: bool,
@@ -246,7 +246,7 @@ pub(super) enum RawPlay {
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub(super) async fn run_raw(
     library: &Library,
-    channel: Channel,
+    channel: Option<Channel>,
     selection: RetroArchSelection<'_>,
     system: RawPlay,
     session: RetroArchSession,

@@ -103,7 +103,7 @@ fn known_session_context(
 
 pub(in crate::emulators::retroarch) async fn capture(
     library: &Library,
-    channel: Channel,
+    channel: Option<Channel>,
     receipt: &RetroArchSessionReceipt,
     log: &[u8],
     context: RetroArchSaveContext,

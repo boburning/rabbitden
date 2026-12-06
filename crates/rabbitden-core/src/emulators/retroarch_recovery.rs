@@ -187,15 +187,17 @@ mod windows {
     }
 
     pub(crate) async fn retain(
-        channel: Channel,
+        channel: Option<Channel>,
+        database: &Path,
         copy_id: String,
         source_sha256: String,
         content: Vec<u8>,
         fingerprint: LocalFingerprint,
         kind: RetroArchRecoveryKind,
     ) -> Result<String> {
+        let database = database.to_owned();
         tokio::task::spawn_blocking(move || {
-            let cache = channel.hold_local_cache()?;
+            let cache = crate::channel::hold_retroarch_cache(channel, &database)?;
             let folder = recovery_folder(&cache, &copy_id, &source_sha256, kind, true)?
                 .ok_or(Error::DataDirectoryUnavailable)?;
             let mut output = tempfile::Builder::new()

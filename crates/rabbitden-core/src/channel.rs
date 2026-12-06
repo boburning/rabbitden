@@ -169,6 +169,20 @@ impl Channel {
 }
 
 #[cfg(windows)]
+pub(crate) fn hold_retroarch_cache(
+    channel: Option<Channel>,
+    database: &Path,
+) -> Result<WindowsChannelDirectory> {
+    match channel {
+        Some(channel) => channel.hold_local_cache(),
+        None => {
+            let workspace = database.parent().ok_or(Error::DataDirectoryUnavailable)?;
+            hold_channel_directory(&workspace.join("cache"), true)
+        }
+    }
+}
+
+#[cfg(windows)]
 fn hold_channel_directory(directory: &Path, create: bool) -> Result<WindowsChannelDirectory> {
     use crate::paths::hold_existing_directory;
 

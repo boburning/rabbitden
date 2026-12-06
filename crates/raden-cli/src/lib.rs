@@ -1281,7 +1281,7 @@ async fn run_raw_play(
     ))?;
     retroarch::run_raw(
         library,
-        channel.unwrap_or(Channel::Stable),
+        channel,
         RetroArchSelection {
             input_snapshot_id,
             ..copy.selection(executable, core)
@@ -2812,7 +2812,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 });
             retroarch::run(
                 &library,
-                channel.unwrap_or(Channel::Stable),
+                channel,
                 selection.selection(),
                 rabbitden_core::RetroArchSession::HeadlessProbe,
                 Some(RetroArchProbe {
@@ -2845,7 +2845,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             let input_snapshot_id = use_checkpoint.as_deref().or(use_snapshot.as_deref());
             retroarch::run(
                 &library,
-                channel.unwrap_or(Channel::Stable),
+                channel,
                 rabbitden_core::RetroArchSelection {
                     input_snapshot_id,
                     ..selection.selection()
@@ -2902,7 +2902,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             let selection = copy.selection(&executable, &core);
             retroarch::run(
                 &library,
-                channel.unwrap_or(Channel::Stable),
+                channel,
                 RetroArchSelection {
                     input_snapshot_id,
                     ..selection
@@ -2941,7 +2941,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             };
             retroarch::run_game_boy_color(
                 &library,
-                channel.unwrap_or(Channel::Stable),
+                channel,
                 RetroArchSelection {
                     input_snapshot_id,
                     ..selection.selection()

@@ -249,7 +249,7 @@ impl RetroArchSession {
 #[cfg(any(target_os = "linux", all(windows, target_arch = "x86_64")))]
 pub async fn play_retroarch_game_boy(
     library: &Library,
-    channel: Channel,
+    channel: Option<Channel>,
     selection: RetroArchSelection<'_>,
     patch: Option<RetroArchProbePatch<'_>>,
     session: RetroArchSession,
@@ -279,7 +279,7 @@ pub async fn play_retroarch_game_boy(
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub async fn play_retroarch_game_boy_color(
     library: &Library,
-    channel: Channel,
+    channel: Option<Channel>,
     selection: RetroArchSelection<'_>,
     session: RetroArchSession,
     cancelled: impl Future<Output = ()>,
@@ -291,7 +291,7 @@ pub async fn play_retroarch_game_boy_color(
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub async fn play_retroarch_super_nintendo(
     library: &Library,
-    channel: Channel,
+    channel: Option<Channel>,
     selection: RetroArchSelection<'_>,
     cancelled: impl Future<Output = ()>,
 ) -> Result<RetroArchSessionResult> {
@@ -311,7 +311,7 @@ pub async fn play_retroarch_super_nintendo(
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub async fn play_retroarch_game_boy_advance(
     library: &Library,
-    channel: Channel,
+    channel: Option<Channel>,
     selection: RetroArchSelection<'_>,
     cancelled: impl Future<Output = ()>,
 ) -> Result<RetroArchSessionResult> {
@@ -331,7 +331,7 @@ pub async fn play_retroarch_game_boy_advance(
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub async fn checkpoint_retroarch_game_boy_advance(
     library: &Library,
-    channel: Channel,
+    channel: Option<Channel>,
     selection: RetroArchSelection<'_>,
     cancelled: impl Future<Output = ()>,
 ) -> Result<RetroArchSessionResult> {
@@ -350,7 +350,7 @@ pub async fn checkpoint_retroarch_game_boy_advance(
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub(super) async fn run_raw_session(
     library: &Library,
-    channel: Channel,
+    channel: Option<Channel>,
     selection: RetroArchSelection<'_>,
     cancelled: impl Future<Output = ()>,
     active: Option<&ActiveRetroArchPlay>,
@@ -375,7 +375,7 @@ pub(super) async fn run_raw_session(
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub(super) async fn run_game_boy_color_session(
     library: &Library,
-    channel: Channel,
+    channel: Option<Channel>,
     selection: RetroArchSelection<'_>,
     session: RetroArchSession,
     cancelled: impl Future<Output = ()>,
@@ -406,7 +406,7 @@ pub(super) async fn run_game_boy_color_session(
 
 pub async fn run_retroarch_session(
     library: &Library,
-    channel: Channel,
+    channel: Option<Channel>,
     selection: RetroArchSelection<'_>,
     session: RetroArchSession,
     cancelled: impl Future<Output = ()>,
@@ -417,7 +417,7 @@ pub async fn run_retroarch_session(
 /// Probe an isolated session after preparing the selected cartridge.
 pub async fn run_retroarch_probe(
     library: &Library,
-    channel: Channel,
+    channel: Option<Channel>,
     selection: RetroArchSelection<'_>,
     probe: RetroArchProbe<'_>,
     cancelled: impl Future<Output = ()>,
@@ -436,7 +436,7 @@ pub async fn run_retroarch_probe(
 
 pub(super) async fn run_retroarch_session_tracked(
     library: &Library,
-    channel: Channel,
+    channel: Option<Channel>,
     selection: RetroArchSelection<'_>,
     session: RetroArchSession,
     cancelled: impl Future<Output = ()>,
@@ -472,7 +472,7 @@ enum RetroArchContent<'a> {
 
 async fn run_retroarch_content(
     library: &Library,
-    channel: Channel,
+    channel: Option<Channel>,
     selection: RetroArchSelection<'_>,
     session: RetroArchSession,
     cancelled: impl Future<Output = ()>,
@@ -620,7 +620,7 @@ async fn run_retroarch_content(
         .then(linux::Display::read)
         .transpose()?;
     tokio::pin!(cancelled);
-    let workspace = temporary_session(channel)?;
+    let workspace = temporary_session(library, channel)?;
     let directory =
         fs::canonicalize(workspace.path()).map_err(|error| file_error(workspace.path(), error))?;
     let save_checkpoint = matches!(session, RetroArchSession::RecordCheckpoint);
@@ -1391,7 +1391,7 @@ fn observe(
 }
 
 #[cfg(target_os = "linux")]
-fn temporary_session(_channel: Channel) -> Result<tempfile::TempDir> {
+fn temporary_session(_library: &Library, _channel: Option<Channel>) -> Result<tempfile::TempDir> {
     tempfile::Builder::new()
         .prefix("raden-retroarch-")
         .permissions(fs::Permissions::from_mode(0o700))
@@ -1400,8 +1400,11 @@ fn temporary_session(_channel: Channel) -> Result<tempfile::TempDir> {
 }
 
 #[cfg(windows)]
-fn temporary_session(channel: Channel) -> Result<super::windows_workspace::SessionWorkspace> {
-    let cache = channel.hold_local_cache()?;
+fn temporary_session(
+    library: &Library,
+    channel: Option<Channel>,
+) -> Result<super::windows_workspace::SessionWorkspace> {
+    let cache = crate::channel::hold_retroarch_cache(channel, library.database_path())?;
     let path = cache.path.clone();
     super::windows_workspace::SessionWorkspace::new(
         cache,
