@@ -141,7 +141,8 @@ pub use ra_provider::{
 };
 #[cfg(feature = "ra-public-html")]
 pub use ra_public_set_routes::{
-    RaChecklistSavedSetRoute, RaPublicSetRouteImport, RaPublicSetRoutePage, RaSavedPublicSetRoute,
+    RaChecklistSavedSetRoute, RaPublicSetRouteImport, RaPublicSetRoutePage,
+    RaSavedPublicSetAchievements, RaSavedPublicSetRoute,
 };
 #[cfg(feature = "ra-public-html")]
 pub use ra_public_system_catalog::RaPublicCatalogImport;

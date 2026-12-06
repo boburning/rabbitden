@@ -254,6 +254,11 @@ enum RaPublicSetRouteCommand {
         game_id: NonZeroU32,
         set_id: NonZeroU32,
     },
+    /// Read published achievement IDs from one saved parent game and set route.
+    Achievements {
+        game_id: NonZeroU32,
+        set_id: NonZeroU32,
+    },
     /// List the saved parent game and set routes for a backing game.
     Backing {
         backing_game_id: NonZeroU32,
@@ -1863,6 +1868,27 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             args.json,
         );
     }
+    if let Command::RaPublicSetRoute {
+        command: RaPublicSetRouteCommand::Achievements { game_id, set_id },
+    } = &args.command
+    {
+        let evidence = location
+            .ra_saved_public_set_achievements(*game_id, *set_id)
+            .await?;
+        if args.json {
+            emit_json(&evidence)?;
+        } else if let Some(evidence) = evidence {
+            print_public_set_route(&evidence.route);
+            if let Some(ids) = evidence.published_achievement_ids {
+                println!("{} published achievement IDs in the saved set.", ids.len());
+            } else {
+                println!("Published membership is unavailable for this saved set.");
+            }
+        } else {
+            println!("No route is saved for game {game_id} and set {set_id}.");
+        }
+        return Ok(0);
+    }
     if let Command::RaGoals {
         account,
         limit,
@@ -2031,6 +2057,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             Ok(0)
         }
         Command::RaPublicSetRoute { command } => match command {
+            RaPublicSetRouteCommand::Achievements { .. } => {
+                unreachable!("published membership reads an existing workspace")
+            }
             RaPublicSetRouteCommand::Exact { game_id, set_id } => {
                 let route = library
                     .ra_public_set_route(game_id.get(), set_id.get())

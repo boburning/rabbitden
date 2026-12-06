@@ -8,7 +8,13 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use sqlx::SqliteConnection;
-use std::{collections::HashSet, path::Path};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+};
+
+mod published_achievements;
+pub use published_achievements::RaSavedPublicSetAchievements;
 
 const MAX_PAGE_SIZE: u16 = 100;
 
@@ -77,12 +83,7 @@ impl LibraryLocation {
             return Ok(Vec::new());
         }
 
-        let path = match self {
-            Self::Channel(channel) => channel.checked_database_path()?,
-            Self::Explicit(path) => {
-                std::fs::canonicalize(path).map_err(|error| file_error(path, error))?
-            }
-        };
+        let path = route_database_path(self)?;
         let pool = schema::open_read_only(&path).await?;
         let mut read = pool.begin().await?;
         if schema::application_id(&mut read).await? == BACKUP_APPLICATION_ID {
@@ -100,6 +101,15 @@ impl LibraryLocation {
         read.commit().await?;
         pool.close().await;
         Ok(routes)
+    }
+}
+
+fn route_database_path(location: &LibraryLocation) -> Result<PathBuf> {
+    match location {
+        LibraryLocation::Channel(channel) => channel.checked_database_path(),
+        LibraryLocation::Explicit(path) => {
+            std::fs::canonicalize(path).map_err(|error| file_error(path, error))
+        }
     }
 }
 
@@ -134,6 +144,11 @@ impl Library {
     ) -> Result<RaPublicSetRouteImport> {
         let overview = inspect_ra_public_game_set_page(path, captured_at).await?;
         let observed_at = parse_capture_time(&overview.game.captured_at)?;
+        let published_achievement_ids = overview
+            .published_achievement_ids
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()?;
         let updated_route = RaSavedPublicSetRoute {
             game_id: overview.game.game_id,
             set_id: overview.selected_set_id,
@@ -152,7 +167,7 @@ impl Library {
         };
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let previous = read_route(&mut write, updated_route.game_id, updated_route.set_id).await?;
-        let updated = capture_updates(
+        let mut updated = capture_updates(
             previous
                 .as_ref()
                 .map(|row| (row.captured_at.as_str(), row.page_sha256.as_str())),
@@ -167,13 +182,14 @@ impl Library {
             let system_id = i64::from(updated_route.system_id);
             sqlx::query!(
                 "INSERT INTO ra_public_set_routes (game_id, set_id, backing_game_id, system_id,
-                     game_title, source_url, captured_at, page_sha256, memberships)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     game_title, source_url, captured_at, page_sha256, memberships, published_achievement_ids)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                  ON CONFLICT (game_id, set_id) DO UPDATE SET
                      backing_game_id = excluded.backing_game_id, system_id = excluded.system_id,
                      game_title = excluded.game_title, source_url = excluded.source_url,
                      captured_at = excluded.captured_at, page_sha256 = excluded.page_sha256,
-                     memberships = excluded.memberships",
+                     memberships = excluded.memberships,
+                     published_achievement_ids = excluded.published_achievement_ids",
                 game_id,
                 set_id,
                 backing_game_id,
@@ -182,15 +198,33 @@ impl Library {
                 updated_route.source_url,
                 updated_route.captured_at,
                 updated_route.page_sha256,
-                memberships
+                memberships,
+                published_achievement_ids,
             )
             .execute(&mut *write)
             .await?;
             updated_route
         } else {
-            previous.ok_or_else(|| {
+            let previous = previous.ok_or_else(|| {
                 Error::InvalidStoredValue("The saved public set route is missing".into())
-            })?
+            })?;
+            // The identical source can supply newly supported fields at its existing capture time.
+            if let Some(ids) = published_achievement_ids {
+                let game_id = i64::from(previous.game_id);
+                let set_id = i64::from(previous.set_id);
+                updated = sqlx::query!(
+                    "UPDATE ra_public_set_routes SET published_achievement_ids = ?
+                     WHERE game_id = ? AND set_id = ? AND published_achievement_ids IS NULL",
+                    ids,
+                    game_id,
+                    set_id,
+                )
+                .execute(&mut *write)
+                .await?
+                .rows_affected()
+                    != 0;
+            }
+            previous
         };
         write.commit().await?;
         Ok(RaPublicSetRouteImport { updated, route })
