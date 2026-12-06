@@ -206,7 +206,6 @@ enum PreparationSource {
 fn raw_retroarch_extension(system_id: u32, path: &Path) -> bool {
     match system_id {
         GAME_BOY_COLOR_SYSTEM_ID => matches_extension(path, "gbc"),
-        #[cfg(target_os = "linux")]
         GAME_BOY_ADVANCE_SYSTEM_ID => matches_extension(path, "gba"),
         SNES_SYSTEM_ID => matches_extension(path, "sfc") || matches_extension(path, "smc"),
         _ => false,

@@ -35,25 +35,25 @@ pub use channel::{Channel, ChannelDirectories, LibraryLocation};
 #[cfg(feature = "desktop-notifications")]
 pub use desktop_notifications::{DesktopNotifications, DesktopWatchTrigger};
 pub use diagnostics::{DiagnosticPreview, DiagnosticSelection};
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use emulators::retroarch::checkpoint_retroarch_game_boy_advance;
 #[cfg(any(target_os = "linux", all(windows, target_arch = "x86_64")))]
 pub use emulators::retroarch::play_retroarch_game_boy;
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+pub use emulators::retroarch::play_retroarch_game_boy_advance;
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub use emulators::retroarch::play_retroarch_game_boy_color;
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub use emulators::retroarch::play_retroarch_super_nintendo;
 #[cfg(any(target_os = "linux", windows))]
 pub use emulators::retroarch::{RetroArchProbe, run_retroarch_probe, run_retroarch_session};
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub use emulators::retroarch::{
-    checkpoint_retroarch_game_boy_advance, play_retroarch_game_boy_advance,
-};
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub use emulators::retroarch_recovery::export_retroarch_recovery_file;
 pub use emulators::retroarch_recovery::{
     RetroArchRecoveryFile, RetroArchRecoveryFiles, RetroArchRecoveryKind,
     read_retroarch_recovery_files,
 };
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub use emulators::retroarch_session::play_saved_retroarch_game_boy_advance;
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub use emulators::retroarch_session::play_saved_retroarch_super_nintendo;
@@ -75,15 +75,16 @@ pub use emulators::{
 pub use emulators::{PpssppBuildProfile, inspect_ppsspp_appimage, inspect_ppsspp_portable};
 #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
 pub use emulators::{PpssppPlayReceipt, PpssppSessionResult, play_ppsspp_homebrew};
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub use emulators::{
-    check_linux_game_boy_advance_retroarch, read_linux_game_boy_advance_retroarch,
-    read_linux_game_boy_retroarch, read_ppsspp_appimage, save_linux_game_boy_advance_retroarch,
-    save_linux_game_boy_retroarch, save_ppsspp_appimage,
-};
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub use emulators::{
-    check_super_nintendo_retroarch, read_super_nintendo_retroarch, save_super_nintendo_retroarch,
+    check_game_boy_advance_retroarch, check_super_nintendo_retroarch,
+    read_game_boy_advance_retroarch, read_super_nintendo_retroarch,
+    save_game_boy_advance_retroarch, save_super_nintendo_retroarch,
+};
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use emulators::{
+    read_linux_game_boy_retroarch, read_ppsspp_appimage, save_linux_game_boy_retroarch,
+    save_ppsspp_appimage,
 };
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub use emulators::{read_ppsspp_archive, save_ppsspp_archive};
@@ -242,7 +243,7 @@ pub fn capabilities() -> Capabilities {
             target_arch = "x86_64"
         )),
         retroarch_game_boy_advance_temporary_play: cfg!(all(
-            target_os = "linux",
+            any(windows, target_os = "linux"),
             target_arch = "x86_64"
         )),
         retroarch_nes_temporary_play: cfg!(all(target_os = "linux", target_arch = "x86_64")),
