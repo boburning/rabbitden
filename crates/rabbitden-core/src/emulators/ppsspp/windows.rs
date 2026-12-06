@@ -54,18 +54,20 @@ pub async fn play_ppsspp_homebrew(
     })
     .await??;
 
-    tokio::pin!(cancelled);
-    tokio::select! {
-        biased;
-        () = &mut cancelled => return Ok(PpssppSessionResult::Interrupted),
-        () = std::future::ready(()) => {},
-    }
     let directory = local_win32_path(workspace.path()).ok_or_else(|| {
         invalid("PPSSPP needs a private session directory on a local Windows drive")
     })?;
     let game = directory.join(GAME);
     let expected_path = utf8(&game)?.replace('\\', "/");
+    tokio::pin!(cancelled);
+    let (launch, source) = tokio::select! {
+        biased;
+        () = &mut cancelled => return Ok(PpssppSessionResult::Interrupted),
+        guard = library.guard_psp_homebrew_launch(&content) => guard?,
+    };
+    source.recheck().map_err(|_| crate::Error::LibraryChanged)?;
     let process = start(&workspace, &directory, &game)?;
+    drop((source, launch));
     let waiter = process.waiter();
     let mut wait = tokio::task::spawn_blocking(move || waiter.wait());
     let exit = tokio::select! {

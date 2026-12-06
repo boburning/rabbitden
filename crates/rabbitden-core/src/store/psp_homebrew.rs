@@ -111,6 +111,52 @@ impl Library {
             bytes,
         ))
     }
+
+    /// Pin the source version after emulator staging and keep the saved copy
+    /// current until the native adapter hands off the staged game.
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    pub(crate) async fn guard_psp_homebrew_launch(
+        &self,
+        content: &PspHomebrewInspection,
+    ) -> Result<(sqlx::Transaction<'_, sqlx::Sqlite>, CopyObservation)> {
+        let expected_sha256 = content.archive_sha256.as_deref().unwrap_or(&content.sha256);
+        let mut read = self.pool.acquire().await?;
+        let source = probe_source(&mut read, &content.copy_id)
+            .await?
+            .filter(|source| source.availability == "present" && source.sha256 == expected_sha256)
+            .ok_or(Error::LibraryChanged)?;
+        drop(read);
+        let expected_bytes = u64::try_from(source.size_bytes)
+            .map_err(|_| Error::InvalidStoredValue("Negative homebrew size".into()))?;
+        let source_limit = if content.archive_sha256.is_some() {
+            ArchiveReadLimits::default().source_bytes
+        } else {
+            content.size_bytes
+        };
+        if expected_bytes > source_limit {
+            return Err(Error::LibraryChanged);
+        }
+        let (source, observation) = tokio::task::spawn_blocking(move || {
+            let observed = crate::scanner::observe_verified_copy(
+                Path::new(&source.locator),
+                Path::new(&source.relative_path),
+                expected_bytes,
+                &source.sha256,
+                source.windows_ntfs_identity.as_deref(),
+            );
+            match observed {
+                Ok(Some(observation)) => Ok((source, observation)),
+                Ok(None) | Err(Error::ScanSource { .. }) => Err(Error::LibraryChanged),
+                Err(error) => Err(error),
+            }
+        })
+        .await??;
+        let mut launch = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        if probe_source(&mut launch, &content.copy_id).await?.as_ref() != Some(&source) {
+            return Err(Error::LibraryChanged);
+        }
+        Ok((launch, observation))
+    }
 }
 
 pub(super) fn read_homebrew_zip(
@@ -271,6 +317,16 @@ mod tests {
         assert_eq!(raw_inspection.sha256, inspection.sha256);
         assert!(raw_inspection.archive_sha256.is_none());
 
+        #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+        {
+            let (launch, source) = library
+                .guard_psp_homebrew_launch(&inspection)
+                .await
+                .unwrap();
+            source.recheck().unwrap();
+            launch.rollback().await.unwrap();
+        }
+
         #[cfg(windows)]
         {
             let mut read = library.pool.acquire().await.unwrap();
@@ -319,6 +375,11 @@ mod tests {
         let mut changed = original;
         *changed.last_mut().unwrap() ^= 1;
         fs::write(archive_path, changed).unwrap();
+        #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+        assert!(matches!(
+            library.guard_psp_homebrew_launch(&inspection).await,
+            Err(Error::LibraryChanged)
+        ));
         assert!(matches!(
             library.inspect_psp_homebrew(&archive.id).await,
             Err(Error::LibraryChanged)

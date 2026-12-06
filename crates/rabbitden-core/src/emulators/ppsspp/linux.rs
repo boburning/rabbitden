@@ -108,7 +108,8 @@ pub async fn play_ppsspp_homebrew(
         )
     })?;
     let mut log = Vec::new();
-    let (exit, output_complete) = tokio::select! {
+    let sandbox_error = |error| file_error(Path::new(SANDBOX), error);
+    let outcome = tokio::select! {
         biased;
         () = &mut cancelled => {
             // Closing the pipe also stops a sandbox that has not finished setup.
@@ -118,14 +119,23 @@ pub async fn play_ppsspp_homebrew(
         }
         outcome = async {
             let mut marker = [0; b"ready\n".len()];
-            readiness.read_exact(&mut marker).await?;
+            readiness.read_exact(&mut marker).await.map_err(sandbox_error)?;
             if &marker != b"ready\n" {
-                return Err(std::io::Error::other("PPSSPP sandbox setup did not confirm readiness"));
+                return Err(sandbox_error(std::io::Error::other("PPSSPP sandbox setup did not confirm readiness")));
             }
-            control.write_all(b"play\n").await?;
-            collect_exit(child.wait(), stderr, &mut log, MAX_LOG_BYTES).await
-        } => {
-            outcome.map_err(|error| file_error(Path::new(SANDBOX), error))?
+            let (launch, source) = library.guard_psp_homebrew_launch(&content).await?;
+            source.recheck().map_err(|_| Error::LibraryChanged)?;
+            control.write_all(b"play\n").await.map_err(sandbox_error)?;
+            drop((source, launch));
+            collect_exit(child.wait(), stderr, &mut log, MAX_LOG_BYTES).await.map_err(sandbox_error)
+        } => outcome,
+    };
+    let (exit, output_complete) = match outcome {
+        Ok(result) => result,
+        Err(error) => {
+            drop(control);
+            let _ = child.kill().await;
+            return Err(error);
         }
     };
     let cleanup_warning = workspace.close().err().map(|error| error.to_string());
