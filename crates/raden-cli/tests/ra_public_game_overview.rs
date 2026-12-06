@@ -31,17 +31,7 @@ fn reports_release_and_selectable_set_identity_from_the_default_game_page() {
             "recentVisibleComments": [{"body": "excluded-private-fixture"}]
         }
     });
-    let inspect = |data: &Value, canonical: &str, command: &str| {
-        let source = format!(
-            "https://retroachievements.org{}",
-            data["url"].as_str().unwrap()
-        );
-        let html = format!(
-            r#"<html><head><link rel="canonical" href="{canonical}">
-               <link rel="canonical" href="{source}" data-inertia></head><body>
-               <script data-page="app" type="application/json">{data}</script></body></html>"#
-        );
-        fs::write(temp.path().join("overview.html"), html).unwrap();
+    let run_saved = |command: &str| {
         Command::new(env!("CARGO_BIN_EXE_raden"))
             .current_dir(temp.path())
             .args([
@@ -56,6 +46,19 @@ fn reports_release_and_selectable_set_identity_from_the_default_game_page() {
             .output()
             .unwrap()
     };
+    let inspect = |data: &Value, canonical: &str, command: &str| {
+        let source = format!(
+            "https://retroachievements.org{}",
+            data["url"].as_str().unwrap()
+        );
+        let html = format!(
+            r#"<html><head><link rel="canonical" href="{canonical}">
+               <link rel="canonical" href="{source}" data-inertia></head><body>
+               <script data-page="app" type="application/json">{data}</script></body></html>"#
+        );
+        fs::write(temp.path().join("overview.html"), html).unwrap();
+        run_saved(command)
+    };
     let run = |data: &Value, canonical: &str| inspect(data, canonical, "inspect-ra-game-overview");
     let run_selected = |data: &Value| inspect(data, source, "inspect-ra-game-set-page");
     let accepted = run(&page, source);
@@ -64,6 +67,7 @@ fn reports_release_and_selectable_set_identity_from_the_default_game_page() {
     let report: Value = serde_json::from_slice(&accepted.stdout).unwrap();
     assert_eq!(report["sourceUrl"], source);
     assert_eq!(report["gameId"], 81);
+    assert!(report.get("advisories").is_none());
     assert_eq!(report["pageSha256"].as_str().unwrap().len(), 64);
     assert_eq!(report["developer"], Value::Null);
     assert_eq!(report["publisher"], "Fixture studio");
@@ -131,6 +135,8 @@ fn reports_release_and_selectable_set_identity_from_the_default_game_page() {
     selected["url"] = "/game/81?set=789".into();
     selected["props"]["targetAchievementSetId"] = 789.into();
     selected["props"]["backingGame"]["id"] = 193.into();
+    selected["props"]["hasMatureContent"] = true.into();
+    selected["props"]["hubs"] = json!([{"id":25577}, {"id":7869}]);
     let exact = run_selected(&selected);
     assert!(exact.status.success(), "{exact:?}");
     let selected_report: Value = serde_json::from_slice(&exact.stdout).unwrap();
@@ -139,6 +145,38 @@ fn reports_release_and_selectable_set_identity_from_the_default_game_page() {
     assert_eq!(selected_report["selectedSetId"], 789);
     assert_eq!(selected_report["sourceUrl"], format!("{source}?set=789"));
     assert_eq!(selected_report["selectableSets"][1]["relationshipId"], 456);
+    assert_eq!(
+        selected_report["advisories"],
+        json!([
+            {"kind":"mature_content","gameId":193,"officialUrl":"https://retroachievements.org/hub/7869"},
+            {"kind":"photosensitive_epilepsy_warning","gameId":81,"officialUrl":"https://retroachievements.org/hub/25577"}
+        ])
+    );
+    let file = temp.path().join("overview.html");
+    let saved_html = fs::read_to_string(&file).unwrap();
+    for (rows, count) in [
+        (r#"{"id":17,"id":25577}"#, 1),
+        (r#"{"id":25577,"id":17},{"id":25577}"#, 2),
+    ] {
+        let raw_capture = saved_html.replace(r#"{"id":25577}"#, rows);
+        assert_ne!(raw_capture, saved_html);
+        fs::write(&file, raw_capture).unwrap();
+        let output = run_saved("inspect-ra-game-set-page");
+        assert!(output.status.success(), "{output:?}");
+        let advisories: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(
+            advisories["advisories"],
+            json!(&selected_report["advisories"].as_array().unwrap()[..count]),
+        );
+    }
+    let mut incomplete = selected.clone();
+    incomplete["props"]["hasMatureContent"] = "true".into();
+    incomplete["props"]["hubs"] =
+        json!([{"id":"25577"}, {"title":"Photosensitive Epilepsy Warning"}]);
+    let incomplete = run_selected(&incomplete);
+    assert!(incomplete.status.success(), "{incomplete:?}");
+    let incomplete: Value = serde_json::from_slice(&incomplete.stdout).unwrap();
+    assert!(incomplete.get("advisories").is_none());
     assert!(!run(&selected, source).status.success());
     assert!(!run_selected(&page).status.success());
     for (field, value) in [
