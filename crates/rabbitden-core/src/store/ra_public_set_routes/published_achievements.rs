@@ -50,6 +50,17 @@ impl LibraryLocation {
     }
 }
 
+pub(in crate::store) async fn read_exact_published_ids(
+    read: &mut SqliteConnection,
+    game_id: NonZeroU32,
+    set_id: NonZeroU32,
+) -> Result<Option<Vec<NonZeroU32>>> {
+    let Some(route) = read_route(read, game_id.get(), set_id.get()).await? else {
+        return Ok(None);
+    };
+    read_published_ids(read, &route).await
+}
+
 async fn read_published_ids(
     read: &mut SqliteConnection,
     route: &RaSavedPublicSetRoute,

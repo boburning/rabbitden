@@ -1,6 +1,5 @@
-use super::ra_catalog::{
-    RaPublicGameSetMembership, capture_updates, inspect_ra_public_game_set_page, parse_capture_time,
-};
+#[cfg(feature = "ra-public-html")]
+use super::ra_catalog::{capture_updates, inspect_ra_public_game_set_page, parse_capture_time};
 use crate::{
     Error, Library, LibraryLocation, RaChecklistPreview, RaChecklistReference, Result,
     backup::file_error,
@@ -8,15 +7,26 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use sqlx::SqliteConnection;
-use std::{
-    collections::HashSet,
-    path::{Path, PathBuf},
-};
+use std::{collections::HashSet, path::PathBuf};
+
+#[cfg(feature = "ra-public-html")]
+use std::path::Path;
 
 mod published_achievements;
 pub use published_achievements::RaSavedPublicSetAchievements;
+pub(super) use published_achievements::read_exact_published_ids;
 
 const MAX_PAGE_SIZE: u16 = 100;
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaPublicGameSetMembership {
+    pub relationship_id: u32,
+    pub set_id: u32,
+    pub source_type: String,
+    pub title: Option<String>,
+    pub published_achievements: u32,
+}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -40,6 +50,7 @@ pub struct RaChecklistSavedSetRoute {
     pub evidence: Option<RaSavedPublicSetRoute>,
 }
 
+#[cfg(feature = "ra-public-html")]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RaPublicSetRouteImport {
@@ -104,7 +115,7 @@ impl LibraryLocation {
     }
 }
 
-fn route_database_path(location: &LibraryLocation) -> Result<PathBuf> {
+pub(super) fn route_database_path(location: &LibraryLocation) -> Result<PathBuf> {
     match location {
         LibraryLocation::Channel(channel) => channel.checked_database_path(),
         LibraryLocation::Explicit(path) => {
@@ -136,6 +147,7 @@ pub(super) async fn checklist_route_evidence(
 }
 
 impl Library {
+    #[cfg(feature = "ra-public-html")]
     /// Save the parent/set relationship described by a public selected-set page.
     pub async fn import_ra_public_set_route(
         &self,

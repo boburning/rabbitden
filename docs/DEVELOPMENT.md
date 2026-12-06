@@ -899,6 +899,14 @@ The goal belongs to the account, game and exact set. Its mode stays independent 
 
 Run `raden ra-goals` to browse saved finish goals for the selected profile across games. Pass `--account <ULID>` to browse another saved profile. Use `--limit` to choose a page size and pass the last page's continuation ID to `--after`. The offline page includes unavailable sets and games with no installed copy. A game title appears when there is one matching row in your saved game index.
 
+### Keep local Working on objectives
+
+Use `raden ra-working-on <game-id> <set-id> list` to read the selected saved profile's objectives in the order you added them. Use `add <achievement-id>` or `remove <achievement-id>` after the set ID to change the list. Put `--account <ULID>` before the action to work with a different saved profile. Reuse `--cursor` with the same profile, game and set to continue a list page.
+
+A new objective needs the achievement's exact ID in that set's saved published membership. Use `raden --json ra-public-set-route achievements <game-id> <set-id>` to inspect that evidence. Import an exact selected-set page with a complete list when the IDs are unavailable. Adding an existing objective keeps its place. A newer capture can change whether an objective is listed by the source. RADen keeps the objective visible and lets you remove it while the source is unavailable.
+
+Working on belongs to the local plan. It does not change the saved finish goal, the next launch setup or official progress. Full workspace recovery keeps the saved objectives and their order.
+
 ### Read saved achievement details
 
 Run `raden ra-achievement-progress <game-id> <achievement-id>` to read the earned dates captured by the existing game progress refresh. Add `--account <ULID>` to read a different saved profile, or `--json` to include the capture source and fingerprint. RADen checks the exact published ID in the account's saved response. The result distinguishes a missing detail snapshot, an achievement absent from the captured list, and a listed achievement with no reported unlock. The command reads the workspace without contacting RetroAchievements.

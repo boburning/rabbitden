@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO ra_working_on (account_ulid, game_id, set_id, achievement_id)\n             VALUES (?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "ee749dfc9b83efc7b10f4bf163da9440a8cf0d515d3acb76f527dadc36680190"
+}

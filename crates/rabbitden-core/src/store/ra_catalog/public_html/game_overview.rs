@@ -19,6 +19,8 @@ mod set_achievements;
 pub use credits::{RaPublicGameCredit, RaPublicGameCreditRole};
 use set_achievements::LoadedGameSets;
 
+use crate::RaPublicGameSetMembership;
+
 const EPILEPSY_WARNING_HUB_ID: u64 = 25577;
 
 #[derive(Debug, Serialize)]
@@ -82,16 +84,6 @@ pub struct RaPublicGameRelease {
     pub release_precision: Option<String>,
     #[serde(rename(deserialize = "isCanonicalGameTitle", serialize = "canonicalTitle"))]
     pub canonical_title: bool,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RaPublicGameSetMembership {
-    pub relationship_id: u32,
-    pub set_id: u32,
-    pub source_type: String,
-    pub title: Option<String>,
-    pub published_achievements: u32,
 }
 
 /// Read the default public game page without opening a workspace.
