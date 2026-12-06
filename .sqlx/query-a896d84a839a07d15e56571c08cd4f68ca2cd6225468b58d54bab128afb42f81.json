@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE ra_library_shelves SET notes = ? WHERE shelf_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "a896d84a839a07d15e56571c08cd4f68ca2cd6225468b58d54bab128afb42f81"
+}
