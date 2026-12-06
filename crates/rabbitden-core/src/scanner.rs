@@ -17,6 +17,8 @@ use std::{
 mod identity;
 mod read_copy;
 mod walk;
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+pub(crate) use read_copy::observe_launch_copy;
 pub(crate) use read_copy::{
     CopyObservation, VerifiedCopyInput, capture_verified_copy, observe_verified_copy,
     observe_verified_prefix, observe_verified_snapshot, open_current_copy_root, read_verified_copy,
@@ -343,6 +345,19 @@ fn scan_file(
 }
 
 fn open_read_at(directory: &Dir, name: &OsStr) -> io::Result<fs::File> {
+    open_read_at_with(
+        directory,
+        name,
+        #[cfg(windows)]
+        true,
+    )
+}
+
+fn open_read_at_with(
+    directory: &Dir,
+    name: &OsStr,
+    #[cfg(windows)] share_writes: bool,
+) -> io::Result<fs::File> {
     let mut options = OpenOptions::new();
     options.read(true).follow(FollowSymlinks::No);
     #[cfg(unix)]
@@ -354,7 +369,7 @@ fn open_read_at(directory: &Dir, name: &OsStr) -> io::Result<fs::File> {
     {
         use cap_std::fs::OpenOptionsExt;
         use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
-        options.share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE);
+        options.share_mode(FILE_SHARE_READ | if share_writes { FILE_SHARE_WRITE } else { 0 });
     }
     let file = directory.open_with(name, &options)?.into_std();
     #[cfg(windows)]
@@ -398,13 +413,28 @@ pub(crate) fn verify_unchanged(
 
 // The original parent may still permit reads after it moves away from this path.
 fn open_at_current_path(root: &Dir, relative: &Path) -> io::Result<fs::File> {
+    open_at_current_path_with(root, relative, open_read_at)
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn hold_at_current_path(root: &Dir, relative: &Path) -> io::Result<fs::File> {
+    open_at_current_path_with(root, relative, |directory, name| {
+        open_read_at_with(directory, name, false)
+    })
+}
+
+fn open_at_current_path_with(
+    root: &Dir,
+    relative: &Path,
+    open: impl FnOnce(&Dir, &OsStr) -> io::Result<fs::File>,
+) -> io::Result<fs::File> {
     let (Some(parent), Some(name)) = (relative.parent(), relative.file_name()) else {
         return Err(io::Error::other("A scan file must have a relative name"));
     };
     if parent.as_os_str().is_empty() {
-        open_read_at(root, name)
+        open(root, name)
     } else {
-        open_read_at(&walk::reopen(root, parent)?, name)
+        open(&walk::reopen(root, parent)?, name)
     }
 }
 

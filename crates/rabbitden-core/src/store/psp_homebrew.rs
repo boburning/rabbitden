@@ -16,6 +16,12 @@ pub use android::{AndroidPspHomebrewCheck, PreparedAndroidPspHomebrewCheck};
 const MAX_PBP_BYTES: usize = 16 * 1024 * 1024;
 const ELF32_HEADER_BYTES: usize = 52;
 
+pub(crate) struct PspHomebrewSelection {
+    pub(crate) content: PspHomebrewInspection,
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    source: super::ra_identity::ProbeSource,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PspHomebrewInspection {
@@ -29,8 +35,8 @@ pub struct PspHomebrewInspection {
 impl Library {
     /// Check a raw PBP or one PBP in a ZIP against its latest scan and executable header.
     pub async fn inspect_psp_homebrew(&self, copy_id: &str) -> Result<PspHomebrewInspection> {
-        let (inspection, _) = self.read_psp_homebrew(copy_id, None).await?;
-        Ok(inspection)
+        let (selected, _) = self.read_psp_homebrew(copy_id, None).await?;
+        Ok(selected.content)
     }
 
     /// Inspect the selected homebrew only while its Library fingerprint is current.
@@ -39,15 +45,15 @@ impl Library {
         copy_id: &str,
         source_sha256: &str,
     ) -> Result<PspHomebrewInspection> {
-        let (inspection, _) = self.read_psp_homebrew(copy_id, Some(source_sha256)).await?;
-        Ok(inspection)
+        let (selected, _) = self.read_psp_homebrew(copy_id, Some(source_sha256)).await?;
+        Ok(selected.content)
     }
 
     pub(crate) async fn read_psp_homebrew(
         &self,
         copy_id: &str,
         expected_sha256: Option<&str>,
-    ) -> Result<(PspHomebrewInspection, Vec<u8>)> {
+    ) -> Result<(PspHomebrewSelection, Vec<u8>)> {
         let mut read = self.pool.acquire().await?;
         let source = probe_source(&mut read, copy_id)
             .await?
@@ -102,11 +108,15 @@ impl Library {
             return Err(Error::LibraryChanged);
         }
         Ok((
-            PspHomebrewInspection {
-                copy_id: copy_id.into(),
-                sha256,
-                size_bytes: bytes.len() as u64,
-                archive_sha256: zipped.then_some(source.sha256),
+            PspHomebrewSelection {
+                content: PspHomebrewInspection {
+                    copy_id: copy_id.into(),
+                    sha256,
+                    size_bytes: bytes.len() as u64,
+                    archive_sha256: zipped.then(|| source.sha256.clone()),
+                },
+                #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+                source,
             },
             bytes,
         ))
@@ -117,27 +127,19 @@ impl Library {
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     pub(crate) async fn guard_psp_homebrew_launch(
         &self,
-        content: &PspHomebrewInspection,
+        selected: &PspHomebrewSelection,
     ) -> Result<(sqlx::Transaction<'_, sqlx::Sqlite>, CopyObservation)> {
-        let expected_sha256 = content.archive_sha256.as_deref().unwrap_or(&content.sha256);
         let mut read = self.pool.acquire().await?;
-        let source = probe_source(&mut read, &content.copy_id)
-            .await?
-            .filter(|source| source.availability == "present" && source.sha256 == expected_sha256)
-            .ok_or(Error::LibraryChanged)?;
-        drop(read);
-        let expected_bytes = u64::try_from(source.size_bytes)
-            .map_err(|_| Error::InvalidStoredValue("Negative homebrew size".into()))?;
-        let source_limit = if content.archive_sha256.is_some() {
-            ArchiveReadLimits::default().source_bytes
-        } else {
-            content.size_bytes
-        };
-        if expected_bytes > source_limit {
+        let copy_id = &selected.content.copy_id;
+        if probe_source(&mut read, copy_id).await?.as_ref() != Some(&selected.source) {
             return Err(Error::LibraryChanged);
         }
-        let (source, observation) = tokio::task::spawn_blocking(move || {
-            let observed = crate::scanner::observe_verified_copy(
+        drop(read);
+        let source = selected.source.clone();
+        let expected_bytes = u64::try_from(source.size_bytes)
+            .map_err(|_| Error::InvalidStoredValue("Negative homebrew size".into()))?;
+        let observation = tokio::task::spawn_blocking(move || {
+            let observed = crate::scanner::observe_launch_copy(
                 Path::new(&source.locator),
                 Path::new(&source.relative_path),
                 expected_bytes,
@@ -145,14 +147,14 @@ impl Library {
                 source.windows_ntfs_identity.as_deref(),
             );
             match observed {
-                Ok(Some(observation)) => Ok((source, observation)),
+                Ok(Some(observation)) => Ok(observation),
                 Ok(None) | Err(Error::ScanSource { .. }) => Err(Error::LibraryChanged),
                 Err(error) => Err(error),
             }
         })
         .await??;
         let mut launch = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        if probe_source(&mut launch, &content.copy_id).await?.as_ref() != Some(&source) {
+        if probe_source(&mut launch, copy_id).await?.as_ref() != Some(&selected.source) {
             return Err(Error::LibraryChanged);
         }
         Ok((launch, observation))
@@ -283,10 +285,11 @@ mod tests {
         let archive = entry("game.zip");
         let archive_path = games.join("game.zip");
         let original = fs::read(&archive_path).unwrap();
-        let (inspection, bytes) = library
+        let (selection, bytes) = library
             .read_psp_homebrew(&archive.id, Some(&archive.sha256))
             .await
             .unwrap();
+        let inspection = &selection.content;
         assert_eq!(bytes, pbp);
         assert_eq!(inspection.copy_id, archive.id);
         assert_eq!(
@@ -319,11 +322,8 @@ mod tests {
 
         #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
         {
-            let (launch, source) = library
-                .guard_psp_homebrew_launch(&inspection)
-                .await
-                .unwrap();
-            source.recheck().unwrap();
+            let (launch, source) = library.guard_psp_homebrew_launch(&selection).await.unwrap();
+            source.recheck_for_launch().unwrap();
             launch.rollback().await.unwrap();
         }
 
@@ -363,8 +363,8 @@ mod tests {
                         .read_psp_homebrew(&selected.id, Some(&selected.sha256))
                         .await
                         .unwrap();
-                    assert_eq!(current.copy_id, selected.id);
-                    assert_eq!(current.sha256, inspection.sha256);
+                    assert_eq!(current.content.copy_id, selected.id);
+                    assert_eq!(current.content.sha256, inspection.sha256);
                     assert_eq!(bytes, pbp);
                 }
                 assert_eq!(fs::read(replacement.join("game.zip")).unwrap(), original);
@@ -377,13 +377,49 @@ mod tests {
         fs::write(archive_path, changed).unwrap();
         #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
         assert!(matches!(
-            library.guard_psp_homebrew_launch(&inspection).await,
+            library.guard_psp_homebrew_launch(&selection).await,
             Err(Error::LibraryChanged)
         ));
         assert!(matches!(
             library.inspect_psp_homebrew(&archive.id).await,
             Err(Error::LibraryChanged)
         ));
+    }
+
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    #[tokio::test]
+    async fn staged_homebrew_refuses_a_rebound_source_with_the_same_bytes() {
+        let temp = tempfile::tempdir().unwrap();
+        let games = temp.path().join("games");
+        fs::create_dir(&games).unwrap();
+        let pbp = homebrew_pbp();
+        fs::write(games.join("game.pbp"), pbp).unwrap();
+        let library = Library::open(temp.path().join("workspace/library.sqlite3"))
+            .await
+            .unwrap();
+        library.scan(&games).await.unwrap();
+        let inventory = library.snapshot().await.unwrap();
+        let copy = &inventory.entries[0];
+        let (selection, _) = library
+            .read_psp_homebrew(&copy.id, Some(&copy.sha256))
+            .await
+            .unwrap();
+
+        let moved = temp.path().join("moved");
+        fs::rename(&games, &moved).unwrap();
+        library.rebind_root(&copy.root_id, &moved).await.unwrap();
+        assert!(matches!(
+            library.guard_psp_homebrew_launch(&selection).await,
+            Err(Error::LibraryChanged)
+        ));
+        let (rechecked, bytes) = library
+            .read_psp_homebrew(&copy.id, Some(&copy.sha256))
+            .await
+            .unwrap();
+        assert_eq!(bytes, pbp);
+        let (launch, source) = library.guard_psp_homebrew_launch(&rechecked).await.unwrap();
+        source.recheck_for_launch().unwrap();
+        launch.rollback().await.unwrap();
     }
 
     #[tokio::test]
@@ -439,7 +475,7 @@ mod tests {
             .unwrap();
         assert_eq!(bytes, pbp);
         assert_eq!(
-            observed.archive_sha256.as_deref(),
+            observed.content.archive_sha256.as_deref(),
             Some(entry.sha256.as_str())
         );
         assert!(!original.exists());

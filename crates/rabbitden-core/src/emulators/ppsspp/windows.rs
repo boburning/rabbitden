@@ -39,18 +39,18 @@ pub async fn play_ppsspp_homebrew(
     channel: Option<Channel>,
     cancelled: impl Future<Output = ()>,
 ) -> Result<PpssppSessionResult> {
-    let (content, bytes) = library.read_psp_homebrew(copy_id, expected_sha256).await?;
+    let (selected, bytes) = library.read_psp_homebrew(copy_id, expected_sha256).await?;
     let bundle = bundle.to_owned();
     let database = library.database_path().to_owned();
-    let (workspace, build, content) = tokio::task::spawn_blocking(move || {
+    let (workspace, build, selected) = tokio::task::spawn_blocking(move || {
         let (archive, build) = verified_portable(&bundle)?;
         let cache =
             crate::channel::hold_emulator_cache(channel, &database, EXPLICIT_CACHE_NAMESPACE)?;
         let cache_path = cache.path.clone();
         let mut workspace = SessionWorkspace::new(cache, WorkspaceKind::Ppsspp(channel))
             .map_err(|error| file_error(&cache_path, error))?;
-        prepare(&mut workspace, archive, &build, &content, &bytes)?;
-        Ok::<_, crate::Error>((workspace, build, content))
+        prepare(&mut workspace, archive, &build, &selected.content, &bytes)?;
+        Ok::<_, crate::Error>((workspace, build, selected))
     })
     .await??;
 
@@ -63,9 +63,9 @@ pub async fn play_ppsspp_homebrew(
     let (launch, source) = tokio::select! {
         biased;
         () = &mut cancelled => return Ok(PpssppSessionResult::Interrupted),
-        guard = library.guard_psp_homebrew_launch(&content) => guard?,
+        guard = library.guard_psp_homebrew_launch(&selected) => guard?,
     };
-    source.recheck().map_err(|_| crate::Error::LibraryChanged)?;
+    source.recheck_for_launch()?;
     let process = start(&workspace, &directory, &game)?;
     drop((source, launch));
     let waiter = process.waiter();
@@ -84,7 +84,7 @@ pub async fn play_ppsspp_homebrew(
     let cleanup_warning = workspace.close().err().map(|error| error.to_string());
     Ok(exited(
         build,
-        content,
+        selected.content,
         exit,
         BootEvidence {
             log: &log,
