@@ -259,26 +259,71 @@ pub async fn play_saved_retroarch(
             }),
         )
         .await?;
-        let completed = result.completed();
-        Ok(match result {
-            RetroArchSessionResult::PreparationRefused { preparation } => match *preparation {
-                RaPreparation::CopyRejected { reason } => {
-                    RetroArchPlayResult::CopyRejected { reason }
-                }
-                RaPreparation::ListingUnverified { .. } => RetroArchPlayResult::ListingUnverified,
-                _ => RetroArchPlayResult::StagingRefused,
-            },
-            RetroArchSessionResult::ProcessExited { receipt, .. } => {
-                RetroArchPlayResult::ProcessExited { receipt, completed }
-            }
-            RetroArchSessionResult::Interrupted => RetroArchPlayResult::Interrupted,
-            RetroArchSessionResult::TimedOut => RetroArchPlayResult::TimedOut,
-        })
+        Ok(play_result(result))
     }
     #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     {
         let _ = (library, channel, active, scope, play);
         Ok(RetroArchPlayResult::UnsupportedPlatform)
+    }
+}
+
+/// Start temporary Game Boy Color play with the saved Linux Gambatte setup.
+pub async fn play_saved_retroarch_game_boy_color(
+    library: &Library,
+    channel: Channel,
+    active: &ActiveRetroArchPlay,
+    scope: &RetroArchPlayScope,
+    listing_capture_sha256: &str,
+) -> Result<RetroArchPlayResult> {
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        let Some(_reservation) = active.reserve(scope) else {
+            return Ok(RetroArchPlayResult::AlreadyRunning);
+        };
+        let Some(files) = crate::read_retroarch_files(channel, RetroArchSystem::GameBoy).await?
+        else {
+            return Ok(RetroArchPlayResult::SetupRequired);
+        };
+        let result = super::retroarch::run_game_boy_color_session(
+            library,
+            channel,
+            RetroArchSelection {
+                copy_id: &scope.copy_id,
+                expected_source_sha256: Some(&scope.source_sha256),
+                page_game_id: scope.page_game_id,
+                executable: Path::new(&files.executable),
+                core: Path::new(&files.core),
+                input_snapshot_id: None,
+            },
+            active.cancelled(),
+            Some(active),
+            Some(listing_capture_sha256),
+        )
+        .await?;
+        Ok(play_result(result))
+    }
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    {
+        let _ = (library, channel, active, scope, listing_capture_sha256);
+        Ok(RetroArchPlayResult::UnsupportedPlatform)
+    }
+}
+
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+fn play_result(result: RetroArchSessionResult) -> RetroArchPlayResult {
+    let completed = result.completed();
+    match result {
+        RetroArchSessionResult::PreparationRefused { preparation } => match *preparation {
+            RaPreparation::CopyRejected { reason } => RetroArchPlayResult::CopyRejected { reason },
+            RaPreparation::ListingUnverified { .. } => RetroArchPlayResult::ListingUnverified,
+            _ => RetroArchPlayResult::StagingRefused,
+        },
+        RetroArchSessionResult::ProcessExited { receipt, .. } => {
+            RetroArchPlayResult::ProcessExited { receipt, completed }
+        }
+        RetroArchSessionResult::Interrupted => RetroArchPlayResult::Interrupted,
+        RetroArchSessionResult::TimedOut => RetroArchPlayResult::TimedOut,
     }
 }
 

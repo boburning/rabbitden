@@ -4331,3 +4331,73 @@ export const GamePageKeepsTheArtworkSlotWhenTheNextGameHasNoIcon: Story = {
     await expect(artwork(fallback)?.getBoundingClientRect().width).toBe(32);
   },
 };
+
+const readGameBoyColorRecovery = fn<
+  NonNullable<ApplicationClient['retroArchSetup']>['readRecovery']
+>(async () => ({ files: [], truncated: false, changed: 0, unreadable: 0 }));
+
+export const LinuxGameBoyColorTemporaryPlay: Story = {
+  args: {
+    client: {
+      ...linuxGameBoyPlayClient,
+      readCapabilities: async () => ({
+        ...(await linuxGameBoyPlayClient.readCapabilities()),
+        retroarchGameBoyColorTemporaryPlay: true,
+      }),
+      retroAchievements: {
+        ...linuxGameBoyPlayClient.retroAchievements,
+        check: checkGameBoyColor,
+        read: async (copyId, systemId) => ({
+          identity: checkGameBoyColor.mock.calls.length
+            ? gameBoyColorIdentity
+            : { copyId, systemId, observation: null, state: 'unobserved' },
+          ownership: { state: 'hash_unavailable' },
+        }),
+      },
+      retroArchSetup: {
+        ...linuxGameBoyPlayClient.retroArchSetup,
+        readRecovery: readGameBoyColorRecovery,
+        play: temporaryPlay,
+      },
+    },
+  },
+  beforeEach: () => {
+    checkGameBoyColor.mockClear();
+    temporaryPlay.mockClear();
+    readGameBoyColorRecovery.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Moonlit Meadow.gbc' }),
+    );
+    const play = await canvas.findByRole('button', { name: 'Play temporarily' });
+    await expect(play).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(await canvas.findByRole('button', { name: 'Check file' }));
+    await expect(checkGameBoyColor).toHaveBeenCalledWith(
+      gameBoyColorCopyId,
+      GAME_BOY_COLOR_SYSTEM_ID,
+    );
+    await waitFor(() => expect(play).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(canvas.queryByText('Keep a new cartridge save')).not.toBeInTheDocument();
+    await expect(canvas.queryByText('Checkpoint', { selector: 'summary' })).not.toBeInTheDocument();
+    await expect(readGameBoyColorRecovery).not.toHaveBeenCalled();
+    play.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(temporaryPlay).toHaveBeenCalledWith(
+      gameBoyColorCopyId,
+      gameBoyColorObservation.fileSha256,
+      gameBoyColorIdentity.listing.pageGameId,
+      'temporary_play',
+      null,
+      'game_boy',
+      null,
+      gameBoyColorIdentity.listing.captureSha256,
+    );
+    await expect(
+      await canvas.findByText(
+        'The public listing could not be confirmed. Check the file again before playing.',
+      ),
+    ).toBeVisible();
+    await expect(readGameBoyColorRecovery).not.toHaveBeenCalled();
+  },
+};

@@ -434,6 +434,7 @@ export const retroArchSetup = {
     inputSnapshotId: string | null,
     system: RetroArchSystem,
     expectedOwnerGameId: number | null,
+    gameBoyColorListingSha256: string | null = null,
   ) =>
     unwrapCommand(
       await commands.playRetroarch({
@@ -444,6 +445,7 @@ export const retroArchSetup = {
         inputSnapshotId,
         system,
         expectedOwnerGameId,
+        gameBoyColorListingSha256,
       }),
     ),
 };

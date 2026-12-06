@@ -304,7 +304,7 @@ async fn reviewed_game_boy_color_copy_reopens_as_its_own_library_entry() {
                 .unwrap();
             assert!(matches!(
                 library
-                    .prepare_raw_game_boy_color_play(&wrapped.id, 99, &launch_path)
+                    .prepare_raw_game_boy_color_play(&wrapped.id, 99, None, &launch_path)
                     .await
                     .unwrap(),
                 RaPreparation::CopyRejected {
@@ -314,8 +314,18 @@ async fn reviewed_game_boy_color_copy_reopens_as_its_own_library_entry() {
             assert!(!launch_path.exists());
         }
 
+        let stale_capture = "0".repeat(64);
+        assert!(matches!(
+            library
+                .prepare_raw_game_boy_color_play(&raw.id, 99, Some(&stale_capture), &launch_path)
+                .await
+                .unwrap(),
+            RaPreparation::ListingUnverified { .. }
+        ));
+        assert!(!launch_path.exists());
+
         let RaPreparation::Prepared { copy } = library
-            .prepare_raw_game_boy_color_play(&raw.id, 99, &launch_path)
+            .prepare_raw_game_boy_color_play(&raw.id, 99, Some(&capture_sha), &launch_path)
             .await
             .unwrap()
         else {

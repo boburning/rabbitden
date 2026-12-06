@@ -39,6 +39,7 @@ const fixtureCapabilities: Capabilities = {
   retroarchSetupProfile: null,
   emulatorLaunch: false,
   retroarchGameBoyPlay: false,
+  retroarchGameBoyColorTemporaryPlay: false,
   retroarchNesTemporaryPlay: false,
   ppssppHomebrewPlay: false,
   ppssppPackage: null,

@@ -19,6 +19,7 @@ export type Capabilities = {
 	retroarchSetupProfile: RetroArchSetupProfile | null,
 	emulatorLaunch: boolean,
 	retroarchGameBoyPlay: boolean,
+	retroarchGameBoyColorTemporaryPlay: boolean,
 	retroarchNesTemporaryPlay: boolean,
 	ppssppHomebrewPlay: boolean,
 	ppssppPackage: PpssppPackage | null,

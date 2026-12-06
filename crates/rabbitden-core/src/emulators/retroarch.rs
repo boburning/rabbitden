@@ -234,14 +234,29 @@ pub async fn play_retroarch_game_boy_color(
     selection: RetroArchSelection<'_>,
     cancelled: impl Future<Output = ()>,
 ) -> Result<RetroArchSessionResult> {
+    run_game_boy_color_session(library, channel, selection, cancelled, None, None).await
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(super) async fn run_game_boy_color_session(
+    library: &Library,
+    channel: Channel,
+    selection: RetroArchSelection<'_>,
+    cancelled: impl Future<Output = ()>,
+    active: Option<&ActiveRetroArchPlay>,
+    listing_capture_sha256: Option<&str>,
+) -> Result<RetroArchSessionResult> {
     run_retroarch_content(
         library,
         channel,
         selection,
         RetroArchSession::TemporaryPlay,
         cancelled,
-        None,
-        RetroArchContent::GameBoyColor,
+        active.map(|active| ManagedRetroArchPlay {
+            active,
+            expected_owner_game_id: None,
+        }),
+        RetroArchContent::GameBoyColor(listing_capture_sha256),
     )
     .await
 }
@@ -300,7 +315,7 @@ pub(super) async fn run_retroarch_session_tracked(
 enum RetroArchContent<'a> {
     Standard(Option<RetroArchProbe<'a>>),
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    GameBoyColor,
+    GameBoyColor(Option<&'a str>),
 }
 
 async fn run_retroarch_content(
@@ -356,12 +371,15 @@ async fn run_retroarch_content(
         ));
     }
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let game_boy_color = matches!(content, RetroArchContent::GameBoyColor);
+    let (game_boy_color, game_boy_color_listing) = match &content {
+        RetroArchContent::GameBoyColor(capture) => (true, *capture),
+        RetroArchContent::Standard(_) => (false, None),
+    };
     let (system, patch) = match content {
         RetroArchContent::Standard(Some(probe)) => (probe.system, probe.patch),
         RetroArchContent::Standard(None) => (RetroArchSystem::NesFamicom, None),
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        RetroArchContent::GameBoyColor => (RetroArchSystem::GameBoy, None),
+        RetroArchContent::GameBoyColor(_) => (RetroArchSystem::GameBoy, None),
     };
     #[cfg(target_os = "linux")]
     let linux_nes_play = cfg!(target_arch = "x86_64")
@@ -462,7 +480,12 @@ async fn run_retroarch_content(
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
         None if game_boy_color => {
             library
-                .prepare_raw_game_boy_color_play(copy_id, page_game_id, &cartridge)
+                .prepare_raw_game_boy_color_play(
+                    copy_id,
+                    page_game_id,
+                    game_boy_color_listing,
+                    &cartridge,
+                )
                 .await
         }
         None => {

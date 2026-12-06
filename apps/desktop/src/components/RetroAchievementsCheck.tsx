@@ -250,10 +250,14 @@ export function RetroAchievementsCheck(
       },
     } as const
   )[request.systemId];
-  const system = extension === 'gb' ? 'game_boy' : 'nes_famicom';
+  const rawGameBoyColor = extension === 'gbc' && request.fileName.toLowerCase().endsWith('.gbc');
+  const system = extension === 'gb' || rawGameBoyColor ? 'game_boy' : 'nes_famicom';
   const rawGameBoy = extension === 'gb' && request.fileName.toLowerCase().endsWith('.gb');
   const supportedCartridge = rawGameBoy || extension === 'nes';
-  const playProfile = supportedCartridge ? retroArchPlayProfile(capabilities.data, system) : null;
+  const playProfile =
+    supportedCartridge || rawGameBoyColor
+      ? retroArchPlayProfile(capabilities.data, system, rawGameBoyColor)
+      : null;
   const { saved, check, checking } = useRetroAchievementsCheck(request);
   const probeFailure =
     check.data && !check.data.identity
@@ -420,7 +424,14 @@ export function RetroAchievementsCheck(
           copyId={request.copyId}
           fileName={request.fileName}
           sourceSha256={request.sha256}
-          pageGameId={request.available ? listing?.pageGameId : undefined}
+          pageGameId={
+            rawGameBoyColor
+              ? confirmedListing?.pageGameId
+              : request.available
+                ? listing?.pageGameId
+                : undefined
+          }
+          gameBoyColorListingSha256={rawGameBoyColor ? confirmedListing?.captureSha256 : undefined}
           raHash={result?.observation?.raHash}
           profile={playProfile}
         />
