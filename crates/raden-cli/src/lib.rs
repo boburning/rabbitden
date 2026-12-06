@@ -690,11 +690,19 @@ enum Command {
         #[arg(long, requires = "keep_checkpoint", value_name = "SNAPSHOT_ID")]
         use_checkpoint: Option<String>,
     },
-    /// Play a verified raw Game Boy Color cartridge temporarily on Linux x64 X11 or Windows x64.
+    /// Play a verified raw Game Boy Color cartridge on Linux x64 X11 or Windows x64.
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     PlayRetroarchGameBoyColor {
         #[command(flatten)]
         selection: RetroArchArguments,
+        /// Keep a battery save with the verified Linux x64 Gambatte setup.
+        #[cfg(target_os = "linux")]
+        #[arg(long)]
+        keep_local_save: bool,
+        /// Load a saved snapshot for this Game Boy Color copy and emulator setup.
+        #[cfg(target_os = "linux")]
+        #[arg(long, requires = "keep_local_save", value_name = "SNAPSHOT_ID")]
+        use_snapshot: Option<String>,
     },
     /// Show or save the Linux x64 Debian RetroArch and Gambatte setup for managed Game Boy play.
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -2491,11 +2499,30 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             .await
         }
         #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-        Command::PlayRetroarchGameBoyColor { selection } => {
+        Command::PlayRetroarchGameBoyColor {
+            selection,
+            #[cfg(target_os = "linux")]
+            keep_local_save,
+            #[cfg(target_os = "linux")]
+            use_snapshot,
+        } => {
+            use rabbitden_core::{RetroArchSelection, RetroArchSession};
+            #[cfg(target_os = "linux")]
+            let (session, input_snapshot_id) = if keep_local_save {
+                (RetroArchSession::RecordLocalSave, use_snapshot.as_deref())
+            } else {
+                (RetroArchSession::TemporaryPlay, None)
+            };
+            #[cfg(windows)]
+            let (session, input_snapshot_id) = (RetroArchSession::TemporaryPlay, None);
             retroarch::run_game_boy_color(
                 &library,
                 channel.unwrap_or(Channel::Stable),
-                selection.selection(),
+                RetroArchSelection {
+                    input_snapshot_id,
+                    ..selection.selection()
+                },
+                session,
                 args.json,
             )
             .await

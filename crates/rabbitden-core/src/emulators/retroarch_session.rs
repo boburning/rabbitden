@@ -301,6 +301,7 @@ pub async fn play_saved_retroarch_game_boy_color(
                 core: Path::new(&files.core),
                 input_snapshot_id: None,
             },
+            RetroArchSession::TemporaryPlay,
             cancelled,
             Some(super::retroarch::ManagedRetroArchPlay {
                 active,
