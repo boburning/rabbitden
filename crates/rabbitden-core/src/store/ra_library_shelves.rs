@@ -37,6 +37,17 @@ pub struct RaLibraryShelfGamePage {
     pub next_after_position: Option<i64>,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum RaLibraryShelfMoveDirection {
+    Earlier,
+    Later,
+}
+
+struct ShelfPosition {
+    game_id: i64,
+    position: i64,
+}
+
 impl Library {
     /// Create an empty manual shelf with a stable workspace identity.
     pub async fn create_ra_library_shelf(&self, name: &str) -> Result<RaLibraryShelf> {
@@ -251,6 +262,91 @@ impl Library {
         .rows_affected();
         write.commit().await?;
         Ok(changed != 0)
+    }
+
+    /// Move an active shelf entry past its visible neighbor in one transaction.
+    pub async fn move_ra_library_shelf_game(
+        &self,
+        shelf_id: &str,
+        game_id: NonZeroU32,
+        direction: RaLibraryShelfMoveDirection,
+    ) -> Result<bool> {
+        let shelf_id = normalize_shelf_id(shelf_id)?;
+        let game_id = i64::from(game_id.get());
+        let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        read_shelf(&mut write, &shelf_id).await?;
+        let position = sqlx::query_scalar!(
+            "SELECT position FROM ra_library_shelf_games
+             WHERE shelf_id = ? AND game_id = ? AND removed_at IS NULL",
+            shelf_id,
+            game_id
+        )
+        .fetch_optional(&mut *write)
+        .await?
+        .ok_or(Error::InvalidRaLibraryShelf(
+            "Choose an active game on this shelf",
+        ))?;
+        let neighbor = match direction {
+            RaLibraryShelfMoveDirection::Earlier => {
+                sqlx::query_as!(
+                    ShelfPosition,
+                    r#"SELECT game_id AS "game_id!", position AS "position!"
+                     FROM ra_library_shelf_games
+                     WHERE shelf_id = ? AND position < ? AND removed_at IS NULL
+                     ORDER BY position DESC LIMIT 1"#,
+                    shelf_id,
+                    position
+                )
+                .fetch_optional(&mut *write)
+                .await?
+            }
+            RaLibraryShelfMoveDirection::Later => {
+                sqlx::query_as!(
+                    ShelfPosition,
+                    r#"SELECT game_id AS "game_id!", position AS "position!"
+                     FROM ra_library_shelf_games
+                     WHERE shelf_id = ? AND position > ? AND removed_at IS NULL
+                     ORDER BY position LIMIT 1"#,
+                    shelf_id,
+                    position
+                )
+                .fetch_optional(&mut *write)
+                .await?
+            }
+        };
+        let Some(neighbor) = neighbor else {
+            write.commit().await?;
+            return Ok(false);
+        };
+
+        // The unique position index includes removed rows, whose positions stay reserved.
+        // Use an unoccupied position until both active entries have exchanged their places.
+        let last = sqlx::query_scalar!(
+            r#"SELECT max(position) AS "position!: i64" FROM ra_library_shelf_games WHERE shelf_id = ?"#,
+            shelf_id
+        )
+        .fetch_one(&mut *write)
+        .await?;
+        let spare = last.checked_add(1).ok_or_else(|| {
+            Error::InvalidStoredValue("The shelf has no available position for the move".into())
+        })?;
+        for (game_id, position) in [
+            (game_id, spare),
+            (neighbor.game_id, position),
+            (game_id, neighbor.position),
+        ] {
+            sqlx::query!(
+                "UPDATE ra_library_shelf_games SET position = ?
+                 WHERE shelf_id = ? AND game_id = ?",
+                position,
+                shelf_id,
+                game_id
+            )
+            .execute(&mut *write)
+            .await?;
+        }
+        write.commit().await?;
+        Ok(true)
     }
 }
 

@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT max(position) AS \"position!: i64\" FROM ra_library_shelf_games WHERE shelf_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "position!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "6ee8ccecdee64a64b2233beec2730e25b99d129f466a2b4695c0f675cddc50ce"
+}

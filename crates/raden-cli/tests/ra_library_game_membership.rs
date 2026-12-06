@@ -424,3 +424,52 @@ fn edits_private_shelf_details_without_changing_the_adopted_source() {
     assert_eq!(shelf(&["notes", id], 0), json!({"notes":""}));
     assert_eq!(shelf(&["checklist-source", id], 0), current);
 }
+
+#[test]
+fn moves_visible_shelf_games_while_removed_positions_stay_reserved() {
+    let temp = TempDir::new().unwrap();
+    let run = |args: &[&str], expected| raden_json(&temp, args, expected).unwrap();
+    let shelf =
+        |args: &[&str], expected| run(&[&["ra-library-shelf"][..], args].concat(), expected);
+    let created = shelf(&["create", "Reorder"], 0);
+    let id = created["shelfId"].as_str().unwrap();
+    for game_id in ["81", "82", "83"] {
+        write_game_fixture(&temp, "game.html", game_id.parse().unwrap(), "Saved game").unwrap();
+        run(
+            &[
+                "ra-library-game",
+                game_id,
+                "save",
+                "game.html",
+                "--captured-at",
+                "2026-01-01T00:00:00Z",
+            ],
+            0,
+        );
+        shelf(&["add", id, game_id], 0);
+    }
+    assert_eq!(shelf(&["remove", id, "82"], 0)["updated"], true);
+    assert_eq!(shelf(&["move", id, "83", "earlier"], 0)["updated"], true);
+    let first = shelf(&["show", id, "--limit", "1"], 0);
+    assert_eq!(first["games"][0]["gameId"], 83);
+    let after = first["nextAfterPosition"].as_i64().unwrap().to_string();
+    let next = shelf(&["show", id, "--limit", "1", "--after", &after], 0);
+    assert_eq!(next["games"][0]["gameId"], 81);
+    assert!(next["nextAfterPosition"].is_null());
+    assert_eq!(shelf(&["move", id, "83", "earlier"], 0)["updated"], false);
+    assert_eq!(
+        shelf(&["move", id, "82", "later"], 1)["error"]["code"],
+        "invalid_ra_library_shelf"
+    );
+    assert_eq!(shelf(&["add", id, "82"], 0)["updated"], true);
+    let reordered = shelf(&["show", id], 0);
+    assert_eq!(reordered["games"][0]["gameId"], 83);
+    assert_eq!(reordered["games"][1]["gameId"], 82);
+    assert_eq!(reordered["games"][1]["position"], 2);
+    assert_eq!(reordered["games"][2]["gameId"], 81);
+    assert_eq!(shelf(&["move", id, "83", "later"], 0)["updated"], true);
+    let later = shelf(&["show", id], 0);
+    assert_eq!(later["games"][0]["gameId"], 82);
+    assert_eq!(later["games"][1]["gameId"], 83);
+    assert_eq!(later["games"][2]["gameId"], 81);
+}
