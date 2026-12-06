@@ -126,6 +126,8 @@ Controller movement uses the current layout and scrolls the focused control into
 
 The current [design system](../DESIGN.md#final-palette--2026-12-03) applies the reviewed palette through the existing `tokens.css` owner. The pinned CLI's `color` and `dark-mode` guides informed paired text/fill tokens, system appearance, early HTML color-scheme metadata, actual control borders, blue focus with a surface gap, and system-color fallbacks in forced colors. Impeccable's colorize/craft guidance informed restrained semantic color and the treatment of selected, warning, empty and error states.
 
+To check forced colors in the Windows WebView2 engine without changing the system contrast theme, start a tauri-driver session. Then send `Emulation.setEmulatedMedia` with `forced-colors: active` through msedgedriver's `/session/{id}/ms/cdp/execute` endpoint, and pair it with `prefers-color-scheme` for light and dark palettes. WebDriver pointer moves do not produce `:hover` in WebView2; CDP `Input.dispatchMouseEvent` does. This is engine emulation; a real contrast theme on the device remains separate evidence.
+
 The color form of [`light-dark()`](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Values/color_value/light-dark) is Baseline Widely Available as reviewed on this date. The retrieved dark-mode guide still calls that color form Newly Available; current MDN support data takes precedence for that label. This implementation does not use the newer image form. No duplicate JavaScript theme state or compatibility shim is introduced. Actual platform/WebView support remains a release qualification boundary.
 
 ## Evidence and limits
