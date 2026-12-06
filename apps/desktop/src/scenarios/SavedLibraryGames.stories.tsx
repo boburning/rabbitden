@@ -647,6 +647,9 @@ export const AddsASavedGameToAManualShelf: Story = {
         create: async () => earlierShelf,
         notes: null,
         addGame: addSavedGameToShelf,
+        moveGame: async () => {
+          throw new Error('Moving games is unavailable in this scenario.');
+        },
         removeGame: async () => {
           throw new Error('Removing games is unavailable in this scenario.');
         },

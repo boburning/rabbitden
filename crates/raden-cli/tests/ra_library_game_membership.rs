@@ -1,4 +1,7 @@
-use rabbitden_core::{Error, Library, RaLibraryShelfNoteSave, RaLibraryShelfRename};
+use rabbitden_core::{
+    Error, Library, RaLibraryShelfGameMove, RaLibraryShelfMoveDirection, RaLibraryShelfNoteSave,
+    RaLibraryShelfRename,
+};
 use serde_json::{Value, json};
 use std::{fs, num::NonZeroU32, process::Command};
 use tempfile::TempDir;
@@ -901,8 +904,34 @@ async fn moves_visible_shelf_games_while_removed_positions_stay_reserved() {
             .await,
         Err(Error::InvalidRaLibraryShelf(_))
     ));
+    assert!(matches!(
+        library
+            .move_active_ra_library_shelf_game(id, game_id, RaLibraryShelfMoveDirection::Later)
+            .await,
+        Err(Error::InvalidRaLibraryShelf(_))
+    ));
     assert_eq!(shelf(&["show", id], 0)["games"], later["games"]);
     shelf(&["restore", id], 0);
+    assert!(matches!(
+        library
+            .move_active_ra_library_shelf_game(id, game_id, RaLibraryShelfMoveDirection::Earlier)
+            .await,
+        Ok(RaLibraryShelfGameMove::Boundary)
+    ));
+    assert!(matches!(
+        library
+            .move_active_ra_library_shelf_game(id, game_id, RaLibraryShelfMoveDirection::Later)
+            .await,
+        Ok(RaLibraryShelfGameMove::Moved)
+    ));
+    assert_eq!(shelf(&["show", id], 0)["games"][1]["gameId"], 82);
+    assert!(matches!(
+        library
+            .move_active_ra_library_shelf_game(id, game_id, RaLibraryShelfMoveDirection::Earlier)
+            .await,
+        Ok(RaLibraryShelfGameMove::Moved)
+    ));
+
     assert!(
         library
             .remove_ra_library_game_from_active_shelf(id, game_id)
@@ -915,6 +944,12 @@ async fn moves_visible_shelf_games_while_removed_positions_stay_reserved() {
             .await
             .unwrap()
     );
+    assert!(matches!(
+        library
+            .move_active_ra_library_shelf_game(id, game_id, RaLibraryShelfMoveDirection::Earlier)
+            .await,
+        Ok(RaLibraryShelfGameMove::GameMissing)
+    ));
     assert_eq!(
         shelf(&["show", id], 0)["games"].as_array().unwrap().len(),
         2

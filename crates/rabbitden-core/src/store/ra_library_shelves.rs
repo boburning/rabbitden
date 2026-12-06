@@ -1,7 +1,7 @@
 use super::private_notes::{MAX_NOTES_BYTES, read_notes_file};
 use crate::{Error, Library, LibraryLocation, Result, backup::file_error, schema};
 use jiff::Timestamp;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::{Sqlite, SqliteConnection, Transaction};
 use std::{num::NonZeroU32, path::Path};
 
@@ -56,10 +56,21 @@ pub enum RaLibraryShelfNoteSave {
     NotesChanged,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(rename_all = "snake_case")]
 pub enum RaLibraryShelfMoveDirection {
     Earlier,
     Later,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(rename_all = "snake_case")]
+pub enum RaLibraryShelfGameMove {
+    Moved,
+    Boundary,
+    GameMissing,
 }
 
 struct ShelfPosition {
@@ -337,18 +348,52 @@ impl Library {
         Ok(changed != 0)
     }
 
-    /// Move an active shelf entry past its visible neighbor in one transaction.
+    /// Move a visible entry past its neighbor in one transaction.
     pub async fn move_ra_library_shelf_game(
         &self,
         shelf_id: &str,
         game_id: NonZeroU32,
         direction: RaLibraryShelfMoveDirection,
     ) -> Result<bool> {
+        match self
+            .move_shelf_game(shelf_id, game_id, direction, false)
+            .await?
+        {
+            RaLibraryShelfGameMove::Moved => Ok(true),
+            RaLibraryShelfGameMove::Boundary => Ok(false),
+            RaLibraryShelfGameMove::GameMissing => Err(Error::InvalidRaLibraryShelf(
+                "Choose an active game on this shelf",
+            )),
+        }
+    }
+
+    /// Move a visible entry while its shelf is still active.
+    pub async fn move_active_ra_library_shelf_game(
+        &self,
+        shelf_id: &str,
+        game_id: NonZeroU32,
+        direction: RaLibraryShelfMoveDirection,
+    ) -> Result<RaLibraryShelfGameMove> {
+        self.move_shelf_game(shelf_id, game_id, direction, true)
+            .await
+    }
+
+    async fn move_shelf_game(
+        &self,
+        shelf_id: &str,
+        game_id: NonZeroU32,
+        direction: RaLibraryShelfMoveDirection,
+        active_only: bool,
+    ) -> Result<RaLibraryShelfGameMove> {
         let shelf_id = normalize_shelf_id(shelf_id)?;
         let game_id = i64::from(game_id.get());
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        read_shelf(&mut write, &shelf_id).await?;
-        let position = sqlx::query_scalar!(
+        if active_only {
+            read_active_shelf(&mut write, &shelf_id).await?;
+        } else {
+            read_shelf(&mut write, &shelf_id).await?;
+        }
+        let Some(position) = sqlx::query_scalar!(
             "SELECT position FROM ra_library_shelf_games
              WHERE shelf_id = ? AND game_id = ? AND removed_at IS NULL",
             shelf_id,
@@ -356,9 +401,9 @@ impl Library {
         )
         .fetch_optional(&mut *write)
         .await?
-        .ok_or(Error::InvalidRaLibraryShelf(
-            "Choose an active game on this shelf",
-        ))?;
+        else {
+            return Ok(RaLibraryShelfGameMove::GameMissing);
+        };
         let neighbor = match direction {
             RaLibraryShelfMoveDirection::Earlier => {
                 sqlx::query_as!(
@@ -389,7 +434,7 @@ impl Library {
         };
         let Some(neighbor) = neighbor else {
             write.commit().await?;
-            return Ok(false);
+            return Ok(RaLibraryShelfGameMove::Boundary);
         };
 
         // The unique position index includes removed rows, whose positions stay reserved.
@@ -419,7 +464,7 @@ impl Library {
             .await?;
         }
         write.commit().await?;
-        Ok(true)
+        Ok(RaLibraryShelfGameMove::Moved)
     }
 }
 

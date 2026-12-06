@@ -375,6 +375,8 @@ From a saved Game, choose **Add to shelf**, choose an active manual shelf and se
 
 On an active shelf, choose **Edit shelf games**, then **Remove from shelf** beside a game. The game remains in Library and any other shelves. Adding the game to this shelf again restores its saved position.
 
+Use **Move earlier** or **Move later** in **Edit shelf games** to exchange a game’s place with its visible neighbor. If the game moves to another page, use the shelf page controls to find it. Removed entries keep their saved positions.
+
 Choose **Archived shelves** from Manual shelves to browse archived shelves. Use **Restore** beside a shelf to make it active with its saved name, games, notes and checklist history. Choose **Open restored shelf** from the receipt to browse its games.
 
 On an active shelf, choose **Archive shelf** to move it into the archived list. The receipt offers **View archived shelves**, where the same shelf is available to restore.

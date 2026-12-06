@@ -1810,6 +1810,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             ra_library_shelves::create_manual_shelf,
             ra_library_shelves::add_manual_shelf_game,
             ra_library_shelves::remove_manual_shelf_game,
+            ra_library_shelves::move_manual_shelf_game,
             ra_library_shelves::restore_manual_shelf,
             ra_library_shelves::archive_manual_shelf,
             ra_library_shelves::rename_manual_shelf,

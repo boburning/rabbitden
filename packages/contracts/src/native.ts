@@ -67,6 +67,7 @@ export const commands = {
 	createManualShelf: (name: string, options?: InvokeOptions) => typedError<RaLibraryShelf, CommandError_Serialize>(__TAURI_INVOKE("create_manual_shelf", { name }, options)),
 	addManualShelfGame: (shelfId: string, gameId: number, options?: InvokeOptions) => typedError<boolean, CommandError_Serialize>(__TAURI_INVOKE("add_manual_shelf_game", { shelfId, gameId }, options)),
 	removeManualShelfGame: (shelfId: string, gameId: number, options?: InvokeOptions) => typedError<boolean, CommandError_Serialize>(__TAURI_INVOKE("remove_manual_shelf_game", { shelfId, gameId }, options)),
+	moveManualShelfGame: (shelfId: string, gameId: number, direction: RaLibraryShelfMoveDirection, options?: InvokeOptions) => typedError<RaLibraryShelfGameMove, CommandError_Serialize>(__TAURI_INVOKE("move_manual_shelf_game", { shelfId, gameId, direction }, options)),
 	restoreManualShelf: (shelfId: string, options?: InvokeOptions) => typedError<boolean, CommandError_Serialize>(__TAURI_INVOKE("restore_manual_shelf", { shelfId }, options)),
 	archiveManualShelf: (shelfId: string, options?: InvokeOptions) => typedError<boolean, CommandError_Serialize>(__TAURI_INVOKE("archive_manual_shelf", { shelfId }, options)),
 	renameManualShelf: (shelfId: string, expectedName: string, name: string, options?: InvokeOptions) => typedError<RaLibraryShelfRename, CommandError_Serialize>(__TAURI_INVOKE("rename_manual_shelf", { shelfId, expectedName, name }, options)),
@@ -1372,6 +1373,10 @@ export type RaLibraryShelf = {
 	shelfId: string,
 	name: string,
 };
+
+export type RaLibraryShelfGameMove = "moved" | "boundary" | "game_missing";
+
+export type RaLibraryShelfMoveDirection = "earlier" | "later";
 
 export type RaLibraryShelfNoteSave = "saved" | "notes_changed";
 
