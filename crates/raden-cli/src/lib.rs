@@ -738,6 +738,12 @@ enum Command {
         )]
         use_checkpoint: Option<String>,
     },
+    /// Play a verified raw Super Nintendo cartridge temporarily on Linux x64 X11.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    PlayRetroarchSuperNintendo {
+        #[command(flatten)]
+        selection: RetroArchArguments,
+    },
     /// Show or save the Linux x64 Debian RetroArch and Gambatte setup for managed Game Boy play.
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     RetroarchGameBoySetup {
@@ -2566,6 +2572,16 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     ..selection.selection()
                 },
                 session,
+                args.json,
+            )
+            .await
+        }
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        Command::PlayRetroarchSuperNintendo { selection } => {
+            retroarch::run_super_nintendo(
+                &library,
+                channel.unwrap_or(Channel::Stable),
+                selection.selection(),
                 args.json,
             )
             .await
