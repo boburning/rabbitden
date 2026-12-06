@@ -1168,11 +1168,20 @@ async fn play_retroarch(
         source_sha256,
         page_game_id,
     };
+    let play = rabbitden_core::SavedRetroArchPlay {
+        system,
+        session,
+        input_snapshot_id: input_snapshot_id.as_deref(),
+        expected_owner_game_id,
+    };
     if let Some(capture) = game_boy_color_listing_sha256 {
+        let temporary =
+            matches!(session, RetroArchSession::TemporaryPlay) && input_snapshot_id.is_none();
+        let retain_save =
+            cfg!(target_os = "linux") && matches!(session, RetroArchSession::RecordLocalSave);
         if !capabilities().retroarch_game_boy_color_temporary_play
             || !matches!(system, RetroArchSystem::GameBoy)
-            || !matches!(session, RetroArchSession::TemporaryPlay)
-            || input_snapshot_id.is_some()
+            || !(temporary || retain_save)
         {
             return Ok(RetroArchPlayResult::UnsupportedPlatform);
         }
@@ -1182,7 +1191,7 @@ async fn play_retroarch(
             &state.retroarch_play,
             &scope,
             &capture,
-            expected_owner_game_id,
+            play,
         )
         .await
         .map_err(CommandError::inventory);
@@ -1195,12 +1204,7 @@ async fn play_retroarch(
         channel,
         &state.retroarch_play,
         &scope,
-        rabbitden_core::SavedRetroArchPlay {
-            system,
-            session,
-            input_snapshot_id: input_snapshot_id.as_deref(),
-            expected_owner_game_id,
-        },
+        play,
     )
     .await
     .map_err(CommandError::inventory)

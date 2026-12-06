@@ -484,6 +484,7 @@ export function RetroAchievementsCheck(
                 : undefined
           }
           gameBoyColorListingSha256={rawGameBoyColor ? confirmedListing?.captureSha256 : undefined}
+          gameBoyColorRaw={rawGameBoyColor && result?.observation?.rawInput === true}
           raHash={result?.observation?.raHash}
           profile={playProfile}
         />
