@@ -22,6 +22,8 @@ pub struct RaNesPatchReview {
     pub listing_title: String,
     pub listing_capture_sha256: String,
     pub source_sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ips_source_sha256: Option<String>,
     pub patch_sha256: String,
     pub output_sha256: String,
     pub ra_hash: String,
@@ -73,10 +75,17 @@ impl Library {
         source_sha256: &str,
         page_game_id: u32,
         patch: &Path,
+        ips_source_sha256: Option<&str>,
     ) -> Result<RaNesPatchResult> {
         Ok(
             match self
-                .check_nes_patch(copy_id, source_sha256, page_game_id, patch)
+                .check_nes_patch(
+                    copy_id,
+                    source_sha256,
+                    page_game_id,
+                    patch,
+                    ips_source_sha256,
+                )
                 .await?
             {
                 Ok(checked) => RaNesPatchResult::Ready {
@@ -103,6 +112,7 @@ impl Library {
                 &review.source_sha256,
                 review.page_game_id,
                 patch,
+                review.ips_source_sha256.as_deref(),
             )
             .await?
         {
@@ -143,6 +153,7 @@ impl Library {
         source_sha256: &str,
         page_game_id: u32,
         patch: &Path,
+        ips_source_sha256: Option<&str>,
     ) -> Result<std::result::Result<CheckedPatch, RaNesPatchResult>> {
         let mut read = self.pool.acquire().await?;
         let Some(source) = probe_source(&mut read, copy_id)
@@ -161,7 +172,13 @@ impl Library {
         drop(read);
 
         let limits = self.ra_read_limits.resolve(ArchiveReadLimits::default());
-        let patch = PatchInput::LocalBps(patch.to_owned());
+        let patch = match ips_source_sha256 {
+            Some(source) => PatchInput::LocalIps {
+                path: patch.to_owned(),
+                source_sha256: source.to_ascii_lowercase(),
+            },
+            None => PatchInput::LocalBps(patch.to_owned()),
+        };
         let cartridge = CartridgeSystem::Nes;
         let (source, image) = tokio::task::spawn_blocking(move || {
             let image =
@@ -210,6 +227,7 @@ impl Library {
             listing_title: listing.title,
             listing_capture_sha256: listing.capture_sha256,
             source_sha256: source.sha256.clone(),
+            ips_source_sha256: patch.input_sha256.clone(),
             patch_sha256: patch
                 .archive_sha256
                 .as_ref()

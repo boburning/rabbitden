@@ -568,6 +568,7 @@ pub(crate) async fn review_nes_patch(
     source_sha256: String,
     page_game_id: u32,
     patch: String,
+    ips_source_sha256: Option<String>,
 ) -> Result<RaNesPatchResult, CommandError> {
     if !supported() {
         return Ok(RaNesPatchResult::UnsupportedPlatform);
@@ -575,7 +576,13 @@ pub(crate) async fn review_nes_patch(
     state
         .library()
         .await?
-        .review_nes_patch(&copy_id, &source_sha256, page_game_id, Path::new(&patch))
+        .review_nes_patch(
+            &copy_id,
+            &source_sha256,
+            page_game_id,
+            Path::new(&patch),
+            ips_source_sha256.as_deref(),
+        )
         .await
         .map_err(CommandError::inventory)
 }

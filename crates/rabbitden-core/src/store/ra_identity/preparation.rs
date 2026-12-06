@@ -1190,8 +1190,7 @@ impl Library {
         {
             return Ok(RaPreparation::PatchReferenceChanged);
         }
-        let reviewed_source =
-            (selection.capture_sha256.is_some() && patch.is_none()).then(|| source.clone());
+        let reviewed_source = selection.capture_sha256.is_some().then(|| source.clone());
         let publication = tokio::task::spawn_blocking(move || {
             let publication = staged.publish_with_check(&output, || {
                 // A reviewed source can change on disk without a new Library scan.
@@ -2555,7 +2554,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn bps_checks_the_unpacked_input_and_requires_a_listing_for_the_patched_output() {
+    async fn local_nes_patches_verify_the_unpacked_input_and_listed_result() {
         let temp = tempfile::tempdir().unwrap();
         let games = temp.path().join("games");
         fs::create_dir(&games).unwrap();
@@ -2680,7 +2679,8 @@ mod tests {
 
         let reviewed_output = games.join("reviewed.nes");
         let source_sha256 = hex::encode(Sha256::digest(&archive));
-        let review_patch = || library.review_nes_patch(&copy_id, &source_sha256, 99, &patch_path);
+        let review_patch =
+            || library.review_nes_patch(&copy_id, &source_sha256, 99, &patch_path, None);
         let RaNesPatchResult::Ready { review } = review_patch().await.unwrap() else {
             panic!("Expected a matching review before publishing");
         };
@@ -2737,8 +2737,107 @@ mod tests {
         assert_eq!(entry.path, reviewed_output.to_str().unwrap());
         assert_eq!(entry.sha256, hex::encode(Sha256::digest(&target)));
         assert_eq!(fs::read(reviewed_output).unwrap(), target);
+        assert_eq!(fs::read(&source).unwrap(), archive);
+        assert_eq!(fs::read(&patch_path).unwrap(), patch);
+
+        let ips_path = temp.path().join("local.ips");
+        let ips = b"PATCH\x00\x00\x10\x00\x01\x2aEOF";
+        fs::write(&ips_path, ips).unwrap();
+        let decoded_sha256 = hex::encode(Sha256::digest(&input));
+        let review_ips = |expected| {
+            library.review_nes_patch(&copy_id, &source_sha256, 99, &ips_path, Some(expected))
+        };
+        assert!(matches!(
+            review_ips(&source_sha256).await.unwrap(),
+            RaNesPatchResult::PatchRejected { reason }
+                if reason.contains("decoded NES source does not match")
+        ));
+        let upper_sha256 = decoded_sha256.to_ascii_uppercase();
+        let RaNesPatchResult::Ready { review } = review_ips(&upper_sha256).await.unwrap() else {
+            panic!("Expected the IPS to match the decoded source and listed output");
+        };
+        assert_eq!(
+            review.ips_source_sha256.as_deref(),
+            Some(decoded_sha256.as_str())
+        );
+        let ips_output = games.join("reviewed-ips.nes");
+        // A one-byte RLE record makes the same output but changes the reviewed patch.
+        fs::write(&ips_path, b"PATCH\x00\x00\x10\x00\x00\x00\x01\x2aEOF").unwrap();
+        assert!(matches!(
+            library
+                .save_reviewed_nes_patch(review, &ips_path, &ips_output)
+                .await
+                .unwrap(),
+            RaNesPatchResult::ReviewChanged
+        ));
+        assert!(!ips_output.exists());
+
+        fs::write(&ips_path, ips).unwrap();
+        let RaNesPatchResult::Ready { review } = review_ips(&decoded_sha256).await.unwrap() else {
+            panic!("Expected an IPS review");
+        };
+        let writer = library.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        let queued_save = {
+            let library = library.clone();
+            let ips_path = ips_path.clone();
+            let ips_output = ips_output.clone();
+            tokio::spawn(async move {
+                library
+                    .save_reviewed_nes_patch(review, &ips_path, &ips_output)
+                    .await
+            })
+        };
+        wait_for_staged_output(&games).await;
+        let mut changed_archive = archive.clone();
+        changed_archive[4] ^= 1;
+        fs::write(&source, changed_archive).unwrap();
+        writer.commit().await.unwrap();
+        assert!(matches!(
+            queued_save.await.unwrap().unwrap(),
+            RaNesPatchResult::CopyRejected {
+                reason: RaHashStatus::CopyChanged
+            }
+        ));
+        assert!(!ips_output.exists());
+
+        fs::write(&source, &archive).unwrap();
+        let RaNesPatchResult::Ready { review } = review_ips(&decoded_sha256).await.unwrap() else {
+            panic!("Expected an IPS review after restoring the source");
+        };
+        let RaNesPatchResult::Saved { copy, .. } = library
+            .save_reviewed_nes_patch(review, &ips_path, &ips_output)
+            .await
+            .unwrap()
+        else {
+            panic!("Expected the reviewed IPS output");
+        };
+        let evidence = copy.patch.unwrap();
+        assert_eq!(evidence.format, "ips");
+        assert_eq!(
+            evidence.input_sha256.as_deref(),
+            Some(decoded_sha256.as_str())
+        );
+        assert_eq!(evidence.patch_sha256, hex::encode(Sha256::digest(ips)));
+        assert_eq!(fs::read(ips_output).unwrap(), target);
         assert_eq!(fs::read(source).unwrap(), archive);
-        assert_eq!(fs::read(patch_path).unwrap(), patch);
+    }
+
+    async fn wait_for_staged_output(directory: &Path) {
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                if fs::read_dir(directory).unwrap().flatten().any(|entry| {
+                    entry
+                        .file_name()
+                        .to_string_lossy()
+                        .starts_with(".rabbitden-recovery-")
+                }) {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the output was staged while the writer was held");
     }
 
     fn literal_bps(source: &[u8], target: &[u8]) -> Vec<u8> {
@@ -2904,21 +3003,7 @@ mod tests {
                     .await
             })
         };
-        tokio::time::timeout(std::time::Duration::from_secs(5), async {
-            loop {
-                if fs::read_dir(temp.path()).unwrap().flatten().any(|entry| {
-                    entry
-                        .file_name()
-                        .to_string_lossy()
-                        .starts_with(".rabbitden-recovery-")
-                }) {
-                    break;
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("the checked copy was staged while the writer was held");
+        wait_for_staged_output(temp.path()).await;
         let modified = fs::metadata(&source).unwrap().modified().unwrap();
         let mut changed_archive = archive.clone();
         changed_archive[4] ^= 1;
