@@ -452,6 +452,8 @@ For a checked Atari cartridge with one verified listing, choose **Save separate 
 
 For a checked Neo Geo Pocket or WonderSwan cartridge with one verified listing, choose **Save separate Neo Geo Pocket copy** or **Save separate WonderSwan copy**. Use `.ngp` or `.ngc` for Neo Geo Pocket, and `.ws` or `.wsc` for WonderSwan. RAbbitDen verifies the mode from the cartridge bytes. If the filename uses a different suffix, the app reports the required one. **Open prepared copy** in the source’s registered folder rechecks the original, output and listing before adding the separate copy. Adjacent saves stay with the original.
 
+For a checked raw Virtual Boy `.vb` or `.vboy` cartridge, use **Save separate Virtual Boy copy** and choose a `.vb` filename. For a checked Pokémon Mini `.min` cartridge, use **Save separate Pokémon Mini copy** and choose a `.min` filename. The new cartridge keeps every original byte. Use **Open prepared copy** to add it as a separate file inside the registered Library folder.
+
 For a checked raw Famicom Disk System `.fds` with a verified saved listing, choose **Save separate disk image**. The new `.fds` preserves every byte, including an optional header and disk-side order. Use **Open prepared copy** for an output inside the source’s registered folder. RAbbitDen rechecks the original image and verifies that the output is a separate file before adding it to Library. The original disk image and any adjacent save stay in place.
 
 #### Play a cartridge in a temporary RetroArch window

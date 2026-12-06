@@ -479,6 +479,8 @@ const cartridgeCopyFormats = {
   jag: 'Atari Jaguar cartridge',
   ngp: 'Neo Geo Pocket cartridge',
   ws: 'WonderSwan cartridge',
+  vb: 'Virtual Boy cartridge',
+  min: 'Pokémon Mini cartridge',
   fds: 'Famicom Disk System disk image',
 };
 
@@ -590,6 +592,12 @@ export const verifiedWonderSwanCopy = verifiedCopyService(
   'ws',
   (...args) => commands.saveVerifiedPocketOrWonderswanCopy('ws', ...args),
   ['wsc'],
+);
+export const verifiedVirtualBoyCopy = verifiedCopyService('vb', (...args) =>
+  commands.saveVerifiedVirtualBoyOrPokemonMiniCopy('vb', ...args),
+);
+export const verifiedPokemonMiniCopy = verifiedCopyService('min', (...args) =>
+  commands.saveVerifiedVirtualBoyOrPokemonMiniCopy('min', ...args),
 );
 export const verifiedFamicomDiskCopy = verifiedCopyService(
   'fds',

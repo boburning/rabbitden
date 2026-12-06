@@ -81,13 +81,21 @@ impl Library {
             | CartridgeSystem::AtariJaguar
             | CartridgeSystem::NeoGeoPocket
             | CartridgeSystem::WonderSwan
+            | CartridgeSystem::VirtualBoy
+            | CartridgeSystem::PokemonMini
             | CartridgeSystem::FamicomDisk
             | CartridgeSystem::Nintendo64
             | CartridgeSystem::Snes
             | CartridgeSystem::GameBoy
             | CartridgeSystem::GameBoyColor
             | CartridgeSystem::GameBoyAdvance),
-        ) = CartridgeSystem::for_system(request.system_id)
+        ) = CartridgeSystem::for_system(request.system_id).filter(|cartridge| {
+            desktop
+                || !matches!(
+                    cartridge,
+                    CartridgeSystem::VirtualBoy | CartridgeSystem::PokemonMini
+                )
+        })
         else {
             return Ok(Outcome::OutputChanged);
         };
@@ -296,6 +304,8 @@ fn requires_identical_raw_source(cartridge: CartridgeSystem, desktop: bool) -> b
                 | CartridgeSystem::GameGear
                 | CartridgeSystem::Nintendo64
                 | CartridgeSystem::Snes
+                | CartridgeSystem::VirtualBoy
+                | CartridgeSystem::PokemonMini
         ))
 }
 

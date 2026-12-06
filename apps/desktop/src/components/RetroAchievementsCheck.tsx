@@ -164,12 +164,14 @@ export function RetroAchievementsCheck(
       [VIRTUAL_BOY_SYSTEM_ID]: {
         extension: 'vb',
         systemName: 'Virtual Boy',
-        copyService: false,
+        copyService:
+          capabilities.data?.verifiedVirtualBoyAndPokemonMiniCopy && client.verifiedVirtualBoyCopy,
       },
       [POKEMON_MINI_SYSTEM_ID]: {
         extension: 'min',
         systemName: 'Pokémon Mini',
-        copyService: false,
+        copyService:
+          capabilities.data?.verifiedVirtualBoyAndPokemonMiniCopy && client.verifiedPokemonMiniCopy,
       },
       [FAMICOM_DISK_SYSTEM_ID]: {
         extension: 'fds',

@@ -193,6 +193,7 @@ pub fn capabilities() -> Capabilities {
         verified_sega_32x_and_sg1000_copy: false,
         verified_atari_copy: false,
         verified_pocket_and_wonderswan_copy: false,
+        verified_virtual_boy_and_pokemon_mini_copy: false,
         verified_famicom_disk_copy: false,
         creator_studio: false,
         offline_proxy: false,
