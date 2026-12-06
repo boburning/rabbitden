@@ -19,6 +19,7 @@ import type {
   DiscPbpReviewClient,
   DiscPlaylistReviewClient,
   DiscTocReviewClient,
+  DiscWbfsReviewClient,
 } from '../lib/library-queries';
 import { ChdParentComparison } from './ChdParentComparison';
 
@@ -69,6 +70,11 @@ const manifestNames = {
     title: 'MDS image',
     verify: { action: 'Verify data file', pending: 'Verifying MDF data…' },
   },
+  wbfs: {
+    subject: 'WBFS image',
+    title: 'WBFS image',
+    verify: { action: 'Verify continuation files', pending: 'Verifying WBFS continuation files…' },
+  },
 } as const;
 
 type ReviewResult = NonNullable<
@@ -82,6 +88,7 @@ type ReviewResult = NonNullable<
       | DiscPbpReviewClient
       | DiscPlaylistReviewClient
       | DiscTocReviewClient
+      | DiscWbfsReviewClient
     >
   >
 >;
@@ -261,16 +268,28 @@ function ChdHeader({ result }: { result: NonNullable<Awaited<ReturnType<DiscChdR
 
 type CcdReview = NonNullable<Awaited<ReturnType<DiscCcdReviewClient>>>;
 type MdsReview = NonNullable<Awaited<ReturnType<DiscMdsReviewClient>>>;
+type WbfsReview = NonNullable<Awaited<ReturnType<DiscWbfsReviewClient>>>;
+const wbfsExtentStatus = {
+  shorter_than_declared: 'The contiguous files are shorter than the declared length.',
+  matches_declared_length: 'The contiguous files match the declared length.',
+  longer_than_declared: 'The contiguous files are longer than the declared length.',
+} as const satisfies Record<WbfsReview['extent'], string>;
 
 function DiscSidecarFiles({
   label,
   files,
+  ordered = false,
 }: {
   label: string;
-  files: CcdReview['data']['files'] | MdsReview['files'];
+  files: CcdReview['data']['files'] | MdsReview['files'] | WbfsReview['continuations'];
+  ordered?: boolean;
 }) {
+  const List = ordered ? 'ol' : 'ul';
   return (
-    <ul aria-label={label} className="grid list-disc gap-2 pl-4">
+    <List
+      aria-label={label}
+      className={`grid gap-2 pl-4 ${ordered ? 'list-decimal' : 'list-disc'}`}
+    >
       {files.map((file) => (
         <li key={file.relativePath ?? file.reference.state}>
           {file.relativePath !== null && (
@@ -280,7 +299,7 @@ function DiscSidecarFiles({
           {file.verification && <p>File {verificationStatus[file.verification]}</p>}
         </li>
       ))}
-    </ul>
+    </List>
   );
 }
 
@@ -325,6 +344,33 @@ function MdsFiles({ result }: { result: MdsReview }) {
           <DiscSidecarFiles label="Disc data" files={result.files} />
         </dd>
       </div>
+    </dl>
+  );
+}
+
+function WbfsFiles({ result }: { result: WbfsReview }) {
+  return (
+    <dl className="detail-facts">
+      <div>
+        <dt>Declared length</dt>
+        <dd>{BigInt(result.declaredBytes).toLocaleString()} bytes</dd>
+      </div>
+      <div>
+        <dt>
+          {result.continuationVerificationRequested
+            ? 'Contiguous verified length'
+            : 'Contiguous indexed length'}
+        </dt>
+        <dd>{BigInt(result.contiguousBytes).toLocaleString()} bytes</dd>
+      </div>
+      {result.continuations.length > 0 && (
+        <div>
+          <dt>Continuation files</dt>
+          <dd>
+            <DiscSidecarFiles label="Continuation files" files={result.continuations} ordered />
+          </dd>
+        </div>
+      )}
     </dl>
   );
 }
@@ -405,6 +451,8 @@ export function DiscManifestDetails({
       status = `CloneCD version ${result.version}.`;
     } else if ('declaredName' in result) {
       status = `MDS version ${result.version.join('.')}.`;
+    } else if ('continuations' in result) {
+      status = wbfsExtentStatus[result.extent];
     } else {
       status = `CHD v${result.version} header from the verified file.`;
     }
@@ -466,6 +514,7 @@ export function DiscManifestDetails({
       )}
       {result && 'subchannel' in result && <CloneCdFiles result={result} />}
       {result && 'declaredName' in result && <MdsFiles result={result} />}
+      {result && 'continuations' in result && <WbfsFiles result={result} />}
       {result && 'logicalBytes' in result && (
         <>
           <ChdHeader result={result} />

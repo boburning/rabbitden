@@ -2,20 +2,20 @@
 use rabbitden_core::RaWebApi;
 use rabbitden_core::{
     ActiveRetroArchPlay, Capabilities, Channel, CopyRelink, DiscCcdReview, DiscChdParentMatch,
-    DiscCueReview, DiscGdiInventory, DiscMdsReview, DiscPlaylistInventory, DiscTocReview,
-    ErrorCode, Library, LibraryLocation, LibraryOverview, LibraryPage, LibraryPageRequest,
-    PortableBinding, PortableCopyPage, PortableLibrary, RaAchievementProgressFilter,
-    RaAchievementProgressPage, RaGameOwnership, RaIdentification, RaSavedGame,
-    RaSelectedGameProgress, ReconciliationReport, RetroArchFiles, RetroArchPlayResult,
-    RetroArchPlayScope, RetroArchPlayTarget, RetroArchRecoveryFiles, RetroArchRecoveryKind,
-    RetroArchSession, RetroArchSetup, RetroArchSystem, RetroArchWindowReturn, RootRebindReview,
-    SaveComparison, SaveFileExport, SaveRestore, SaveSnapshotPage, ScanActivity, ScanIssuePage,
-    ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest, ScanReport, ScanUpdate,
-    WorkspaceBackup, WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
-    WorkspaceRestoreTarget, backup_restore_destination, capabilities, inspect_portable_copies,
-    inspect_portable_library, preview_workspace_replacement, preview_workspace_replacement_undo,
-    preview_workspace_restore, replace_workspace, restore_workspace_backup,
-    undo_workspace_replacement,
+    DiscCueReview, DiscGdiInventory, DiscMdsReview, DiscMemberVerification, DiscPlaylistInventory,
+    DiscReference, DiscTocReview, DiscWbfsExtent, ErrorCode, Library, LibraryLocation,
+    LibraryOverview, LibraryPage, LibraryPageRequest, PortableBinding, PortableCopyPage,
+    PortableLibrary, RaAchievementProgressFilter, RaAchievementProgressPage, RaGameOwnership,
+    RaIdentification, RaSavedGame, RaSelectedGameProgress, ReconciliationReport, RetroArchFiles,
+    RetroArchPlayResult, RetroArchPlayScope, RetroArchPlayTarget, RetroArchRecoveryFiles,
+    RetroArchRecoveryKind, RetroArchSession, RetroArchSetup, RetroArchSystem,
+    RetroArchWindowReturn, RootRebindReview, SaveComparison, SaveFileExport, SaveRestore,
+    SaveSnapshotPage, ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage,
+    ScanJobPageRequest, ScanReport, ScanUpdate, WorkspaceBackup, WorkspaceReplacementReceipt,
+    WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreTarget,
+    backup_restore_destination, capabilities, inspect_portable_copies, inspect_portable_library,
+    preview_workspace_replacement, preview_workspace_replacement_undo, preview_workspace_restore,
+    replace_workspace, restore_workspace_backup, undo_workspace_replacement,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -317,6 +317,59 @@ async fn review_library_disc_mds(
         .await
         .map(Some)
         .map_err(CommandError::inventory)
+}
+
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+struct WbfsContinuationDetails {
+    relative_path: String,
+    reference: DiscReference,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    verification: Option<DiscMemberVerification>,
+}
+
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+struct WbfsReviewDetails {
+    declared_bytes: String,
+    contiguous_bytes: String,
+    extent: DiscWbfsExtent,
+    continuations: Vec<WbfsContinuationDetails>,
+    continuation_verification_requested: bool,
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn review_library_disc_wbfs(
+    copy_id: String,
+    source_sha256: String,
+    verify_files: bool,
+    state: State<'_, AppState>,
+) -> Result<Option<WbfsReviewDetails>, CommandError> {
+    if !cfg!(any(target_os = "linux", target_os = "macos", windows)) {
+        return Ok(None);
+    }
+    let review = state
+        .library()
+        .await?
+        .inspect_selected_disc_wbfs(&copy_id, &source_sha256, verify_files)
+        .await
+        .map_err(CommandError::inventory)?;
+    Ok(Some(WbfsReviewDetails {
+        declared_bytes: review.declared_bytes.to_string(),
+        contiguous_bytes: review.contiguous_bytes.to_string(),
+        extent: review.extent,
+        continuations: review
+            .continuations
+            .into_iter()
+            .map(|part| WbfsContinuationDetails {
+                relative_path: part.relative_path,
+                reference: part.reference,
+                verification: part.verification,
+            })
+            .collect(),
+        continuation_verification_requested: review.continuation_verification_requested,
+    }))
 }
 
 #[derive(Serialize, Type)]
@@ -1462,6 +1515,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             review_library_disc_toc,
             review_library_disc_ccd,
             review_library_disc_mds,
+            review_library_disc_wbfs,
             review_library_disc_pbp,
             relink_cartridge,
             android_library::get_android_folders,

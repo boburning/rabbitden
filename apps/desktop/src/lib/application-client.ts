@@ -60,6 +60,7 @@ import {
   reviewDiscToc,
   reviewDiscCcd,
   reviewDiscMds,
+  reviewDiscWbfs,
   reviewDiscPlaylist,
   retryScan,
   scanLibrary,
@@ -170,6 +171,7 @@ export interface ApplicationClient {
   readonly reviewDiscToc: typeof reviewDiscToc | null;
   readonly reviewDiscCcd: typeof reviewDiscCcd | null;
   readonly reviewDiscMds: typeof reviewDiscMds | null;
+  readonly reviewDiscWbfs: typeof reviewDiscWbfs | null;
   readonly portable: typeof portableFolders | null;
   readonly androidInventory: typeof androidInventory | null;
   readonly folderWatch: typeof folderWatch | null;
@@ -257,6 +259,7 @@ const nativeClient: ApplicationClient = {
   reviewDiscToc,
   reviewDiscCcd,
   reviewDiscMds,
+  reviewDiscWbfs,
   androidInventory,
   folderWatch,
   reconcileFolders,
@@ -378,6 +381,7 @@ export function createFixtureClient(
     reviewDiscToc: null,
     reviewDiscCcd: null,
     reviewDiscMds: null,
+    reviewDiscWbfs: null,
     androidInventory: null,
     folderWatch: null,
     reconcileFolders: null,

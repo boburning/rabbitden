@@ -18,6 +18,7 @@ export const commands = {
 	reviewLibraryDiscToc: (copyId: string, sourceSha256: string, verifyFiles: boolean, options?: InvokeOptions) => typedError<DiscTocReview_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_library_disc_toc", { copyId, sourceSha256, verifyFiles }, options)),
 	reviewLibraryDiscCcd: (copyId: string, sourceSha256: string, verifyFiles: boolean, options?: InvokeOptions) => typedError<DiscCcdReview_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_library_disc_ccd", { copyId, sourceSha256, verifyFiles }, options)),
 	reviewLibraryDiscMds: (copyId: string, sourceSha256: string, verifyFiles: boolean, options?: InvokeOptions) => typedError<DiscMdsReview_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_library_disc_mds", { copyId, sourceSha256, verifyFiles }, options)),
+	reviewLibraryDiscWbfs: (copyId: string, sourceSha256: string, verifyFiles: boolean, options?: InvokeOptions) => typedError<WbfsReviewDetails_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_library_disc_wbfs", { copyId, sourceSha256, verifyFiles }, options)),
 	reviewLibraryDiscPbp: (copyId: string, sourceSha256: string, options?: InvokeOptions) => typedError<PbpDiscDetails | null, CommandError_Serialize>(__TAURI_INVOKE("review_library_disc_pbp", { copyId, sourceSha256 }, options)),
 	relinkCartridge: (copyId: string, sourceSha256: string, path: string, options?: InvokeOptions) => typedError<CopyRelink, CommandError_Serialize>(__TAURI_INVOKE("relink_cartridge", { copyId, sourceSha256, path }, options)),
 	getAndroidFolders: (options?: InvokeOptions) => typedError<AndroidFolder_Serialize[], CommandError_Serialize>(__TAURI_INVOKE("get_android_folders", undefined, options)),
@@ -596,6 +597,8 @@ export type DiscTocTrack_Serialize = {
 	subchannelMode: string | null,
 	files: DiscTocFile_Serialize[],
 };
+
+export type DiscWbfsExtent = "shorter_than_declared" | "matches_declared_length" | "longer_than_declared";
 
 /**  Stable machine-readable application failures shared by CLI and native IPC. */
 export type ErrorCode = "data_directory_unavailable" | "invalid_root" | "root_not_found" | "root_binding_changed" | "root_path_in_use" | "rebind_incomplete" | "unsupported_path" | "filesystem_error" | "database_error" | "migration_error" | "invalid_stored_data" | "invalid_library_page" | "invalid_copy_relink" | "invalid_scan_job_page" | "invalid_scan_issue_page" | "library_changed" | "backup_destination_in_use" | "invalid_save_snapshot" | "invalid_disc_playlist" | "invalid_emulator_installation" | "invalid_emulator_content" | "emulator_window_unavailable" | "invalid_workspace_backup" | "workspace_is_backup" | "workspace_restore_unavailable" | "workspace_restore_changed" | "diagnostic_preview_changed" | "diagnostic_destination_in_use" | "scan_in_progress" | "scan_cancelled" | "scan_job_not_found" | "scan_job_not_retryable" | "scan_task_error" | "credential_store_unavailable" | "invalid_credential_input" | "invalid_ra_account_identifier" | "invalid_ra_index_page" | "invalid_ra_subset_choice" | "ra_web_api_key_missing" | "ra_web_api_access_denied" | "ra_web_api_rate_limited" | "ra_web_api_record_unavailable" | "ra_web_api_unavailable" | "ra_web_api_invalid_response";
@@ -1919,6 +1922,38 @@ export type ScanUpdate = {
 	rootPath: string,
 	state: ScanJobState,
 	filesExamined: number,
+};
+
+export type WbfsContinuationDetails = WbfsContinuationDetails_Serialize | WbfsContinuationDetails_Deserialize;
+
+export type WbfsContinuationDetails_Deserialize = {
+	relativePath: string,
+	reference: DiscReference,
+	verification?: DiscMemberVerification | null,
+};
+
+export type WbfsContinuationDetails_Serialize = {
+	relativePath: string,
+	reference: DiscReference,
+	verification?: DiscMemberVerification,
+};
+
+export type WbfsReviewDetails = WbfsReviewDetails_Serialize | WbfsReviewDetails_Deserialize;
+
+export type WbfsReviewDetails_Deserialize = {
+	declaredBytes: string,
+	contiguousBytes: string,
+	extent: DiscWbfsExtent,
+	continuations: WbfsContinuationDetails_Deserialize[],
+	continuationVerificationRequested: boolean,
+};
+
+export type WbfsReviewDetails_Serialize = {
+	declaredBytes: string,
+	contiguousBytes: string,
+	extent: DiscWbfsExtent,
+	continuations: WbfsContinuationDetails_Serialize[],
+	continuationVerificationRequested: boolean,
 };
 
 export type WorkspaceBackup = WorkspaceBackup_Serialize | WorkspaceBackup_Deserialize;

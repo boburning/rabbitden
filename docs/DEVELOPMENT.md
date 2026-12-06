@@ -905,6 +905,8 @@ Run `raden inspect-disc-wbfs <copy-id>` in an existing workspace to compare a sc
 
 Add `--verify-files` to check indexed continuations against their saved SHA-256. Only a contiguous prefix of matching files counts toward the live length. Scan newly added files before reviewing them. A matching length leaves sector contents, game identity, and emulator playback to separate checks.
 
+In desktop Library, open a scanned `.wbfs` first file and choose **Review WBFS image**. Compare the declared length with the contiguous indexed length and check the saved state of each numbered file. Select **Verify continuation files** to compare their current bytes with the fingerprints from the scan. Rescan and reopen the details if the WBFS first file changed.
+
 Run `raden inspect-disc-usb-extreme <copy-id>` in an existing workspace to list the entries in a scanned USBExtreme `ul.cfg` of 64 KiB or less. Add `--entry <number>` to review one entry's numbered split ISO files. The review supports printable ASCII titles and standard PS2 startup IDs such as `SLUS_123.45`. It follows one to ten parts, from `.00` through `.09`. Parts resolve in the same directory as `ul.cfg` in its registered folder. Invalid or unsupported entries remain visible in the list. [Open PS2 Loader's iso2opl writer](https://github.com/ps2homebrew/Open-PS2-Loader/blob/e1a95f30fc4827e7708451cce6af205f746df523/pc/iso2opl/src/iso2opl.c)
 
 Add `--verify-files` along with the entry number to compare each indexed part with its saved SHA-256. Scan newly added files before verifying them. The review shows dependency and file verification results. Image reconstruction, ISO sector contents, and emulator loading require separate checks.
