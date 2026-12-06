@@ -1,3 +1,4 @@
+use super::psp_homebrew::read_homebrew_zip;
 use crate::{
     Error, Library, Result,
     backup::file_error,
@@ -30,7 +31,7 @@ struct MissingCopy {
 }
 
 impl Library {
-    /// Update only the location of a missing cartridge, Famicom disk image, or PBP file.
+    /// Update only the location of supported missing local media.
     pub async fn relink_cartridge(
         &self,
         copy_id: &str,
@@ -174,10 +175,11 @@ fn verify_location(
                     | "sv"
                     | "fds"
                     | "pbp"
+                    | "zip"
             )
         })
         .ok_or(Error::InvalidCopyRelink(
-            "Choose a missing cartridge, Famicom Disk System image, or PBP file.",
+            "Choose a missing cartridge, Famicom Disk System image, PBP file, or PSP homebrew ZIP.",
         ))?;
     if !requested
         .extension()
@@ -192,9 +194,19 @@ fn verify_location(
     require_absent(&old)?;
     let size = u64::try_from(missing.size_bytes)
         .map_err(|_| Error::InvalidStoredValue("Negative file size".into()))?;
-    let observation = observe_verified_copy(root, relative, size, &missing.sha256)?.ok_or(
-        Error::InvalidCopyRelink("The selected file does not match the saved bytes for this copy."),
-    )?;
+    let mismatch = || {
+        Error::InvalidCopyRelink("The selected file does not match the saved bytes for this copy.")
+    };
+    let observation = if extension == "zip" {
+        read_homebrew_zip(root, relative, size, &missing.sha256)
+            .map_err(|error| match error {
+                Error::LibraryChanged => mismatch(),
+                other => other,
+            })?
+            .1
+    } else {
+        observe_verified_copy(root, relative, size, &missing.sha256)?.ok_or_else(mismatch)?
+    };
     let to_text = |path: &Path| {
         path.to_str()
             .map(str::to_owned)
@@ -431,8 +443,12 @@ mod tests {
             let moved = library
                 .relink_cartridge(&prior.id, &prior.sha256, destination)
                 .await;
-            if matches!(suffix, "bin" | "npc" | "zip") {
+            if matches!(suffix, "bin" | "npc") {
                 assert!(matches!(moved, Err(Error::InvalidCopyRelink(_))));
+                continue;
+            }
+            if suffix == "zip" {
+                assert!(matches!(moved, Err(Error::InvalidPspHomebrewZip(_))));
                 continue;
             }
             let moved = moved.unwrap();

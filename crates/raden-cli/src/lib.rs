@@ -859,7 +859,7 @@ enum Command {
     },
     /// Rebind a library root to its new folder and scan it under the same root ID.
     Rebind { root_id: String, path: PathBuf },
-    /// Locate a missing cartridge, Famicom disk image, or PBP with the same bytes in its registered folder.
+    /// Locate a missing cartridge, Famicom disk image, PBP, or PSP homebrew ZIP in its registered folder.
     RelinkCartridge {
         copy_id: String,
         source_sha256: String,
