@@ -1,9 +1,7 @@
 use super::ra_identity::{ProbeSource, probe_source};
 use crate::{
     Error, ErrorCode, Library, LibraryLocation, Result,
-    scanner::{
-        observe_verified_copy, read_verified_copy, read_verified_prefix, verify_copy_fingerprint,
-    },
+    scanner::{observe_verified_copy, read_verified_prefix},
     schema::{inspect_workspace, open_read_only},
 };
 use serde::Serialize;
@@ -345,8 +343,8 @@ impl Library {
             .collect();
         let track_reviews = if check == DiscFileCheck::Tracks {
             let mut reviews = index.chd_reviews;
-            self.review_playlist_descriptors(&members, &mut reviews)
-                .await;
+            self.review_playlist_descriptors(&manifest.source, &members, &mut reviews)
+                .await?;
             if !reviews.is_empty() {
                 let (current, _) = self
                     .read_disc_manifest(copy_id, DiscManifestKind::Playlist)
@@ -369,9 +367,10 @@ impl Library {
 
     async fn review_playlist_descriptors(
         &self,
+        playlist: &ProbeSource,
         members: &[DiscPlaylistMember],
         reviews: &mut BTreeMap<String, DiscPlaylistTrackReview>,
-    ) {
+    ) -> Result<()> {
         for member in members {
             let DiscReference::RecordedPresent { copy_id, sha256 } = &member.reference else {
                 continue;
@@ -388,19 +387,32 @@ impl Library {
             let Entry::Vacant(entry) = reviews.entry(copy_id.clone()) else {
                 continue;
             };
-            let result = self.review_playlist_descriptor(copy_id, sha256, kind).await;
+            let result = self
+                .review_playlist_descriptor(playlist, path, copy_id, sha256, kind)
+                .await;
+            if matches!(result, Err(Error::RootBindingChanged)) {
+                return Err(Error::RootBindingChanged);
+            }
             entry.insert(result.unwrap_or_else(DiscPlaylistTrackReview::failed));
         }
+        Ok(())
     }
 
     async fn review_playlist_descriptor(
         &self,
+        playlist: &ProbeSource,
+        path: &Path,
         copy_id: &str,
         expected_sha256: &str,
         kind: DiscManifestKind,
     ) -> Result<DiscPlaylistTrackReview> {
         let source = self.disc_manifest_source(copy_id, kind).await?;
-        if source.sha256 != expected_sha256 {
+        if source.sha256 != expected_sha256
+            || Path::new(&source.relative_path) != path
+            || source.root_id != playlist.root_id
+            || source.locator != playlist.locator
+            || source.windows_ntfs_identity != playlist.windows_ntfs_identity
+        {
             return Ok(DiscPlaylistTrackReview::DescriptorChanged);
         }
         let (manifest, bytes) = Self::read_disc_manifest_bytes(source, kind).await?;
@@ -505,12 +517,12 @@ impl Library {
         }
 
         tokio::task::spawn_blocking(move || {
-            let bytes = read_verified_copy(
+            let bytes = read_verified_prefix::<MAX_MANIFEST_BYTES>(
                 Path::new(&source.locator),
                 Path::new(&source.relative_path),
                 size,
                 &source.sha256,
-                MAX_MANIFEST_BYTES,
+                source.windows_ntfs_identity.as_deref(),
             )?
             .ok_or_else(|| kind.changed())?;
             Ok((DiscManifest { source, size, kind }, bytes))
@@ -537,7 +549,9 @@ impl Library {
         let (indexed, verification, chd_reviews) = if check != DiscFileCheck::Inventory {
             let checked_manifest = manifest.clone();
             let (indexed, verification, chd_reviews) = tokio::task::spawn_blocking(move || {
-                let root = Path::new(&checked_manifest.source.locator);
+                let source = &checked_manifest.source;
+                let root = Path::new(&source.locator);
+                let ntfs_key = source.windows_ntfs_identity.as_deref();
                 let mut verification = HashMap::new();
                 let mut chd_reviews = BTreeMap::new();
                 for member in &indexed {
@@ -553,6 +567,7 @@ impl Library {
                             path,
                             size,
                             &member.sha256,
+                            ntfs_key,
                         )
                         .map(|bytes| {
                             let Some(bytes) = bytes else {
@@ -570,21 +585,26 @@ impl Library {
                             true
                         })
                     } else {
-                        verify_copy_fingerprint(root, path, size, &member.sha256)
+                        read_verified_prefix::<0>(root, path, size, &member.sha256, ntfs_key)
+                            .map(|prefix| prefix.is_some())
                     };
                     let status = match verified {
                         Ok(true) => DiscMemberVerification::Verified,
                         Ok(false) => DiscMemberVerification::Changed,
+                        Err(Error::RootBindingChanged) => return Err(Error::RootBindingChanged),
                         Err(_) => DiscMemberVerification::Unavailable,
                     };
                     verification.insert(member.relative_path.clone(), status);
                 }
-                if !verify_copy_fingerprint(
+                if read_verified_prefix::<0>(
                     root,
-                    Path::new(&checked_manifest.source.relative_path),
+                    Path::new(&source.relative_path),
                     checked_manifest.size,
-                    &checked_manifest.source.sha256,
-                )? {
+                    &source.sha256,
+                    ntfs_key,
+                )?
+                .is_none()
+                {
                     return Err(checked_manifest.kind.changed());
                 }
                 Ok((indexed, verification, chd_reviews))
@@ -775,7 +795,10 @@ fn invalid(message: &'static str) -> Error {
 
 #[cfg(test)]
 mod tests {
-    use super::{DiscMemberVerification, DiscPlaylistTrackReview, DiscReference, Error, Library};
+    use super::{
+        DiscManifestKind, DiscMemberVerification, DiscPlaylistTrackReview, DiscReference, Error,
+        Library,
+    };
     use std::{collections::BTreeMap, fs};
 
     #[tokio::test]
@@ -1070,13 +1093,18 @@ mod tests {
             .verify_disc_playlist_members(id("discs.m3u"))
             .await
             .unwrap();
+        let source = library
+            .disc_manifest_source(id("discs.m3u"), DiscManifestKind::Playlist)
+            .await
+            .unwrap();
         fs::write(&first, "FILE malformed\n").unwrap();
         library.scan(&games).await.unwrap();
 
         let mut tracks = BTreeMap::new();
         library
-            .review_playlist_descriptors(&playlist.members, &mut tracks)
-            .await;
+            .review_playlist_descriptors(&source, &playlist.members, &mut tracks)
+            .await
+            .unwrap();
         assert!(matches!(
             tracks[id("first.cue")],
             DiscPlaylistTrackReview::DescriptorChanged

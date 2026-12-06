@@ -111,6 +111,7 @@ async fn review_wbfs(
             Path::new(&inspected_source.relative_path),
             first_file_bytes,
             &inspected_source.sha256,
+            None,
         )?
         .ok_or_else(changed)?;
         let declared_bytes = declared_bytes(&header)?;

@@ -184,6 +184,102 @@ fn disc_playlist_reviews_ordered_members_in_the_saved_folder_scope() {
     assert_eq!(fs::read_to_string(&manifest).unwrap(), changed);
 }
 
+#[cfg(windows)]
+#[test]
+fn disc_review_refuses_a_substitute_ntfs_folder_with_identical_files() {
+    use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
+
+    let temp = TempDir::new().unwrap();
+    let root = temp.path().join("games");
+    let replacement = temp.path().join("replacement");
+    let original = temp.path().join("original");
+    let files: [(&str, &[u8]); 4] = [
+        ("Game.m3u", b"Game.cue\n"),
+        (
+            "Game.cue",
+            b"FILE \"Track.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n",
+        ),
+        ("Track.bin", &[0x25; 2352]),
+        ("Game.srm", b"existing save"),
+    ];
+    for directory in [&root, &replacement] {
+        fs::create_dir(directory).unwrap();
+        for (name, bytes) in files {
+            fs::write(directory.join(name), bytes).unwrap();
+        }
+    }
+
+    let run = |args: &[&str], expected| {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .args(["--data-dir", "workspace", "--json"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(expected), "{args:?} {output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+
+    let scan = run(&["scan", "games"], 0);
+    let root_id = scan["rootId"].as_str().unwrap();
+    let has_ntfs_binding = tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let options = SqliteConnectOptions::new()
+            .filename(temp.path().join("workspace/library.sqlite3"))
+            .read_only(true);
+        let mut connection = SqliteConnection::connect_with(&options).await.unwrap();
+        sqlx::query_scalar::<_, bool>(
+            "SELECT windows_ntfs_identity IS NOT NULL FROM library_roots WHERE id = ?",
+        )
+        .bind(root_id)
+        .fetch_one(&mut connection)
+        .await
+        .unwrap()
+    });
+    if !has_ntfs_binding {
+        return;
+    }
+
+    let inventory = run(&["library"], 0);
+    let id = |name| {
+        inventory["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["fileName"] == name)
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+    };
+    let playlist = id("Game.m3u");
+    let cue = id("Game.cue");
+    let inspections: [&[&str]; 4] = [
+        &["inspect-disc-playlist", playlist],
+        &["inspect-disc-playlist", playlist, "--verify-members"],
+        &["inspect-disc-playlist", playlist, "--verify-tracks"],
+        &["inspect-disc-cue", cue, "--verify-files"],
+    ];
+    let expected = inspections.map(|args| run(args, 0));
+    assert_eq!(expected[2]["members"][0]["verification"], "verified");
+    assert_eq!(expected[2]["trackReviews"][cue]["state"], "cue");
+    assert_eq!(expected[3]["files"][0]["verification"], "verified");
+
+    fs::rename(&root, &original).unwrap();
+    fs::rename(&replacement, &root).unwrap();
+    for args in inspections {
+        assert_eq!(run(args, 1)["error"]["code"], "root_binding_changed");
+    }
+    assert_eq!(run(&["library"], 0), inventory);
+
+    fs::rename(&root, &replacement).unwrap();
+    fs::rename(&original, &root).unwrap();
+    assert_eq!(inspections.map(|args| run(args, 0)), expected);
+    for directory in [&root, &replacement] {
+        for (name, bytes) in files {
+            assert_eq!(fs::read(directory.join(name)).unwrap(), bytes);
+        }
+    }
+}
+
 #[test]
 fn saved_snapshot_comparison_separates_byte_equality_from_copy_identity() {
     let temp = TempDir::new().unwrap();

@@ -163,6 +163,7 @@ async fn review_usb_extreme(
             Path::new(&path),
             size,
             &sha256,
+            None,
         )?
         .ok_or_else(changed)?;
         Ok::<_, Error>((parse_entries(&bytes)?, configuration))

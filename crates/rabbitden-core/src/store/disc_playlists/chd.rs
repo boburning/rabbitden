@@ -81,6 +81,7 @@ impl VerifiedChd {
             Path::new(&source.relative_path),
             size,
             &source.sha256,
+            None,
         )?
         .ok_or_else(changed)?;
         Ok(Self {
