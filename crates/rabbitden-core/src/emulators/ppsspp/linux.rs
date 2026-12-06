@@ -7,7 +7,7 @@ use super::{
 use crate::{
     Error, Library, Result,
     backup::file_error,
-    emulators::{session_output::collect_exit, stage_emulator_binary},
+    emulators::{ActiveLinuxPlay, session_output::collect_exit, stage_emulator_binary},
 };
 use sandbox::{LocalDisplay, SANDBOX, start};
 use std::{env, fs, os::unix::fs::PermissionsExt as _, path::Path};
@@ -17,6 +17,28 @@ mod sandbox;
 
 const CONTENT: &str = "/run/raden-game.pbp";
 const PROGRAM: &str = "/run/raden-ppsspp.AppImage";
+/// Keep the launch reserved until PPSSPP exits and its private workspace is released.
+pub async fn play_managed_ppsspp_homebrew(
+    library: &Library,
+    copy_id: &str,
+    expected_sha256: Option<&str>,
+    appimage: &Path,
+    active: &ActiveLinuxPlay,
+) -> Result<Option<PpssppSessionResult>> {
+    let Some(_reservation) = active.reserve() else {
+        return Ok(None);
+    };
+    play_ppsspp_homebrew(
+        library,
+        copy_id,
+        expected_sha256,
+        appimage,
+        active.cancelled(),
+    )
+    .await
+    .map(Some)
+}
+
 /// Run the verified homebrew and pinned AppImage in a temporary Linux X11 session.
 pub async fn play_ppsspp_homebrew(
     library: &Library,

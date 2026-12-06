@@ -3,13 +3,16 @@ use crate::Error;
 use crate::Result;
 use serde::Serialize;
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use {
+    super::active_linux_play::{ActiveLinuxPlay, LinuxPlayReservation},
+    std::future::Future,
+};
 #[cfg(all(windows, target_arch = "x86_64"))]
 use {
     rabbitden_windows_process::{ProcessWindow, WindowActivation},
     std::sync::{Mutex, MutexGuard, PoisonError},
 };
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use {std::future::Future, tokio::sync::watch};
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct RetroArchPlayScope {
@@ -33,69 +36,24 @@ pub struct ActiveRetroArchPlay {
     #[cfg(all(windows, target_arch = "x86_64"))]
     state: Mutex<PlayState>,
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    linux_state: watch::Sender<LinuxPlayState>,
-}
-
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-enum LinuxPlayState {
-    #[default]
-    Idle,
-    Running,
-    Stopping,
-    Stopped,
+    linux_play: ActiveLinuxPlay,
 }
 
 impl ActiveRetroArchPlay {
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    pub(super) fn reserve(&self, _scope: &RetroArchPlayScope) -> Option<PlayReservation<'_>> {
-        self.linux_state
-            .send_if_modified(|state| {
-                if *state != LinuxPlayState::Idle {
-                    return false;
-                }
-                *state = LinuxPlayState::Running;
-                true
-            })
-            .then(|| PlayReservation(self))
+    pub(super) fn reserve(&self, _scope: &RetroArchPlayScope) -> Option<LinuxPlayReservation<'_>> {
+        self.linux_play.reserve()
     }
 
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     pub(super) fn cancelled(&self) -> impl Future<Output = ()> + Send + use<> {
-        let mut state = self.linux_state.subscribe();
-        async move {
-            let _ = state
-                .wait_for(|state| *state == LinuxPlayState::Stopping)
-                .await;
-        }
+        self.linux_play.cancelled()
     }
 
     /// Stop accepting launches and wait for the running session to release its private files.
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     pub fn shutdown(&self) -> Option<impl Future<Output = ()> + Send + use<>> {
-        let mut updates = self.linux_state.subscribe();
-        let mut wait = false;
-        self.linux_state.send_if_modified(|state| match *state {
-            LinuxPlayState::Idle => {
-                *state = LinuxPlayState::Stopped;
-                true
-            }
-            LinuxPlayState::Running => {
-                *state = LinuxPlayState::Stopping;
-                wait = true;
-                true
-            }
-            LinuxPlayState::Stopping => {
-                wait = true;
-                false
-            }
-            LinuxPlayState::Stopped => false,
-        });
-        wait.then_some(async move {
-            let _ = updates
-                .wait_for(|state| *state == LinuxPlayState::Stopped)
-                .await;
-        })
+        self.linux_play.shutdown()
     }
 
     pub fn active_window(&self, scope: &RetroArchPlayScope) -> Result<Option<u32>> {
@@ -187,24 +145,13 @@ impl ActiveRetroArchPlay {
     }
 }
 
-#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+#[cfg(all(windows, target_arch = "x86_64"))]
 pub(super) struct PlayReservation<'a>(&'a ActiveRetroArchPlay);
 
-#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+#[cfg(all(windows, target_arch = "x86_64"))]
 impl Drop for PlayReservation<'_> {
     fn drop(&mut self) {
-        #[cfg(windows)]
-        {
-            self.0.state().session = None;
-        }
-        #[cfg(target_os = "linux")]
-        self.0.linux_state.send_modify(|state| {
-            *state = if *state == LinuxPlayState::Stopping {
-                LinuxPlayState::Stopped
-            } else {
-                LinuxPlayState::Idle
-            };
-        });
+        self.0.state().session = None;
     }
 }
 

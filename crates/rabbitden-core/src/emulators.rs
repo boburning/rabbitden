@@ -29,11 +29,17 @@ const MAX_BINARY_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_CORE_INFO_BYTES: u64 = 64 * 1024;
 const MAX_VERSION_BYTES: u64 = 4096;
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod active_linux_play;
 mod active_retroarch;
 mod ppsspp;
 #[cfg(windows)]
 mod windows_workspace;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use active_linux_play::ActiveLinuxPlay;
 pub use active_retroarch::{ActiveRetroArchPlay, RetroArchPlayScope, RetroArchWindowReturn};
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use ppsspp::play_managed_ppsspp_homebrew;
 #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
 mod device_preferences;
 pub(crate) mod retroarch_recovery;

@@ -111,6 +111,8 @@ struct AppState {
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     folder_watch: folder_watch::FolderWatch,
     retroarch_play: ActiveRetroArchPlay,
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    ppsspp_play: rabbitden_core::ActiveLinuxPlay,
     emit_scan_update: Arc<dyn Fn(Option<ScanUpdate>) + Send + Sync>,
 }
 
@@ -161,6 +163,8 @@ fn manage_library<R: Runtime>(app: &tauri::App<R>, location: LibraryLocation) {
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         folder_watch: folder_watch::FolderWatch::default(),
         retroarch_play: ActiveRetroArchPlay::default(),
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        ppsspp_play: rabbitden_core::ActiveLinuxPlay::default(),
         emit_scan_update: Arc::new(move |update| {
             let _ = ScanProgressChanged(update).emit(&handle);
         }),
@@ -1431,15 +1435,23 @@ pub fn run() {
         .build(context)
         .expect("RAbbitDen could not initialize its native window")
         .run(|app, event| {
-            if let tauri::RunEvent::ExitRequested { api, code, .. } = event
-                && let Some(cleanup) = app.state::<AppState>().retroarch_play.shutdown()
-            {
-                api.prevent_exit();
-                let app = app.clone();
-                tauri::async_runtime::spawn(async move {
-                    cleanup.await;
-                    app.exit(code.unwrap_or_default());
-                });
+            if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
+                let state = app.state::<AppState>();
+                let retroarch_cleanup = state.retroarch_play.shutdown();
+                let ppsspp_cleanup = state.ppsspp_play.shutdown();
+                if retroarch_cleanup.is_some() || ppsspp_cleanup.is_some() {
+                    api.prevent_exit();
+                    let app = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        if let Some(cleanup) = retroarch_cleanup {
+                            cleanup.await;
+                        }
+                        if let Some(cleanup) = ppsspp_cleanup {
+                            cleanup.await;
+                        }
+                        app.exit(code.unwrap_or_default());
+                    });
+                }
             }
         });
     #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]

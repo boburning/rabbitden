@@ -68,23 +68,38 @@ pub(super) async fn play_psp_homebrew(
 ) -> Result<Option<PpssppDesktopReceipt>, CommandError> {
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
-        use rabbitden_core::{LibraryLocation, PpssppSessionResult, play_ppsspp_homebrew};
+        use rabbitden_core::{LibraryLocation, PpssppSessionResult};
         use std::path::Path;
 
         let LibraryLocation::Channel(_channel) = state.location else {
             return Ok(None);
         };
-        let result = play_ppsspp_homebrew(
-            state.library().await?,
+        let library = state.library().await?;
+        let package = Path::new(&package_path);
+        #[cfg(windows)]
+        let result = rabbitden_core::play_ppsspp_homebrew(
+            library,
             &copy_id,
             Some(&source_sha256),
-            Path::new(&package_path),
-            #[cfg(windows)]
+            package,
             _channel,
             std::future::pending(),
         )
         .await
         .map_err(CommandError::inventory)?;
+        #[cfg(target_os = "linux")]
+        let Some(result) = rabbitden_core::play_managed_ppsspp_homebrew(
+            library,
+            &copy_id,
+            Some(&source_sha256),
+            package,
+            &state.ppsspp_play,
+        )
+        .await
+        .map_err(CommandError::inventory)?
+        else {
+            return Ok(None);
+        };
         let cleanup_pending = matches!(&result, PpssppSessionResult::ProcessExited { receipt }
             if receipt.cleanup_warning.is_some());
         Ok(Some(PpssppDesktopReceipt {
