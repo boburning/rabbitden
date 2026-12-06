@@ -1423,9 +1423,12 @@ mod tests {
             let retained = Path::new(&retained);
             let (base, key) =
                 crate::channel::explicit_workspace_cache(library.database_path()).unwrap();
-            let cache = fs::canonicalize(base.join(crate::channel::RETROARCH_WORKSPACE_NAMESPACE))
-                .unwrap()
-                .join(key);
+            // Windows package redirection can differ between the namespace and the workspace.
+            let cache = fs::canonicalize(
+                base.join(crate::channel::RETROARCH_WORKSPACE_NAMESPACE)
+                    .join(key),
+            )
+            .unwrap();
             assert!(fs::canonicalize(retained).unwrap().starts_with(&cache));
             assert_eq!(fs::read(retained).unwrap(), fs::read(&truncated).unwrap());
             assert!(!temp.path().join("cache").exists());
