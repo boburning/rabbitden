@@ -1237,6 +1237,301 @@ export const ChangingSearchCancelsThePendingCopyReturn: Story = {
   },
 };
 
+function homeGameChoiceFixture() {
+  const chosenGame = {
+    gameId: owningGameId,
+    systemId,
+    title: indexedGame.title,
+    savedAt: dateSource.fetchedAt,
+    sourceUrl: `https://retroachievements.org/game/${owningGameId}`,
+    capturedAt: dateSource.fetchedAt,
+    pageSha256: dateSource.responseSha256,
+    inLibrary: true,
+    removedAt: null,
+    removalId: null,
+  };
+  const earlier = { ...chosenGame, gameId: owningGameId - 1, title: 'A different saved game' };
+  const recent = { ...homeTarget, copyId: 'recent-copy', fileName: 'Recently played.nes' };
+  const options = [earlier, chosenGame];
+  let chosen: typeof chosenGame | null = null;
+  type HomeChoice = NonNullable<ApplicationClient['homeGameChoice']>;
+  const write = fn<HomeChoice['write']>(async (gameId) => {
+    chosen = options.find((game) => game.gameId === gameId) ?? null;
+    return chosen;
+  });
+  write.mockRejectedValueOnce(new Error('The workspace is busy.'));
+  const client = {
+    ...gamePageClient,
+    homeGameChoice: { read: async () => chosen, write },
+    savedLibraryGames: {
+      page: async (after, query) => {
+        const matching = options.filter(
+          (game) =>
+            game.gameId > (after ?? 0) &&
+            (!query || game.title.toLowerCase().includes(query.toLowerCase())),
+        );
+        return {
+          games: matching.slice(0, 1),
+          nextAfterGameId: matching.length > 1 ? (matching[0]?.gameId ?? null) : null,
+        };
+      },
+      save: async () => null,
+      remove: async () => null,
+      undo: async () => ({ state: 'unavailable' }),
+    },
+    retroAchievements: {
+      ...gamePageClient.retroAchievements,
+      read: async (id, system) =>
+        id === recent.copyId
+          ? {
+              identity: { ...compatible, copyId: id, systemId: system, state: 'unknown' },
+              ownership: { state: 'hash_unavailable' },
+            }
+          : progressClient.retroAchievements.read(id, system),
+    },
+    retroArchSetup: {
+      ...gamePageClient.retroArchSetup,
+      readRecentPlay: async () => recent,
+      readGamePlayTargets: async (gameId) => (gameId === owningGameId ? [homeTarget] : []),
+    },
+  } satisfies ApplicationClient;
+  return { client, chosenGame, recent, write };
+}
+
+export const HomeChoosesACheckedGameAndReturnsToLastPlayed: Story = {
+  args: { initialEntry: '/home' },
+  loaders: [async () => ({ fixture: homeGameChoiceFixture() })],
+  render: (args, { loaded }) => {
+    const fixture = loaded.fixture as ReturnType<typeof homeGameChoiceFixture>;
+    return <ApplicationScenario {...args} client={fixture.client} />;
+  },
+  beforeEach: () => {
+    resetProgressScenario();
+    temporaryPlay.mockReset();
+  },
+  play: async ({ canvas, userEvent, loaded }) => {
+    const { chosenGame, recent, write } = loaded.fixture as ReturnType<
+      typeof homeGameChoiceFixture
+    >;
+    await expect(await canvas.findByRole('heading', { name: recent.fileName })).toBeVisible();
+    const change = canvas.getByRole('button', { name: 'Change game' });
+    change.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await canvas.findByRole('button', { name: 'A different saved game' }),
+    ).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Next page' }));
+    const option = await canvas.findByRole('button', { name: chosenGame.title });
+    option.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByRole('alert')).toHaveTextContent('The workspace is busy.');
+    await expect(option).toHaveFocus();
+    await expect(canvas.getByRole('heading', { name: recent.fileName })).toBeVisible();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByRole('heading', { name: chosenGame.title })).toBeVisible();
+    const play = await canvas.findByRole('button', { name: 'Play' });
+    await waitFor(() => expect(play).toHaveFocus());
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(temporaryPlay).toHaveBeenCalledWith(
+        copyId,
+        observation.fileSha256,
+        compatible.listing.pageGameId,
+        'temporary_play',
+        null,
+        'nes_famicom',
+        chosenGame.gameId,
+      ),
+    );
+    await expect(temporaryPlay).toHaveBeenCalledTimes(1);
+    await userEvent.click(change);
+    await expect(await canvas.findByRole('button', { name: chosenGame.title })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Use last played game' }));
+    await expect(await canvas.findByRole('heading', { name: recent.fileName })).toBeVisible();
+    await waitFor(() => expect(canvas.getByRole('button', { name: 'Play' })).toHaveFocus());
+    await expect(write.mock.calls).toEqual([[chosenGame.gameId], [chosenGame.gameId], [null]]);
+  },
+};
+
+function homeRecoveryFixture() {
+  const base = homeGameChoiceFixture();
+  base.write.mockReset();
+  const recent = fn<NonNullable<ApplicationClient['retroArchSetup']>['readRecentPlay']>(
+    async () => base.recent,
+  );
+  return {
+    ...base,
+    recent,
+    client: {
+      ...base.client,
+      retroArchSetup: {
+        ...base.client.retroArchSetup,
+        readSaved: async () => null,
+        readRecentPlay: recent,
+      },
+    } satisfies ApplicationClient,
+  };
+}
+
+export const HomeChoiceFocusesTheAvailableRecoveryAction: Story = {
+  args: { initialEntry: '/home' },
+  loaders: [async () => ({ fixture: homeRecoveryFixture() })],
+  render: (args, { loaded }) => {
+    const fixture = loaded.fixture as ReturnType<typeof homeRecoveryFixture>;
+    return <ApplicationScenario {...args} client={fixture.client} />;
+  },
+  beforeEach: resetProgressScenario,
+  play: async ({ canvas, userEvent, loaded }) => {
+    const { chosenGame, recent } = loaded.fixture as ReturnType<typeof homeRecoveryFixture>;
+    await userEvent.click(await canvas.findByRole('button', { name: 'Change game' }));
+    const search = await canvas.findByRole('searchbox', { name: 'Find a saved game' });
+    await userEvent.type(search, chosenGame.title);
+    const option = await canvas.findByRole('button', { name: chosenGame.title });
+    option.focus();
+    await userEvent.keyboard('{Enter}');
+    const setup = await canvas.findByRole('link', { name: 'Set up RetroArch' });
+    await waitFor(() => expect(setup).toHaveFocus());
+    try {
+      const previousReads = recent.mock.calls.length;
+      recent.mockRejectedValue(new Error('Recent play is unavailable.'));
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await waitFor(() => expect(recent.mock.calls.length).toBeGreaterThan(previousReads));
+      await userEvent.click(canvas.getByRole('button', { name: 'Change game' }));
+      const reset = canvas.getByRole('button', { name: 'Use last played game' });
+      reset.focus();
+      await userEvent.keyboard('{Enter}');
+      const retry = await canvas.findByRole('button', { name: 'Reload recent play' });
+      await waitFor(() => expect(retry).toHaveFocus());
+    } finally {
+      focusManager.setFocused(undefined);
+    }
+  },
+};
+
+export const HomeResetWaitsForTheRecentPlayRetry: Story = {
+  args: { initialEntry: '/home' },
+  loaders: [async () => ({ fixture: homeRecoveryFixture() })],
+  render: (args, { loaded }) => {
+    const fixture = loaded.fixture as ReturnType<typeof homeRecoveryFixture>;
+    return <ApplicationScenario {...args} client={fixture.client} />;
+  },
+  beforeEach: resetProgressScenario,
+  play: async ({ canvas, userEvent, loaded }) => {
+    const { chosenGame, recent } = loaded.fixture as ReturnType<typeof homeRecoveryFixture>;
+    await userEvent.click(await canvas.findByRole('button', { name: 'Change game' }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'Next page' }));
+    await userEvent.click(await canvas.findByRole('button', { name: chosenGame.title }));
+    await expect(await canvas.findByRole('link', { name: 'Set up RetroArch' })).toBeVisible();
+    let finish: (() => void) | undefined;
+    const pending = new Promise<null>((resolve) => {
+      finish = () => resolve(null);
+    });
+    try {
+      const previousReads = recent.mock.calls.length;
+      recent.mockRejectedValue(new Error('Recent play is unavailable.'));
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await waitFor(() => expect(recent.mock.calls.length).toBeGreaterThan(previousReads));
+      recent.mockReturnValue(pending);
+      await userEvent.click(canvas.getByRole('button', { name: 'Change game' }));
+      const reset = canvas.getByRole('button', { name: 'Use last played game' });
+      reset.focus();
+      await userEvent.keyboard('{Enter}');
+      const retry = await canvas.findByRole('button', { name: 'Reload recent play' });
+      await expect(retry).toHaveAttribute('aria-disabled', 'true');
+      await expect(canvas.getByRole('heading', { name: 'Home', level: 1 })).toHaveFocus();
+      finish?.();
+      const library = await canvas.findByRole('link', { name: 'Open Library' });
+      await waitFor(() => expect(library).toHaveFocus());
+    } finally {
+      finish?.();
+      focusManager.setFocused(undefined);
+    }
+  },
+};
+
+function homeChoiceRemovalFixture() {
+  const base = homeGameChoiceFixture();
+  const game = base.chosenGame;
+  let chosen: typeof game | null = null;
+  let removed = false;
+  let deliver: (() => void) | undefined;
+  type HomeChoice = NonNullable<ApplicationClient['homeGameChoice']>;
+  const read = fn<HomeChoice['read']>(async () => chosen);
+  const write = fn<HomeChoice['write']>(() => {
+    chosen = game;
+    return new Promise((resolve) => {
+      deliver = () => resolve(game);
+    });
+  });
+  return {
+    ...base,
+    read,
+    write,
+    deliver: () => deliver?.(),
+    client: {
+      ...base.client,
+      homeGameChoice: { read, write },
+      savedLibraryGames: {
+        ...base.client.savedLibraryGames,
+        page: async () => ({ games: removed ? [] : [game], nextAfterGameId: null }),
+        remove: async () => {
+          removed = true;
+          chosen = null;
+          return {
+            ...game,
+            inLibrary: false,
+            removedAt: dateSource.fetchedAt,
+            removalId: 'b'.repeat(32),
+          };
+        },
+      },
+    } satisfies ApplicationClient,
+  };
+}
+
+export const LateHomeChoiceCannotRestoreRemovedMembership: Story = {
+  args: { initialEntry: '/home' },
+  loaders: [async () => ({ fixture: homeChoiceRemovalFixture() })],
+  render: (args, { loaded }) => {
+    const fixture = loaded.fixture as ReturnType<typeof homeChoiceRemovalFixture>;
+    return <ApplicationScenario {...args} client={fixture.client} />;
+  },
+  beforeEach: resetProgressScenario,
+  play: async ({ canvas, userEvent, loaded }) => {
+    const { chosenGame, recent, read, write, deliver } = loaded.fixture as ReturnType<
+      typeof homeChoiceRemovalFixture
+    >;
+    await userEvent.click(await canvas.findByRole('button', { name: 'Change game' }));
+    try {
+      await userEvent.click(await canvas.findByRole('button', { name: chosenGame.title }));
+      await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+      await userEvent.click(canvas.getByRole('link', { name: 'Open Library' }));
+      await userEvent.click(
+        await canvas.findByRole('button', { name: `Remove ${chosenGame.title} from Library` }),
+      );
+      await expect(
+        await canvas.findByText(`Removed ${chosenGame.title} from Library.`),
+      ).toBeVisible();
+      await userEvent.click(canvas.getByRole('link', { name: /^Home$/ }));
+      await expect(await canvas.findByRole('heading', { name: recent.fileName })).toBeVisible();
+      const previousReads = read.mock.calls.length;
+      deliver();
+      await waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(previousReads));
+      await expect(await canvas.findByRole('heading', { name: recent.fileName })).toBeVisible();
+      await expect(
+        canvas.queryByRole('heading', { name: chosenGame.title }),
+      ).not.toBeInTheDocument();
+    } finally {
+      deliver();
+    }
+  },
+};
+
 const readGamePlayCopy = fn<RetroAchievementsClient['read']>(progressClient.retroAchievements.read);
 
 function gameReturnAfterRecheck(

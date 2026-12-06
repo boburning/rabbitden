@@ -77,7 +77,10 @@ export function SavedLibraryGames({
       reads.push({ queryKey: applicationKeys.raSavedGame(clientId, imported.gameId), exact: true });
     }
     await Promise.all(reads.map((read) => cache.cancelQueries(read)));
-    await Promise.all(reads.map((read) => cache.invalidateQueries(read)));
+    await Promise.all([
+      cache.resetQueries({ queryKey: applicationKeys.homeGameChoice(clientId), exact: true }),
+      ...reads.map((read) => cache.invalidateQueries(read)),
+    ]);
   };
   const update = useMutation({
     mutationKey,

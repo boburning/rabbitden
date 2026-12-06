@@ -1,14 +1,25 @@
-import { useQuery } from '@tanstack/react-query';
+import { skipToken, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
+import {
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 
 import { Button } from '@/components/ui/button';
 
+import { GameRetroArchPlay } from '../components/GameRetroArchPlay';
+import { HomeGameChooser } from '../components/HomeGameChooser';
 import { RetroAchievementsProgress } from '../components/RetroAchievementsProgress';
 import { RetroArchPlay } from '../components/RetroArchPlay';
 import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
 import {
+  applicationKeys,
   capabilitiesQueryOptions,
   retroArchPlayProfile,
   useRetroArchGameMatch,
@@ -33,7 +44,7 @@ export function HomeScreen() {
         Home
       </h1>
       {canPlay && capabilities && client.retroArchSetup ? (
-        <HomeRetroArchPlay
+        <HomeFeature
           key={client.id}
           clientId={client.id}
           service={client.retroArchSetup}
@@ -47,20 +58,109 @@ export function HomeScreen() {
   );
 }
 
+type HomePlayProps = {
+  clientId: string;
+  service: RetroArchSetupClient;
+  heading: RefObject<HTMLHeadingElement | null>;
+  capabilities: RetroArchPlayCapabilities;
+};
+
+function HomeFeature(props: HomePlayProps) {
+  const { clientId, heading } = props;
+  const { client } = useApplication();
+  const { homeGameChoice, savedLibraryGames } = client;
+  const selection = useQuery({
+    queryKey: applicationKeys.homeGameChoice(clientId),
+    queryFn: homeGameChoice?.read ?? skipToken,
+    networkMode: 'always',
+    retry: false,
+  });
+  const chosen = selection.data;
+  const [focusRequest, setFocusRequest] = useState(0);
+  const consumedFocus = useRef(0);
+  const focusHeading = () => heading.current?.focus({ preventScroll: true });
+  const requestActionFocus = () => {
+    if (heading.current && document.activeElement === heading.current) {
+      setFocusRequest((request) => request + 1);
+    }
+  };
+  const onPrimaryAction = useCallback(
+    (action: HTMLElement | null) => {
+      if (!action || consumedFocus.current === focusRequest) return;
+      consumedFocus.current = focusRequest;
+      if (document.activeElement === heading.current) action.focus();
+    },
+    [focusRequest, heading],
+  );
+
+  return (
+    <>
+      {homeGameChoice && selection.isPending ? (
+        <p role="status">Loading Home…</p>
+      ) : homeGameChoice && selection.isError ? (
+        <div className="home-play-recovery">
+          <p role="status">Could not load the Home game. {errorMessage(selection.error)}</p>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => void selection.refetch()}
+            ref={onPrimaryAction}
+          >
+            Reload Home game
+          </Button>
+          <LibraryLink />
+        </div>
+      ) : chosen && client.retroAchievements ? (
+        <>
+          <HomeFeaturedCopy key={chosen.gameId} focusFallback={heading}>
+            <h2>{chosen.title}</h2>
+            <GameRetroArchPlay
+              {...props}
+              gameId={chosen.gameId}
+              identity={client.retroAchievements}
+              selectedCopy={undefined}
+              surface="home"
+              onPrimaryAction={onPrimaryAction}
+            />
+            <Link
+              className="text-button"
+              to="/game/$gameId"
+              params={{ gameId: String(chosen.gameId) }}
+            >
+              View game
+            </Link>
+          </HomeFeaturedCopy>
+          <LibraryLink />
+        </>
+      ) : (
+        <HomeRetroArchPlay {...props} onPrimaryAction={onPrimaryAction} />
+      )}
+      {homeGameChoice && savedLibraryGames && (
+        <HomeGameChooser
+          clientId={clientId}
+          savedGames={savedLibraryGames}
+          choice={homeGameChoice}
+          gameId={chosen?.gameId}
+          available={selection.isSuccess}
+          onStartRead={focusHeading}
+          onChosen={requestActionFocus}
+        />
+      )}
+    </>
+  );
+}
+
 function HomeRetroArchPlay({
   clientId,
   service,
   heading,
   capabilities,
-}: {
-  clientId: string;
-  service: RetroArchSetupClient;
-  heading: RefObject<HTMLHeadingElement | null>;
-  capabilities: RetroArchPlayCapabilities;
-}) {
+  onPrimaryAction,
+}: HomePlayProps & { onPrimaryAction: (element: HTMLElement | null) => void }) {
   const { client, data } = useApplication();
   const { recent, launch, target } = useRetroArchPlayTarget(clientId, service, capabilities);
   const profile = target && retroArchPlayProfile(capabilities, target.system);
+  const refreshingRecent = !launch && recent.isError && recent.isFetching;
 
   return (
     <>
@@ -68,6 +168,7 @@ function HomeRetroArchPlay({
         <div className="home-play-recovery">
           <p role="status">Recent play could not be loaded. {errorMessage(recent.error)}</p>
           <Button
+            ref={recent.isFetching ? undefined : onPrimaryAction}
             type="button"
             variant="secondary"
             disabled={recent.isFetching}
@@ -98,6 +199,8 @@ function HomeRetroArchPlay({
             pageGameId={target.pageGameId}
             raHash={target.raHash}
             surface="home"
+            onPrimaryAction={refreshingRecent ? undefined : onPrimaryAction}
+            allowStart={!refreshingRecent}
             system={target.system}
             profile={profile}
           />
@@ -116,7 +219,9 @@ function HomeRetroArchPlay({
       ) : recent.isSuccess ? (
         <p>Play a checked game from Library to find it here.</p>
       ) : null}
-      <LibraryLink />
+      <LibraryLink
+        onReady={recent.isSuccess && !recent.isFetching && !target ? onPrimaryAction : undefined}
+      />
     </>
   );
 }
@@ -176,9 +281,11 @@ function HomeGameProgress({
   );
 }
 
-function LibraryLink() {
+function LibraryLink({
+  onReady,
+}: { onReady?: ((link: HTMLAnchorElement | null) => void) | undefined } = {}) {
   return (
-    <Link to="/library" search={{}} className="button secondary">
+    <Link ref={onReady} to="/library" search={{}} className="button secondary">
       Open Library
     </Link>
   );

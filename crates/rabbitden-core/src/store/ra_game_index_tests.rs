@@ -357,7 +357,53 @@ async fn keeps_the_public_game_identity_after_removal_and_undo() {
     assert_eq!(opened.capture_sha256, saved.page_sha256);
     assert!(matches!(opened.source, RaSavedGameSource::SavedLibraryPage));
 
+    assert!(library.ra_home_game_choice().await.unwrap().is_none());
+    let choice = library
+        .set_ra_home_game_choice(Some(81))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(choice.game_id, saved.game_id);
+    assert!(matches!(
+        library.set_ra_home_game_choice(Some(82)).await.unwrap_err(),
+        Error::InvalidLibraryPage(_)
+    ));
+    let reopened = LibraryLocation::Explicit(temp.path().join("library.sqlite3"))
+        .open()
+        .await
+        .unwrap();
+    assert_eq!(
+        reopened
+            .ra_home_game_choice()
+            .await
+            .unwrap()
+            .unwrap()
+            .game_id,
+        81
+    );
+    assert!(
+        library
+            .remove_reviewed_ra_library_game(81, "older selection")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        reopened
+            .ra_home_game_choice()
+            .await
+            .unwrap()
+            .unwrap()
+            .game_id,
+        81
+    );
+
     let removal = library.remove_ra_library_game(81).await.unwrap().unwrap();
+    assert!(reopened.ra_home_game_choice().await.unwrap().is_none());
+    assert!(matches!(
+        library.set_ra_home_game_choice(Some(81)).await.unwrap_err(),
+        Error::InvalidLibraryPage(_)
+    ));
     assert!(!removal.in_library);
     let after_removal = library.ra_saved_game(81).await.unwrap().unwrap();
     assert_eq!(after_removal.game_id, opened.game_id);
@@ -372,6 +418,16 @@ async fn keeps_the_public_game_identity_after_removal_and_undo() {
         .undo_ra_library_game_removal(81, &removal_id)
         .await
         .unwrap();
+    assert!(reopened.ra_home_game_choice().await.unwrap().is_none());
+    library.set_ra_home_game_choice(Some(81)).await.unwrap();
+    assert!(
+        library
+            .set_ra_home_game_choice(None)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(reopened.ra_home_game_choice().await.unwrap().is_none());
     let restored = library.ra_saved_game(81).await.unwrap().unwrap();
     assert_eq!(restored.capture_sha256, opened.capture_sha256);
     assert!(

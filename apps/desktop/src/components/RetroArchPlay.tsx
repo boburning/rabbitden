@@ -8,7 +8,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useId, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
@@ -50,6 +50,7 @@ export function RetroArchPlay({
   raHash,
   surface = 'library',
   allowStart = true,
+  onPrimaryAction,
   expectedOwnerGameId,
   gameBoyColorListingSha256,
   system = 'nes_famicom',
@@ -64,6 +65,7 @@ export function RetroArchPlay({
   raHash?: string | undefined;
   surface?: 'game' | 'home' | 'library';
   allowStart?: boolean;
+  onPrimaryAction?: ((action: HTMLElement | null) => void) | undefined;
   expectedOwnerGameId?: number;
   gameBoyColorListingSha256?: string | undefined;
   system?: RetroArchSystem;
@@ -316,6 +318,19 @@ export function RetroArchPlay({
           ? playFeedback(play.result)
           : null;
 
+  const primaryAction = useRef<HTMLButtonElement>(null);
+  const primaryDisabled = canReturn
+    ? sameWindow && returnToWindow.isPending
+    : !canStart ||
+      pending ||
+      !saved.data ||
+      pageGameId === undefined ||
+      (hasSaveScope && !keepLocalSave && checkpoint.isFetching) ||
+      (hasSelection && (unavailableSelection || history.isRefetchError));
+  useLayoutEffect(() => {
+    if (!primaryDisabled && primaryAction.current) onPrimaryAction?.(primaryAction.current);
+  }, [onPrimaryAction, primaryDisabled]);
+
   function startPlay(fromCheckpoint: boolean) {
     if (!canStart || pageGameId === undefined || queryClient.isMutating({ mutationKey: playKey })) {
       return;
@@ -373,18 +388,10 @@ export function RetroArchPlay({
         </label>
       )}
       <Button
+        ref={primaryAction}
         type="button"
         size="sm"
-        disabled={
-          canReturn
-            ? sameWindow && returnToWindow.isPending
-            : !canStart ||
-              pending ||
-              !saved.data ||
-              pageGameId === undefined ||
-              (hasSaveScope && !keepLocalSave && checkpoint.isFetching) ||
-              (hasSelection && (unavailableSelection || history.isRefetchError))
-        }
+        disabled={primaryDisabled}
         focusableWhenDisabled
         onClick={() => {
           if (canReturn && pageGameId !== undefined && localLaunchId !== undefined) {
@@ -652,6 +659,7 @@ export function RetroArchPlay({
       </div>
       {needsCopyCheck && (
         <Link
+          ref={primaryDisabled ? onPrimaryAction : undefined}
           to="/library"
           search={{ q: fileName }}
           state={{ librarySelectedCopy: { id: copyId, sha256: sourceSha256 } }}
@@ -664,6 +672,7 @@ export function RetroArchPlay({
         (saved.isError && !saved.data) ||
         (play?.error && !refusedSave && !needsCopyCheck)) && (
         <Link
+          ref={primaryDisabled ? onPrimaryAction : undefined}
           to="/emulators"
           search={system === 'game_boy' ? { system } : {}}
           className="text-button"

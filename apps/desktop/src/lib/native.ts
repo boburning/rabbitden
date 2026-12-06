@@ -167,6 +167,11 @@ async function chooseSavedLibraryGamePage() {
   return typeof file === 'string' ? file : null;
 }
 
+export const homeGameChoice = {
+  read: async () => unwrapCommand(await commands.getRaHomeGameChoice()),
+  write: async (gameId: number | null) => unwrapCommand(await commands.setRaHomeGameChoice(gameId)),
+};
+
 export const savedLibraryGames = {
   page: async (after: number | null, query: string | null) =>
     unwrapCommand(await commands.getSavedLibraryGames(after, query)),

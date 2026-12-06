@@ -58,6 +58,7 @@ const CONTENT_TABLES: &[&str] = &[
     "ra_game_subset_choices",
     "ra_player_goals",
     "ra_library_game_membership",
+    "ra_home_game_choice",
     "ra_account_game_progress",
     "ra_account_achievement_progress",
     "workspace_launch_mode",

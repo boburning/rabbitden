@@ -46,6 +46,53 @@ impl Library {
         read_membership(&mut *self.pool.acquire().await?, game_id).await
     }
 
+    /// Read the explicit Home choice only while its Library membership is active.
+    pub async fn ra_home_game_choice(&self) -> Result<Option<RaLibraryGameMembership>> {
+        let choice = sqlx::query_as!(
+            StoredMembership,
+            "SELECT game_id, system_id, title, saved_at, source_url, captured_at, page_sha256,
+                    removed_at, removal_id
+             FROM ra_library_game_membership
+             WHERE game_id = (SELECT game_id FROM ra_home_game_choice WHERE singleton = 1)
+               AND removed_at IS NULL"
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(choice.map(Into::into))
+    }
+
+    /// Choose an active saved game for Home, or return Home to its automatic choice.
+    pub async fn set_ra_home_game_choice(
+        &self,
+        game_id: Option<u32>,
+    ) -> Result<Option<RaLibraryGameMembership>> {
+        let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let choice = if let Some(game_id) = game_id {
+            let membership = read_membership(&mut write, game_id)
+                .await?
+                .filter(|membership| membership.in_library)
+                .ok_or(Error::InvalidLibraryPage(
+                    "This game is no longer saved in Library",
+                ))?;
+            let stored_game = i64::from(game_id);
+            sqlx::query!(
+                "INSERT INTO ra_home_game_choice (singleton, game_id) VALUES (1, ?)
+                 ON CONFLICT (singleton) DO UPDATE SET game_id = excluded.game_id",
+                stored_game
+            )
+            .execute(&mut *write)
+            .await?;
+            Some(membership)
+        } else {
+            sqlx::query!("DELETE FROM ra_home_game_choice WHERE singleton = 1")
+                .execute(&mut *write)
+                .await?;
+            None
+        };
+        write.commit().await?;
+        Ok(choice)
+    }
+
     /// Search current membership before paging in canonical game ID order.
     pub async fn ra_library_games(
         &self,
@@ -190,6 +237,12 @@ impl Library {
              SET removed_at = ?, removal_id = lower(hex(randomblob(16)))
              WHERE game_id = ? AND removed_at IS NULL",
             removed_at,
+            stored_game
+        )
+        .execute(&mut *write)
+        .await?;
+        sqlx::query!(
+            "DELETE FROM ra_home_game_choice WHERE game_id = ?",
             stored_game
         )
         .execute(&mut *write)

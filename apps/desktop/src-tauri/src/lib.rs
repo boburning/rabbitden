@@ -1299,6 +1299,8 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             ra_public_catalog::get_ra_public_catalog_page,
             ra_public_catalog::import_saved_ra_public_catalog,
             ra_public_catalog::import_saved_ra_hash_page,
+            ra_library_games::get_ra_home_game_choice,
+            ra_library_games::set_ra_home_game_choice,
             ra_library_games::get_saved_library_games,
             ra_library_games::import_saved_library_game,
             ra_library_games::get_saved_library_game_membership,
