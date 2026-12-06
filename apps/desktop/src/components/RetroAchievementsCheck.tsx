@@ -19,6 +19,7 @@ import {
   AMSTRAD_CPC_SYSTEM_ID,
   APPLE_II_SYSTEM_ID,
   ARDUBOY_SYSTEM_ID,
+  ELEKTOR_SYSTEM_ID,
   ATARI_2600_SYSTEM_ID,
   ATARI_7800_SYSTEM_ID,
   ATARI_JAGUAR_SYSTEM_ID,
@@ -50,6 +51,7 @@ import {
   NINTENDO_DSI_SYSTEM_ID,
   GAME_BOY_SYSTEM_ID,
   SUPER_NINTENDO_SYSTEM_ID,
+  UZEBOX_SYSTEM_ID,
   capabilitiesQueryOptions,
   retroArchPlayProfile,
   useRetroAchievementsCheck,
@@ -122,7 +124,8 @@ function isDiskImage(extension: string) {
 
 function mediumName(extension: string) {
   if (isDiskImage(extension)) return 'disk image';
-  if (extension === 'arduboy') return 'package';
+  if (extension === 'arduboy' || extension === 'uze') return 'package';
+  if (extension === 'tvc') return 'program';
   return extension === 'cas' ? 'cassette image' : 'cartridge';
 }
 
@@ -135,10 +138,16 @@ function probeStatus(result: RaHashStatus, system: string, extension: string) {
       if (result.reason.kind === 'resourceLimit') {
         if (isDiskImage(extension)) return 'This disk image exceeds the supported disk image size.';
         if (medium === 'cassette image') return 'This cassette image exceeds the supported size.';
+        if (extension === 'tvc' || extension === 'uze') {
+          return `This ${system} ${medium} exceeds the current read limit.`;
+        }
       }
       return archiveStatus(result.reason, system, extension);
     case 'unsupported_format':
       if (extension === 'arduboy') return 'Choose a native .arduboy package.';
+      if (extension === 'tvc' || extension === 'uze') {
+        return `File format not supported. Choose a raw .${extension} ${medium} for ${system}.`;
+      }
       return extension !== 'nes'
         ? `File format not supported. Choose a ${medium === 'cartridge' ? 'cartridge file' : medium} for ${system}.`
         : 'File format not supported. Choose a NES/Famicom cartridge image in iNES or NES 2.0 format.';
@@ -350,6 +359,16 @@ export function RetroAchievementsCheck(
       [ARDUBOY_SYSTEM_ID]: {
         extension: 'arduboy',
         systemName: 'Arduboy',
+        copyService: null,
+      },
+      [ELEKTOR_SYSTEM_ID]: {
+        extension: 'tvc',
+        systemName: 'Elektor TV Games Computer',
+        copyService: null,
+      },
+      [UZEBOX_SYSTEM_ID]: {
+        extension: 'uze',
+        systemName: 'Uzebox',
         copyService: null,
       },
       [NEO_GEO_CARTRIDGE_SYSTEM_ID]: {

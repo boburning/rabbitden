@@ -1972,6 +1972,97 @@ async fn msx_reader_change_requires_rechecking_old_mixed_archive_observations_an
     ));
 }
 
+#[tokio::test]
+async fn desktop_elektor_and_uzebox_checks_require_complete_raw_media() {
+    let temp = tempfile::tempdir().unwrap();
+    let games = temp.path().join("games");
+    fs::create_dir(&games).unwrap();
+    let tvc = b"\x02\x11\x20\x11\x20\x7a\x40\xa5";
+    let mut uze = vec![0; 512];
+    uze[..12].copy_from_slice(b"UZEBOX\x01\0\x04\0\0\0");
+    uze[0x14e..0x152].copy_from_slice(&[0x0f, 0x6b, 0x14, 0x28]);
+    uze.extend_from_slice(&[0, 0xc0, 0xff, 0xcf]);
+    let mut dependent = uze.clone();
+    dependent[0x195..0x199].copy_from_slice(&3_u32.to_le_bytes());
+    dependent.resize(512 + 60 * 1024, 0xff);
+    dependent.extend_from_slice(b"abc");
+    let cases: &[(&str, u32, &[u8], &str)] = &[
+        ("Program.TVC", 75, tvc, "0f8bf427aed78838d8b8dd82c64e2e31"),
+        ("Local.UZE", 80, &uze, "1d19ac8286563abf7688f6afb76f3a52"),
+        (
+            "With dependency.uze",
+            80,
+            &dependent,
+            "82d2c8e243b1ac396b27336285419bc1",
+        ),
+    ];
+    for (name, _, bytes, _) in cases {
+        fs::write(games.join(name), bytes).unwrap();
+        fs::write(games.join(format!("Wrapped-{name}")), zip(&[(name, bytes)])).unwrap();
+    }
+    fs::write(games.join("Incomplete.TVC"), &tvc[..5]).unwrap();
+    fs::write(
+        games.join("Incomplete.UZE"),
+        &dependent[..dependent.len() - 1],
+    )
+    .unwrap();
+    let library = Library::open(temp.path().join("library.sqlite3"))
+        .await
+        .unwrap();
+    library.scan(&games).await.unwrap();
+    let entries = library.snapshot().await.unwrap().entries;
+    let entry = |name: &str| entries.iter().find(|file| file.file_name == name).unwrap();
+
+    for (name, system, _, expected) in cases {
+        let raw = entry(name);
+        let result = library
+            .identify_desktop_ra_copy(&raw.id, *system)
+            .await
+            .unwrap();
+        let observation = result.identity.unwrap().observation.unwrap();
+        assert!(observation.raw_input, "{name}");
+        assert_eq!(observation.ra_hash, *expected, "{name}");
+        let wrapped = entry(&format!("Wrapped-{name}"));
+        let explicit = library
+            .identify_ra_copy(&wrapped.id, *system)
+            .await
+            .unwrap()
+            .identity
+            .unwrap()
+            .observation
+            .unwrap();
+        assert!(!explicit.raw_input, "{name}");
+        assert_eq!(explicit.ra_hash, *expected, "{name}");
+        let result = library
+            .identify_desktop_ra_copy(&wrapped.id, *system)
+            .await
+            .unwrap();
+        assert!(
+            matches!(result.probe.result, RaHashStatus::UnsupportedFormat),
+            "{name}"
+        );
+        let retained = library
+            .ra_identity(&wrapped.id, *system)
+            .await
+            .unwrap()
+            .observation
+            .unwrap();
+        assert_eq!(retained.ra_hash, explicit.ra_hash, "{name}");
+        assert!(!retained.raw_input, "{name}");
+    }
+    for (name, system) in [("Incomplete.TVC", 75), ("Incomplete.UZE", 80)] {
+        let result = library
+            .identify_desktop_ra_copy(&entry(name).id, system)
+            .await
+            .unwrap();
+        assert!(
+            matches!(result.probe.result, RaHashStatus::RejectedImage),
+            "{name}"
+        );
+        assert!(result.identity.is_none(), "{name}");
+    }
+}
+
 const ARDUBOY_HEX: &[u8] = b":040000000C9400005C\r\n:00000001FF";
 const ARDUBOY_MANIFEST: &[u8] =
     br#"{"binaries":[{"filename":"game.hex","flashdata":"fx.bin","flashsave":"save.bin"}]}"#;
