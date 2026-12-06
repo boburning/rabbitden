@@ -1390,7 +1390,7 @@ mod tests {
             assert_eq!(code, Error::InvalidSaveSnapshot("").code());
             let retained = Path::new(&retained);
             let (base, key) =
-                crate::channel::explicit_retroarch_cache(library.database_path()).unwrap();
+                crate::channel::explicit_workspace_cache(library.database_path()).unwrap();
             let cache = fs::canonicalize(base.join(crate::channel::RETROARCH_WORKSPACE_NAMESPACE))
                 .unwrap()
                 .join(key);

@@ -22,6 +22,7 @@ use std::{
     path::{Component, Path, PathBuf, Prefix},
 };
 
+const EXPLICIT_CACHE_NAMESPACE: &str = "RAbbitDen-PPSSPP";
 const MAX_UNPACKED_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_ARCHIVE_ENTRIES: usize = 256;
 const GAME: &str = "EBOOT.PBP";
@@ -35,14 +36,16 @@ pub async fn play_ppsspp_homebrew(
     copy_id: &str,
     expected_sha256: Option<&str>,
     bundle: &Path,
-    channel: Channel,
+    channel: Option<Channel>,
     cancelled: impl Future<Output = ()>,
 ) -> Result<PpssppSessionResult> {
     let (content, bytes) = library.read_psp_homebrew(copy_id, expected_sha256).await?;
     let bundle = bundle.to_owned();
+    let database = library.database_path().to_owned();
     let (workspace, build, content) = tokio::task::spawn_blocking(move || {
         let (archive, build) = verified_portable(&bundle)?;
-        let cache = channel.hold_local_cache()?;
+        let cache =
+            crate::channel::hold_emulator_cache(channel, &database, EXPLICIT_CACHE_NAMESPACE)?;
         let cache_path = cache.path.clone();
         let mut workspace = SessionWorkspace::new(cache, WorkspaceKind::Ppsspp(channel))
             .map_err(|error| file_error(&cache_path, error))?;
