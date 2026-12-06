@@ -158,6 +158,9 @@ fn verify_location(
                     | "ngpc"
                     | "ws"
                     | "wsc"
+                    | "vb"
+                    | "vboy"
+                    | "min"
                     | "fds"
             )
         })
@@ -392,7 +395,7 @@ mod tests {
         let suffixes = [
             "NES", "GB", "GBC", "GBA", "MD", "GEN", "SFC", "SMC", "Z64", "V64", "N64", "SMS", "GG",
             "32X", "SG", "A26", "A78", "LNX", "JAG", "J64", "NGP", "NGC", "NGPC", "WS", "WSC",
-            "FDS", "NPC", "ZIP",
+            "VB", "VBOY", "MIN", "FDS", "NPC", "ZIP",
         ];
         for suffix in suffixes {
             fs::write(root.join(format!("Original.{suffix}")), suffix).unwrap();

@@ -82,8 +82,8 @@ const desktopCheckSystems = [
     locate: true,
   },
   { id: WONDERSWAN_SYSTEM_ID, name: 'WonderSwan', extensions: ['ws', 'wsc'], locate: true },
-  { id: VIRTUAL_BOY_SYSTEM_ID, name: 'Virtual Boy', extensions: ['vb', 'vboy'], locate: false },
-  { id: POKEMON_MINI_SYSTEM_ID, name: 'Pokémon Mini', extensions: ['min'], locate: false },
+  { id: VIRTUAL_BOY_SYSTEM_ID, name: 'Virtual Boy', extensions: ['vb', 'vboy'], locate: true },
+  { id: POKEMON_MINI_SYSTEM_ID, name: 'Pokémon Mini', extensions: ['min'], locate: true },
 ] as const;
 
 export function FileDetails({
