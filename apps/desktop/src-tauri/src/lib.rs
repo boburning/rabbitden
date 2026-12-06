@@ -1224,11 +1224,14 @@ async fn play_retroarch(
     if let Some(capture) = game_boy_color_listing_sha256 {
         let temporary =
             matches!(session, RetroArchSession::TemporaryPlay) && input_snapshot_id.is_none();
-        let retain_save =
-            cfg!(target_os = "linux") && matches!(session, RetroArchSession::RecordLocalSave);
+        let retain_progress = cfg!(target_os = "linux")
+            && matches!(
+                session,
+                RetroArchSession::RecordLocalSave | RetroArchSession::RecordCheckpoint
+            );
         if !capabilities().retroarch_game_boy_color_temporary_play
             || !matches!(system, RetroArchSystem::GameBoy)
-            || !(temporary || retain_save)
+            || !(temporary || retain_progress)
         {
             return Ok(RetroArchPlayResult::UnsupportedPlatform);
         }
@@ -1266,22 +1269,34 @@ async fn get_retroarch_checkpoint(
     page_game_id: u32,
     ra_hash: String,
     system: RetroArchSystem,
+    game_boy_color: bool,
 ) -> Result<Option<rabbitden_core::SaveSnapshot>, CommandError> {
+    let scope = RetroArchPlayScope {
+        copy_id,
+        source_sha256,
+        page_game_id,
+    };
+    if game_boy_color {
+        if !(cfg!(target_os = "linux")
+            && capabilities().retroarch_game_boy_color_temporary_play
+            && matches!(system, RetroArchSystem::GameBoy))
+        {
+            return Ok(None);
+        }
+        return rabbitden_core::read_retroarch_game_boy_color_checkpoint(
+            state.library().await?,
+            &scope,
+            &ra_hash,
+        )
+        .await
+        .map_err(CommandError::inventory);
+    }
     if !retroarch_play_available(system) {
         return Ok(None);
     }
-    rabbitden_core::read_retroarch_checkpoint(
-        state.library().await?,
-        &RetroArchPlayScope {
-            copy_id,
-            source_sha256,
-            page_game_id,
-        },
-        &ra_hash,
-        system,
-    )
-    .await
-    .map_err(CommandError::inventory)
+    rabbitden_core::read_retroarch_checkpoint(state.library().await?, &scope, &ra_hash, system)
+        .await
+        .map_err(CommandError::inventory)
 }
 
 #[tauri::command]

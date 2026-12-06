@@ -363,7 +363,7 @@ pub async fn read_retroarch_checkpoint(
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
         library
-            .verified_retroarch_checkpoint(scope, ra_hash, |snapshot| {
+            .verified_retroarch_checkpoint(scope, ra_hash, system.system_id(), |snapshot| {
                 snapshot.retroarch_context().is_some_and(|context| {
                     super::retroarch::known_checkpoint_context(
                         context,
@@ -378,6 +378,38 @@ pub async fn read_retroarch_checkpoint(
     #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     {
         let _ = (library, scope, ra_hash, system);
+        Ok(None)
+    }
+}
+
+/// Verify the newest checkpoint for the pinned Linux Game Boy Color profile.
+pub async fn read_retroarch_game_boy_color_checkpoint(
+    library: &Library,
+    scope: &RetroArchPlayScope,
+    ra_hash: &str,
+) -> Result<Option<SaveSnapshot>> {
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        library
+            .verified_retroarch_checkpoint(
+                scope,
+                ra_hash,
+                crate::store::GAME_BOY_COLOR_SYSTEM_ID,
+                |snapshot| {
+                    snapshot.retroarch_context().is_some_and(|context| {
+                        super::retroarch::known_game_boy_color_checkpoint_context(
+                            context,
+                            scope.page_game_id,
+                            ra_hash,
+                        )
+                    })
+                },
+            )
+            .await
+    }
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    {
+        let _ = (library, scope, ra_hash);
         Ok(None)
     }
 }

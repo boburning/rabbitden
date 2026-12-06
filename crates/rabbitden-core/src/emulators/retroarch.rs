@@ -31,7 +31,9 @@ mod linux;
 #[cfg(windows)]
 mod windows;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub(crate) use linux::battery_save::{known_checkpoint_context, known_save_context};
+pub(crate) use linux::battery_save::{
+    known_checkpoint_context, known_game_boy_color_checkpoint_context, known_save_context,
+};
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) use windows::checkpoint::known_checkpoint_context;
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -663,7 +665,9 @@ async fn run_retroarch_content(
                 order,
                 &scope,
                 &copy.ra_hash,
-                input_snapshot_id.filter(|_| save_checkpoint && active.is_some()),
+                input_snapshot_id
+                    .filter(|_| save_checkpoint && active.is_some())
+                    .map(|id| (id, copy.system_id)),
                 expected_owner,
             )
             .await?;
@@ -799,7 +803,9 @@ async fn run_retroarch_content(
                         order,
                         &scope,
                         &copy.ra_hash,
-                        input_snapshot_id.filter(|_| save_checkpoint && active.is_some()),
+                        input_snapshot_id
+                            .filter(|_| save_checkpoint && active.is_some())
+                            .map(|id| (id, copy.system_id)),
                         expected_owner,
                     )
                     .await?,

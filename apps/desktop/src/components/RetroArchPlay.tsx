@@ -74,7 +74,7 @@ export function RetroArchPlay({
   profile?: NonNullable<ReturnType<typeof retroArchPlayProfile>>;
 }) {
   const [keepLocalSaveSelected, setKeepLocalSave] = useState(false);
-  const [keepCheckpoint, setKeepCheckpoint] = useState(false);
+  const [keepCheckpointSelected, setKeepCheckpoint] = useState(false);
   const [checkpointOpen, setCheckpointOpen] = useState(false);
   const [saveHistoryOpen, setSaveHistoryOpen] = useState(false);
   const [snapshotId, setSnapshotId] = useState('');
@@ -88,7 +88,9 @@ export function RetroArchPlay({
     !gameBoyColor || (profile === 'linux_game_boy_color' && gameBoyColorRaw);
   const keepLocalSave = canKeepCartridgeSave && keepLocalSaveSelected;
   const hasSaveScope = canKeepCartridgeSave && pageGameId !== undefined && raHash !== undefined;
-  const hasCheckpointScope = !gameBoyColor && hasSaveScope;
+  const hasCheckpointScope =
+    hasSaveScope && (!gameBoyColor || gameBoyColorListingSha256 !== undefined);
+  const keepCheckpoint = hasCheckpointScope && keepCheckpointSelected;
   const queryClient = useQueryClient();
   const savedOptions = savedRetroArchQueryOptions(clientId, service, system);
   const saved = useQuery(savedOptions);
@@ -181,7 +183,15 @@ export function RetroArchPlay({
   const checkpoint = useQuery({
     queryKey: checkpointKey,
     queryFn: hasCheckpointScope
-      ? () => service.readCheckpoint(copyId, sourceSha256, pageGameId, raHash, system)
+      ? () =>
+          service.readCheckpoint(
+            copyId,
+            sourceSha256,
+            pageGameId,
+            raHash,
+            system,
+            ...(gameBoyColor ? ([true] as const) : ([] as const)),
+          )
       : skipToken,
     networkMode: 'always',
     retry: false,
@@ -288,11 +298,7 @@ export function RetroArchPlay({
   const selectionNeedsOlderPage = unavailableSelection && history.hasNextPage;
   const resumePoint =
     hasCheckpointScope && !keepLocalSave && !checkpoint.isError ? checkpoint.data : null;
-  const reviewCheckpoint =
-    hasCheckpointScope &&
-    !keepLocalSave &&
-    checkpoint.error instanceof ApplicationError &&
-    checkpoint.error.code === 'invalid_save_snapshot';
+  const reviewCheckpoint = hasCheckpointScope && !keepLocalSave && checkpoint.isError;
   const shouldKeepCheckpoint = !keepLocalSave && !resumePoint && keepCheckpoint;
   const showHistory = saveHistoryOpen && hasSaveScope;
   const matchesSelectedSave = (
@@ -644,6 +650,21 @@ export function RetroArchPlay({
                 Play from start
               </Button>
             )}
+            {reviewCheckpoint && (
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={pending || checkpoint.isFetching}
+                focusableWhenDisabled
+                onClick={() => {
+                  checkpointDetails.current?.querySelector('summary')?.focus();
+                  void checkpoint.refetch();
+                }}
+              >
+                Retry checkpoint
+              </Button>
+            )}
             {hasCheckpointScope && (
               <label className="ra-save-choice">
                 <input
@@ -680,13 +701,10 @@ export function RetroArchPlay({
         {canExportCheckpoint && !keepLocalSave && reportedCheckpoint && !checkpointOpen && (
           <p>Open Checkpoint to export the recovery file.</p>
         )}
-        {reviewCheckpoint ? (
-          <p>The saved checkpoint could not be verified. Open Checkpoint to start a new game.</p>
-        ) : (
-          !keepLocalSave &&
-          checkpoint.isError && (
-            <p>Could not read the saved checkpoint. You can start a new game.</p>
-          )
+        {reviewCheckpoint && (
+          <p>
+            The saved checkpoint could not be verified. Open Checkpoint to retry or play from start.
+          </p>
         )}
         {!reviewCheckpoint &&
           refusedSave &&
@@ -831,6 +849,14 @@ export function RetroArchPlay({
                     : 'Save supplied to RetroArch'}
                 </dt>
                 <dd className="fingerprint">{receipt.inputSnapshotId}</dd>
+              </div>
+            )}
+            {typeof receipt.checkpointLoadConfirmed === 'boolean' && (
+              <div>
+                <dt>Checkpoint load</dt>
+                <dd>
+                  {receipt.checkpointLoadConfirmed ? 'Confirmed by RetroArch' : 'Not confirmed'}
+                </dd>
               </div>
             )}
             {receipt.checkpointCapture?.state === 'stored' && (

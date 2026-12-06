@@ -5383,7 +5383,7 @@ export const LinuxGameBoyColorTemporaryPlay: Story = {
     await expect(
       canvas.getByRole('checkbox', { name: 'Keep a new cartridge save' }),
     ).not.toBeChecked();
-    await expect(canvas.queryByText('Checkpoint', { selector: 'summary' })).not.toBeInTheDocument();
+    await expect(canvas.getByText('Checkpoint', { selector: 'summary' })).toBeVisible();
     await expect(readGameBoyColorRecovery).not.toHaveBeenCalled();
     play.focus();
     await userEvent.keyboard('{Enter}');
@@ -5471,6 +5471,126 @@ export const LinuxGameBoyColorResumesASelectedCartridgeSave: Story = {
     );
     await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
     await expect(play).toHaveFocus();
+  },
+};
+
+const colorCheckpoint = {
+  ...checkpoint,
+  copyId: gameBoyColorCopyId,
+  copySha256: gameBoyColorObservation.fileSha256,
+};
+const readColorCheckpoint = fn<NonNullable<ApplicationClient['retroArchSetup']>['readCheckpoint']>(
+  async () => null,
+);
+const playColorCheckpoint = fn<NonNullable<ApplicationClient['retroArchSetup']>['play']>(
+  async (_copy, _sha, _page, session, inputSnapshotId) => {
+    readColorCheckpoint.mockResolvedValue(colorCheckpoint);
+    return {
+      state: 'process_exited',
+      completed: true,
+      receipt: {
+        ...linuxGameBoyReceipt,
+        session,
+        copyId: gameBoyColorCopyId,
+        sourceSha256: gameBoyColorObservation.fileSha256,
+        contentSha256: gameBoyColorObservation.fileSha256,
+        pageGameId: gameBoyColorIdentity.listing.pageGameId,
+        raHash: gameBoyColorObservation.raHash,
+        listingCaptureSha256: gameBoyColorIdentity.listing.captureSha256,
+        ...(inputSnapshotId === null ? {} : { inputSnapshotId, checkpointLoadConfirmed: true }),
+        checkpointCapture: { state: 'stored', snapshot: colorCheckpoint },
+      },
+    };
+  },
+);
+
+export const LinuxGameBoyColorCapturesAndResumesACheckpoint: Story = {
+  args: {
+    client: {
+      ...linuxGameBoyColorPlayClient,
+      retroArchSetup: {
+        ...linuxGameBoyColorPlayClient.retroArchSetup,
+        readCheckpoint: readColorCheckpoint,
+        play: playColorCheckpoint,
+      },
+    },
+  },
+  beforeEach: () => {
+    checkGameBoyColor.mockClear();
+    readColorCheckpoint.mockReset();
+    playColorCheckpoint.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Moonlit Meadow.gbc' }),
+    );
+    await expect(canvas.queryByText('Checkpoint', { selector: 'summary' })).not.toBeInTheDocument();
+    await userEvent.click(await canvas.findByRole('button', { name: 'Check file' }));
+    await userEvent.click(await canvas.findByText('Checkpoint', { selector: 'summary' }));
+    await userEvent.click(
+      canvas.getByRole('checkbox', { name: 'Keep a checkpoint to continue later' }),
+    );
+    await expect(readColorCheckpoint).toHaveBeenLastCalledWith(
+      gameBoyColorCopyId,
+      gameBoyColorObservation.fileSha256,
+      gameBoyColorIdentity.listing.pageGameId,
+      gameBoyColorObservation.raHash,
+      'game_boy',
+      true,
+    );
+    const capture = canvas.getByRole('button', { name: 'Play and keep a checkpoint' });
+    await waitFor(() => expect(capture).not.toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(capture);
+    await expect(playColorCheckpoint).toHaveBeenLastCalledWith(
+      gameBoyColorCopyId,
+      gameBoyColorObservation.fileSha256,
+      gameBoyColorIdentity.listing.pageGameId,
+      'record_checkpoint',
+      null,
+      'game_boy',
+      null,
+      gameBoyColorIdentity.listing.captureSha256,
+    );
+    await expect(await canvas.findByText('Saved a checkpoint for this game.')).toBeVisible();
+    const resume = await canvas.findByRole('button', { name: 'Continue playing' });
+    await waitFor(() => expect(resume).not.toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(resume);
+    await expect(playColorCheckpoint).toHaveBeenLastCalledWith(
+      gameBoyColorCopyId,
+      gameBoyColorObservation.fileSha256,
+      gameBoyColorIdentity.listing.pageGameId,
+      'record_checkpoint',
+      colorCheckpoint.id,
+      'game_boy',
+      null,
+      gameBoyColorIdentity.listing.captureSha256,
+    );
+    await expect(canvas.getByRole('button', { name: 'Play from start' })).toBeVisible();
+    await userEvent.click(canvas.getByText('Session details', { selector: 'summary' }));
+    await expect(await canvas.findByText('Confirmed by RetroArch')).toBeVisible();
+
+    await waitFor(() => expect(resume).not.toHaveAttribute('aria-disabled', 'true'));
+    resume.focus();
+    readColorCheckpoint.mockRejectedValue(
+      new ApplicationError({ code: 'database_error', message: 'Checkpoint read failed.' }),
+    );
+    try {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await expect(await canvas.findByRole('button', { name: 'Review checkpoint' })).toBe(resume);
+      await expect(resume).toHaveFocus();
+      await userEvent.keyboard('{Enter}');
+      await expect(canvas.getByText('Checkpoint', { selector: 'summary' })).toHaveFocus();
+      await expect(playColorCheckpoint).toHaveBeenCalledTimes(2);
+      await expect(canvas.getByRole('button', { name: 'Play from start' })).toBeVisible();
+
+      readColorCheckpoint.mockResolvedValue(colorCheckpoint);
+      await userEvent.click(canvas.getByRole('button', { name: 'Retry checkpoint' }));
+      await expect(await canvas.findByRole('button', { name: 'Continue playing' })).toBe(resume);
+      await expect(playColorCheckpoint).toHaveBeenCalledTimes(2);
+    } finally {
+      focusManager.setFocused(undefined);
+    }
   },
 };
 

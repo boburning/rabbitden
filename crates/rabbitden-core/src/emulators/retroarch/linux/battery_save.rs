@@ -63,6 +63,16 @@ pub(crate) fn known_checkpoint_context(
         && known_session_context(context, page_game_id, ra_hash, core)
 }
 
+pub(crate) fn known_game_boy_color_checkpoint_context(
+    context: &RetroArchSaveContext,
+    page_game_id: u32,
+    ra_hash: &str,
+) -> bool {
+    context.system_id == GAME_BOY_COLOR_SYSTEM_ID
+        && context.format == CHECKPOINT_FORMAT
+        && known_session_context(context, page_game_id, ra_hash, GAME_BOY_CORE_SHA256)
+}
+
 pub(crate) fn known_save_context(
     context: &RetroArchSaveContext,
     page_game_id: u32,
@@ -134,8 +144,8 @@ fn save_reported(log: &[u8]) -> bool {
 mod tests {
     use super::{
         CHECKPOINT_FORMAT, EXECUTABLE_SHA256, GAME_BOY_COLOR_SYSTEM_ID, GAME_BOY_CORE_SHA256,
-        NES_CORE_SHA256, VERSION, known_checkpoint_context, known_save_context, nes_save_size,
-        save_reported,
+        NES_CORE_SHA256, VERSION, known_checkpoint_context,
+        known_game_boy_color_checkpoint_context, known_save_context, nes_save_size, save_reported,
     };
     use crate::Error;
     use crate::{RetroArchSaveContext, RetroArchSystem, emulators::NES_FAMICOM_SYSTEM_ID};
@@ -197,6 +207,10 @@ mod tests {
             7,
             "game",
             RetroArchSystem::GameBoy
+        ));
+        assert!(known_game_boy_color_checkpoint_context(&context, 7, "game"));
+        assert!(!known_game_boy_color_checkpoint_context(
+            &context, 8, "game"
         ));
     }
 

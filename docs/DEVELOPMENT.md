@@ -514,6 +514,8 @@ In Linux x64 desktop **Library**, check a raw Game Boy Color `.gbc` against one 
 
 In Linux x64 desktop **Game** or **Library**, select **Keep a new cartridge save** for a checked raw Game Boy Color copy. Choose a fresh game or a previous snapshot under **Cartridge saves**, and close RetroArch normally to keep a new save. The selected snapshot stays intact, and the receipt records the new cartridge snapshot.
 
+For the checked Game Boy Color copy, open **Checkpoint** and choose **Keep a checkpoint to continue later**. Close RetroArch normally. Choose **Continue playing** to load the latest verified checkpoint for that exact copy and listed Game Boy Color game, or **Play from start** to open the game without it. The session receipt records whether RetroArch loaded the checkpoint. Battery saves use their separate **Cartridge saves** controls.
+
 In Windows x64 desktop **Library**, use the temporary play steps with the verified RetroArch and Gambatte pair saved under **Game Boy** in **Emulators**. While RetroArch is open, select **Return to session** in the same copy's details to bring its window forward. If Windows declines, select RetroArch on the taskbar.
 
 On either desktop, open the saved **Game** to play its one checked raw Game Boy Color copy. If more than one checked copy matches, choose the copy in **Library** first. **Play temporarily** rechecks the copy, saved listing and game ownership before opening RetroArch. Return to the same Game to see the session result.
