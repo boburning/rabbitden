@@ -346,9 +346,37 @@ fn save_snapshot_commands_preserve_the_original_and_survive_workspace_restore() 
     assert_eq!(checked["sha256"], saved["sha256"]);
     assert_eq!(checked["snapshotId"], snapshot_id);
     assert_eq!(verify("receipt.json", "edited.srm", 1)["bytesMatch"], false);
+    let handoff = serde_json::json!({
+        "format": "rabbitden-save-handoff-v1",
+        "snapshotId": snapshot_id,
+        "sizeBytes": saved["sizeBytes"],
+        "sha256": saved["sha256"],
+    });
+    fs::write(temp.path().join("handoff.json"), handoff.to_string()).unwrap();
+    assert_eq!(verify("handoff.json", "received.srm", 0), checked);
+    assert_eq!(verify("handoff.json", "edited.srm", 1)["bytesMatch"], false);
+    let mut unknown = handoff;
+    unknown["format"] = serde_json::Value::String("rabbitden-save-handoff-v2".into());
+    fs::write(temp.path().join("unknown.json"), unknown.to_string()).unwrap();
+    let portable_copy = command(
+        "receiver",
+        &[
+            "copy-restored-save",
+            "handoff.json",
+            "received.srm",
+            "portable.srm",
+        ],
+        0,
+    );
+    assert_eq!(portable_copy["snapshotId"], snapshot_id);
+    assert_eq!(portable_copy["sha256"], saved["sha256"]);
+    assert_eq!(
+        fs::read(temp.path().join("portable.srm")).unwrap(),
+        b"earlier save"
+    );
     fs::write(temp.path().join("bad.json"), b"[]").unwrap();
     fs::write(temp.path().join("oversize.json"), vec![b' '; 65_537]).unwrap();
-    for receipt in ["bad.json", "oversize.json"] {
+    for receipt in ["bad.json", "oversize.json", "unknown.json"] {
         assert_eq!(
             verify(receipt, "received.srm", 1)["error"]["code"],
             "invalid_save_snapshot"

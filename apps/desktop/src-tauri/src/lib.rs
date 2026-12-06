@@ -1090,6 +1090,38 @@ async fn export_retroarch_save(
 
 #[tauri::command]
 #[specta::specta]
+async fn export_retroarch_save_receipt(
+    state: State<'_, AppState>,
+    copy_id: String,
+    source_sha256: String,
+    page_game_id: u32,
+    ra_hash: String,
+    snapshot_id: String,
+    destination: String,
+) -> Result<Option<SaveFileExport>, CommandError> {
+    let capabilities = capabilities();
+    if !(capabilities.emulator_launch || capabilities.retroarch_game_boy_play)
+        || !matches!(state.location, LibraryLocation::Channel(_))
+    {
+        return Ok(None);
+    }
+    rabbitden_core::export_retroarch_save_receipt(
+        state.library().await?,
+        &RetroArchPlayScope {
+            copy_id,
+            source_sha256,
+            page_game_id,
+        },
+        &ra_hash,
+        &snapshot_id,
+        Path::new(&destination),
+    )
+    .await
+    .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn compare_retroarch_save(
     state: State<'_, AppState>,
     copy_id: String,
@@ -1407,6 +1439,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             get_retroarch_save_history,
             compare_retroarch_save,
             export_retroarch_save,
+            export_retroarch_save_receipt,
             play_retroarch,
             get_retroarch_checkpoint,
             get_retroarch_active_window,

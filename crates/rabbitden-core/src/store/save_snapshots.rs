@@ -131,6 +131,28 @@ impl StoredSaveSnapshot {
         Ok(fingerprint)
     }
 
+    #[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
+    fn publish_handoff_receipt(self, output: &Path) -> Result<SaveFileExport> {
+        let verified = self.verify()?;
+        let receipt = SaveHandoffReceipt {
+            format: SaveHandoffFormat::VersionOne,
+            snapshot_id: self.summary.id,
+            size_bytes: verified.size_bytes,
+            sha256: verified.sha256,
+        }
+        .validated()?;
+        let bytes = serde_json::to_vec_pretty(&receipt)
+            .map_err(|_| invalid("Could not format the save handoff receipt"))?;
+        let fingerprint = fingerprint_reader(bytes.as_slice(), None, || Ok(()))
+            .map_err(|error| fingerprint_error(output, error))?;
+        publish_save_file(
+            output,
+            &bytes,
+            fingerprint.size_bytes as i64,
+            &fingerprint.sha256,
+        )
+    }
+
     async fn compare(self, observed: LocalFingerprint) -> Result<SaveComparison> {
         tokio::task::spawn_blocking(move || {
             let verified = self.verify()?;
@@ -169,7 +191,37 @@ pub struct SaveFileExport {
     pub directory_sync_error: Option<String>,
 }
 
-impl SaveRestore {
+#[derive(Clone, Copy, Deserialize, Serialize)]
+enum SaveHandoffFormat {
+    #[serde(rename = "rabbitden-save-handoff-v1")]
+    VersionOne,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SaveHandoffReceipt {
+    format: SaveHandoffFormat,
+    snapshot_id: String,
+    size_bytes: u64,
+    sha256: String,
+}
+
+impl SaveHandoffReceipt {
+    fn validated(self) -> Result<Self> {
+        if self.snapshot_id.len() != 32
+            || !self
+                .snapshot_id
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit())
+            || self.size_bytes > MAX_SAVE_BYTES
+            || self.sha256.len() != 64
+            || !self.sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
+        {
+            return Err(invalid("The save restore receipt has invalid fields"));
+        }
+        Ok(self)
+    }
+
     fn matches_fingerprint(&self, observed: &LocalFingerprint) -> bool {
         observed.size_bytes == self.size_bytes && observed.sha256.eq_ignore_ascii_case(&self.sha256)
     }
@@ -216,7 +268,7 @@ pub async fn copy_restored_save(receipt: &Path, save: &Path, output: &Path) -> R
     .await?
 }
 
-fn read_restore_receipt(path: &Path) -> Result<SaveRestore> {
+fn read_restore_receipt(path: &Path) -> Result<SaveHandoffReceipt> {
     let input = open_no_follow(path).map_err(|error| file_error(path, error))?;
     let metadata = input.metadata().map_err(|error| file_error(path, error))?;
     if !metadata.is_file() || metadata.len() > MAX_SAVE_RECEIPT_BYTES {
@@ -235,23 +287,27 @@ fn read_restore_receipt(path: &Path) -> Result<SaveRestore> {
         ));
     }
     if bytes.iter().find(|byte| !byte.is_ascii_whitespace()) != Some(&b'{') {
-        return Err(invalid("Expected a JSON result from restore-save-snapshot"));
+        return Err(invalid(
+            "Choose a RAbbitDen save handoff or restore receipt",
+        ));
     }
-    let receipt: SaveRestore = serde_json::from_slice(&bytes)
-        .map_err(|_| invalid("Expected a JSON result from restore-save-snapshot"))?;
-    if receipt.snapshot_id.len() != 32
-        || !receipt
-            .snapshot_id
-            .bytes()
-            .all(|byte| byte.is_ascii_hexdigit())
-        || receipt.size_bytes > MAX_SAVE_BYTES
-        || receipt.sha256.len() != 64
-        || !receipt.sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
-        || receipt.output.is_empty()
-    {
-        return Err(invalid("The save restore receipt has invalid fields"));
-    }
-    Ok(receipt)
+    let invalid_receipt = || invalid("Choose a RAbbitDen save handoff or restore receipt");
+    let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| invalid_receipt())?;
+    let receipt = if value.get("format").is_some() {
+        serde_json::from_slice(&bytes).map_err(|_| invalid_receipt())?
+    } else {
+        let legacy: SaveRestore = serde_json::from_slice(&bytes).map_err(|_| invalid_receipt())?;
+        if legacy.output.is_empty() {
+            return Err(invalid("The save restore receipt has invalid fields"));
+        }
+        SaveHandoffReceipt {
+            format: SaveHandoffFormat::VersionOne,
+            snapshot_id: legacy.snapshot_id,
+            size_bytes: legacy.size_bytes,
+            sha256: legacy.sha256,
+        }
+    };
+    receipt.validated()
 }
 
 impl LibraryLocation {
@@ -391,6 +447,35 @@ impl Library {
             saved.summary.sha256,
         )
         .await
+    }
+
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    pub(crate) async fn export_retroarch_snapshot_receipt(
+        &self,
+        id: &str,
+        scope: &crate::RetroArchPlayScope,
+        ra_hash: &str,
+        requested: &Path,
+    ) -> Result<SaveFileExport> {
+        let saved = self
+            .retroarch_cartridge_snapshot(id, scope, ra_hash)
+            .await?;
+        let requested = requested.to_owned();
+        let reserved = workspace_files(&self.database_path);
+        tokio::task::spawn_blocking(move || {
+            if !requested
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+            {
+                return Err(invalid("Choose a filename ending in .json"));
+            }
+            let output = available_destination(&requested)?;
+            if reserved.contains(&output) {
+                return Err(Error::BackupDestinationInUse(output));
+            }
+            saved.publish_handoff_receipt(&output)
+        })
+        .await?
     }
 
     /// Read both the managed cartridge save and the selected local file without writing either.
@@ -1308,6 +1393,58 @@ mod tests {
             .unwrap()
             .verify()
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn handoff_receipt_refuses_malformed_snapshot_ids_accepted_by_sqlite() {
+        let temp = tempfile::tempdir().unwrap();
+        let games = temp.path().join("games");
+        tokio::fs::create_dir(&games).await.unwrap();
+        tokio::fs::write(games.join("sample.nes"), b"synthetic game")
+            .await
+            .unwrap();
+        let library = LibraryLocation::Explicit(temp.path().join("library.sqlite3"))
+            .open()
+            .await
+            .unwrap();
+        library.scan(&games).await.unwrap();
+        let copy = &library.snapshot().await.unwrap().entries[0];
+        let bytes = b"verified save";
+        let snapshot = library
+            .publish_save_snapshot(
+                &copy.id,
+                None,
+                "cartridge.srm",
+                &SaveBytes {
+                    fingerprint: fingerprint_reader(bytes.as_slice(), None, || Ok(())).unwrap(),
+                    content: bytes.to_vec(),
+                },
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        let output = temp.path().join("handoff.json");
+        let mut current_id = snapshot.id;
+        for malformed in [
+            "z".repeat(32),
+            format!("{}\0{}", "a".repeat(32), "a".repeat(65_537)),
+        ] {
+            sqlx::query("UPDATE save_snapshots SET id = ? WHERE id = ?")
+                .bind(&malformed)
+                .bind(&current_id)
+                .execute(&library.pool)
+                .await
+                .unwrap();
+            let mut connection = library.pool.acquire().await.unwrap();
+            let damaged = stored_snapshot(&mut connection, &malformed).await.unwrap();
+            assert!(matches!(
+                damaged.publish_handoff_receipt(&output),
+                Err(Error::InvalidSaveSnapshot(_))
+            ));
+            assert!(!output.exists());
+            current_id = malformed;
+        }
     }
 
     #[tokio::test]

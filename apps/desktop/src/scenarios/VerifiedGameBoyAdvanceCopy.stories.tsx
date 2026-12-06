@@ -133,6 +133,7 @@ export const CheckAndSaveASeparateGameBoyAdvanceCartridge: Story = {
         save: unexpectedCartridgeAction,
         exportRecovery: unexpectedCartridgeAction,
         exportSave: unexpectedCartridgeAction,
+        exportSaveReceipt: unexpectedCartridgeAction,
         compareSave: unexpectedCartridgeAction,
         returnToWindow: unexpectedCartridgeAction,
         play: unexpectedCartridgeAction,

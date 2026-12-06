@@ -1,5 +1,6 @@
 use crate::{
-    ActiveRetroArchPlay, RetroArchPlayScope, RetroArchSystem, SaveRestore, SaveSnapshotPage,
+    ActiveRetroArchPlay, RetroArchPlayScope, RetroArchSystem, SaveFileExport, SaveRestore,
+    SaveSnapshotPage,
 };
 use crate::{
     Channel, ErrorCode, Library, RaHashStatus, RaPreparation, RaPreparedPatch, Result, SaveSnapshot,
@@ -429,6 +430,28 @@ pub async fn export_retroarch_save(
     {
         library
             .export_retroarch_snapshot(snapshot_id, scope, ra_hash, destination)
+            .await
+            .map(Some)
+    }
+    #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
+    {
+        let _ = (library, scope, ra_hash, snapshot_id, destination);
+        Ok(None)
+    }
+}
+
+/// Write a portable fingerprint receipt for a managed cartridge save.
+pub async fn export_retroarch_save_receipt(
+    library: &Library,
+    scope: &RetroArchPlayScope,
+    ra_hash: &str,
+    snapshot_id: &str,
+    destination: &Path,
+) -> Result<Option<SaveFileExport>> {
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    {
+        library
+            .export_retroarch_snapshot_receipt(snapshot_id, scope, ra_hash, destination)
             .await
             .map(Some)
     }
