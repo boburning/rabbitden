@@ -56,7 +56,7 @@ pub(super) async fn capture(
                 expected_bytes: None,
             },
             context,
-            Some(order),
+            order,
         )
         .await
         .unwrap_or_else(|error| RetroArchSaveCapture::Failed {

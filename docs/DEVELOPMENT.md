@@ -626,6 +626,8 @@ Add `--keep-local-save` in RADen on Windows x64 to start a fresh game and keep t
 
 In Windows Library, open **Cartridge saves** in the verified copy's details. Choose a snapshot and select **Export selected save**. Use the system picker to choose a new `.srm` file. The app verifies the saved bytes and refuses an existing destination. Export leaves the snapshot, game, and existing saves in place. Opening the history and exporting a save require no emulator launch.
 
+If a scan records a different cartridge version during play, the open session cannot add a snapshot to the updated library. The same rule applies if you replace the workspace during play. RAbbitDen tries to keep the verified save in recovery for the cartridge version you played. In RADen, use the original source fingerprint from the session receipt to list and export that recovery file.
+
 On Windows x64 and with the verified Linux x64 Game Boy or NES/Famicom setup, reopen the same Library copy to recover a cartridge save after a workspace write fails. The copy can be missing from disk. Open **Save recovery files**, select **Export recovery save**, and choose a new `.srm` file. RAbbitDen checks the recovered file again and leaves it in place. If its bytes changed, the export stops. An emulator session is needed to check whether the save loads.
 
 On Windows or Linux x64, use `raden retroarch-recovery list <copy-id> --source-sha256 <source-sha256> --kind checkpoint` to find verified checkpoints kept after a workspace write fails. Use `--kind cartridge-save` for battery saves. Use the session's copy ID, source fingerprint and workspace options, including the same `--data-dir` if you selected one. The list reads the recovery cache and reports files that could not be read or verified.
