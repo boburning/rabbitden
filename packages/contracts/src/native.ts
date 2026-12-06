@@ -121,7 +121,7 @@ export const commands = {
 	reviewPortableCopies: (path: string, root: string, after: string | null, fingerprint: string, options?: InvokeOptions) => typedError<PortableCopyPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("review_portable_copies", { path, root, after, fingerprint }, options)),
 	bindPortableFolder: (path: string, root: string, directory: string, fingerprint: string, options?: InvokeOptions) => typedError<PortableBinding, CommandError_Serialize>(__TAURI_INVOKE("bind_portable_folder", { path, root, directory, fingerprint }, options)),
 	checkRetroarchSetup: (executable: string, core: string, system: RetroArchSetupSystem, options?: InvokeOptions) => typedError<RetroArchSetup, CommandError_Serialize>(__TAURI_INVOKE("check_retroarch_setup", { executable, core, system }, options)),
-	getRecentRetroarchPlay: (options?: InvokeOptions) => typedError<RetroArchPlayTarget_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_recent_retroarch_play", undefined, options)),
+	getRecentRetroarchPlay: (includeSuperNintendo: boolean, options?: InvokeOptions) => typedError<RetroArchPlayTarget_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_recent_retroarch_play", { includeSuperNintendo }, options)),
 	getGameRetroarchPlayTargets: (gameId: number, options?: InvokeOptions) => typedError<RetroArchPlayTarget_Serialize[], CommandError_Serialize>(__TAURI_INVOKE("get_game_retroarch_play_targets", { gameId }, options)),
 	getRetroarchFiles: (system: RetroArchSetupSystem, options?: InvokeOptions) => typedError<RetroArchFiles | null, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_files", { system }, options)),
 	saveRetroarchFiles: (files: RetroArchFiles, system: RetroArchSetupSystem, options?: InvokeOptions) => typedError<RetroArchSetup, CommandError_Serialize>(__TAURI_INVOKE("save_retroarch_files", { files, system }, options)),
@@ -1618,13 +1618,17 @@ export type RetroArchPlayResult_Serialize = { state: "unsupported_platform" } | 
 /**  A copy and listing that can be passed to the checked RetroArch launch. */
 export type RetroArchPlayTarget = RetroArchPlayTarget_Serialize | RetroArchPlayTarget_Deserialize;
 
+/**  A system represented by a checked desktop play target. */
+export type RetroArchPlayTargetSystem = "nes_famicom" | "game_boy" | "super_nintendo";
+
 /**  A copy and listing that can be passed to the checked RetroArch launch. */
 export type RetroArchPlayTarget_Deserialize = {
 	copyId: string,
 	sourceSha256: string,
 	fileName: string,
-	system: RetroArchSystem,
+	system: RetroArchPlayTargetSystem,
 	gameBoyColorListingSha256?: string | null,
+	superNintendoListingSha256?: string | null,
 	pageGameId: number,
 	raHash: string,
 };
@@ -1634,8 +1638,9 @@ export type RetroArchPlayTarget_Serialize = {
 	copyId: string,
 	sourceSha256: string,
 	fileName: string,
-	system: RetroArchSystem,
+	system: RetroArchPlayTargetSystem,
 	gameBoyColorListingSha256?: string,
+	superNintendoListingSha256?: string,
 	pageGameId: number,
 	raHash: string,
 };

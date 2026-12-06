@@ -211,9 +211,10 @@ export function retroAchievementsCheckMutationOptions(
           ...retroArchSuperNintendoPlayKey(request.clientId, request.copyId, request.sha256),
           'outcome',
         ] as const;
-        cache.setQueryData<RetroArchPlayOutcome | null>(key, (outcome) =>
-          outcome && retroArchCopyRefused(outcome.result, outcome.error) ? null : outcome,
-        );
+        const clearRefusal = (outcome: RetroArchPlayOutcome | null | undefined) =>
+          outcome && retroArchCopyRefused(outcome.result, outcome.error) ? null : outcome;
+        cache.setQueryData(key, clearRefusal);
+        cache.setQueryData([...key, checked.identity.listing.captureSha256], clearRefusal);
       }
       const playTargets = { queryKey: applicationKeys.raGamePlayTargets(request.clientId) };
       await Promise.all([
@@ -577,6 +578,8 @@ function retroArchLaunchFromRequest(request: unknown) {
   if (!target || typeof target !== 'object') return undefined;
   const capture =
     'gameBoyColorListingSha256' in target ? target.gameBoyColorListingSha256 : undefined;
+  const snesCapture =
+    'superNintendoListingSha256' in target ? target.superNintendoListingSha256 : undefined;
   if (
     'copyId' in target &&
     typeof target.copyId === 'string' &&
@@ -585,12 +588,17 @@ function retroArchLaunchFromRequest(request: unknown) {
     'sourceSha256' in target &&
     typeof target.sourceSha256 === 'string' &&
     'system' in target &&
-    (target.system === 'game_boy' || target.system === 'nes_famicom') &&
+    (target.system === 'game_boy' ||
+      target.system === 'nes_famicom' ||
+      target.system === 'super_nintendo') &&
     'pageGameId' in target &&
     typeof target.pageGameId === 'number' &&
     'raHash' in target &&
     typeof target.raHash === 'string' &&
-    (capture === undefined || (target.system === 'game_boy' && typeof capture === 'string'))
+    (capture === undefined || (target.system === 'game_boy' && typeof capture === 'string')) &&
+    (target.system === 'super_nintendo'
+      ? typeof snesCapture === 'string'
+      : snesCapture === undefined)
   ) {
     return {
       target: {
@@ -601,6 +609,7 @@ function retroArchLaunchFromRequest(request: unknown) {
         raHash: target.raHash,
         system: target.system,
         ...(capture !== undefined ? { gameBoyColorListingSha256: capture } : {}),
+        ...(typeof snesCapture === 'string' ? { superNintendoListingSha256: snesCapture } : {}),
       } satisfies RetroArchPlayTarget,
       ownerGameId: retroArchLaunchOwner(request),
     };
@@ -608,10 +617,14 @@ function retroArchLaunchFromRequest(request: unknown) {
   return undefined;
 }
 
-const recentRetroArchPlayQueryOptions = (clientId: string, service: RetroArchSetupClient) =>
+const recentRetroArchPlayQueryOptions = (
+  clientId: string,
+  service: RetroArchSetupClient,
+  includeSuperNintendo: boolean,
+) =>
   queryOptions({
-    queryKey: applicationKeys.recentRetroArchPlay(clientId),
-    queryFn: service.readRecentPlay,
+    queryKey: [...applicationKeys.recentRetroArchPlay(clientId), includeSuperNintendo],
+    queryFn: () => service.readRecentPlay(includeSuperNintendo),
     networkMode: 'always',
     retry: false,
   });
@@ -622,9 +635,14 @@ export function useRetroArchPlayTarget(
   capabilities: RetroArchPlayCapabilities,
   readRecent = true,
   includeGameBoyColor = false,
+  includeSuperNintendo = false,
 ) {
   const recent = useQuery({
-    ...recentRetroArchPlayQueryOptions(clientId, service),
+    ...recentRetroArchPlayQueryOptions(
+      clientId,
+      service,
+      includeSuperNintendo && capabilities.retroarchSuperNintendoTemporaryPlay === true,
+    ),
     enabled: readRecent,
   });
   const launch = useMutationState({
@@ -636,6 +654,7 @@ export function useRetroArchPlayTarget(
       const gameBoyColor = play.target.gameBoyColorListingSha256 !== undefined;
       return (
         (!gameBoyColor || includeGameBoyColor) &&
+        (play.target.system !== 'super_nintendo' || includeSuperNintendo) &&
         retroArchPlayProfile(capabilities, play.target.system, gameBoyColor)
       );
     })
@@ -688,7 +707,7 @@ export function useRetroArchGameMatch(
 }
 
 export async function refreshRecentRetroArchPlay(queryClient: QueryClient, clientId: string) {
-  const recentPlay = { queryKey: applicationKeys.recentRetroArchPlay(clientId), exact: true };
+  const recentPlay = { queryKey: applicationKeys.recentRetroArchPlay(clientId) };
   // The first read can be pending when play or a scan publishes fresh evidence.
   await queryClient.cancelQueries(recentPlay);
   await queryClient.invalidateQueries(recentPlay);

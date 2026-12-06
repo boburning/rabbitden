@@ -1,4 +1,5 @@
-use crate::{Error, Library, Result, RetroArchSystem, store::GAME_BOY_COLOR_SYSTEM_ID};
+use super::ra_identity::{GAME_BOY_COLOR_SYSTEM_ID, SNES_SYSTEM_ID};
+use crate::{Error, Library, Result, RetroArchSystem};
 use serde::Serialize;
 
 #[cfg(any(windows, test, all(target_os = "linux", target_arch = "x86_64")))]
@@ -19,6 +20,25 @@ pub struct LastRetroArchPlay {
     pub started_at: String,
 }
 
+/// A system represented by a checked desktop play target.
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RetroArchPlayTargetSystem {
+    NesFamicom,
+    GameBoy,
+    SuperNintendo,
+}
+
+impl From<RetroArchSystem> for RetroArchPlayTargetSystem {
+    fn from(system: RetroArchSystem) -> Self {
+        match system {
+            RetroArchSystem::NesFamicom => Self::NesFamicom,
+            RetroArchSystem::GameBoy => Self::GameBoy,
+        }
+    }
+}
+
 /// A copy and listing that can be passed to the checked RetroArch launch.
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
@@ -27,9 +47,11 @@ pub struct RetroArchPlayTarget {
     pub copy_id: String,
     pub source_sha256: String,
     pub file_name: String,
-    pub system: RetroArchSystem,
+    pub system: RetroArchPlayTargetSystem,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub game_boy_color_listing_sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub super_nintendo_listing_sha256: Option<String>,
     pub page_game_id: u32,
     pub ra_hash: String,
 }
@@ -70,7 +92,7 @@ impl Library {
         &self,
         system: Option<RetroArchSystem>,
     ) -> Result<Option<RetroArchPlayTarget>> {
-        self.recent_retroarch_target(system, false).await
+        self.recent_retroarch_target(system, false, false).await
     }
 
     /// Read the most recent current copy for the supported desktop profiles.
@@ -78,27 +100,32 @@ impl Library {
         &self,
         system: Option<RetroArchSystem>,
         game_boy_color: bool,
+        super_nintendo: bool,
     ) -> Result<Option<RetroArchPlayTarget>> {
-        // Use the indexed play order and check the current listing before
-        // offering a Game Boy Color copy on Home.
+        // Use the indexed play order and require a current, unique listing
+        // for the raw Game Boy Color and Super Nintendo profiles.
         let system_id = system.map(|system| i64::from(system.system_id()));
         let color_id = i64::from(GAME_BOY_COLOR_SYSTEM_ID);
+        let snes_id = i64::from(SNES_SYSTEM_ID);
         let row = sqlx::query!(
             r#"SELECT play.copy_id, play.source_sha256, entry.file_name,
                       play.system_id, play.page_game_id, play.ra_hash,
-                      capture.capture_sha256 AS "color_listing_sha256?"
+                      capture.capture_sha256 AS "raw_listing_sha256?"
                FROM last_retroarch_play AS play
                CROSS JOIN library_entries AS entry
                  ON entry.id = play.copy_id AND entry.sha256 = play.source_sha256
                LEFT JOIN ra_catalog_captures AS capture
-                 ON ? AND play.system_id = ?
+                 ON ((? AND play.system_id = ?) OR (? AND play.system_id = ?))
                  AND capture.system_id = play.system_id AND capture.page_game_id = play.page_game_id
                WHERE entry.availability = 'present'
                  AND (
-                     (play.system_id <> ? AND (? IS NULL OR play.system_id = ?))
+                     (play.system_id NOT IN (?, ?) AND (? IS NULL OR play.system_id = ?))
                      OR (
-                         play.system_id = ? AND capture.capture_sha256 IS NOT NULL
-                         AND entry.extension = 'gbc'
+                         capture.capture_sha256 IS NOT NULL
+                         AND (
+                             (play.system_id = ? AND entry.extension = 'gbc')
+                             OR (play.system_id = ? AND entry.extension IN ('sfc', 'smc'))
+                         )
                          AND EXISTS (
                              SELECT 1 FROM library_roots AS root
                              WHERE root.id = entry.root_id AND root.storage_kind = 'desktop_directory'
@@ -121,24 +148,39 @@ impl Library {
                LIMIT 1"#,
             game_boy_color,
             color_id,
+            super_nintendo,
+            snes_id,
             color_id,
+            snes_id,
             system_id,
             system_id,
             color_id,
+            snes_id,
         )
         .fetch_optional(&self.pool)
         .await?;
         row.map(|play| {
+            let (system, game_boy_color_listing_sha256, super_nintendo_listing_sha256) =
+                match play.system_id {
+                    id if id == snes_id => (
+                        RetroArchPlayTargetSystem::SuperNintendo,
+                        None,
+                        play.raw_listing_sha256,
+                    ),
+                    id if id == color_id => (
+                        RetroArchPlayTargetSystem::GameBoy,
+                        play.raw_listing_sha256,
+                        None,
+                    ),
+                    id => (RetroArchSystem::from_system_id(id)?.into(), None, None),
+                };
             Ok(RetroArchPlayTarget {
                 copy_id: play.copy_id,
                 source_sha256: play.source_sha256,
                 file_name: play.file_name,
-                system: if play.color_listing_sha256.is_some() {
-                    RetroArchSystem::GameBoy
-                } else {
-                    RetroArchSystem::from_system_id(play.system_id)?
-                },
-                game_boy_color_listing_sha256: play.color_listing_sha256,
+                system,
+                game_boy_color_listing_sha256,
+                super_nintendo_listing_sha256,
                 page_game_id: u32::try_from(play.page_game_id).map_err(|_| {
                     Error::InvalidStoredValue("Invalid RetroArch listing ID".into())
                 })?,
@@ -344,7 +386,7 @@ mod tests {
         assert_eq!(recent.copy_id, later.id);
         assert_eq!(recent.source_sha256, later.sha256);
         assert_eq!(recent.file_name, "second.gb");
-        assert!(matches!(recent.system, RetroArchSystem::GameBoy));
+        assert!(matches!(recent.system, RetroArchPlayTargetSystem::GameBoy));
         assert_eq!(recent.page_game_id, 91);
         let recent_nes = library
             .recent_retroarch_play(Some(RetroArchSystem::NesFamicom))
@@ -357,7 +399,10 @@ mod tests {
         library.scan(&root).await.unwrap();
         let recent = library.recent_retroarch_play(None).await.unwrap().unwrap();
         assert_eq!(recent.copy_id, earlier.id);
-        assert!(matches!(recent.system, RetroArchSystem::NesFamicom));
+        assert!(matches!(
+            recent.system,
+            RetroArchPlayTargetSystem::NesFamicom
+        ));
         assert!(
             library
                 .recent_retroarch_play(Some(RetroArchSystem::GameBoy))
@@ -373,12 +418,21 @@ mod tests {
 
     #[tokio::test]
     async fn recent_color_play_requires_a_current_unique_listing_and_present_copy() {
+        assert_recent_raw_play(GAME_BOY_COLOR_SYSTEM_ID, "Cart.GBC").await;
+    }
+
+    #[tokio::test]
+    async fn recent_super_nintendo_play_requires_a_current_unique_listing_and_present_copy() {
+        assert_recent_raw_play(SNES_SYSTEM_ID, "Cart.SMC").await;
+    }
+
+    async fn assert_recent_raw_play(system_id: u32, file_name: &str) {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().join("games");
-        let color_file = root.join("color.GBC");
+        let raw_file = root.join(file_name);
         fs::create_dir(&root).unwrap();
         fs::write(root.join("first.nes"), b"synthetic NES cartridge").unwrap();
-        fs::write(&color_file, b"synthetic Game Boy Color cartridge").unwrap();
+        fs::write(&raw_file, b"synthetic raw cartridge").unwrap();
         let library = Library::open(&directory.path().join("library.sqlite3"))
             .await
             .unwrap();
@@ -388,13 +442,13 @@ mod tests {
             .iter()
             .find(|entry| entry.file_name == "first.nes")
             .unwrap();
-        let color = entries
+        let raw = entries
             .iter()
-            .find(|entry| entry.file_name == "color.GBC")
+            .find(|entry| entry.file_name == file_name)
             .unwrap();
         let hash = "a".repeat(32);
         let time = "2026-01-01T00:00:00Z".parse().unwrap();
-        for (copy, system, page) in [(nes, 7, 90), (color, 6, 91)] {
+        for (copy, system, page) in [(nes, 7, 90), (raw, system_id, 91)] {
             let order = library.reserve_retroarch_play_order().await.unwrap();
             library
                 .record_last_retroarch_play(
@@ -412,7 +466,7 @@ mod tests {
             fs::write(
                 &capture_path,
                 serde_json::to_vec(&serde_json::json!({
-                    "formatVersion": 2, "systemId": 6, "pageGameId": page,
+                    "formatVersion": 2, "systemId": system_id, "pageGameId": page,
                     "sourceUrl": format!("https://retroachievements.org/game/{page}/hashes"),
                     "capturedAt": format!("2026-01-{day:02}T00:00:00Z"),
                     "title": "Synthetic cartridge",
@@ -424,7 +478,11 @@ mod tests {
         };
         let read = || async {
             library
-                .recent_retroarch_target(None, true)
+                .recent_retroarch_target(
+                    None,
+                    system_id == GAME_BOY_COLOR_SYSTEM_ID,
+                    system_id == SNES_SYSTEM_ID,
+                )
                 .await
                 .unwrap()
                 .unwrap()
@@ -434,13 +492,27 @@ mod tests {
             write_capture(91, day, &hash);
             let capture = library.import_ra_capture(&capture_path).await.unwrap();
             let recent = read().await;
-            assert_eq!(recent.copy_id, color.id);
-            assert_eq!(recent.source_sha256, color.sha256);
+            assert_eq!(recent.copy_id, raw.id);
+            assert_eq!(recent.source_sha256, raw.sha256);
             assert_eq!(recent.page_game_id, 91);
-            assert_eq!(
-                recent.game_boy_color_listing_sha256,
-                Some(capture.capture_sha256)
-            );
+            if system_id == SNES_SYSTEM_ID {
+                assert!(matches!(
+                    recent.system,
+                    RetroArchPlayTargetSystem::SuperNintendo
+                ));
+                assert_eq!(
+                    recent.super_nintendo_listing_sha256,
+                    Some(capture.capture_sha256)
+                );
+                assert!(recent.game_boy_color_listing_sha256.is_none());
+            } else {
+                assert!(matches!(recent.system, RetroArchPlayTargetSystem::GameBoy));
+                assert_eq!(
+                    recent.game_boy_color_listing_sha256,
+                    Some(capture.capture_sha256)
+                );
+                assert!(recent.super_nintendo_listing_sha256.is_none());
+            }
         }
         assert_eq!(
             library
@@ -452,14 +524,23 @@ mod tests {
             nes.id
         );
 
+        if system_id == SNES_SYSTEM_ID {
+            let game_target = library
+                .recent_retroarch_target(None, true, false)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(game_target.copy_id, nes.id);
+        }
+
         write_capture(92, 2, &hash);
         library.import_ra_capture(&capture_path).await.unwrap();
         assert_eq!(read().await.copy_id, nes.id);
         write_capture(92, 3, &"b".repeat(32));
         library.import_ra_capture(&capture_path).await.unwrap();
-        assert_eq!(read().await.copy_id, color.id);
+        assert_eq!(read().await.copy_id, raw.id);
 
-        fs::remove_file(&color_file).unwrap();
+        fs::remove_file(&raw_file).unwrap();
         library.scan(&root).await.unwrap();
         assert_eq!(read().await.copy_id, nes.id);
     }

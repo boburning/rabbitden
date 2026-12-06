@@ -1026,8 +1026,7 @@ async fn run_retroarch_content(
                 );
             }
         }
-        if !super_nintendo
-            && (!game_boy_color || active.is_some())
+        if (!(super_nintendo || game_boy_color) || active.is_some())
             && receipt.completed()
             && receipt.checkpoint_load_confirmed != Some(false)
         {
