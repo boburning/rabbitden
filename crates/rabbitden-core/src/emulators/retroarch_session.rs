@@ -335,57 +335,6 @@ pub async fn play_saved_retroarch_game_boy_color(
     }
 }
 
-/// Start a temporary Super Nintendo session from a checked raw Library copy.
-#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-pub async fn play_saved_retroarch_super_nintendo(
-    library: &Library,
-    channel: Channel,
-    active: &ActiveRetroArchPlay,
-    scope: &RetroArchPlayScope,
-    listing_capture_sha256: &str,
-) -> Result<RetroArchPlayResult> {
-    play_saved_raw_cartridge(
-        library,
-        channel,
-        active,
-        scope,
-        super::retroarch::RawCartridge::SuperNintendo,
-        SavedRawCartridgePlay {
-            listing_capture_sha256,
-            session: RetroArchSession::TemporaryPlay,
-            input_snapshot_id: None,
-            expected_owner_game_id: None,
-        },
-    )
-    .await
-}
-
-/// Play a checked raw Game Boy Advance copy or keep a local checkpoint with the saved setup.
-#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-pub async fn play_saved_retroarch_game_boy_advance(
-    library: &Library,
-    channel: Channel,
-    active: &ActiveRetroArchPlay,
-    scope: &RetroArchPlayScope,
-    play: SavedRawCartridgePlay<'_>,
-) -> Result<RetroArchPlayResult> {
-    if !matches!(
-        play.session,
-        RetroArchSession::TemporaryPlay | RetroArchSession::RecordCheckpoint
-    ) {
-        return Ok(RetroArchPlayResult::UnsupportedPlatform);
-    }
-    play_saved_raw_cartridge(
-        library,
-        channel,
-        active,
-        scope,
-        super::retroarch::RawCartridge::GameBoyAdvance,
-        play,
-    )
-    .await
-}
-
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub struct SavedRawCartridgePlay<'a> {
     pub listing_capture_sha256: &'a str,
@@ -394,8 +343,9 @@ pub struct SavedRawCartridgePlay<'a> {
     pub expected_owner_game_id: Option<u32>,
 }
 
+/// Play a checked raw cartridge or keep a checkpoint with its saved emulator setup.
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-async fn play_saved_raw_cartridge(
+pub async fn play_saved_raw_cartridge(
     library: &Library,
     channel: Channel,
     active: &ActiveRetroArchPlay,
@@ -410,6 +360,14 @@ async fn play_saved_raw_cartridge(
         input_snapshot_id,
         expected_owner_game_id,
     } = play;
+    let supported = match session {
+        RetroArchSession::TemporaryPlay => input_snapshot_id.is_none(),
+        RetroArchSession::RecordCheckpoint => true,
+        RetroArchSession::HeadlessProbe | RetroArchSession::RecordLocalSave => false,
+    };
+    if !supported {
+        return Ok(RetroArchPlayResult::UnsupportedPlatform);
+    }
     let Some(_reservation) = active.reserve(scope) else {
         return Ok(RetroArchPlayResult::AlreadyRunning);
     };
@@ -542,29 +500,26 @@ pub async fn read_retroarch_game_boy_color_checkpoint(
     }
 }
 
-/// Verify the latest local checkpoint for the selected raw Game Boy Advance cartridge.
+/// Verify the latest local checkpoint for the selected raw cartridge.
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-pub async fn read_retroarch_game_boy_advance_checkpoint(
+pub async fn read_raw_retroarch_checkpoint(
     library: &Library,
     scope: &RetroArchPlayScope,
     ra_hash: &str,
+    cartridge: super::retroarch::RawCartridge,
 ) -> Result<Option<SaveSnapshot>> {
     library
-        .verified_retroarch_checkpoint(
-            scope,
-            ra_hash,
-            crate::store::GAME_BOY_ADVANCE_SYSTEM_ID,
-            |snapshot| {
-                snapshot.retroarch_context().is_some_and(|context| {
-                    context.content_sha256 == scope.source_sha256
-                        && super::retroarch::known_game_boy_advance_checkpoint_context(
-                            context,
-                            scope.page_game_id,
-                            ra_hash,
-                        )
-                })
-            },
-        )
+        .verified_retroarch_checkpoint(scope, ra_hash, cartridge.system_id(), |snapshot| {
+            snapshot.retroarch_context().is_some_and(|context| {
+                context.content_sha256 == scope.source_sha256
+                    && super::retroarch::known_raw_checkpoint_context(
+                        context,
+                        scope.page_game_id,
+                        ra_hash,
+                        cartridge,
+                    )
+            })
+        })
         .await
 }
 

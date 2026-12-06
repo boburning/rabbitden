@@ -32,13 +32,12 @@ mod linux;
 mod windows;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(crate) use linux::battery_save::{
-    known_checkpoint_context, known_game_boy_advance_checkpoint_context,
-    known_game_boy_color_checkpoint_context, known_save_context,
+    known_checkpoint_context, known_game_boy_color_checkpoint_context,
+    known_raw_checkpoint_context, known_save_context,
 };
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) use windows::checkpoint::{
-    known_checkpoint_context, known_game_boy_advance_checkpoint_context,
-    known_game_boy_color_checkpoint_context,
+    known_checkpoint_context, known_game_boy_color_checkpoint_context, known_raw_checkpoint_context,
 };
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) use windows::known_save_context;
@@ -446,9 +445,23 @@ pub(super) async fn run_retroarch_session_tracked(
 
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 #[derive(Clone, Copy)]
-pub(super) enum RawCartridge {
+pub enum RawCartridge {
     SuperNintendo,
     GameBoyAdvance,
+}
+
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+impl RawCartridge {
+    pub(super) fn profile(self) -> CartridgeProfile {
+        match self {
+            Self::SuperNintendo => CartridgeProfile::SuperNintendo,
+            Self::GameBoyAdvance => CartridgeProfile::GameBoyAdvance,
+        }
+    }
+
+    pub(super) fn system_id(self) -> u32 {
+        self.profile().as_cartridge().0
+    }
 }
 
 pub(super) enum RetroArchContent<'a> {
@@ -543,13 +556,7 @@ pub(super) async fn run_retroarch_content(
             (CartridgeProfile::Standard(RetroArchSystem::GameBoy), None)
         }
         #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-        RetroArchContent::Raw(cartridge, _) => (
-            match cartridge {
-                RawCartridge::SuperNintendo => CartridgeProfile::SuperNintendo,
-                RawCartridge::GameBoyAdvance => CartridgeProfile::GameBoyAdvance,
-            },
-            None,
-        ),
+        RetroArchContent::Raw(cartridge, _) => (cartridge.profile(), None),
     };
     let game_boy = matches!(
         profile,

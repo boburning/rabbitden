@@ -33,17 +33,13 @@ pub(crate) fn known_game_boy_color_checkpoint_context(
         )
 }
 
-pub(crate) fn known_game_boy_advance_checkpoint_context(
+pub(crate) fn known_raw_checkpoint_context(
     context: &RetroArchSaveContext,
     page_game_id: u32,
     ra_hash: &str,
+    cartridge: super::super::RawCartridge,
 ) -> bool {
-    context.system_id == crate::store::GAME_BOY_ADVANCE_SYSTEM_ID
+    context.system_id == cartridge.system_id()
         && context.format == CHECKPOINT_FORMAT
-        && super::known_session_context(
-            context,
-            page_game_id,
-            ra_hash,
-            CartridgeProfile::GameBoyAdvance,
-        )
+        && super::known_session_context(context, page_game_id, ra_hash, cartridge.profile())
 }

@@ -368,6 +368,139 @@ export const WindowsSuperNintendoReturnsToItsWindow: Story = {
   },
 };
 
+const readCheckpoint = fn<SetupClient['readCheckpoint']>(async () => null);
+const playCheckpoint = fn<SetupClient['play']>();
+
+export const LibraryKeepsAndResumesTheSameSuperNintendoCopy: Story = {
+  args: {
+    client: {
+      ...client,
+      id: 'linux-super-nintendo-checkpoints',
+      readCapabilities: async () => ({
+        ...(await client.readCapabilities()),
+        retroarchSetup: true,
+        retroarchSetupProfile: 'linux_x11',
+        retroarchSuperNintendoTemporaryPlay: true,
+      }),
+      retroArchSetup: { ...setup, readCheckpoint, play: playCheckpoint },
+    },
+  },
+  beforeEach: () => {
+    identities.clear();
+    let checkpoint: Awaited<ReturnType<SetupClient['readCheckpoint']>> = null;
+    readCheckpoint.mockReset();
+    readCheckpoint.mockImplementation(async (copy, source, page, raHash, system) =>
+      checkpoint?.copyId === copy &&
+      checkpoint.copySha256 === source &&
+      page === 910000003 &&
+      raHash === 'c'.repeat(32) &&
+      system === 'super_nintendo'
+        ? checkpoint
+        : null,
+    );
+    playCheckpoint.mockReset();
+    playCheckpoint.mockImplementation(async (copy, source, page, session, inputSnapshotId) => {
+      checkpoint = {
+        id: 'synthetic-snes-checkpoint',
+        copyId: copy,
+        copySha256: source,
+        fileName: 'cartridge.state.auto',
+        capturedAt: '2026-12-03T12:00:00Z',
+        sizeBytes: 823432,
+        sha256: 'd'.repeat(64),
+      };
+      return {
+        state: 'process_exited',
+        completed: true,
+        receipt: {
+          session,
+          copyId: copy,
+          pageGameId: page,
+          sourceSha256: source,
+          contentSha256: source,
+          raHash: 'c'.repeat(32),
+          listingCaptureSha256: 'b'.repeat(64),
+          executable: '/opt/retroarch',
+          core: '/opt/snes9x_libretro.so',
+          exitCode: 0,
+          exitSuccess: true,
+          observation: {
+            retroarchVersion: '1.20.0',
+            contentLoadReported: true,
+            differentContentLoadReported: false,
+            coreInitializationReported: true,
+            linuxX11DisplayServerReported: true,
+            contentRunReported: true,
+            logTruncated: false,
+          },
+          ...(inputSnapshotId ? { inputSnapshotId, checkpointLoadConfirmed: true } : {}),
+          checkpointCapture: { state: 'stored', snapshot: checkpoint },
+        },
+      };
+    });
+  },
+  play: async ({ canvas, userEvent }) => {
+    const checkedCopy = async (extension: 'SFC' | 'SMC') => {
+      await userEvent.click(
+        await canvas.findByRole('button', { name: `View details for Orchard World.${extension}` }),
+      );
+      await userEvent.click(await canvas.findByRole('button', { name: 'Check file' }));
+      await expect(await canvas.findByText('Listed as compatible')).toBeVisible();
+    };
+
+    await checkedCopy('SMC');
+    await expect(await canvas.findByRole('button', { name: 'Play temporarily' })).toBeVisible();
+    await userEvent.click(canvas.getByText('Checkpoint', { selector: 'summary' }));
+    const keep = canvas.getByRole('checkbox', { name: 'Keep a checkpoint to continue later' });
+    keep.focus();
+    await userEvent.keyboard(' ');
+    await expect(keep).toBeChecked();
+    const action = await canvas.findByRole('button', { name: 'Play and keep a checkpoint' });
+    action.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('Saved a checkpoint for this game.')).toBeVisible();
+    const resume = await canvas.findByRole('button', { name: 'Continue playing' });
+    await expect(resume).toHaveFocus();
+    await expect(playCheckpoint).toHaveBeenNthCalledWith(
+      1,
+      'snes-smc',
+      '4'.repeat(64),
+      910000003,
+      'record_checkpoint',
+      null,
+      'super_nintendo',
+      null,
+      'b'.repeat(64),
+    );
+
+    await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
+    await checkedCopy('SFC');
+    await expect(await canvas.findByRole('button', { name: 'Play temporarily' })).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: 'Continue playing' }),
+    ).not.toBeInTheDocument();
+
+    await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orchard World.SMC' }),
+    );
+    const continuePlaying = await canvas.findByRole('button', { name: 'Continue playing' });
+    continuePlaying.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(playCheckpoint).toHaveBeenNthCalledWith(
+      2,
+      'snes-smc',
+      '4'.repeat(64),
+      910000003,
+      'record_checkpoint',
+      'synthetic-snes-checkpoint',
+      'super_nintendo',
+      null,
+      'b'.repeat(64),
+    );
+  },
+};
+
 const recentTarget = {
   copyId: 'snes-smc',
   sourceSha256: '4'.repeat(64),

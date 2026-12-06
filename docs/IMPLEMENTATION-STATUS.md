@@ -2,6 +2,12 @@
 
 Original bootstrap recorded 2026-12-02. Product: **RAbbitDen**. CLI: **RADen**, invoked as **`raden`**. The earlier `rden` name is superseded; no old alias ships. F0 is the original preparatory baseline. Later slices are summarized below and in their linked issues. The original F1 production-foundation milestone requires its own integrated acceptance evidence.
 
+## Super Nintendo checkpoints in desktop Library — 2026-12-06
+
+Library can keep and resume a checkpoint for a checked raw Super Nintendo copy with the pinned Snes9x setups on Linux and Windows x64. Core checks the source, public listing, known game owner and emulator before launch. Home offers a fresh start for Super Nintendo.
+
+On Ubuntu 26.04 x64 under WSL2, the production desktop used WebKitGTK 2.52.6, X11, Debian RetroArch 1.20.0 and the pinned Snes9x core. A synthetic cartridge produced an 823,432-byte checkpoint. After an app restart, a second copy with the same bytes offered fresh play. The checked copy refused a same-size edit. After restoring the original bytes, RetroArch confirmed loading the saved checkpoint. The original cartridge, adjacent save and earlier checkpoint kept their bytes. This replay used signed-out play. [Library delivery and exact native evidence](https://github.com/boburning/rabbitden/pull/616)
+
 ## Current prototype reference and catalog requirements — 2026-12-04
 
 The current [published prototype](https://retroachievements-hub-concept.boburning.chatgpt.site) is version **28**, source **`759f13e9f3e9059671a8dd34a217ef7e76fdbb3b`**, with successful publication verified on December 4, 2026 (America/New_York). [Prototype alignment](PROTOTYPE-ALIGNMENT.md), [WF-12](WORKFLOW-CONTRACTS.md#wf-12--catalog-browsing-library-membership-and-shared-game-pages) and the [roadmap](ROADMAP.md) carry its catalog parity, shared RA-ID game pages, independent Library membership, API limits and UX refinements into the existing delivery owners. The [text supplement](research/prototype/v28/ARCHIVE.md) retains the original reports, references and source hashes.

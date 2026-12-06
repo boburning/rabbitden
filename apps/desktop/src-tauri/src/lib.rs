@@ -1170,6 +1170,14 @@ impl RetroArchSetupSystem {
             Self::SuperNintendo | Self::GameBoyAdvance => None,
         }
     }
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    fn raw(self) -> Option<rabbitden_core::RawCartridge> {
+        match self {
+            Self::SuperNintendo => Some(rabbitden_core::RawCartridge::SuperNintendo),
+            Self::GameBoyAdvance => Some(rabbitden_core::RawCartridge::GameBoyAdvance),
+            _ => None,
+        }
+    }
 }
 
 #[tauri::command]
@@ -1568,42 +1576,23 @@ async fn play_retroarch(
     };
     let Some(system) = system.standard() else {
         #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-        if let Some(capture) = raw_listing_capture_sha256.as_deref() {
-            let temporary =
-                matches!(session, RetroArchSession::TemporaryPlay) && input_snapshot_id.is_none();
-            let active = &state.retroarch_play;
-            return match system {
-                RetroArchSetupSystem::GameBoyAdvance
-                    if temporary || matches!(session, RetroArchSession::RecordCheckpoint) =>
-                {
-                    rabbitden_core::play_saved_retroarch_game_boy_advance(
-                        state.library().await?,
-                        channel,
-                        active,
-                        &scope,
-                        rabbitden_core::SavedRawCartridgePlay {
-                            listing_capture_sha256: capture,
-                            session,
-                            input_snapshot_id: input_snapshot_id.as_deref(),
-                            expected_owner_game_id,
-                        },
-                    )
-                    .await
-                }
-                RetroArchSetupSystem::SuperNintendo
-                    if temporary && expected_owner_game_id.is_none() =>
-                {
-                    rabbitden_core::play_saved_retroarch_super_nintendo(
-                        state.library().await?,
-                        channel,
-                        active,
-                        &scope,
-                        capture,
-                    )
-                    .await
-                }
-                _ => Ok(RetroArchPlayResult::UnsupportedPlatform),
-            }
+        if let (Some(cartridge), Some(capture)) =
+            (system.raw(), raw_listing_capture_sha256.as_deref())
+        {
+            return rabbitden_core::play_saved_raw_cartridge(
+                state.library().await?,
+                channel,
+                &state.retroarch_play,
+                &scope,
+                cartridge,
+                rabbitden_core::SavedRawCartridgePlay {
+                    listing_capture_sha256: capture,
+                    session,
+                    input_snapshot_id: input_snapshot_id.as_deref(),
+                    expected_owner_game_id,
+                },
+            )
+            .await
             .map_err(CommandError::inventory);
         }
         return Ok(RetroArchPlayResult::UnsupportedPlatform);
@@ -1669,11 +1658,14 @@ async fn get_retroarch_checkpoint(
     };
     let Some(standard) = system.standard() else {
         #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-        if matches!(system, RetroArchSetupSystem::GameBoyAdvance) && !game_boy_color {
-            return rabbitden_core::read_retroarch_game_boy_advance_checkpoint(
+        if let Some(cartridge) = system.raw()
+            && !game_boy_color
+        {
+            return rabbitden_core::read_raw_retroarch_checkpoint(
                 state.library().await?,
                 &scope,
                 &ra_hash,
+                cartridge,
             )
             .await
             .map_err(CommandError::inventory);
