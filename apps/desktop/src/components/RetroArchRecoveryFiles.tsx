@@ -4,6 +4,7 @@ import { useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { Button } from '@/components/ui/button';
 
 import { ApplicationError, errorMessage } from '../lib/errors';
+import { displayPath } from '../lib/format';
 import type { RetroArchRecoveryKind, RetroArchSetupClient } from '../lib/library-queries';
 import { CopyText } from './CopyText';
 
@@ -80,7 +81,7 @@ export function RetroArchRecoveryFiles({
     exportMessage = 'Choose a new file. The selected destination is in use.';
   } else if (currentExport?.error) exportMessage = errorMessage(currentExport.error);
   else if (currentExport?.data) {
-    exportMessage = `Exported to ${currentExport.data.output}.`;
+    exportMessage = `Exported to ${displayPath(currentExport.data.output)}.`;
     if (currentExport.data.directorySyncError) {
       exportMessage += ' Could not confirm the folder update.';
     }
@@ -187,9 +188,9 @@ function RecoveryFile({
     <li ref={row}>
       <div className="ra-recovery-path">
         <span className="path-text" id={pathId}>
-          {path}
+          {displayPath(path)}
         </span>
-        <CopyText value={path} label="recovery file path" />
+        <CopyText value={displayPath(path)} label="recovery file path" />
       </div>
       {onExport && (
         <Button

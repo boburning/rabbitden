@@ -13,7 +13,7 @@ import { IndeterminateProgress } from '@/components/ui/indeterminate-progress';
 import { Input } from '@/components/ui/input';
 
 import { errorMessage } from '../lib/errors';
-import { folderName } from '../lib/format';
+import { displayPath, folderName } from '../lib/format';
 import {
   type ExportPreparedCopyReceiptClient,
   type NesPatchPreparationClient,
@@ -311,10 +311,10 @@ export function NesPatchPreparation({
         )}
         <div className="cartridge-patch-status" role="status">
           {message && <p>{message}</p>}
-          {saved && <p className="path-text">{saved.output}</p>}
+          {saved && <p className="path-text">{displayPath(saved.output)}</p>}
           {openCopy.status && <p>{openCopy.status}</p>}
           {exporting.status && <p>{exporting.status}</p>}
-          {exporting.data && <p className="path-text">{exporting.data.output}</p>}
+          {exporting.data && <p className="path-text">{displayPath(exporting.data.output)}</p>}
         </div>
         {saved && (saved.openRequest || exportReceipt) && (
           <div className="ra-check-actions">

@@ -20,6 +20,58 @@ export function folderName(path: string): string {
   );
 }
 
+// Windows canonical paths use the verbatim `\\?\` form. Show and copy the
+// plain form only when it names the same file; otherwise keep the original.
+const MAX_PLAIN_PATH = 260;
+const reservedNames = new Set([
+  'CON',
+  'PRN',
+  'AUX',
+  'NUL',
+  ...Array.from({ length: 9 }, (_, index) => `COM${index + 1}`),
+  ...Array.from({ length: 9 }, (_, index) => `LPT${index + 1}`),
+]);
+
+// Every character Windows rejects in a file name is ASCII, so UTF-16 code units suffice.
+function hasReservedCharacter(name: string) {
+  for (let index = 0; index < name.length; index++) {
+    const code = name.charCodeAt(index);
+    if (code < 32 || '<>:"/|?*'.includes(name[index]!)) return true;
+  }
+  return false;
+}
+
+function plainComponent(name: string) {
+  return (
+    name.length > 0 &&
+    name.length <= 255 &&
+    name !== '.' &&
+    name !== '..' &&
+    !hasReservedCharacter(name) &&
+    !/[. ]$/.test(name) &&
+    !reservedNames.has(name.split('.')[0]!.trimEnd().toUpperCase())
+  );
+}
+
+export function displayPath(path: string): string {
+  let plain: string;
+  let components: string[];
+  const drive = /^\\\\\?\\([A-Za-z]:)\\(.*)$/.exec(path);
+  const unc = /^\\\\\?\\UNC\\([^\\]+)\\([^\\]+)((?:\\.*)?)$/i.exec(path);
+  if (drive) {
+    components = drive[2] ? drive[2].split('\\') : [];
+    plain = `${drive[1]}\\${drive[2]}`;
+  } else if (unc) {
+    components = [unc[1]!, unc[2]!, ...unc[3]!.split('\\').slice(1)];
+    plain = `\\\\${unc[1]}\\${unc[2]}${unc[3]}`;
+  } else {
+    return path;
+  }
+  const trailing = components.at(-1) === '';
+  const named = trailing ? components.slice(0, -1) : components;
+  return plain.length < MAX_PLAIN_PATH && named.every(plainComponent) ? plain : path;
+}
+
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return 'Unknown';
   if (bytes < 1024) return `${bytes} B`;

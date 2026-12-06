@@ -11,6 +11,7 @@ import { useRef } from 'react';
 import { Button } from '@/components/ui/button';
 
 import { errorMessage } from '../lib/errors';
+import { displayPath } from '../lib/format';
 import {
   type ExportPreparedCopyReceiptClient,
   type VerifiedCartridgeCopyClient,
@@ -309,7 +310,7 @@ export function VerifiedCartridgeCopy({
         {status && <p>{status}</p>}
         {copy && (
           <>
-            <p className="path-text">{copy.output}</p>
+            <p className="path-text">{displayPath(copy.output)}</p>
             <dl className="detail-facts">
               <div>
                 <dt>Verified copy SHA-256</dt>
@@ -320,7 +321,7 @@ export function VerifiedCartridgeCopy({
         )}
         {opening.status && <p>{opening.status}</p>}
         {exporting.status && <p>{exporting.status}</p>}
-        {exporting.data && <p className="path-text">{exporting.data.output}</p>}
+        {exporting.data && <p className="path-text">{displayPath(exporting.data.output)}</p>}
       </div>
     </div>
   );

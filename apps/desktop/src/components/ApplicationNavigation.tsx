@@ -18,7 +18,7 @@ import { Button } from '@/components/ui/button';
 
 import packageInfo from '../../package.json';
 import { useApplication } from '../lib/application-context';
-import { folderName } from '../lib/format';
+import { displayPath, folderName } from '../lib/format';
 import { AppearanceSettings } from './AppearanceSettings';
 import { Brand } from './Brand';
 
@@ -155,7 +155,7 @@ export function ApplicationNavigation({ appearance, onNavigate, closeButton, inp
                   className="folder-nav-item"
                   activeOptions={{ includeSearch: true }}
                   activeProps={{ className: 'active' }}
-                  title={root.path}
+                  title={displayPath(root.path)}
                   onClick={onNavigate}
                 >
                   <Folder size={16} />

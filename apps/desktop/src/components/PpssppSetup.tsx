@@ -6,6 +6,7 @@ import { useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 
 import { errorMessage } from '../lib/errors';
+import { displayPath } from '../lib/format';
 import { savedPpssppPackageOptions, type PpssppPlayClient } from '../lib/library-queries';
 import { ppssppPackages } from '../lib/ppsspp-package';
 
@@ -55,7 +56,9 @@ export function PpssppSetup({
       )}
       <div className="emulator-setup-file">
         {saved.data !== undefined && (
-          <p className={saved.data ? 'path-text' : undefined}>{saved.data ?? `No ${name} saved`}</p>
+          <p className={saved.data ? 'path-text' : undefined}>
+            {saved.data ? displayPath(saved.data) : `No ${name} saved`}
+          </p>
         )}
         <Button
           type="button"
