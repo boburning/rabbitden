@@ -86,6 +86,8 @@ pub use ra_catalog::{
     AndroidRaHashPageImport, RaCaptureImport, RaCatalogSourceKind, RaListingMatch,
 };
 #[cfg(feature = "ra-public-html")]
+pub use ra_catalog::{RaPublicAchievementGroup, RaPublicAchievementGroups};
+#[cfg(feature = "ra-public-html")]
 pub use ra_catalog::{
     RaPublicGameAdvisory, RaPublicGameAdvisoryKind, RaPublicGameCredit, RaPublicGameCreditRole,
     RaPublicGameOverview, RaPublicGameRelease, RaPublicGameSetMembership, RaPublicGameSetOverview,

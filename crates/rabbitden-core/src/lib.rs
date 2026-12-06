@@ -187,6 +187,8 @@ pub use store::{
     verify_ra_preparation_batch_from,
 };
 #[cfg(feature = "ra-public-html")]
+pub use store::{RaPublicAchievementGroup, RaPublicAchievementGroups};
+#[cfg(feature = "ra-public-html")]
 pub use store::{
     RaPublicGameAdvisory, RaPublicGameAdvisoryKind, RaPublicGameCredit, RaPublicGameCreditRole,
     RaPublicGameOverview, RaPublicGameRelease, RaPublicGameSetMembership, RaPublicGameSetOverview,

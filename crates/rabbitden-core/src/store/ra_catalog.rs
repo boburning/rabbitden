@@ -16,6 +16,8 @@ mod public_html;
 #[cfg(feature = "ra-public-html")]
 pub use android::PreparedAndroidRaHashPage;
 #[cfg(feature = "ra-public-html")]
+pub use public_html::game_overview::{RaPublicAchievementGroup, RaPublicAchievementGroups};
+#[cfg(feature = "ra-public-html")]
 pub use public_html::game_overview::{
     RaPublicGameAdvisory, RaPublicGameAdvisoryKind, RaPublicGameCredit, RaPublicGameCreditRole,
     RaPublicGameOverview, RaPublicGameRelease, RaPublicGameSetMembership, RaPublicGameSetOverview,

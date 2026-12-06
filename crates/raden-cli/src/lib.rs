@@ -1444,6 +1444,26 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 } else {
                     println!("Published achievement IDs are unavailable in this capture.");
                 }
+                if let Some(grouping) = report.achievement_groups {
+                    if grouping.groups.is_empty() {
+                        println!("The saved published set has no Achievement Groups.");
+                    } else {
+                        println!("Achievement Groups");
+                        for group in grouping.groups {
+                            println!(
+                                "  {} · {} published",
+                                terminal_label(&group.label),
+                                group.published_achievement_ids.len(),
+                            );
+                        }
+                        println!(
+                            "  {} published outside a group",
+                            grouping.ungrouped_achievement_ids.len(),
+                        );
+                    }
+                } else {
+                    println!("Achievement Groups are unavailable in this capture.");
+                }
                 print_public_game_overview(report.game);
             }
             return Ok(0);

@@ -300,6 +300,85 @@ fn reports_release_and_selectable_set_identity_from_the_default_game_page() {
         let record: Value = serde_json::from_slice(&result.stdout).unwrap();
         assert!(record.get("publishedAchievementIds").is_none(), "{path}");
     }
+    let set_path = "/props/game/gameAchievementSets/0/achievementSet";
+    let mut grouped = published.clone();
+    *grouped.pointer_mut(set_path).unwrap() = json!({
+        "id":789, "achievementsPublished":3,
+        "achievementGroups":[
+            {"id":92,"label":"Second chapter","orderColumn":1,"achievementCount":1},
+            {"id":91,"label":"First chapter","orderColumn":0,"achievementCount":1}
+        ],
+        "achievements":[{"id":301,"groupId":92},{"id":33},{"id":9,"groupId":91}]
+    });
+    let grouped_report = run_selected(&grouped);
+    assert!(grouped_report.status.success(), "{grouped_report:?}");
+    let grouped_report: Value = serde_json::from_slice(&grouped_report.stdout).unwrap();
+    assert_eq!(
+        grouped_report["publishedAchievementIds"],
+        json!([301, 33, 9])
+    );
+    assert_eq!(
+        grouped_report["achievementGroups"],
+        json!({
+            "groups": [
+                {"groupId":91,"label":"First chapter","order":0,"publishedAchievementIds":[9]},
+                {"groupId":92,"label":"Second chapter","order":1,"publishedAchievementIds":[301]}
+            ],
+            "ungroupedAchievementIds":[33]
+        })
+    );
+    let plain = run_capture("inspect-ra-game-set-page", false);
+    assert!(plain.status.success(), "{plain:?}");
+    assert!(String::from_utf8_lossy(&plain.stdout).contains("First chapter · 1 published"));
+    let grouped_html = fs::read_to_string(&file).unwrap();
+    let duplicate_group_assignment = grouped_html.replace(
+        r#""groupId":92,"id":301"#,
+        r#""groupId":92,"groupId":91,"id":301"#,
+    );
+    assert_ne!(duplicate_group_assignment, grouped_html);
+    fs::write(&file, duplicate_group_assignment).unwrap();
+    let duplicate = run_saved("inspect-ra-game-set-page");
+    assert!(duplicate.status.success(), "{duplicate:?}");
+    let duplicate: Value = serde_json::from_slice(&duplicate.stdout).unwrap();
+    assert_eq!(duplicate["publishedAchievementIds"], json!([301, 33, 9]));
+    assert!(duplicate.get("achievementGroups").is_none());
+
+    for (field, value) in [
+        ("/achievementGroups/0/id", json!(91)),
+        ("/achievementGroups/0/achievementCount", json!(2)),
+        ("/achievementGroups/0/orderColumn", json!("first")),
+        ("/achievements/0/groupId", json!(777)),
+        ("/achievements/0/groupId", Value::Null),
+    ] {
+        let mut malformed = grouped.clone();
+        *malformed
+            .pointer_mut(&format!("{set_path}{field}"))
+            .unwrap() = value;
+        let report = run_selected(&malformed);
+        assert!(report.status.success(), "{field} {report:?}");
+        let report: Value = serde_json::from_slice(&report.stdout).unwrap();
+        assert_eq!(report["publishedAchievementIds"], json!([301, 33, 9]));
+        assert!(report.get("achievementGroups").is_none(), "{field}");
+    }
+    let mut ungrouped = published.clone();
+    ungrouped.pointer_mut(set_path).unwrap()["achievementGroups"] = json!([]);
+    let report = run_selected(&ungrouped);
+    assert!(report.status.success(), "{report:?}");
+    let report: Value = serde_json::from_slice(&report.stdout).unwrap();
+    assert_eq!(
+        report["achievementGroups"],
+        json!({
+            "groups": [], "ungroupedAchievementIds": [301, 33, 9]
+        })
+    );
+    let mut different_set = grouped;
+    different_set.pointer_mut(set_path).unwrap()["id"] = 123.into();
+    let report = run_selected(&different_set);
+    assert!(report.status.success(), "{report:?}");
+    let report: Value = serde_json::from_slice(&report.stdout).unwrap();
+    assert!(report.get("publishedAchievementIds").is_none());
+    assert!(report.get("achievementGroups").is_none());
+
     for (rows, count) in [
         (r#"{"id":17,"id":25577}"#, 1),
         (r#"{"id":25577,"id":17},{"id":25577}"#, 2),

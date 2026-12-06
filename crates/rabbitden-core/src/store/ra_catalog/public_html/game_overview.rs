@@ -18,6 +18,7 @@ use credits::PageCredits;
 mod set_achievements;
 pub use credits::{RaPublicGameCredit, RaPublicGameCreditRole};
 use set_achievements::LoadedGameSets;
+pub use set_achievements::{RaPublicAchievementGroup, RaPublicAchievementGroups};
 
 const EPILEPSY_WARNING_HUB_ID: u64 = 25577;
 
@@ -68,6 +69,8 @@ pub struct RaPublicGameSetOverview {
     pub selected_set_id: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub published_achievement_ids: Option<Vec<NonZeroU32>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub achievement_groups: Option<RaPublicAchievementGroups>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -118,6 +121,7 @@ pub async fn inspect_ra_public_game_set_page(
         backing_game_id: target.backing_game_id,
         selected_set_id: target.set_id,
         published_achievement_ids: target.published_achievement_ids,
+        achievement_groups: target.achievement_groups,
     })
 }
 
@@ -130,6 +134,7 @@ struct SelectedSet {
     backing_game_id: u32,
     set_id: u32,
     published_achievement_ids: Option<Vec<NonZeroU32>>,
+    achievement_groups: Option<RaPublicAchievementGroups>,
 }
 
 async fn read_game_page(
@@ -217,6 +222,7 @@ async fn read_game_page(
                     backing_game_id: backing.id,
                     set_id,
                     published_achievement_ids: None,
+                    achievement_groups: None,
                 }),
             )
         }
@@ -300,9 +306,13 @@ async fn read_game_page(
                 "The selected set is missing from the saved game page",
             ));
         }
-        target.published_achievement_ids = game
+        if let Some(published) = game
             .game_achievement_sets
-            .and_then(|sets| sets.published_ids(target.set_id, &selectable_sets));
+            .and_then(|sets| sets.published(target.set_id, &selectable_sets))
+        {
+            target.published_achievement_ids = Some(published.ids);
+            target.achievement_groups = published.grouping;
+        }
     }
 
     Ok((
