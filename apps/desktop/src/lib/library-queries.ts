@@ -483,6 +483,29 @@ export type ExportPreparedCopyReceiptClient = NonNullable<
   ApplicationClient['exportPreparedCopyReceipt']
 >;
 
+export function usePreparedCopyReceiptExport(
+  mutationKey: readonly unknown[],
+  exportReceipt: ExportPreparedCopyReceiptClient | undefined,
+) {
+  const exportKey = [...mutationKey, 'export'];
+  const isExporting = useIsMutating({ mutationKey: exportKey, exact: true }) > 0;
+  const mutation = useMutation({
+    mutationKey: exportKey,
+    mutationFn: async (copy: Parameters<ExportPreparedCopyReceiptClient>[0]) =>
+      exportReceipt?.(copy),
+    networkMode: 'always',
+    retry: false,
+  });
+  const status = mutation.isError
+    ? errorMessage(mutation.error)
+    : mutation.data?.directorySyncError
+      ? 'The receipt was written, but the app could not finish syncing its folder.'
+      : mutation.data
+        ? 'Preparation receipt exported.'
+        : null;
+  return { ...mutation, isExporting, status };
+}
+
 export const retroArchPlayKey = (clientId: string) => ['retroarch-play', clientId] as const;
 
 export function retroArchLaunchOwner(request: unknown): number | undefined {

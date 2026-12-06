@@ -15,6 +15,7 @@ import {
   type ExportPreparedCopyReceiptClient,
   type VerifiedCartridgeCopyClient,
   usePreparedCopyOpening,
+  usePreparedCopyReceiptExport,
 } from '../lib/library-queries';
 
 type SaveResult = NonNullable<Awaited<ReturnType<VerifiedCartridgeCopyClient['save']>>>;
@@ -225,13 +226,7 @@ export function VerifiedCartridgeCopy({
   const opening = usePreparedCopyOpening(clientId, selectionKey, service.open, (entry) => {
     if (actions.current?.isConnected) onOpened(entry);
   });
-  const exporting = useMutation({
-    mutationKey: [...selectionKey, 'export'],
-    mutationFn: async (copy: Extract<SaveResult, { state: 'prepared' }>['copy']) =>
-      exportReceipt?.(copy),
-    networkMode: 'always',
-    retry: false,
-  });
+  const exporting = usePreparedCopyReceiptExport(selectionKey, exportReceipt);
   const result = saving ? null : outcome?.result;
   const error = saving ? null : outcome?.error;
   const copy = result?.state === 'prepared' ? result.copy : null;
@@ -283,7 +278,7 @@ export function VerifiedCartridgeCopy({
             focusableWhenDisabled
             onClick={() => exporting.mutate(copy)}
           >
-            {exporting.isPending ? 'Exporting receipt…' : 'Export receipt'}
+            {exporting.isExporting ? 'Exporting receipt…' : 'Export receipt'}
           </Button>
         )}
       </div>
@@ -301,17 +296,8 @@ export function VerifiedCartridgeCopy({
           </>
         )}
         {opening.status && <p>{opening.status}</p>}
-        {exporting.isError && <p>{errorMessage(exporting.error)}</p>}
-        {exporting.data && (
-          <>
-            <p>
-              {exporting.data.directorySyncError
-                ? 'The receipt was written, but the app could not finish syncing its folder.'
-                : 'Preparation receipt exported.'}
-            </p>
-            <p className="path-text">{exporting.data.output}</p>
-          </>
-        )}
+        {exporting.status && <p>{exporting.status}</p>}
+        {exporting.data && <p className="path-text">{exporting.data.output}</p>}
       </div>
     </div>
   );

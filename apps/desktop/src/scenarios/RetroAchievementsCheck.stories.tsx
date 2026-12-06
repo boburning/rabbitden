@@ -3586,7 +3586,29 @@ const preparedCopyResult = {
     listing: compatible.listing,
   },
 } satisfies Awaited<ReturnType<CatalogPatch['save']>>;
-const publishCatalogCopy = fn<CatalogPatch['save']>(async () => preparedCopyResult);
+const listedPatchResult = {
+  ...preparedCopyResult,
+  copy: {
+    ...preparedCopyResult.copy,
+    patch: {
+      format: 'bps',
+      patchSha256: 'd'.repeat(64),
+      archiveSha256: 'e'.repeat(64),
+      inputRaHash: 'f'.repeat(32),
+      catalog: {
+        source: catalogPatchReady.patchSource,
+        targetRaHash: catalogReview.targetRaHash,
+        downloadUrl: catalogReview.downloadUrl,
+      },
+    },
+  },
+} satisfies Awaited<ReturnType<CatalogPatch['save']>>;
+const publishCatalogCopy = fn<CatalogPatch['save']>(async () => listedPatchResult);
+
+const exportedPatchReceiptPath = preparedCopyPath + '.receipt.json';
+const exportPatchReceipt = fn<NonNullable<ApplicationClient['exportPreparedCopyReceipt']>>(
+  async () => ({ output: exportedPatchReceiptPath, directorySyncError: null }),
+);
 
 const openCatalogCopy = fn<CatalogPatch['open']>(async () => ({
   state: 'opened',
@@ -3720,6 +3742,7 @@ export const ReviewAndSaveAListedPatch: Story = {
         ...(await temporaryPlayClient.readCapabilities()),
         patching: true,
       }),
+      exportPreparedCopyReceipt: exportPatchReceipt,
       catalogPatchPreparation: {
         review: findCatalogPatch,
         save: publishCatalogCopy,
@@ -3732,6 +3755,7 @@ export const ReviewAndSaveAListedPatch: Story = {
     findCatalogPatch.mockClear();
     publishCatalogCopy.mockClear();
     openCatalogCopy.mockClear();
+    exportPatchReceipt.mockClear();
     temporaryPlay.mockClear();
   },
   play: async ({ canvas, userEvent }) => {
@@ -3756,6 +3780,7 @@ export const ReviewAndSaveAListedPatch: Story = {
       catalogReview.pageGameId,
     );
     await expect(publishCatalogCopy).not.toHaveBeenCalled();
+    await expect(canvas.queryByRole('button', { name: 'Export receipt' })).not.toBeInTheDocument();
 
     publishCatalogCopy.mockResolvedValueOnce({ state: 'patch_reference_changed' });
     await userEvent.click(save());
@@ -3774,6 +3799,27 @@ export const ReviewAndSaveAListedPatch: Story = {
     await expect(publishCatalogCopy).toHaveBeenLastCalledWith(catalogReview, ['nes']);
     await expect(canvas.getByRole('heading', { name: 'Orbit Runner.nes' })).toBeVisible();
     await expect(openCatalogCopy).not.toHaveBeenCalled();
+    const exportReceipt = () => canvas.getByRole('button', { name: 'Export receipt' });
+    let cancelExport: (() => void) | undefined;
+    exportPatchReceipt.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          cancelExport = () => resolve(null);
+        }),
+    );
+    await userEvent.click(exportReceipt());
+    await expect(
+      await canvas.findByRole('progressbar', { name: 'Exporting preparation receipt' }),
+    ).toBeVisible();
+    if (!cancelExport) throw new Error('Expected the receipt export chooser to open');
+    cancelExport();
+    await waitFor(() => expect(exportReceipt()).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(canvas.queryByText('Preparation receipt exported.')).not.toBeInTheDocument();
+    await expect(exportReceipt()).toHaveFocus();
+    await userEvent.click(exportReceipt());
+    await expect(await canvas.findByText('Preparation receipt exported.')).toBeVisible();
+    await expect(canvas.getByText(exportedPatchReceiptPath)).toBeVisible();
+    await expect(exportPatchReceipt).toHaveBeenLastCalledWith(listedPatchResult.copy);
     const open = canvas.getByRole('button', { name: 'Open prepared copy' });
     openCatalogCopy.mockResolvedValueOnce({ state: 'output_changed' });
     await userEvent.click(open);
