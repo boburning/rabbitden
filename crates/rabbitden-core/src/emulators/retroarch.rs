@@ -269,14 +269,29 @@ pub async fn play_retroarch_super_nintendo(
     selection: RetroArchSelection<'_>,
     cancelled: impl Future<Output = ()>,
 ) -> Result<RetroArchSessionResult> {
+    run_super_nintendo_session(library, channel, selection, cancelled, None, None).await
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(super) async fn run_super_nintendo_session(
+    library: &Library,
+    channel: Channel,
+    selection: RetroArchSelection<'_>,
+    cancelled: impl Future<Output = ()>,
+    active: Option<&ActiveRetroArchPlay>,
+    listing_capture_sha256: Option<&str>,
+) -> Result<RetroArchSessionResult> {
     run_retroarch_content(
         library,
         channel,
         selection,
         RetroArchSession::TemporaryPlay,
         cancelled,
-        None,
-        RetroArchContent::SuperNintendo,
+        active.map(|active| ManagedRetroArchPlay {
+            active,
+            expected_owner_game_id: None,
+        }),
+        RetroArchContent::SuperNintendo(listing_capture_sha256),
     )
     .await
 }
@@ -370,7 +385,7 @@ enum RetroArchContent<'a> {
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     GameBoyColor(Option<&'a str>),
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    SuperNintendo,
+    SuperNintendo(Option<&'a str>),
 }
 
 async fn run_retroarch_content(
@@ -426,11 +441,11 @@ async fn run_retroarch_content(
         ));
     }
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-    let (game_boy_color, game_boy_color_listing) = match &content {
+    let (game_boy_color, raw_listing_capture) = match &content {
         RetroArchContent::GameBoyColor(capture) => (true, *capture),
         RetroArchContent::Standard(_) => (false, None),
         #[cfg(target_os = "linux")]
-        RetroArchContent::SuperNintendo => (false, None),
+        RetroArchContent::SuperNintendo(capture) => (false, *capture),
     };
     #[cfg(all(windows, not(target_arch = "x86_64")))]
     let game_boy_color = false;
@@ -447,7 +462,7 @@ async fn run_retroarch_content(
             (CartridgeProfile::Standard(RetroArchSystem::GameBoy), None)
         }
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        RetroArchContent::SuperNintendo => (CartridgeProfile::SuperNintendo, None),
+        RetroArchContent::SuperNintendo(_) => (CartridgeProfile::SuperNintendo, None),
     };
     #[cfg(windows)]
     let CartridgeProfile::Standard(system) = profile;
@@ -567,7 +582,7 @@ async fn run_retroarch_content(
                         system_id
                     },
                     page_game_id,
-                    game_boy_color_listing,
+                    raw_listing_capture,
                     &cartridge,
                 )
                 .await

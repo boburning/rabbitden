@@ -192,12 +192,26 @@ export function retroAchievementsCheckMutationOptions(
     retry: false,
     onSuccess: async (checked) => {
       if (!checked.identity) return;
+      const sameObservation = checked.identity.observation?.fileSha256 === request.sha256;
+      if (
+        request.systemId === SUPER_NINTENDO_SYSTEM_ID &&
+        sameObservation &&
+        checked.identity.observation?.rawInput === true &&
+        checked.identity.state === 'listed_compatible'
+      ) {
+        const key = [
+          ...retroArchSuperNintendoPlayKey(request.clientId, request.copyId, request.sha256),
+          'outcome',
+        ] as const;
+        cache.setQueryData<RetroArchPlayOutcome | null>(key, (outcome) =>
+          outcome && retroArchCopyRefused(outcome.result, outcome.error) ? null : outcome,
+        );
+      }
       const playTargets = { queryKey: applicationKeys.raGamePlayTargets(request.clientId) };
       await Promise.all([
         cache.cancelQueries({ queryKey, exact: true }),
         cache.cancelQueries(playTargets),
       ]);
-      const sameObservation = checked.identity.observation?.fileSha256 === request.sha256;
       // Retain the confirmed result when the follow-up read fails.
       if (sameObservation && cache.getQueryState(queryKey)) {
         cache.setQueryData<SavedRaCheck>(queryKey, { identity: checked.identity });
@@ -391,20 +405,25 @@ export function savedRetroAchievementsSetsQueryOptions(
 }
 export type RetroArchSetupClient = NonNullable<ApplicationClient['retroArchSetup']>;
 export type ManualSaveClient = NonNullable<ApplicationClient['manualSaves']>;
-export type RetroArchSystem = Parameters<RetroArchSetupClient['readSaved']>[0];
+export type RetroArchSetupSystem = Parameters<RetroArchSetupClient['readSaved']>[0];
 export type RetroArchRecoveryKind = Parameters<RetroArchSetupClient['readRecovery']>[2];
 
 export type RetroArchPlayCapabilities = Pick<
   Capabilities,
   'emulatorLaunch' | 'retroarchGameBoyPlay' | 'retroarchNesTemporaryPlay'
 > &
-  Partial<Pick<Capabilities, 'retroarchGameBoyColorTemporaryPlay'>>;
+  Partial<
+    Pick<Capabilities, 'retroarchGameBoyColorTemporaryPlay' | 'retroarchSuperNintendoTemporaryPlay'>
+  >;
 
 export function retroArchPlayProfile(
   capabilities: RetroArchPlayCapabilities | undefined,
-  system: RetroArchSystem,
+  system: RetroArchSetupSystem,
   gameBoyColor = false,
 ) {
+  if (system === 'super_nintendo') {
+    return capabilities?.retroarchSuperNintendoTemporaryPlay ? 'linux_super_nintendo' : null;
+  }
   if (gameBoyColor) {
     if (!capabilities?.retroarchGameBoyColorTemporaryPlay) return null;
     return capabilities.emulatorLaunch ? 'windows_game_boy_color' : 'linux_game_boy_color';
@@ -512,6 +531,23 @@ export function usePreparedCopyReceiptExport(
 }
 
 export const retroArchPlayKey = (clientId: string) => ['retroarch-play', clientId] as const;
+
+export const retroArchSuperNintendoPlayKey = (clientId: string, copyId: string, sha256: string) =>
+  [...retroArchPlayKey(clientId), copyId, sha256, 'super_nintendo'] as const;
+
+export type RetroArchPlayOutcome = {
+  result: Awaited<ReturnType<RetroArchSetupClient['play']>> | undefined;
+  error: Error | null;
+  session: Parameters<RetroArchSetupClient['play']>[3];
+};
+
+export function retroArchCopyRefused(result: RetroArchPlayOutcome['result'], error: Error | null) {
+  return (
+    result?.state === 'copy_rejected' ||
+    result?.state === 'listing_unverified' ||
+    (error instanceof ApplicationError && error.code === 'library_changed')
+  );
+}
 
 export function retroArchLaunchOwner(request: unknown): number | undefined {
   return request &&
@@ -674,7 +710,7 @@ export const savedPpssppPackageOptions = (clientId: string, service: PpssppPlayC
 export const savedRetroArchQueryOptions = (
   clientId: string,
   service: RetroArchSetupClient,
-  system: RetroArchSystem,
+  system: RetroArchSetupSystem,
 ) =>
   queryOptions({
     queryKey: [...applicationKeys.all(clientId), 'saved-retroarch-files', system] as const,

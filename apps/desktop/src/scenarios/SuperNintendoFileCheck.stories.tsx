@@ -49,6 +49,7 @@ const check = fn<RetroAchievementsClient['check']>(async (copyId, systemId) => {
     readerVersion: 'fixture',
     validatorVersion: 'fixture',
     observedAt: '2026-12-03T12:00:00Z',
+    rawInput: true,
   };
   const identity: RaIdentity = {
     copyId,
@@ -170,6 +171,114 @@ export const WaitsForNativeDesktopCapabilityBeforeReadingTheCheck: Story = {
     await expect(
       read.mock.calls.every(([, systemId]) => systemId === SUPER_NINTENDO_SYSTEM_ID),
     ).toBe(true);
+  },
+};
+
+type SetupClient = NonNullable<ApplicationClient['retroArchSetup']>;
+const readSaved = fn<SetupClient['readSaved']>(async () => ({
+  executable: '/opt/retroarch',
+  core: '/opt/snes9x_libretro.so',
+}));
+const play = fn<SetupClient['play']>(async () => ({ state: 'listing_unverified' }));
+
+export const RequiresAFreshCheckAfterAPlayRefusal: Story = {
+  args: {
+    client: {
+      ...client,
+      id: 'raw-super-nintendo-temporary-play',
+      readCapabilities: async () => ({
+        ...(await client.readCapabilities()),
+        retroarchSetup: true,
+        retroarchSetupProfile: 'linux_x11',
+        retroarchSuperNintendoTemporaryPlay: true,
+      }),
+      retroArchSetup: {
+        readSaved,
+        play,
+        readActiveWindow: async () => null,
+        readRecentPlay: async () => null,
+        readGamePlayTargets: async () => [],
+        returnToWindow: async () => 'unavailable',
+        exportSave: async () => null,
+        exportSaveReceipt: async () => null,
+        exportRecovery: async () => null,
+        compareSave: async () => null,
+        readRecovery: async () => ({ files: [], truncated: false, changed: 0, unreadable: 0 }),
+        readHistory: async () => ({ snapshots: [], nextBefore: null }),
+        readCheckpoint: async () => null,
+        selectFile: async () => null,
+        check: async () => ({ state: 'unsupported_platform' }),
+        save: async () => ({ state: 'unsupported_platform' }),
+      },
+    },
+  },
+  beforeEach: () => {
+    identities.clear();
+    check.mockClear();
+    readSaved.mockClear();
+    play.mockReset();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orchard World.SMC' }),
+    );
+    const launch = await canvas.findByRole('button', { name: 'Play temporarily' });
+    await expect(launch).toHaveAttribute('aria-disabled', 'true');
+    await expect(readSaved).toHaveBeenCalledWith('super_nintendo');
+    const checkFile = await canvas.findByRole('button', { name: 'Check file' });
+    await waitFor(() => expect(checkFile).not.toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(checkFile);
+    await waitFor(() => expect(launch).not.toHaveAttribute('aria-disabled', 'true'));
+    async function playWhileChecking(state: 'listing_unverified' | 'interrupted', checks: number) {
+      let finish = () => {};
+      play.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = () => resolve({ state });
+        }),
+      );
+      try {
+        await userEvent.click(launch);
+        await expect(
+          await canvas.findByText('Close the RetroArch window when you finish playing.'),
+        ).toBeVisible();
+        await userEvent.click(checkFile);
+        await waitFor(() => expect(check).toHaveBeenCalledTimes(checks));
+        await expect(await canvas.findByText('Listed as compatible')).toBeVisible();
+        await expect(
+          canvas.getByText('Close the RetroArch window when you finish playing.'),
+        ).toBeVisible();
+      } finally {
+        finish();
+      }
+    }
+
+    await playWhileChecking('listing_unverified', 2);
+    await expect(play).toHaveBeenCalledWith(
+      'snes-smc',
+      '4'.repeat(64),
+      910000003,
+      'temporary_play',
+      null,
+      'super_nintendo',
+      null,
+      'b'.repeat(64),
+    );
+    await expect(
+      await canvas.findByText(
+        'The public listing could not be confirmed. Check the file again before playing.',
+      ),
+    ).toBeVisible();
+    await expect(launch).toHaveAttribute('aria-disabled', 'true');
+    await expect(
+      canvas.queryByRole('checkbox', { name: 'Keep a new cartridge save' }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(checkFile);
+    await waitFor(() => expect(launch).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(checkFile).toHaveFocus();
+    await expect(play).toHaveBeenCalledTimes(1);
+
+    await playWhileChecking('interrupted', 4);
+    await waitFor(() => expect(canvas.getByText('RetroArch play was interrupted.')).toBeVisible());
   },
 };
 

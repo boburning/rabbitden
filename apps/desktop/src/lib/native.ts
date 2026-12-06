@@ -31,6 +31,7 @@ import {
   type RetroArchFiles,
   type RetroArchRecoveryKind,
   type RetroArchSession,
+  type RetroArchSetupSystem,
   type RetroArchSystem,
 } from '@rabbitden/contracts/native';
 import { convertFileSrc, isTauri } from '@tauri-apps/api/core';
@@ -305,12 +306,16 @@ function chooseCartridgeSaveDestination(title: string, fileName: string) {
 export const retroArchSetup = {
   selectFile: async (
     kind: 'executable' | 'core',
-    system: RetroArchSystem,
+    system: RetroArchSetupSystem,
     profile: RetroArchSetupProfile,
   ) => {
     const executable = kind === 'executable';
     const linux = profile === 'linux_x11';
-    const core = system === 'game_boy' ? 'gambatte_libretro' : 'fceumm_libretro';
+    const core = {
+      nes_famicom: 'fceumm_libretro',
+      game_boy: 'gambatte_libretro',
+      super_nintendo: 'snes9x_libretro',
+    }[system];
     const extension = linux ? 'so' : 'dll';
     const filter = executable
       ? { name: 'Windows program', extensions: ['exe'] }
@@ -327,9 +332,9 @@ export const retroArchSetup = {
     });
     return typeof selected === 'string' ? selected : null;
   },
-  check: async (executable: string, core: string, system: RetroArchSystem) =>
+  check: async (executable: string, core: string, system: RetroArchSetupSystem) =>
     unwrapCommand(await commands.checkRetroarchSetup(executable, core, system)),
-  readSaved: async (system: RetroArchSystem) =>
+  readSaved: async (system: RetroArchSetupSystem) =>
     unwrapCommand(await commands.getRetroarchFiles(system)),
   readRecentPlay: async () => unwrapCommand(await commands.getRecentRetroarchPlay()),
   readGamePlayTargets: async (gameId: number) =>
@@ -457,7 +462,7 @@ export const retroArchSetup = {
     );
     return result ? { source: selected, result } : null;
   },
-  save: async (files: RetroArchFiles, system: RetroArchSystem) =>
+  save: async (files: RetroArchFiles, system: RetroArchSetupSystem) =>
     unwrapCommand(await commands.saveRetroarchFiles(files, system)),
   readActiveWindow: async (copyId: string, sourceSha256: string, pageGameId: number) =>
     unwrapCommand(await commands.getRetroarchActiveWindow(copyId, sourceSha256, pageGameId)),
@@ -476,9 +481,9 @@ export const retroArchSetup = {
     pageGameId: number,
     session: Exclude<RetroArchSession, 'headless_probe'>,
     inputSnapshotId: string | null,
-    system: RetroArchSystem,
+    system: RetroArchSetupSystem,
     expectedOwnerGameId: number | null,
-    gameBoyColorListingSha256: string | null = null,
+    rawListingCaptureSha256: string | null = null,
   ) =>
     unwrapCommand(
       await commands.playRetroarch({
@@ -489,7 +494,7 @@ export const retroArchSetup = {
         inputSnapshotId,
         system,
         expectedOwnerGameId,
-        gameBoyColorListingSha256,
+        rawListingCaptureSha256,
       }),
     ),
 };

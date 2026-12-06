@@ -127,7 +127,7 @@ impl RetroArchSystem {
 
 /// Device choices. Current qualification is checked against the selected files.
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
-#[derive(serde::Deserialize, Serialize)]
+#[derive(Clone, serde::Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RetroArchFiles {
     pub executable: String,
@@ -229,12 +229,15 @@ pub async fn save_linux_game_boy_retroarch(
     channel: Channel,
     files: RetroArchFiles,
 ) -> Result<RetroArchFiles> {
-    save_linux_cartridge_setup(
-        channel,
-        CartridgeProfile::Standard(RetroArchSystem::GameBoy),
-        files,
-    )
-    .await
+    tokio::task::spawn_blocking(move || {
+        device_preferences::save_linux_retroarch(
+            channel,
+            CartridgeProfile::Standard(RetroArchSystem::GameBoy),
+            &files,
+        )?;
+        Ok(files)
+    })
+    .await?
 }
 
 /// Read the channel's saved Linux x64 RetroArch and Snes9x paths.
@@ -253,19 +256,21 @@ pub async fn read_linux_super_nintendo_retroarch(
 pub async fn save_linux_super_nintendo_retroarch(
     channel: Channel,
     files: RetroArchFiles,
-) -> Result<RetroArchFiles> {
-    save_linux_cartridge_setup(channel, CartridgeProfile::SuperNintendo, files).await
+) -> Result<RetroArchSetup> {
+    tokio::task::spawn_blocking(move || {
+        device_preferences::save_linux_retroarch(channel, CartridgeProfile::SuperNintendo, &files)
+    })
+    .await?
 }
 
+/// Check the currently selected RetroArch and Snes9x files.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-async fn save_linux_cartridge_setup(
-    channel: Channel,
-    profile: CartridgeProfile,
-    files: RetroArchFiles,
-) -> Result<RetroArchFiles> {
+pub async fn check_linux_super_nintendo_retroarch(
+    executable: PathBuf,
+    core: PathBuf,
+) -> Result<RetroArchSetup> {
     tokio::task::spawn_blocking(move || {
-        device_preferences::save_linux_retroarch(channel, profile, &files)?;
-        Ok(files)
+        retroarch::check_linux_setup(&executable, &core, CartridgeProfile::SuperNintendo)
     })
     .await?
 }
