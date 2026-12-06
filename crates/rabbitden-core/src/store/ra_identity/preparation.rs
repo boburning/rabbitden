@@ -932,14 +932,20 @@ impl Library {
         let limits = self.ra_read_limits.resolve(defaults);
         let (source, verified) = tokio::task::spawn_blocking(move || {
             let verified = if let Some(dsi) = seekable_mode {
-                verified_seekable_cartridge(&source, cartridge, dsi, limits)?
-                    .map(|(file, ra_hash)| VerifiedImage {
-                        bytes: PreparedBytes::Seekable(file),
-                        ra_hash,
-                        extension: cartridge.extension(),
-                        patch: None,
-                    })
-                    .map_err(rejected)
+                verified_seekable_cartridge(
+                    &source,
+                    cartridge,
+                    dsi,
+                    limits,
+                    super::CartridgeRead::RawOrArchive,
+                )?
+                .map(|(file, ra_hash)| VerifiedImage {
+                    bytes: PreparedBytes::Seekable(file),
+                    ra_hash,
+                    extension: cartridge.extension(),
+                    patch: None,
+                })
+                .map_err(rejected)
             } else {
                 let verified = match (verified_image(&source, cartridge, limits, format)?, patch) {
                     (Ok(verified), Some(patch)) => apply_patch(verified, cartridge, patch, limits)?,

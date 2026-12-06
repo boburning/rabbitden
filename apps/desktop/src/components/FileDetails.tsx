@@ -26,6 +26,8 @@ import {
   NEO_GEO_POCKET_SYSTEM_ID,
   NES_FAMICOM_SYSTEM_ID,
   NINTENDO_64_SYSTEM_ID,
+  NINTENDO_DS_SYSTEM_ID,
+  NINTENDO_DSI_SYSTEM_ID,
   POKEMON_MINI_SYSTEM_ID,
   SEGA_32X_SYSTEM_ID,
   SG_1000_SYSTEM_ID,
@@ -45,6 +47,11 @@ const zipCartridgeSystems = [
   { id: GAME_BOY_SYSTEM_ID, name: 'Game Boy' },
   { id: GAME_BOY_COLOR_SYSTEM_ID, name: 'Game Boy Color' },
   { id: GAME_BOY_ADVANCE_SYSTEM_ID, name: 'Game Boy Advance' },
+] as const;
+
+const nintendoDsSystems = [
+  { id: NINTENDO_DS_SYSTEM_ID, name: 'Nintendo DS' },
+  { id: NINTENDO_DSI_SYSTEM_ID, name: 'Nintendo DSi' },
 ] as const;
 
 const desktopCheckSystems = [
@@ -84,6 +91,8 @@ const desktopCheckSystems = [
   { id: WONDERSWAN_SYSTEM_ID, name: 'WonderSwan', extensions: ['ws', 'wsc'], locate: true },
   { id: VIRTUAL_BOY_SYSTEM_ID, name: 'Virtual Boy', extensions: ['vb', 'vboy'], locate: true },
   { id: POKEMON_MINI_SYSTEM_ID, name: 'Pokémon Mini', extensions: ['min'], locate: true },
+  { id: NINTENDO_DS_SYSTEM_ID, name: 'Nintendo DS', extensions: ['nds'], locate: false },
+  { id: NINTENDO_DSI_SYSTEM_ID, name: 'Nintendo DSi', extensions: ['dsi', 'ids'], locate: false },
 ] as const;
 
 export function FileDetails({
@@ -131,9 +140,15 @@ export function FileDetails({
   const desktopFileCheck = desktopCheckSystems.find(({ extensions }) =>
     extensions.some((candidate) => candidate === extension),
   );
-  const archiveSystemLabel = useId();
+  const cartridgeSystemLabel = useId();
   const [archiveSystem, setArchiveSystem] =
     useState<(typeof zipCartridgeSystems)[number]['id']>(NES_FAMICOM_SYSTEM_ID);
+  const [nintendoDsSystem, setNintendoDsSystem] =
+    useState<(typeof nintendoDsSystems)[number]['id']>(NINTENDO_DS_SYSTEM_ID);
+  const selectedSystem =
+    extension === 'zip' ? archiveSystem : extension === 'nds' ? nintendoDsSystem : undefined;
+  const systemOptions =
+    extension === 'zip' ? zipCartridgeSystems : extension === 'nds' ? nintendoDsSystems : undefined;
   const cartridgeSystem =
     extension === 'gb'
       ? GAME_BOY_SYSTEM_ID
@@ -146,9 +161,7 @@ export function FileDetails({
             : undefined;
   const catalogPatch = capabilities.data?.patching ? client.catalogPatchPreparation : null;
   const checkSystem =
-    extension === 'zip'
-      ? archiveSystem
-      : (desktopFileCheck?.id ?? cartridgeSystem ?? NES_FAMICOM_SYSTEM_ID);
+    selectedSystem ?? desktopFileCheck?.id ?? cartridgeSystem ?? NES_FAMICOM_SYSTEM_ID;
   const panel = useRef<HTMLElement>(null);
   const name = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
@@ -255,19 +268,24 @@ export function FileDetails({
             </p>
           ) : client.retroAchievements ? (
             <>
-              {extension === 'zip' && (
+              {systemOptions && (
                 <div className="ra-setup-field">
-                  <label htmlFor={archiveSystemLabel}>Cartridge system</label>
+                  <label htmlFor={cartridgeSystemLabel}>Cartridge system</label>
                   <NativeSelect
-                    id={archiveSystemLabel}
-                    value={archiveSystem}
+                    id={cartridgeSystemLabel}
+                    value={selectedSystem}
                     onChange={(event) => {
                       const value = Number(event.currentTarget.value);
-                      const system = zipCartridgeSystems.find(({ id }) => id === value);
-                      if (system) setArchiveSystem(system.id);
+                      if (extension === 'nds') {
+                        const system = nintendoDsSystems.find(({ id }) => id === value);
+                        if (system) setNintendoDsSystem(system.id);
+                      } else {
+                        const system = zipCartridgeSystems.find(({ id }) => id === value);
+                        if (system) setArchiveSystem(system.id);
+                      }
                     }}
                   >
-                    {zipCartridgeSystems.map(({ id, name }) => (
+                    {systemOptions.map(({ id, name }) => (
                       <option key={id} value={id}>
                         {name}
                       </option>

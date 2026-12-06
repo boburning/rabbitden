@@ -34,6 +34,8 @@ import {
   SEGA_32X_SYSTEM_ID,
   SG_1000_SYSTEM_ID,
   NINTENDO_64_SYSTEM_ID,
+  NINTENDO_DS_SYSTEM_ID,
+  NINTENDO_DSI_SYSTEM_ID,
   GAME_BOY_SYSTEM_ID,
   SUPER_NINTENDO_SYSTEM_ID,
   capabilitiesQueryOptions,
@@ -230,6 +232,16 @@ export function RetroAchievementsCheck(
         extension: 'gbc',
         systemName: 'Game Boy Color',
         copyService: gameBoyCopies && client.verifiedGameBoyColorCopy,
+      },
+      [NINTENDO_DS_SYSTEM_ID]: {
+        extension: 'nds',
+        systemName: 'Nintendo DS',
+        copyService: false,
+      },
+      [NINTENDO_DSI_SYSTEM_ID]: {
+        extension: 'nds',
+        systemName: 'Nintendo DSi',
+        copyService: false,
       },
       [NES_FAMICOM_SYSTEM_ID]: {
         extension: 'nes',

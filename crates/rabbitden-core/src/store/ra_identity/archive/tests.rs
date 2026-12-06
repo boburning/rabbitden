@@ -3186,6 +3186,27 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
             report.identity.unwrap().observation.unwrap().ra_hash,
             ra_hash
         );
+        if matches!(*system, 18 | 78) {
+            let desktop = library
+                .identify_desktop_ra_copy(&entry.id, *system)
+                .await
+                .unwrap();
+            assert!(matches!(
+                desktop.probe.result,
+                RaHashStatus::UnsupportedFormat
+            ));
+            assert!(desktop.identity.is_none());
+            assert_eq!(
+                library
+                    .ra_identity(&entry.id, *system)
+                    .await
+                    .unwrap()
+                    .observation
+                    .unwrap()
+                    .ra_hash,
+                ra_hash
+            );
+        }
 
         // Change only the container without rescanning. Its saved fingerprint is stale.
         let path = games.join(&entry.file_name);

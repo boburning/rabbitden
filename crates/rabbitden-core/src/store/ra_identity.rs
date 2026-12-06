@@ -54,7 +54,11 @@ use rabbitden_rcheevos::{
 };
 use serde::Serialize;
 use sqlx::SqliteConnection;
-use std::{fs::File, io::Cursor, path::Path};
+use std::{
+    fs::File,
+    io::{Cursor, Seek},
+    path::Path,
+};
 
 const MEGA_DRIVE_SYSTEM_ID: u32 = 1;
 const NINTENDO64_SYSTEM_ID: u32 = 2;
@@ -534,6 +538,8 @@ impl Library {
             | WONDERSWAN_SYSTEM_ID
             | VIRTUAL_BOY_SYSTEM_ID
             | POKEMON_MINI_SYSTEM_ID
+            | NINTENDO_DS_SYSTEM_ID
+            | NINTENDO_DSI_SYSTEM_ID
             | FAMICOM_DISK_SYSTEM_ID => CartridgeRead::RawOnly,
             _ => CartridgeRead::RawOrArchive,
         };
@@ -796,7 +802,7 @@ fn analyze_cartridge(
 ) -> Result<RaHashStatus> {
     if let Some(dsi) = cartridge.nintendo_ds_mode() {
         return Ok(
-            match verified_seekable_cartridge(source, cartridge, dsi, limits)? {
+            match verified_seekable_cartridge(source, cartridge, dsi, limits, input)? {
                 Ok((_, hash)) => computed_cartridge_hash(cartridge, hash, &source.sha256),
                 Err(status) => status,
             },
@@ -855,12 +861,13 @@ fn verified_seekable_cartridge(
     cartridge: CartridgeSystem,
     dsi: bool,
     limits: ArchiveReadLimits,
+    input: CartridgeRead,
 ) -> Result<std::result::Result<(File, String), RaHashStatus>> {
     let size = match cartridge_source_size(source, limits)? {
         Ok(size) => size,
         Err(status) => return Ok(Err(status)),
     };
-    let Some(snapshot) = snapshot_verified_copy(
+    let Some(mut snapshot) = snapshot_verified_copy(
         Path::new(&source.locator),
         Path::new(&source.relative_path),
         size,
@@ -869,6 +876,17 @@ fn verified_seekable_cartridge(
     else {
         return Ok(Err(RaHashStatus::CopyChanged));
     };
+    if matches!(input, CartridgeRead::RawOnly)
+        && snapshot
+            .rewind()
+            .and_then(|()| archive::probe_archive_signature(&mut snapshot, size))
+            .map_err(|source| Error::Io {
+                path: std::env::temp_dir(),
+                source,
+            })?
+    {
+        return Ok(Err(RaHashStatus::UnsupportedFormat));
+    }
     let mut image = match archive::seekable_cartridge_image(snapshot, cartridge, limits)? {
         Ok(image) => image,
         Err(reason) => return Ok(Err(RaHashStatus::ArchiveRejected { reason })),
