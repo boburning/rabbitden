@@ -521,6 +521,7 @@ export function RetroAchievementsCheck(
             copyId={request.copyId}
             sourceSha256={request.sha256}
             service={client.nesPatchPreparation}
+            exportReceipt={client.exportPreparedCopyReceipt}
             onOpened={request.onPreparedOpened}
           />
         )}

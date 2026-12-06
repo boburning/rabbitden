@@ -14,7 +14,12 @@ import { Input } from '@/components/ui/input';
 
 import { errorMessage } from '../lib/errors';
 import { folderName } from '../lib/format';
-import { type NesPatchPreparationClient, usePreparedCopyOpening } from '../lib/library-queries';
+import {
+  type ExportPreparedCopyReceiptClient,
+  type NesPatchPreparationClient,
+  usePreparedCopyOpening,
+  usePreparedCopyReceiptExport,
+} from '../lib/library-queries';
 
 type RaNesPatchResult = Awaited<ReturnType<NesPatchPreparationClient['review']>>;
 type RaNesPatchReview = Parameters<NesPatchPreparationClient['save']>[0];
@@ -58,12 +63,14 @@ export function NesPatchPreparation({
   copyId,
   sourceSha256,
   service,
+  exportReceipt,
   onOpened,
 }: {
   clientId: string;
   copyId: string;
   sourceSha256: string;
   service: NesPatchPreparationClient;
+  exportReceipt: ExportPreparedCopyReceiptClient | undefined;
   onOpened: ((entry: LibraryEntry) => void) | undefined;
 }) {
   const id = useId();
@@ -82,8 +89,10 @@ export function NesPatchPreparation({
   const openCopy = usePreparedCopyOpening(clientId, mutationKey, service.open, (entry) => {
     if (disclosure.current?.isConnected && disclosure.current.open) onOpened?.(entry);
   });
+  const exporting = usePreparedCopyReceiptExport(mutationKey, exportReceipt);
   const clearOutcome = () => {
     openCopy.reset();
+    exporting.reset();
     queryClient.setQueryData(outcomeKey, null);
   };
   const check = useMutation({
@@ -201,7 +210,9 @@ export function NesPatchPreparation({
                   ? 'Checking prepared copy'
                   : saving
                     ? 'Saving cartridge copy'
-                    : 'Checking patch'
+                    : exporting.isExporting
+                      ? 'Exporting preparation receipt'
+                      : 'Checking patch'
             }
           />
         )}
@@ -245,20 +256,40 @@ export function NesPatchPreparation({
           {message && <p>{message}</p>}
           {saved && <p className="path-text">{saved.output}</p>}
           {openCopy.status && <p>{openCopy.status}</p>}
+          {exporting.status && <p>{exporting.status}</p>}
+          {exporting.data && <p className="path-text">{exporting.data.output}</p>}
         </div>
-        {saved?.openRequest && (
-          <Button
-            type="button"
-            size="sm"
-            disabled={busy}
-            focusableWhenDisabled
-            onClick={() => {
-              if (saved.openRequest && !queryClient.isMutating({ mutationKey }))
-                openCopy.mutate(saved.openRequest);
-            }}
-          >
-            Open prepared copy
-          </Button>
+        {saved && (saved.openRequest || exportReceipt) && (
+          <div className="ra-check-actions">
+            {saved.openRequest && (
+              <Button
+                type="button"
+                size="sm"
+                disabled={busy}
+                focusableWhenDisabled
+                onClick={() => {
+                  if (saved.openRequest && !queryClient.isMutating({ mutationKey }))
+                    openCopy.mutate(saved.openRequest);
+                }}
+              >
+                Open prepared copy
+              </Button>
+            )}
+            {exportReceipt && (
+              <Button
+                type="button"
+                size="sm"
+                variant="link"
+                disabled={busy}
+                focusableWhenDisabled
+                onClick={() => {
+                  if (!queryClient.isMutating({ mutationKey })) exporting.mutate(saved.copy);
+                }}
+              >
+                {exporting.isExporting ? 'Exporting receipt…' : 'Export receipt'}
+              </Button>
+            )}
+          </div>
         )}
       </form>
     </details>
