@@ -210,11 +210,7 @@ fn verify_location(
     } else {
         observe_verified_copy(root, relative, size, &missing.sha256)?.ok_or_else(mismatch)?
     };
-    if let Some(saved) = missing.windows_ntfs_identity.as_deref()
-        && observation.ntfs_root_key() != Some(saved)
-    {
-        return Err(Error::RootBindingChanged);
-    }
+    observation.require_ntfs_root_binding(missing.windows_ntfs_identity.as_deref())?;
     let to_text = |path: &Path| {
         path.to_str()
             .map(str::to_owned)

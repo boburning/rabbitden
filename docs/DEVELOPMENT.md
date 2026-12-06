@@ -901,6 +901,8 @@ In desktop Library, select **Verify disc files** to compare each indexed playlis
 
 Run `raden export-disc-playlist <new-file.m3u> <copy-id>...` to write a playlist from 1 to 64 scanned CCD, CUE, GDI, MDS, TOC or CHD copies. Give the copy IDs in disc order. Choose a new path inside their registered folder, either beside the discs or in a parent shared by all of them. RADen verifies the selected file fingerprints and writes relative references. It preserves any existing destination. Rescan the folder to add the new playlist to the library and use `raden inspect-disc-playlist <playlist-id> --verify-tracks` to check the track files and sidecars.
 
+On Windows, if the registered folder has a saved NTFS directory ID, RADen checks it before writing a playlist. If a different folder occupies the path, return the registered folder or review a new location before exporting.
+
 Use a UTF-8 M3U file of 64 KiB or less, with one CCD, CUE, GDI, MDS, TOC or CHD path per line and up to 64 discs. RADen skips blank lines and comments that start with `#`. Use relative paths to files beside the playlist or in its subfolders. RADen accepts forward slashes and Windows backslashes as path separators. Match the spelling, case, and spaces of each file in the saved inventory for the same registered folder.
 
 RADen shows the copy ID and stored fingerprint for each indexed member. It reports whether the inventory records the copy as present or missing. It also identifies unindexed references, unsupported formats, and unusable paths. If the playlist changes, rescan its folder before reviewing it again.

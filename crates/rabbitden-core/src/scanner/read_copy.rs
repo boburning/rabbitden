@@ -265,8 +265,11 @@ pub(crate) struct CopyObservation {
 }
 
 impl CopyObservation {
-    pub(crate) fn ntfs_root_key(&self) -> Option<&[u8]> {
-        self.source.ntfs_key()
+    pub(crate) fn require_ntfs_root_binding(&self, expected: Option<&[u8]>) -> Result<()> {
+        if expected.is_some_and(|saved| self.source.ntfs_key() != Some(saved)) {
+            return Err(Error::RootBindingChanged);
+        }
+        Ok(())
     }
 
     pub(crate) fn file_identity(&self) -> Result<super::FileIdentity> {

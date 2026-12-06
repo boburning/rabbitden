@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT root.id AS root_id, root.locator, entry.relative_path, entry.size_bytes, entry.sha256, entry.availability\n         FROM library_entries entry JOIN library_roots root ON root.id = entry.root_id\n         WHERE entry.id = ? AND root.storage_kind = 'desktop_directory'",
+  "query": "SELECT root.id AS root_id, root.locator, root.windows_ntfs_identity, entry.relative_path, entry.size_bytes, entry.sha256, entry.availability\n         FROM library_entries entry JOIN library_roots root ON root.id = entry.root_id\n         WHERE entry.id = ? AND root.storage_kind = 'desktop_directory'",
   "describe": {
     "columns": [
       {
@@ -26,8 +26,19 @@
         }
       },
       {
-        "name": "relative_path",
+        "name": "windows_ntfs_identity",
         "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "library_roots",
+            "name": "windows_ntfs_identity"
+          }
+        }
+      },
+      {
+        "name": "relative_path",
+        "ordinal": 3,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -38,7 +49,7 @@
       },
       {
         "name": "size_bytes",
-        "ordinal": 3,
+        "ordinal": 4,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -49,7 +60,7 @@
       },
       {
         "name": "sha256",
-        "ordinal": 4,
+        "ordinal": 5,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -60,7 +71,7 @@
       },
       {
         "name": "availability",
-        "ordinal": 5,
+        "ordinal": 6,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -76,11 +87,12 @@
     "nullable": [
       false,
       false,
+      true,
       false,
       false,
       false,
       false
     ]
   },
-  "hash": "53e79332b84506eb34674f513f3f1d65d78df195b4df8469e010fb0ce527ca77"
+  "hash": "6558dd91b21ed6f25da6fd83c296de8bb882bad535f18cf3ab3c372810678668"
 }

@@ -513,6 +513,7 @@ pub struct RaIdentification {
 pub(super) struct ProbeSource {
     pub(super) root_id: String,
     pub(super) locator: String,
+    pub(super) windows_ntfs_identity: Option<Vec<u8>>,
     pub(super) relative_path: String,
     pub(super) size_bytes: i64,
     pub(super) sha256: String,
@@ -788,7 +789,7 @@ pub(super) async fn probe_source(
 ) -> Result<Option<ProbeSource>> {
     Ok(sqlx::query_as!(
         ProbeSource,
-        "SELECT root.id AS root_id, root.locator, entry.relative_path, entry.size_bytes, entry.sha256, entry.availability
+        "SELECT root.id AS root_id, root.locator, root.windows_ntfs_identity, entry.relative_path, entry.size_bytes, entry.sha256, entry.availability
          FROM library_entries entry JOIN library_roots root ON root.id = entry.root_id
          WHERE entry.id = ? AND root.storage_kind = 'desktop_directory'",
         copy_id,

@@ -228,6 +228,7 @@ impl Library {
         let target = ProbeSource {
             root_id: source.root_id.clone(),
             locator: source.locator.clone(),
+            windows_ntfs_identity: source.windows_ntfs_identity.clone(),
             relative_path: relative_text.into(),
             size_bytes: i64::from(request.output_bytes),
             sha256: request.output_sha256,
