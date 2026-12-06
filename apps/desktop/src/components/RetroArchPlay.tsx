@@ -117,7 +117,11 @@ export function RetroArchPlay({
   const outcomeKey = [
     ...mutationKey,
     'outcome',
-    ...(rawCartridge && surface !== 'library' ? [listingCaptureSha256, expectedOwnerGameId] : []),
+    ...(rawCartridge
+      ? surface !== 'library'
+        ? [listingCaptureSha256, expectedOwnerGameId]
+        : []
+      : [expectedOwnerGameId]),
   ] as const;
   const recoveryScope = ['retroarch-recovery-files', clientId, copyId, sourceSha256] as const;
   const recoveryKey = [...recoveryScope, 'cartridge_save'] as const;
@@ -129,9 +133,7 @@ export function RetroArchPlay({
     raHash,
     ...(gameBoyAdvance ? [pageGameId] : []),
   ] as const;
-  const checkpointKey = gameBoyAdvance
-    ? [...checkpointPrefix, expectedOwnerGameId]
-    : checkpointPrefix;
+  const checkpointKey = [...checkpointPrefix, expectedOwnerGameId] as const;
   const saveFileKey = ['retroarch-save-file', clientId] as const;
   const saveFileBusy = useIsMutating({ mutationKey: saveFileKey }) > 0;
   const exportSave = useMutation({
@@ -165,8 +167,7 @@ export function RetroArchPlay({
         return (
           surface === 'library' ||
           expectedOwnerGameId === undefined ||
-          owner === expectedOwnerGameId ||
-          (!gameBoyAdvance && owner === undefined)
+          owner === expectedOwnerGameId
         );
       },
     },
@@ -233,6 +234,7 @@ export function RetroArchPlay({
       session: PlaySession;
       inputSnapshotId: string | null;
       checkpointPrefix: readonly unknown[];
+      outcomeKey: readonly unknown[];
       playTarget: RetroArchPlayTarget | null;
       ownerGameId: number | null;
       listingCaptureSha256?: string | undefined;
@@ -256,7 +258,7 @@ export function RetroArchPlay({
       queryClient.setQueryData(savedOptions.queryKey, null);
     },
     onSettled: async (result, error, request) => {
-      queryClient.setQueryData<RetroArchPlayOutcome>(outcomeKey, {
+      queryClient.setQueryData<RetroArchPlayOutcome>(request.outcomeKey, {
         result,
         error,
         session: request.session,
@@ -306,7 +308,7 @@ export function RetroArchPlay({
           error instanceof ApplicationError &&
           error.code === 'invalid_save_snapshot')
       ) {
-        const savedCheckpoint = { queryKey: request.checkpointPrefix, exact: !gameBoyAdvance };
+        const savedCheckpoint = { queryKey: request.checkpointPrefix };
         await queryClient.cancelQueries(savedCheckpoint);
         await queryClient.invalidateQueries(savedCheckpoint);
       }
@@ -339,7 +341,9 @@ export function RetroArchPlay({
   const setupRequired = saved.data === null;
   const needsCopyCheck = rawCartridge
     ? retroArchCopyRefused(play?.result, play?.error ?? null)
-    : (expectedOwnerGameId !== undefined || homeColor) &&
+    : surface !== 'library' &&
+      (expectedOwnerGameId !== undefined || homeColor) &&
+      launch.variables?.ownerGameId === (expectedOwnerGameId ?? null) &&
       retroArchCopyRefused(launch.data, launch.error);
   const canStart =
     allowStart && !needsCopyCheck && (!needsListingCapture || listingCaptureSha256 !== undefined);
@@ -349,7 +353,6 @@ export function RetroArchPlay({
   const unavailableSelection = snapshotId !== '' && !selectedSave;
   const selectionNeedsOlderPage = unavailableSelection && history.hasNextPage;
   const checkpointMatchesOwner =
-    !gameBoyAdvance ||
     expectedOwnerGameId === undefined ||
     checkpoint.data?.context?.ownerGameId === expectedOwnerGameId;
   const resumePoint =
@@ -399,8 +402,7 @@ export function RetroArchPlay({
     ? (returnMessage ?? windowMessage)
     : pending
       ? 'Another RetroArch session is in progress.'
-      : gameBoyAdvance &&
-          expectedOwnerGameId !== undefined &&
+      : expectedOwnerGameId !== undefined &&
           play?.error instanceof ApplicationError &&
           play.error.code === 'library_changed'
         ? 'The copy or its saved game match changed.'
@@ -444,6 +446,7 @@ export function RetroArchPlay({
       session,
       inputSnapshotId: id ?? (hasSelection ? snapshotId : null),
       checkpointPrefix,
+      outcomeKey,
       ownerGameId: expectedOwnerGameId ?? null,
       listingCaptureSha256,
       playTarget:
