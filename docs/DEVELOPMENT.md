@@ -444,6 +444,8 @@ For a checked raw Mega Drive / Genesis `.md` or `.gen` cartridge with one verifi
 
 For a reviewed raw Master System `.sms` or Game Gear `.gg`, choose **Save separate Master System copy** or **Save separate Game Gear copy** and use the matching suffix. Save to a new filename and use **Open prepared copy** to add the verified result from the same Library folder. The source and any adjacent save stay in place.
 
+For Super Nintendo, Nintendo 64, Mega Drive / Genesis, Master System and Game Gear, **Open prepared copy** also checks the original against its saved file fingerprint and confirms the output is a physically separate file before adding it to Library.
+
 For a checked raw Sega 32X `.32x` or SG-1000 `.sg` with one verified listing, choose **Save separate Sega 32X copy** or **Save separate SG-1000 copy**. Choose a new filename with the matching suffix. The new copy preserves the cartridge bytes and leaves the source and adjacent save in place. Use **Open prepared copy** to verify and add the output from inside the source’s registered folder.
 
 For a checked Atari cartridge with one verified listing, choose **Save separate Atari 2600 copy**, **Save separate Atari 7800 copy**, **Save separate Atari Lynx copy**, or **Save separate Atari Jaguar copy**. Use a new `.a26`, `.a78`, or `.lnx` filename for the first three systems. Use a new `.jag` filename for Jaguar sources in either `.jag` or `.j64` format. The copy preserves every byte, including cartridge headers. Use **Open prepared copy** inside the registered source folder to recheck the original, output and listing before adding the new copy. The adjacent save stays with the original.

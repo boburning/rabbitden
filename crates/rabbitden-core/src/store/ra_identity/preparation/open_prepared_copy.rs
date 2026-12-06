@@ -50,6 +50,22 @@ impl Library {
         &self,
         request: RaPreparedCopyOpenRequest,
     ) -> Result<RaPreparedCopyOpen> {
+        self.open_prepared_copy(request, false).await
+    }
+
+    /// Open a desktop preparation receipt, checking original bytes for raw-copy routes.
+    pub async fn open_desktop_prepared_ra_copy(
+        &self,
+        request: RaPreparedCopyOpenRequest,
+    ) -> Result<RaPreparedCopyOpen> {
+        self.open_prepared_copy(request, true).await
+    }
+
+    async fn open_prepared_copy(
+        &self,
+        request: RaPreparedCopyOpenRequest,
+        desktop: bool,
+    ) -> Result<RaPreparedCopyOpen> {
         use RaPreparedCopyOpen as Outcome;
 
         let Some(
@@ -75,7 +91,7 @@ impl Library {
         else {
             return Ok(Outcome::OutputChanged);
         };
-        let verify_original = requires_current_raw_source(cartridge);
+        let verify_original = requires_current_raw_source(cartridge, desktop);
         // These raw operations preserve the complete image, including any optional header.
         if verify_original && request.output_sha256 != request.source_sha256 {
             return Ok(Outcome::OutputChanged);
@@ -170,7 +186,7 @@ impl Library {
         };
         let ra_hash = request.ra_hash.clone();
         let Some(verified) = tokio::task::spawn_blocking(move || {
-            verify_output(output, target, cartridge, limits, &ra_hash)
+            verify_output(output, target, cartridge, limits, &ra_hash, verify_original)
         })
         .await??
         else {
@@ -253,7 +269,7 @@ fn output_has_receipt_path(path: &Path) -> bool {
     fs::canonicalize(path).is_ok_and(|resolved| resolved == path)
 }
 
-fn requires_current_raw_source(cartridge: CartridgeSystem) -> bool {
+fn requires_current_raw_source(cartridge: CartridgeSystem, desktop: bool) -> bool {
     matches!(
         cartridge,
         CartridgeSystem::Sega32x
@@ -265,7 +281,15 @@ fn requires_current_raw_source(cartridge: CartridgeSystem) -> bool {
             | CartridgeSystem::NeoGeoPocket
             | CartridgeSystem::WonderSwan
             | CartridgeSystem::FamicomDisk
-    )
+    ) || (desktop
+        && matches!(
+            cartridge,
+            CartridgeSystem::MegaDrive
+                | CartridgeSystem::MasterSystem
+                | CartridgeSystem::GameGear
+                | CartridgeSystem::Nintendo64
+                | CartridgeSystem::Snes
+        ))
 }
 
 fn verify_output(
@@ -274,6 +298,7 @@ fn verify_output(
     cartridge: CartridgeSystem,
     limits: ArchiveReadLimits,
     expected_ra_hash: &str,
+    require_raw: bool,
 ) -> Result<Option<VerifiedOutput>> {
     if !output_has_receipt_path(&output) {
         return Ok(None);
@@ -281,7 +306,7 @@ fn verify_output(
     let Ok(bytes) = read_cartridge_source(&target, limits)? else {
         return Ok(None);
     };
-    if requires_current_raw_source(cartridge) && !PreparationSourceFormat::Raw.accepts(&bytes) {
+    if require_raw && !PreparationSourceFormat::Raw.accepts(&bytes) {
         return Ok(None);
     }
     let extension = cartridge.prepared_extension(&bytes);
