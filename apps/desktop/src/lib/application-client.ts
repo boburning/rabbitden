@@ -92,6 +92,8 @@ import {
   verifiedFamicomDiskCopy,
   verifiedPc8800DiskCopy,
   verifiedAmstradCpcDiskCopy,
+  verifiedApple2ProDosCopy,
+  verifiedApple2ContainerCopy,
   verifiedMegaDuckCopy,
   verifiedNeoGeoCopy,
   verifiedColecoVisionCopy,
@@ -165,6 +167,8 @@ export interface ApplicationClient {
   readonly verifiedFamicomDiskCopy: typeof verifiedFamicomDiskCopy | null;
   readonly verifiedPc8800DiskCopy: typeof verifiedPc8800DiskCopy | null;
   readonly verifiedAmstradCpcDiskCopy: typeof verifiedAmstradCpcDiskCopy | null;
+  readonly verifiedApple2ProDosCopy: typeof verifiedApple2ProDosCopy | null;
+  readonly verifiedApple2ContainerCopy: typeof verifiedApple2ContainerCopy | null;
   readonly locateCartridge: typeof locateCartridge | null;
   readonly reviewDiscPlaylist: typeof reviewDiscPlaylist | null;
   readonly verifyDiscPlaylistTracks: typeof verifyDiscPlaylistTracks | null;
@@ -249,6 +253,8 @@ const nativeClient: ApplicationClient = {
   verifiedFamicomDiskCopy,
   verifiedPc8800DiskCopy,
   verifiedAmstradCpcDiskCopy,
+  verifiedApple2ProDosCopy,
+  verifiedApple2ContainerCopy,
   verifiedMegaDuckCopy,
   verifiedNeoGeoCopy,
   verifiedColecoVisionCopy,
@@ -381,6 +387,8 @@ export function createFixtureClient(
     verifiedFamicomDiskCopy: null,
     verifiedPc8800DiskCopy: null,
     verifiedAmstradCpcDiskCopy: null,
+    verifiedApple2ProDosCopy: null,
+    verifiedApple2ContainerCopy: null,
     locateCartridge: null,
     reviewDiscPlaylist: null,
     verifyDiscPlaylistTracks: null,

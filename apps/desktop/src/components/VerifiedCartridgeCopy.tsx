@@ -22,7 +22,7 @@ type SaveResult = NonNullable<Awaited<ReturnType<VerifiedCartridgeCopyClient['sa
 type SaveOutcome = { result: SaveResult | null | undefined; error: Error | null };
 
 function saveStatus(result: SaveResult, extension: string, system: string) {
-  const diskImage = extension === 'fds' || extension === 'd88' || extension === 'dsk';
+  const diskImage = ['fds', 'd88', 'dsk', 'po', '2mg'].includes(extension);
   const medium = diskImage ? 'disk image' : 'cartridge copy';
   switch (result.state) {
     case 'prepared':
@@ -36,7 +36,9 @@ function saveStatus(result: SaveResult, extension: string, system: string) {
         return 'The source file is unavailable. Check its folder and scan again.';
       if (diskImage) {
         if (result.reason.state === 'unsupported_format')
-          return `Choose a raw ${system} image in .${extension} format.`;
+          return extension === '2mg'
+            ? 'Choose a valid Apple II 2IMG disk image.'
+            : `Choose a raw ${system} image in .${extension} format.`;
         return `Could not read a supported ${system} disk image from this file.`;
       }
       if (result.reason.state === 'unsupported_format' && extension === 'md')
@@ -141,6 +143,8 @@ export function VerifiedCartridgeCopy({
     | 'fds'
     | 'd88'
     | 'dsk'
+    | 'po'
+    | '2mg'
     | 'nds'
     | 'dsi'
     | 'col'
@@ -188,6 +192,8 @@ export function VerifiedCartridgeCopy({
     fds: 'Famicom Disk System',
     d88: 'PC-8000 / PC-8800',
     dsk: 'Amstrad CPC',
+    po: 'Apple II',
+    '2mg': 'Apple II',
   }[extension];
   const actions = useRef<HTMLDivElement>(null);
   const mutationKey = ['verified-cartridge-copy', clientId, copyId] as const;
@@ -240,7 +246,7 @@ export function VerifiedCartridgeCopy({
     : result
       ? saveStatus(result, extension, system)
       : null;
-  const diskImage = extension === 'fds' || extension === 'd88' || extension === 'dsk';
+  const diskImage = ['fds', 'd88', 'dsk', 'po', '2mg'].includes(extension);
   const savingText = diskImage ? 'Saving disk image…' : 'Saving cartridge copy…';
   const saveAction = diskImage ? 'Save separate disk image' : `Save separate ${system} copy`;
 
