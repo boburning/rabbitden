@@ -43,7 +43,7 @@ const zipCartridgeSystems = [
   { id: GAME_BOY_ADVANCE_SYSTEM_ID, name: 'Game Boy Advance' },
 ] as const;
 
-const desktopRelinkableSystems = [
+const desktopCheckSystems = [
   { id: MEGA_DRIVE_SYSTEM_ID, name: 'Mega Drive / Genesis', extensions: ['md', 'gen'] },
   { id: NINTENDO_64_SYSTEM_ID, name: 'Nintendo 64', extensions: ['z64', 'v64', 'n64'] },
   { id: SUPER_NINTENDO_SYSTEM_ID, name: 'Super Nintendo', extensions: ['sfc', 'smc'] },
@@ -52,9 +52,6 @@ const desktopRelinkableSystems = [
   { id: SEGA_32X_SYSTEM_ID, name: 'Sega 32X', extensions: ['32x'] },
   { id: SG_1000_SYSTEM_ID, name: 'SG-1000', extensions: ['sg'] },
   { id: FAMICOM_DISK_SYSTEM_ID, name: 'Famicom Disk System', extensions: ['fds'] },
-] as const;
-
-const desktopFileChecks = [
   { id: ATARI_2600_SYSTEM_ID, name: 'Atari 2600', extensions: ['a26'] },
   { id: ATARI_7800_SYSTEM_ID, name: 'Atari 7800', extensions: ['a78'] },
   { id: ATARI_LYNX_SYSTEM_ID, name: 'Atari Lynx', extensions: ['lnx'] },
@@ -103,14 +100,9 @@ export function FileDetails({
     client.environment !== 'native' || capabilities.data?.localInventory === true;
   const review = canUseDesktopActions && manifestKind ? discReview[manifestKind] : null;
   const [playStationPbpVerified, setPlayStationPbpVerified] = useState(false);
-  const desktopRelinkable = desktopRelinkableSystems.find(({ extensions }) =>
+  const desktopFileCheck = desktopCheckSystems.find(({ extensions }) =>
     extensions.some((candidate) => candidate === extension),
   );
-  const desktopFileCheck =
-    desktopRelinkable ??
-    desktopFileChecks.find(({ extensions }) =>
-      extensions.some((candidate) => candidate === extension),
-    );
   const archiveSystemLabel = useId();
   const [archiveSystem, setArchiveSystem] =
     useState<(typeof zipCartridgeSystems)[number]['id']>(NES_FAMICOM_SYSTEM_ID);
@@ -187,7 +179,7 @@ export function FileDetails({
         canUseDesktopActions &&
         entry.availability === 'missing' &&
         extension &&
-        (desktopRelinkable || cartridgeSystem !== undefined) && (
+        (desktopFileCheck || cartridgeSystem !== undefined) && (
           <LocateCartridge
             clientId={client.id}
             locate={client.locateCartridge}
