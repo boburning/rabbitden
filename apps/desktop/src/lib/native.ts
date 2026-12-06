@@ -229,6 +229,11 @@ export const manualShelves = {
   archive: async (shelfId: string) => unwrapCommand(await commands.archiveManualShelf(shelfId)),
   rename: async (shelfId: string, expectedName: string, name: string) =>
     unwrapCommand(await commands.renameManualShelf(shelfId, expectedName, name)),
+  notes: {
+    read: async (shelfId: string) => unwrapCommand(await commands.getManualShelfNotes(shelfId)),
+    save: async (shelfId: string, expectedNotes: string, notes: string) =>
+      unwrapCommand(await commands.saveManualShelfNotes(shelfId, expectedNotes, notes)),
+  },
 };
 
 export const savedGameMembership = {

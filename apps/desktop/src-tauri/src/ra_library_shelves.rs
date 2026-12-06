@@ -1,7 +1,7 @@
 use super::{AppState, CommandError};
 use rabbitden_core::{
-    Error, RaLibraryShelf, RaLibraryShelfGamePage, RaLibraryShelfPage, RaLibraryShelfRename,
-    capabilities,
+    Error, RaLibraryShelf, RaLibraryShelfGamePage, RaLibraryShelfNoteSave, RaLibraryShelfPage,
+    RaLibraryShelfRename, capabilities,
 };
 use serde::Serialize;
 use specta::Type;
@@ -163,6 +163,38 @@ pub(super) async fn remove_manual_shelf_game(
         .library()
         .await?
         .remove_ra_library_game_from_active_shelf(&shelf_id, game_id)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn get_manual_shelf_notes(
+    shelf_id: String,
+    state: State<'_, AppState>,
+) -> Result<String, CommandError> {
+    require_desktop()?;
+    state
+        .library()
+        .await?
+        .active_ra_library_shelf_notes(&shelf_id)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn save_manual_shelf_notes(
+    shelf_id: String,
+    expected_notes: String,
+    notes: String,
+    state: State<'_, AppState>,
+) -> Result<RaLibraryShelfNoteSave, CommandError> {
+    require_desktop()?;
+    state
+        .library()
+        .await?
+        .save_active_ra_library_shelf_notes(&shelf_id, &expected_notes, &notes)
         .await
         .map_err(CommandError::inventory)
 }

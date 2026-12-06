@@ -57,6 +57,7 @@ const client: ApplicationClient = {
   environment: 'fixture',
   readCapabilities: async () => ({ ...(await fixture.readCapabilities()), localInventory: true }),
   manualShelves: {
+    notes: null,
     addGame: rejectAdd,
     removeGame: rejectRemove,
     create: rejectCreate,
@@ -145,6 +146,7 @@ export const KeepInventoryAndShelfPagingIndependent: Story = {
     client: {
       ...createPagedLibraryScenario(),
       manualShelves: {
+        notes: null,
         addGame: rejectAdd,
         removeGame: rejectRemove,
         create: rejectCreate,
@@ -196,6 +198,7 @@ const restoreArchive = fn<Shelves['restore']>(async () => {
 const archiveClient: ApplicationClient = {
   ...client,
   manualShelves: {
+    notes: null,
     addGame: rejectAdd,
     removeGame: rejectRemove,
     create: rejectCreate,
@@ -287,6 +290,7 @@ const restoreActiveShelf = fn<Shelves['restore']>(async () => {
   return true;
 });
 const activeShelfService: Shelves = {
+  notes: null,
   addGame: rejectAdd,
   removeGame: rejectRemove,
   create: rejectCreate,
@@ -496,6 +500,7 @@ export const BrowseThePinnedChecklistSourceFromAShelf: Story = {
     client: {
       ...createPagedLibraryScenario(),
       manualShelves: {
+        notes: null,
         addGame: rejectAdd,
         removeGame: rejectRemove,
         create: rejectCreate,
@@ -872,5 +877,132 @@ export const ReopensAShelfRestoredAfterARejectedRemoval: Story = {
     await userEvent.click(shelf.getByRole('button', { name: 'Retry shelf' }));
     await expect(await shelf.findByRole('link', { name: 'First saved game' })).toBeVisible();
     await expect(shelf.queryByRole('alert')).not.toBeInTheDocument();
+  },
+};
+
+type ShelfNotes = NonNullable<Shelves['notes']>;
+let savedShelfNote = '';
+let changedOutsideEditor = false;
+const readShelfNote = fn<ShelfNotes['read']>(async () => savedShelfNote);
+const saveShelfNote = fn<ShelfNotes['save']>(async (_shelfId, expected, text) => {
+  if (!changedOutsideEditor) {
+    changedOutsideEditor = true;
+    savedShelfNote = 'Note from another client';
+  }
+  if (expected !== savedShelfNote) return 'notes_changed';
+  savedShelfNote = text;
+  return 'saved';
+});
+
+export const EditsOnlyTheOpenedPrivateShelfNote: Story = {
+  args: {
+    initialEntry: `/library?manualShelf="${featured.shelfId}"`,
+    client: {
+      ...client,
+      manualShelves: { ...activeShelfService, notes: { read: readShelfNote, save: saveShelfNote } },
+    },
+  },
+  beforeEach: () => {
+    savedShelfNote = 'Weekend reminder';
+    changedOutsideEditor = false;
+    readShelfNote.mockClear();
+    saveShelfNote.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const open = await canvas.findByRole('button', { name: 'Edit private note' });
+    await expect(readShelfNote).not.toHaveBeenCalled();
+    await userEvent.click(open);
+    const note = within(await canvas.findByRole('region', { name: 'Private shelf note' }));
+    const field = await note.findByRole('textbox', { name: 'Private note' });
+    await expect(note.getByRole('heading')).toHaveFocus();
+    await expect(field).toHaveValue('Weekend reminder');
+    await expect(readShelfNote).toHaveBeenCalledWith(featured.shelfId);
+
+    await userEvent.clear(field);
+    await userEvent.type(field, 'My draft');
+    await userEvent.click(note.getByRole('button', { name: 'Save note' }));
+    await expect(await note.findByRole('alert')).toHaveTextContent('Your draft is still here.');
+    await expect(field).toHaveValue('My draft');
+    await expect(saveShelfNote).toHaveBeenCalledWith(
+      featured.shelfId,
+      'Weekend reminder',
+      'My draft',
+    );
+    await expect(note.getByRole('button', { name: 'Save note' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+
+    await userEvent.click(note.getByRole('button', { name: 'Discard draft and load saved note' }));
+    await waitFor(() => expect(field).toHaveValue('Note from another client'));
+    await expect(field).toHaveFocus();
+    await userEvent.clear(field);
+    await userEvent.type(field, 'New private reminder');
+    await userEvent.click(note.getByRole('button', { name: 'Save note' }));
+    await expect(await note.findByText('Private note saved.')).toBeVisible();
+
+    await userEvent.click(note.getByRole('button', { name: 'Close note' }));
+    await expect(canvas.getByRole('button', { name: 'Edit private note' })).toHaveFocus();
+    await expect(canvas.queryByRole('textbox', { name: 'Private note' })).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole('button', { name: 'Edit private note' }));
+    const reopened = within(await canvas.findByRole('region', { name: 'Private shelf note' }));
+    const reopenedField = await reopened.findByRole('textbox', { name: 'Private note' });
+    await expect(reopenedField).toHaveValue('New private reminder');
+    await userEvent.clear(reopenedField);
+    await userEvent.click(reopened.getByRole('button', { name: 'Clear saved note' }));
+    await expect(await reopened.findByText('Private note cleared.')).toBeVisible();
+    await expect(canvas.getAllByRole('button', { name: 'Rename shelf' })).toHaveLength(1);
+    await expect(saveShelfNote).toHaveBeenLastCalledWith(
+      featured.shelfId,
+      'New private reminder',
+      '',
+    );
+  },
+};
+
+export const KeepsThePrivateNoteDraftThroughAnUnavailableShelfRead: Story = {
+  args: { initialEntry: `/library?manualShelf="${featured.shelfId}"` },
+  render: (args) => {
+    let rejectGameRead = false;
+    const unavailable = () =>
+      new ApplicationError({
+        code: 'invalid_ra_library_shelf',
+        message: 'This shelf could not be found in the selected workspace',
+      });
+    const manualShelves: Shelves = {
+      ...activeShelfService,
+      notes: { read: async () => 'Saved private note', save: saveShelfNote },
+      games: async () => {
+        if (rejectGameRead) {
+          rejectGameRead = false;
+          throw unavailable();
+        }
+        return { shelf: featured, games: shelfGames, nextAfterPosition: null };
+      },
+      removeGame: async () => {
+        rejectGameRead = true;
+        throw unavailable();
+      },
+    };
+    return <ApplicationScenario {...args} client={{ ...client, manualShelves }} />;
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Edit private note' }));
+    const note = within(await canvas.findByRole('region', { name: 'Private shelf note' }));
+    const field = await note.findByRole('textbox', { name: 'Private note' });
+    await userEvent.clear(field);
+    await userEvent.type(field, 'Draft during restoration');
+    await userEvent.click(canvas.getByRole('button', { name: 'Edit shelf games' }));
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Remove from shelf: First saved game' }),
+    );
+    await expect(await canvas.findByText('This active shelf is unavailable.')).toBeVisible();
+    await expect(field).toHaveValue('Draft during restoration');
+
+    await userEvent.click(canvas.getByRole('button', { name: 'Retry shelf' }));
+    await expect(await canvas.findByRole('link', { name: 'First saved game' })).toBeVisible();
+    await expect(field).toHaveValue('Draft during restoration');
+    await userEvent.click(note.getByRole('button', { name: 'Discard draft and close' }));
+    await expect(canvas.getByRole('button', { name: 'Edit private note' })).toHaveFocus();
   },
 };

@@ -70,6 +70,8 @@ export const commands = {
 	restoreManualShelf: (shelfId: string, options?: InvokeOptions) => typedError<boolean, CommandError_Serialize>(__TAURI_INVOKE("restore_manual_shelf", { shelfId }, options)),
 	archiveManualShelf: (shelfId: string, options?: InvokeOptions) => typedError<boolean, CommandError_Serialize>(__TAURI_INVOKE("archive_manual_shelf", { shelfId }, options)),
 	renameManualShelf: (shelfId: string, expectedName: string, name: string, options?: InvokeOptions) => typedError<RaLibraryShelfRename, CommandError_Serialize>(__TAURI_INVOKE("rename_manual_shelf", { shelfId, expectedName, name }, options)),
+	getManualShelfNotes: (shelfId: string, options?: InvokeOptions) => typedError<string, CommandError_Serialize>(__TAURI_INVOKE("get_manual_shelf_notes", { shelfId }, options)),
+	saveManualShelfNotes: (shelfId: string, expectedNotes: string, notes: string, options?: InvokeOptions) => typedError<RaLibraryShelfNoteSave, CommandError_Serialize>(__TAURI_INVOKE("save_manual_shelf_notes", { shelfId, expectedNotes, notes }, options)),
 	getRaPlayerGoalPage: (accountUlid: string, afterGameId: number | null, pageSize: number, options?: InvokeOptions) => typedError<RaPlayerGoalPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_player_goal_page", { accountUlid, afterGameId, pageSize }, options)),
 	getRaPlayerGoalAssessment: (gameId: number, accountUlid: string, options?: InvokeOptions) => typedError<RaPlayerGoalAssessment_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_player_goal_assessment", { gameId, accountUlid }, options)),
 	saveRaPlayerGoal: (gameId: number, accountUlid: string, setId: number, kind: RaPlayerGoalKind, mode: PlayMode, options?: InvokeOptions) => typedError<RaPlayerGoalSave, CommandError_Serialize>(__TAURI_INVOKE("save_ra_player_goal", { gameId, accountUlid, setId, kind, mode }, options)),
@@ -1370,6 +1372,8 @@ export type RaLibraryShelf = {
 	shelfId: string,
 	name: string,
 };
+
+export type RaLibraryShelfNoteSave = "saved" | "notes_changed";
 
 export type RaLibraryShelfPage = RaLibraryShelfPage_Serialize | RaLibraryShelfPage_Deserialize;
 

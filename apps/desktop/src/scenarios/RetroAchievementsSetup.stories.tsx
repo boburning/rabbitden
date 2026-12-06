@@ -265,6 +265,7 @@ const adoptChecklist = fn<AdoptChecklist>(async (name) => {
 });
 
 const shelfFixture: NonNullable<ApplicationClient['manualShelves']> = {
+  notes: null,
   addGame: async () => {
     throw new Error('Adding games is unavailable in this scenario.');
   },
