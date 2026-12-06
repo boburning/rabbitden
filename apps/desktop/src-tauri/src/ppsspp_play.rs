@@ -9,6 +9,16 @@ use super::{AppState, CommandError};
 pub(super) struct PpssppDesktopReceipt {
     completed: bool,
     cleanup_pending: bool,
+    session: Option<PpssppDesktopSession>,
+}
+
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+struct PpssppDesktopSession {
+    version: &'static str,
+    package_sha256: &'static str,
+    homebrew_sha256: String,
+    exit_code: Option<i32>,
 }
 
 #[tauri::command]
@@ -100,11 +110,23 @@ pub(super) async fn play_psp_homebrew(
         else {
             return Ok(None);
         };
-        let cleanup_pending = matches!(&result, PpssppSessionResult::ProcessExited { receipt }
-            if receipt.cleanup_warning.is_some());
+        let completed = result.completed();
+        let (cleanup_pending, session) = match result {
+            PpssppSessionResult::ProcessExited { receipt } => (
+                receipt.cleanup_warning.is_some(),
+                Some(PpssppDesktopSession {
+                    version: receipt.build.version,
+                    package_sha256: receipt.build.bundle_sha256,
+                    homebrew_sha256: receipt.content.sha256,
+                    exit_code: receipt.exit_code,
+                }),
+            ),
+            PpssppSessionResult::Interrupted => (false, None),
+        };
         Ok(Some(PpssppDesktopReceipt {
-            completed: result.completed(),
+            completed,
             cleanup_pending,
+            session,
         }))
     }
     #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
