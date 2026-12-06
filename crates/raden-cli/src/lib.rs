@@ -883,6 +883,13 @@ enum Command {
         #[arg(long)]
         verify_files: bool,
     },
+    /// Review the declared length and continuation files of a scanned WBFS image.
+    InspectDiscWbfs {
+        copy_id: String,
+        /// Compare each indexed continuation with its saved fingerprint.
+        #[arg(long)]
+        verify_files: bool,
+    },
     /// Review the declared disc order of a scanned PlayStation PBP.
     InspectDiscPbp { copy_id: String },
     /// Review the declared geometry and parent requirement of a scanned CHD v5 image.
@@ -1661,6 +1668,19 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             args.json,
         );
     }
+    if let Command::InspectDiscWbfs {
+        copy_id,
+        verify_files,
+    } = &args.command
+    {
+        let review = location.inspect_disc_wbfs(copy_id, *verify_files).await?;
+        if args.json {
+            emit_json(&review)?;
+        } else {
+            print_disc_wbfs(review);
+        }
+        return Ok(0);
+    }
     if matches!(
         args.command,
         Command::SaveSnapshot { .. }
@@ -1685,6 +1705,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         Command::BackupWorkspace { .. } => unreachable!("backup reads an existing workspace"),
         Command::ExportLibrary { .. } => unreachable!("export reads an existing workspace"),
+        Command::InspectDiscWbfs { .. } => unreachable!("WBFS review reads an existing workspace"),
         Command::BindLibraryRoot {
             export,
             root_id,
@@ -3755,6 +3776,47 @@ fn print_disc_mds(review: rabbitden_core::DiscMdsReview) {
             file.verification,
             "Use a relative filename beside the MDS file or in its subfolders.",
             "This review supports MDF data files.",
+        );
+    }
+}
+
+fn print_disc_wbfs(review: rabbitden_core::DiscWbfsReview) {
+    use rabbitden_core::DiscWbfsExtent;
+    println!(
+        "WBFS first file {:?} · {} bytes · copy {} (SHA-256 {})",
+        review.relative_path, review.first_file_bytes, review.copy_id, review.sha256
+    );
+    let scope = if review.continuation_verification_requested {
+        "verified"
+    } else {
+        "indexed"
+    };
+    println!(
+        "The header declares {} bytes. Contiguous {scope} files account for {} bytes.",
+        review.declared_bytes, review.contiguous_bytes
+    );
+    println!(
+        "{}",
+        match review.extent {
+            DiscWbfsExtent::ShorterThanDeclared =>
+                "The contiguous files are shorter than the declared length.",
+            DiscWbfsExtent::MatchesDeclaredLength =>
+                "The contiguous files match the declared length.",
+            DiscWbfsExtent::LongerThanDeclared =>
+                "The contiguous files are longer than the declared length.",
+        }
+    );
+    for part in review.continuations {
+        print!("Continuation {} {:?}", part.number, part.relative_path);
+        if let Some(size) = part.size_bytes {
+            print!(" · {size} bytes at last scan");
+        }
+        println!();
+        print_disc_reference(
+            part.reference,
+            part.verification,
+            "Use a continuation beside the WBFS first file.",
+            "Use a numbered WBFS continuation.",
         );
     }
 }

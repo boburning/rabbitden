@@ -897,6 +897,10 @@ Add `--parent-copy <copy-id>` to select a second scanned CHD v5 image. RADen ver
 
 You can use the playlist's copy ID when saving a manual snapshot for the game. The snapshot records the playlist fingerprint and the file that you select. Memory card format and emulator save directory remain unknown.
 
+Run `raden inspect-disc-wbfs <copy-id>` in an existing workspace to compare a scanned WBFS image's declared byte length with its contiguous files. RADen verifies the first file against its saved SHA-256 before reading the header. It looks up numbered continuations in the same registered folder and directory. For `image.wbfs`, these are `image.wbf1` through `image.wbf9`. Each name preserves the first file's spelling and case before the final digit. The report lists recorded parts in order and shows gaps. Once a part is missing, later parts do not count toward the contiguous length. [Dolphin WBFS reader](https://github.com/dolphin-emu/dolphin/blob/239330017c97fa3f6b4b2670ab570e822d6affb0/Source/Core/DiscIO/WbfsBlob.cpp)
+
+Add `--verify-files` to check indexed continuations against their saved SHA-256. Only a contiguous prefix of matching files counts toward the live length. Scan newly added files before reviewing them. A matching length leaves sector contents, game identity, and emulator playback to separate checks.
+
 ### Save a local snapshot
 
 In desktop Library, open a file’s details and expand **Save snapshots**. Select **Keep a save file** and choose a regular local file of 8 MiB or less. The snapshot records the selected copy’s last inventoried fingerprint and leaves the source file in place. Return to **Save snapshots** to export a saved file to an unused filename. History labels snapshots kept for earlier file versions. File format, emulator compatibility, account and play mode are unknown for a manual snapshot.

@@ -4,6 +4,7 @@ use crate::{
     scanner::{read_verified_copy, read_verified_prefix, verify_copy_fingerprint},
 };
 use serde::Serialize;
+use sqlx::SqlitePool;
 use std::{
     collections::{BTreeMap, HashMap, btree_map::Entry},
     path::{Component, Path, PathBuf},
@@ -17,6 +18,7 @@ mod gdi;
 mod mds;
 mod ps1_pbp;
 mod toc;
+mod wbfs;
 pub use ccd::{DiscCcdFile, DiscCcdReview, DiscCcdSidecar};
 pub use chd::{DiscChdHeader, DiscChdParentMatch, DiscChdParentReview, DiscChdReview};
 pub use cue::{DiscCueFile, DiscCueIndex, DiscCueReview, DiscCueTrack, DiscCueTrackIssue};
@@ -27,6 +29,7 @@ pub use gdi::{
 pub use mds::{DiscMdsFile, DiscMdsReview};
 pub use ps1_pbp::DiscPbpReview;
 pub use toc::{DiscTocFile, DiscTocReview, DiscTocSourceIssue, DiscTocTrack};
+pub use wbfs::{DiscWbfsExtent, DiscWbfsPart, DiscWbfsReview};
 
 const MAX_MANIFEST_BYTES: usize = 64 * 1024;
 const MAX_MEMBERS: usize = 64;
@@ -123,6 +126,18 @@ struct IndexedMember {
     size_bytes: i64,
 }
 
+impl IndexedMember {
+    fn reference(&self) -> DiscReference {
+        let copy_id = self.id.clone();
+        let sha256 = self.sha256.clone();
+        if self.availability == "present" {
+            DiscReference::RecordedPresent { copy_id, sha256 }
+        } else {
+            DiscReference::RecordedMissing { copy_id, sha256 }
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum DiscFileCheck {
     Inventory,
@@ -215,17 +230,9 @@ impl DiscFileIndex {
         if !supported {
             return DiscReference::UnsupportedFormat;
         }
-        match self.entries.get(target) {
-            None => DiscReference::Unindexed,
-            Some(member) if member.availability == "present" => DiscReference::RecordedPresent {
-                copy_id: member.id.clone(),
-                sha256: member.sha256.clone(),
-            },
-            Some(member) => DiscReference::RecordedMissing {
-                copy_id: member.id.clone(),
-                sha256: member.sha256.clone(),
-            },
-        }
+        self.entries
+            .get(target)
+            .map_or(DiscReference::Unindexed, IndexedMember::reference)
     }
 
     fn verification(
@@ -496,9 +503,14 @@ impl Library {
         check: DiscFileCheck,
     ) -> Result<DiscFileIndex> {
         let paths_json = serde_json::to_string(paths)?;
-        let indexed = self
-            .indexed_disc_files(copy_id, manifest, &paths_json)
-            .await?;
+        let indexed = indexed_disc_files(
+            &self.pool,
+            copy_id,
+            &manifest.source,
+            &paths_json,
+            manifest.kind.changed(),
+        )
+        .await?;
         let (indexed, verification, chd_reviews) = if check != DiscFileCheck::Inventory {
             let checked_manifest = manifest.clone();
             let (indexed, verification, chd_reviews) = tokio::task::spawn_blocking(move || {
@@ -555,9 +567,14 @@ impl Library {
                 Ok((indexed, verification, chd_reviews))
             })
             .await??;
-            if self
-                .indexed_disc_files(copy_id, manifest, &paths_json)
-                .await?
+            if indexed_disc_files(
+                &self.pool,
+                copy_id,
+                &manifest.source,
+                &paths_json,
+                manifest.kind.changed(),
+            )
+            .await?
                 != indexed
             {
                 return Err(manifest.kind.error(match manifest.kind {
@@ -595,30 +612,31 @@ impl Library {
             chd_reviews,
         })
     }
+}
 
-    async fn indexed_disc_files(
-        &self,
-        copy_id: &str,
-        manifest: &DiscManifest,
-        paths_json: &str,
-    ) -> Result<Vec<IndexedMember>> {
-        let mut read = self.pool.begin().await?;
-        if probe_source(&mut read, copy_id).await?.as_ref() != Some(&manifest.source) {
-            return Err(manifest.kind.changed());
-        }
-        let rows = sqlx::query_as!(
-            IndexedMember,
-            "SELECT relative_path, id, sha256, availability, size_bytes FROM library_entries
-             WHERE root_id = ? AND relative_path IN (SELECT value FROM json_each(?))
-             ORDER BY relative_path",
-            manifest.source.root_id,
-            paths_json
-        )
-        .fetch_all(&mut *read)
-        .await?;
-        read.commit().await?;
-        Ok(rows)
+async fn indexed_disc_files(
+    pool: &SqlitePool,
+    copy_id: &str,
+    source: &ProbeSource,
+    paths_json: &str,
+    changed: Error,
+) -> Result<Vec<IndexedMember>> {
+    let mut read = pool.begin().await?;
+    if probe_source(&mut read, copy_id).await?.as_ref() != Some(source) {
+        return Err(changed);
     }
+    let rows = sqlx::query_as!(
+        IndexedMember,
+        "SELECT relative_path, id, sha256, availability, size_bytes FROM library_entries
+         WHERE root_id = ? AND relative_path IN (SELECT value FROM json_each(?))
+         ORDER BY relative_path",
+        source.root_id,
+        paths_json
+    )
+    .fetch_all(&mut *read)
+    .await?;
+    read.commit().await?;
+    Ok(rows)
 }
 
 fn parse_members(bytes: &[u8], path: &Path) -> Result<Vec<Reference>> {
