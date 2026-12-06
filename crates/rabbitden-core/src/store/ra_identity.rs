@@ -932,6 +932,7 @@ fn analyze_cartridge(
         size,
         &source.sha256,
         size as usize,
+        source.windows_ntfs_identity.as_deref(),
         archive::probe_archive_signature,
     )?
     else {

@@ -3405,6 +3405,92 @@ fn snes_lorom() -> Vec<u8> {
     image
 }
 
+#[cfg(windows)]
+#[tokio::test]
+async fn cartridge_identification_refuses_a_substituted_ntfs_folder() {
+    let temp = tempfile::tempdir().unwrap();
+    let games = library_folder(&temp);
+    let alternate = temp.path().join("alternate");
+    fs::create_dir(&alternate).unwrap();
+    let cartridge = snes_lorom();
+    let archive = zip(&[("game.sfc", &cartridge)]);
+    for folder in [&games, &alternate] {
+        fs::write(folder.join("game.sfc"), &cartridge).unwrap();
+        fs::write(folder.join("game.zip"), &archive).unwrap();
+    }
+    let library = Library::open(temp.path().join("workspace.sqlite3"))
+        .await
+        .unwrap();
+    library.scan(&games).await.unwrap();
+    let snapshot = library.snapshot().await.unwrap();
+    let raw = snapshot
+        .entries
+        .iter()
+        .find(|entry| entry.file_name == "game.sfc")
+        .unwrap();
+    let packed = snapshot
+        .entries
+        .iter()
+        .find(|entry| entry.file_name == "game.zip")
+        .unwrap();
+    let mut read = library.pool.acquire().await.unwrap();
+    let source = crate::store::ra_identity::probe_source(&mut read, &raw.id)
+        .await
+        .unwrap()
+        .unwrap();
+    drop(read);
+    if source.windows_ntfs_identity.is_none() {
+        return;
+    }
+
+    let saved = library.identify_ra_copy(&raw.id, 3).await.unwrap();
+    let original_revision = library.library_overview().await.unwrap().revision;
+    let original = temp.path().join("original");
+    fs::rename(&games, &original).unwrap();
+    fs::rename(&alternate, &games).unwrap();
+    for copy in [raw, packed] {
+        assert!(matches!(
+            library.probe_ra_hash(&copy.id, 3).await,
+            Err(crate::Error::RootBindingChanged)
+        ));
+        assert!(matches!(
+            library.identify_ra_copy(&copy.id, 3).await,
+            Err(crate::Error::RootBindingChanged)
+        ));
+    }
+    assert_eq!(
+        library.library_overview().await.unwrap().revision,
+        original_revision
+    );
+    assert_eq!(
+        serde_json::to_value(library.ra_identity(&raw.id, 3).await.unwrap()).unwrap(),
+        serde_json::to_value(saved.identity.unwrap()).unwrap()
+    );
+    assert!(
+        library
+            .ra_identity(&packed.id, 3)
+            .await
+            .unwrap()
+            .observation
+            .is_none()
+    );
+
+    fs::rename(&games, &alternate).unwrap();
+    fs::rename(&original, &games).unwrap();
+    let expected_hash = hash(CartridgeSystem::Snes, &cartridge);
+    for copy in [raw, packed] {
+        let result = library.identify_ra_copy(&copy.id, 3).await.unwrap();
+        assert!(
+            matches!(result.probe.result, RaHashStatus::Computed { ra_hash, file_sha256, .. }
+            if ra_hash == expected_hash && file_sha256 == copy.sha256)
+        );
+    }
+    for folder in [&games, &alternate] {
+        assert_eq!(fs::read(folder.join("game.sfc")).unwrap(), cartridge);
+        assert_eq!(fs::read(folder.join("game.zip")).unwrap(), archive);
+    }
+}
+
 #[tokio::test]
 async fn reviewed_super_nintendo_copy_preserves_the_copier_header_and_opens_separately() {
     use crate::{RaPreparation, RaPreparedCopyOpen, RaPreparedCopyOpenRequest};
