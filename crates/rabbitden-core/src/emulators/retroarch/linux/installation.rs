@@ -4,7 +4,7 @@ use crate::{
     fingerprint::fingerprint_copy, paths::open_no_follow,
 };
 use std::{
-    fs::OpenOptions,
+    fs::{self, OpenOptions},
     io,
     os::unix::fs::OpenOptionsExt as _,
     path::{Path, PathBuf},
@@ -142,6 +142,20 @@ pub(in crate::emulators::retroarch) fn check_setup(
         profile.sha256,
         profile.unqualified_message,
     )
+}
+
+pub(in crate::emulators::retroarch) fn stage_mgba_checkpoint_info(
+    directory: &Path,
+) -> Result<&'static str> {
+    // RetroArch reads core-info metadata before it enables automatic state capture.
+    // These capabilities are verified for the pinned mGBA binary staged by this profile.
+    let path = directory.join(Path::new(GBA_CORE_NAME).with_extension("info"));
+    fs::write(
+        &path,
+        "savestate = \"true\"\nsavestate_features = \"deterministic\"\n",
+    )
+    .map_err(|error| file_error(&path, error))?;
+    Ok("\nlibretro_directory = \".\"\nlibretro_info_path = \".\"\n")
 }
 
 fn stage_binary(

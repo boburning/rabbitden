@@ -258,15 +258,15 @@ pub(super) async fn run_raw(
     channel: Channel,
     selection: RetroArchSelection<'_>,
     system: RawPlay,
+    session: RetroArchSession,
     json: bool,
 ) -> Result<u8, Error> {
     let cancelled = interruptions().map_err(|source| Error::Io {
         path: selection.executable.to_owned(),
         source,
     })?;
-    let session = RetroArchSession::TemporaryPlay;
     if !json {
-        print_play_notice(session, None);
+        print_play_notice(session, selection.input_snapshot_id);
     }
     let (system_id, result) = match system {
         RawPlay::SuperNintendo => (
@@ -275,11 +275,20 @@ pub(super) async fn run_raw(
                 .await?,
         ),
         #[cfg(target_os = "linux")]
-        RawPlay::GameBoyAdvance => (
-            5,
-            rabbitden_core::play_retroarch_game_boy_advance(library, channel, selection, cancelled)
-                .await?,
-        ),
+        RawPlay::GameBoyAdvance => {
+            let result = if matches!(session, RetroArchSession::RecordCheckpoint) {
+                rabbitden_core::checkpoint_retroarch_game_boy_advance(
+                    library, channel, selection, cancelled,
+                )
+                .await?
+            } else {
+                rabbitden_core::play_retroarch_game_boy_advance(
+                    library, channel, selection, cancelled,
+                )
+                .await?
+            };
+            (5, result)
+        }
     };
     emit_raw_play(&result, system_id, session, json)
 }

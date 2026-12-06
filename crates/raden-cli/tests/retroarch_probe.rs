@@ -306,12 +306,13 @@ fn retroarch_play_refuses_missing_setup_before_opening_a_workspace() {
 
 #[cfg(target_arch = "x86_64")]
 #[test]
-fn game_boy_advance_requires_both_binary_paths_before_opening_a_workspace() {
+fn game_boy_advance_checks_paired_play_arguments_before_opening_a_workspace() {
     let temp = tempfile::tempdir().unwrap();
     let workspace = temp.path().join("unopened");
     for (argument, value, missing) in [
         ("--executable", "retroarch", "--core"),
         ("--core", "mgba_libretro.so", "--executable"),
+        ("--use-checkpoint", "checkpoint", "--keep-checkpoint"),
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_raden"))
             .arg("--data-dir")

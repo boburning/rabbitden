@@ -314,6 +314,26 @@ pub async fn play_retroarch_game_boy_advance(
     .await
 }
 
+/// Keep a checkpoint from a verified raw Game Boy Advance cartridge on Linux x64.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub async fn checkpoint_retroarch_game_boy_advance(
+    library: &Library,
+    channel: Channel,
+    selection: RetroArchSelection<'_>,
+    cancelled: impl Future<Output = ()>,
+) -> Result<RetroArchSessionResult> {
+    run_retroarch_content(
+        library,
+        channel,
+        selection,
+        RetroArchSession::RecordCheckpoint,
+        cancelled,
+        None,
+        RetroArchContent::Raw(RawCartridge::GameBoyAdvance, None),
+    )
+    .await
+}
+
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub(super) async fn run_raw_session(
     library: &Library,
@@ -722,6 +742,14 @@ async fn run_retroarch_content(
         RetroArchSession::RecordCheckpoint => CHECKPOINT_SETTINGS,
         _ => "",
     };
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let core_metadata = if save_checkpoint && matches!(profile, CartridgeProfile::GameBoyAdvance) {
+        linux::installation::stage_mgba_checkpoint_info(&directory)?
+    } else {
+        ""
+    };
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    let core_metadata = "";
     let load_checkpoint = save_checkpoint && input_snapshot_id.is_some();
     let checkpoint_settings = format!(
         "\nsavestate_auto_load = \"{load_checkpoint}\"\nsavestate_auto_save = \"{save_checkpoint}\"\n"
@@ -732,6 +760,7 @@ async fn run_retroarch_content(
             session.settings(),
             ISOLATION_SETTINGS,
             supplemental,
+            core_metadata,
             &checkpoint_settings,
         ]
         .concat(),
