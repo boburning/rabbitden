@@ -112,7 +112,9 @@ export const SelectsTheAtariSystemFromItsDedicatedSuffix: Story = {
     await userEvent.click(
       await canvas.findByRole('button', { name: 'View details for Missing.LNX' }),
     );
-    await expect(canvas.queryByRole('button', { name: 'Locate file' })).not.toBeInTheDocument();
+    await expect(
+      await canvas.findByRole('button', { name: 'Locate file' }),
+    ).toHaveAccessibleDescription('Choose the matching .lnx file inside its Library folder.');
     await expect(await canvas.findByRole('button', { name: 'Check file' })).toHaveAttribute(
       'aria-disabled',
       'true',

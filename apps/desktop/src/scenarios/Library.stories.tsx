@@ -125,8 +125,13 @@ const locatedSuffixes = [
   ['Harbor Disk.FDS', 'fds'],
   ['Orbit.32X', '32x'],
   ['Trail.SG', 'sg'],
+  ['Orbit.A26', 'a26'],
+  ['Garden.A78', 'a78'],
+  ['Harbor.LNX', 'lnx'],
+  ['Trail.JAG', 'jag'],
+  ['Alternate.J64', 'j64'],
 ] as const;
-const unsupportedRelinkFiles = ['Cartridges.ZIP', 'Generic.BIN'];
+const unsupportedRelinkFiles = ['Cartridges.ZIP', 'Generic.BIN', 'Generic.ROM'];
 const fileRelinkCases = [
   ...locatedSuffixes.map(([fileName]) => fileName),
   ...unsupportedRelinkFiles,
