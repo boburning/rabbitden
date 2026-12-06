@@ -118,21 +118,50 @@ impl Library {
         self.set_ra_library_shelf_notes(shelf_id, &notes).await
     }
 
-    /// Browse manual shelves using stable shelf IDs as continuation points.
+    /// Archive or restore a manual shelf while retaining its contents and stable ID.
+    pub async fn set_ra_library_shelf_archived(
+        &self,
+        shelf_id: &str,
+        archived: bool,
+    ) -> Result<bool> {
+        let shelf_id = normalize_shelf_id(shelf_id)?;
+        let archived = i64::from(archived);
+        let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let changed = sqlx::query!(
+            "UPDATE ra_library_shelves SET archived = ? WHERE shelf_id = ? AND archived != ?",
+            archived,
+            shelf_id,
+            archived,
+        )
+        .execute(&mut *write)
+        .await?
+        .rows_affected()
+            != 0;
+        if !changed {
+            read_shelf(&mut write, &shelf_id).await?;
+        }
+        write.commit().await?;
+        Ok(changed)
+    }
+
+    /// Browse active or archived manual shelves using stable shelf IDs as continuation points.
     pub async fn ra_library_shelves(
         &self,
         page_size: u16,
         after_shelf_id: Option<&str>,
+        archived: bool,
     ) -> Result<RaLibraryShelfPage> {
         let limit = page_limit(page_size)?;
         let after = after_shelf_id
             .map(normalize_shelf_id)
             .transpose()?
             .unwrap_or_default();
+        let archived = i64::from(archived);
         let mut shelves = sqlx::query_as!(
             RaLibraryShelf,
-            "SELECT shelf_id, name FROM ra_library_shelves WHERE shelf_id > ?
+            "SELECT shelf_id, name FROM ra_library_shelves WHERE archived = ? AND shelf_id > ?
              ORDER BY shelf_id LIMIT ?",
+            archived,
             after,
             limit
         )

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT shelf_id, name FROM ra_library_shelves WHERE shelf_id > ?\n             ORDER BY shelf_id LIMIT ?",
+  "query": "SELECT shelf_id, name FROM ra_library_shelves WHERE archived = ? AND shelf_id > ?\n             ORDER BY shelf_id LIMIT ?",
   "describe": {
     "columns": [
       {
@@ -27,12 +27,12 @@
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 3
     },
     "nullable": [
       false,
       false
     ]
   },
-  "hash": "10995ef75fce7a0afba277811470580de8cdc12cc299cee7239e6fe4b25ebb71"
+  "hash": "3bf453fd856dff2e82841233cfcd7335781e5618587f9dc8bdb833d7361bb9d0"
 }
