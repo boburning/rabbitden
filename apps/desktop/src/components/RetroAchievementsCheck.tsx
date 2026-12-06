@@ -101,7 +101,7 @@ function archiveStatus(reason: ArchiveReadError, system: string, extension: stri
 }
 
 function isDiskImage(extension: string) {
-  return extension === 'fds' || extension === 'd88' || extension === 'dsk';
+  return ['fds', 'd88', 'dsk', 'po', '2mg'].includes(extension);
 }
 
 function mediumName(extension: string) {
@@ -151,6 +151,19 @@ export function RetroAchievementsCheck(
   const capabilities = useQuery(capabilitiesQueryOptions(client));
   const checkButton = useRef<HTMLButtonElement>(null);
   const gameBoyCopies = capabilities.data?.verifiedGameBoyCopy;
+  const sourceExtension = request.fileName.split('.').at(-1)?.toLowerCase();
+  const appleSaveExtension =
+    sourceExtension === 'po'
+      ? 'po'
+      : sourceExtension === '2mg' || sourceExtension === '2img'
+        ? '2mg'
+        : 'dsk';
+  const appleCopy =
+    appleSaveExtension === 'po'
+      ? client.verifiedApple2ProDosCopy
+      : appleSaveExtension === '2mg'
+        ? client.verifiedApple2ContainerCopy
+        : null;
   const { extension, systemName, copyService } = (
     {
       [ATARI_2600_SYSTEM_ID]: {
@@ -214,9 +227,9 @@ export function RetroAchievementsCheck(
           capabilities.data?.verifiedDedicatedCartridgeCopy && client.verifiedAmstradCpcDiskCopy,
       },
       [APPLE_II_SYSTEM_ID]: {
-        extension: 'dsk',
+        extension: appleSaveExtension,
         systemName: 'Apple II',
-        copyService: null,
+        copyService: capabilities.data?.verifiedDedicatedCartridgeCopy && appleCopy,
       },
       [PC_8800_SYSTEM_ID]: {
         extension: 'd88',
@@ -366,7 +379,7 @@ export function RetroAchievementsCheck(
     result.observation?.fileSha256 === request.sha256
       ? listing
       : undefined;
-  const requiresRawSave = extension === 'd88' || extension === 'dsk';
+  const requiresRawSave = ['d88', 'dsk', 'po', '2mg'].includes(extension);
   const canSaveCopy = !requiresRawSave || result?.observation?.rawInput === true;
   const status = checkError || (result ? describeSavedRaIdentity(result) : null);
   const hash = result?.observation?.raHash;

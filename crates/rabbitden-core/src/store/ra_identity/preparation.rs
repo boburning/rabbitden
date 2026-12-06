@@ -1,14 +1,15 @@
 use super::{
-    AMSTRAD_CPC_SYSTEM_ID, ARCADE_SYSTEM_ID, ATARI_JAGUAR_SYSTEM_ID, ATARI_LYNX_SYSTEM_ID,
-    ATARI2600_SYSTEM_ID, ATARI7800_SYSTEM_ID, ArchiveReadLimits, CHANNEL_F_SYSTEM_ID,
-    COLECOVISION_SYSTEM_ID, CartridgeSystem, FAMICOM_DISK_SYSTEM_ID, GAME_BOY_ADVANCE_SYSTEM_ID,
-    GAME_BOY_COLOR_SYSTEM_ID, GAME_BOY_SYSTEM_ID, GAME_GEAR_SYSTEM_ID, MASTER_SYSTEM_ID,
-    MEGA_DRIVE_SYSTEM_ID, MEGA_DUCK_SYSTEM_ID, NEO_GEO_POCKET_SYSTEM_ID, NES_SYSTEM_ID,
-    NINTENDO_DS_SYSTEM_ID, NINTENDO_DSI_SYSTEM_ID, NINTENDO64_SYSTEM_ID, PC_ENGINE_SYSTEM_ID,
-    PC8800_SYSTEM_ID, POKEMON_MINI_SYSTEM_ID, ProbeSource, RaHashStatus, SEGA32X_SYSTEM_ID,
-    SG1000_SYSTEM_ID, SNES_SYSTEM_ID, SUPERVISION_SYSTEM_ID, VECTREX_SYSTEM_ID,
-    VIRTUAL_BOY_SYSTEM_ID, WONDERSWAN_SYSTEM_ID, archive, decode_verified_cartridge, probe_source,
-    read_cartridge_source, selected_listing, verified_seekable_cartridge,
+    AMSTRAD_CPC_SYSTEM_ID, APPLE_II_SYSTEM_ID, ARCADE_SYSTEM_ID, ATARI_JAGUAR_SYSTEM_ID,
+    ATARI_LYNX_SYSTEM_ID, ATARI2600_SYSTEM_ID, ATARI7800_SYSTEM_ID, ArchiveReadLimits,
+    CHANNEL_F_SYSTEM_ID, COLECOVISION_SYSTEM_ID, CartridgeSystem, FAMICOM_DISK_SYSTEM_ID,
+    GAME_BOY_ADVANCE_SYSTEM_ID, GAME_BOY_COLOR_SYSTEM_ID, GAME_BOY_SYSTEM_ID, GAME_GEAR_SYSTEM_ID,
+    MASTER_SYSTEM_ID, MEGA_DRIVE_SYSTEM_ID, MEGA_DUCK_SYSTEM_ID, NEO_GEO_POCKET_SYSTEM_ID,
+    NES_SYSTEM_ID, NINTENDO_DS_SYSTEM_ID, NINTENDO_DSI_SYSTEM_ID, NINTENDO64_SYSTEM_ID,
+    PC_ENGINE_SYSTEM_ID, PC8800_SYSTEM_ID, POKEMON_MINI_SYSTEM_ID, ProbeSource, RaHashStatus,
+    SEGA32X_SYSTEM_ID, SG1000_SYSTEM_ID, SNES_SYSTEM_ID, SUPERVISION_SYSTEM_ID, VECTREX_SYSTEM_ID,
+    VIRTUAL_BOY_SYSTEM_ID, WONDERSWAN_SYSTEM_ID, apple2_desktop_extension, archive,
+    decode_verified_cartridge, probe_source, read_cartridge_source, selected_listing,
+    verified_seekable_cartridge,
 };
 use crate::{
     Error, Library, RaListingMatch, Result,
@@ -228,6 +229,9 @@ impl PreparationSourceFormat {
                 .iter()
                 .any(|extension| matches_extension(path, extension))
                 .then_some(Self::Raw);
+        }
+        if system_id == APPLE_II_SYSTEM_ID {
+            return apple2_desktop_extension(path).map(|_| Self::Raw);
         }
         if let Some(cartridge) = CartridgeSystem::for_system(system_id) {
             if cartridge.is_dedicated_desktop_image() {
@@ -663,6 +667,7 @@ impl Library {
         let system_id = match extension {
             "pce" => PC_ENGINE_SYSTEM_ID,
             "dsk" => AMSTRAD_CPC_SYSTEM_ID,
+            "po" | "2mg" => APPLE_II_SYSTEM_ID,
             "d88" => PC8800_SYSTEM_ID,
             "duck" => MEGA_DUCK_SYSTEM_ID,
             "neo" => ARCADE_SYSTEM_ID,
@@ -1081,8 +1086,11 @@ impl Library {
         {
             return Ok(RaPreparation::InvalidOutputExtension { expected });
         }
-        let uses_verified_output_extension =
-            reviewed && matches!(system_id, NEO_GEO_POCKET_SYSTEM_ID | WONDERSWAN_SYSTEM_ID);
+        let uses_verified_output_extension = reviewed
+            && matches!(
+                system_id,
+                APPLE_II_SYSTEM_ID | NEO_GEO_POCKET_SYSTEM_ID | WONDERSWAN_SYSTEM_ID
+            );
         if desktop_ds_extension.is_none()
             && !uses_verified_output_extension
             && let Some(refusal) = invalid_requested_output(&output, cartridge)
@@ -1132,6 +1140,13 @@ impl Library {
             Ok(verified) => verified,
             Err(refusal) => return Ok(refusal),
         };
+        if reviewed
+            && matches!(cartridge, CartridgeSystem::Apple2)
+            && apple2_desktop_extension(Path::new(&source.relative_path))
+                != Some(verified.extension)
+        {
+            return Ok(rejected(RaHashStatus::UnsupportedFormat));
+        }
         self.publish_prepared_image(copy_id, listing, output, source, verified)
             .await
     }
