@@ -903,10 +903,12 @@ async fn get_recent_retroarch_play(
         [only] => Some(*only),
         _ => None,
     };
+    let game_boy_color = cfg!(all(target_os = "linux", target_arch = "x86_64"))
+        && capabilities().retroarch_game_boy_color_temporary_play;
     state
         .library()
         .await?
-        .recent_retroarch_play(system)
+        .recent_retroarch_target(system, game_boy_color)
         .await
         .map_err(CommandError::inventory)
 }

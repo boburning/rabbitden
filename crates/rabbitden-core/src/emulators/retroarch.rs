@@ -937,7 +937,7 @@ async fn run_retroarch_content(
                 );
             }
         }
-        if !game_boy_color
+        if (!game_boy_color || active.is_some())
             && receipt.completed()
             && receipt.checkpoint_load_confirmed != Some(false)
         {

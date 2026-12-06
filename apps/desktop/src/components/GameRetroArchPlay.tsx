@@ -40,11 +40,14 @@ export function GameRetroArchPlay(props: Props) {
     surface,
     onPrimaryAction,
   } = props;
+  const includeGameBoyColor =
+    surface !== 'home' ||
+    retroArchPlayProfile(capabilities, 'game_boy', true) === 'linux_game_boy_color';
   const {
     recent,
     launch,
     target: recentOrActive,
-  } = useRetroArchPlayTarget(clientId, service, capabilities, !selectedCopy, surface !== 'home');
+  } = useRetroArchPlayTarget(clientId, service, capabilities, !selectedCopy, includeGameBoyColor);
   const preferred = selectedCopy ?? recentOrActive ?? undefined;
   const preferredProfile = preferred && profileForTarget(capabilities, preferred);
   const { match, saved } = useRetroArchGameMatch(
@@ -74,9 +77,9 @@ export function GameRetroArchPlay(props: Props) {
     queryKey: [...applicationKeys.raGamePlayTargets(clientId), gameId],
     queryFn: () => service.readGamePlayTargets(gameId),
     select: (targets) =>
-      surface === 'home'
-        ? targets.filter((target) => target.gameBoyColorListingSha256 === undefined)
-        : targets,
+      includeGameBoyColor
+        ? targets
+        : targets.filter((target) => target.gameBoyColorListingSha256 === undefined),
     enabled: findingCopy,
     gcTime: 0,
     networkMode: 'always',

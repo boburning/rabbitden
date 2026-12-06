@@ -5597,6 +5597,157 @@ const playColorCheckpoint = fn<NonNullable<ApplicationClient['retroArchSetup']>[
   },
 );
 
+const homeColorTarget = {
+  copyId: gameBoyColorCopyId,
+  sourceSha256: gameBoyColorObservation.fileSha256,
+  fileName: 'Pocket Circuit.gbc',
+  system: 'game_boy',
+  gameBoyColorListingSha256: gameBoyColorIdentity.listing.captureSha256,
+  pageGameId: gameBoyColorIdentity.listing.pageGameId,
+  raHash: gameBoyColorObservation.raHash,
+} as const;
+const refreshedColorTarget = { ...homeColorTarget, gameBoyColorListingSha256: 'e'.repeat(64) };
+const readRecentColor = fn<NonNullable<ApplicationClient['retroArchSetup']>['readRecentPlay']>();
+
+export const LinuxHomeContinuesTheVerifiedGameBoyColorCopy: Story = {
+  args: {
+    initialEntry: '/home',
+    client: {
+      ...linuxGameBoyColorPlayClient,
+      retroArchSetup: {
+        ...linuxGameBoyColorPlayClient.retroArchSetup,
+        readRecentPlay: readRecentColor,
+        readCheckpoint: async () => colorCheckpoint,
+      },
+    },
+  },
+  beforeEach: () => {
+    temporaryPlay.mockReset();
+    temporaryPlay.mockResolvedValue({ state: 'interrupted' });
+    readRecentColor.mockReset();
+    readRecentColor.mockResolvedValue(homeColorTarget);
+    readWindowsPlayOptions.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole('heading', { name: 'Pocket Circuit.gbc' })).toBeVisible();
+    const resume = await canvas.findByRole('button', { name: 'Continue playing' });
+    await waitFor(() => expect(resume).not.toHaveAttribute('aria-disabled', 'true'));
+    temporaryPlay.mockImplementationOnce(async () => {
+      readRecentColor.mockResolvedValue(refreshedColorTarget);
+      return { state: 'listing_unverified' };
+    });
+    await userEvent.click(resume);
+    await expect(temporaryPlay).toHaveBeenCalledTimes(1);
+    await expect(temporaryPlay).toHaveBeenLastCalledWith(
+      gameBoyColorCopyId,
+      gameBoyColorObservation.fileSha256,
+      gameBoyColorIdentity.listing.pageGameId,
+      'record_checkpoint',
+      colorCheckpoint.id,
+      'game_boy',
+      null,
+      gameBoyColorIdentity.listing.captureSha256,
+    );
+    await waitFor(() => expect(resume).not.toBeInTheDocument());
+    await expect(canvas.getByRole('heading', { name: 'Home' })).toHaveFocus();
+    const refreshed = await canvas.findByRole('button', { name: 'Continue playing' });
+    await waitFor(() => expect(refreshed).not.toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(refreshed);
+    await expect(temporaryPlay).toHaveBeenCalledTimes(2);
+    await expect(temporaryPlay).toHaveBeenLastCalledWith(
+      gameBoyColorCopyId,
+      gameBoyColorObservation.fileSha256,
+      gameBoyColorIdentity.listing.pageGameId,
+      'record_checkpoint',
+      colorCheckpoint.id,
+      'game_boy',
+      null,
+      refreshedColorTarget.gameBoyColorListingSha256,
+    );
+    await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
+    await expect(readWindowsPlayOptions).not.toHaveBeenCalled();
+    await expect(refreshed).toHaveFocus();
+  },
+};
+
+export const LinuxHomeKeepsTheChosenGameBoyColorSession: Story = {
+  args: { initialEntry: '/home' },
+  loaders: [
+    async () => {
+      const base = homeGameChoiceFixture();
+      const chosen = { ...base.chosenGame, systemId: GAME_BOY_COLOR_SYSTEM_ID };
+      const client = {
+        ...base.client,
+        readCapabilities: linuxGameBoyColorPlayClient.readCapabilities,
+        homeGameChoice: { ...base.client.homeGameChoice, read: async () => chosen },
+        retroAchievements: {
+          ...base.client.retroAchievements,
+          read: async (copyId, systemId) =>
+            copyId === gameBoyColorCopyId && systemId === GAME_BOY_COLOR_SYSTEM_ID
+              ? {
+                  identity: gameBoyColorIdentity,
+                  ownership: { state: 'matched', game: indexedGame },
+                }
+              : base.client.retroAchievements.read(copyId, systemId),
+        },
+        retroArchSetup: {
+          ...linuxGameBoyColorPlayClient.retroArchSetup,
+          readRecentPlay: async () => base.recent,
+          readGamePlayTargets: async (gameId) =>
+            gameId === chosen.gameId ? [homeColorTarget] : [],
+          readCheckpoint: async () => colorCheckpoint,
+        },
+      } satisfies ApplicationClient;
+      return { client };
+    },
+  ],
+  render: (args, { loaded }) => (
+    <ApplicationScenario {...args} client={loaded.client as ApplicationClient} />
+  ),
+  beforeEach: () => {
+    temporaryPlay.mockReset();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByText(homeColorTarget.fileName)).toBeVisible();
+    await expect(await canvas.findByRole('button', { name: 'Continue playing' })).toBeEnabled();
+    await expect(canvas.queryByText('Recently played.nes')).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole('link', { name: 'View game' }));
+    await expect(await canvas.findByRole('heading', { name: 'Play setup' })).toBeVisible();
+    let finish = () => {};
+    temporaryPlay.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = () => resolve({ state: 'interrupted' });
+      }),
+    );
+    try {
+      const resume = await canvas.findByRole('button', { name: 'Continue playing' });
+      await waitFor(() => expect(resume).not.toHaveAttribute('aria-disabled', 'true'));
+      await userEvent.click(resume);
+      await expect(temporaryPlay).toHaveBeenLastCalledWith(
+        gameBoyColorCopyId,
+        gameBoyColorObservation.fileSha256,
+        gameBoyColorIdentity.listing.pageGameId,
+        'record_checkpoint',
+        colorCheckpoint.id,
+        'game_boy',
+        owningGameId,
+        gameBoyColorIdentity.listing.captureSha256,
+      );
+      await userEvent.click(canvas.getByRole('link', { name: 'Home' }));
+      await expect(
+        await canvas.findByText('Close the RetroArch window when you finish playing.'),
+      ).toBeVisible();
+      await expect(canvas.getByRole('button', { name: 'Continue playing' })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
+    } finally {
+      finish();
+    }
+    await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
+  },
+};
+
 export const LinuxGameBoyColorCapturesAndResumesACheckpoint: Story = {
   args: {
     client: {
