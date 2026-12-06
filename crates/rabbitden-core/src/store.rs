@@ -92,7 +92,6 @@ pub use ra_game_index::{
     RaSavedGameSource,
 };
 pub use ra_game_sets::{RaGameSet, RaGameSets, RaSetKind};
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(crate) use ra_identity::GAME_BOY_COLOR_SYSTEM_ID;
 pub use ra_identity::RaBatchIpsPatch;
 pub use ra_identity::{
