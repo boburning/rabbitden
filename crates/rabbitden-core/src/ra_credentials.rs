@@ -1,6 +1,5 @@
 use crate::channel::workspace_scope_digest;
 use crate::{Error, LibraryLocation, RaCredentialStatus, Result};
-use std::path::Path;
 use zeroize::Zeroizing;
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
