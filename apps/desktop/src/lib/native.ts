@@ -883,6 +883,23 @@ export const retroAchievementsProfiles = {
     unwrapCommand(await commands.selectRaProfile(accountUlid)),
 };
 
+export const manualSaves = {
+  list: async (copyId: string, before: string | null) =>
+    unwrapCommand(await commands.getManualSaveSnapshots(copyId, before)),
+  keep: async (copyId: string, copySha256: string) => {
+    const path = await open({ title: 'Choose save file', multiple: false, directory: false });
+    return typeof path === 'string'
+      ? unwrapCommand(await commands.snapshotSelectedSave(copyId, copySha256, path))
+      : null;
+  },
+  exportCopy: async (copyId: string, snapshotId: string, fileName: string) => {
+    const destination = await save({ title: 'Export a save copy', defaultPath: fileName });
+    return destination
+      ? unwrapCommand(await commands.exportManualSaveSnapshot(copyId, snapshotId, destination))
+      : null;
+  },
+};
+
 export const saveHandoff = {
   selectReceipt: async () => {
     const path = await open({

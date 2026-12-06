@@ -95,6 +95,7 @@ import {
   watchScanUpdates,
   workspaceRecovery,
   saveHandoff,
+  manualSaves,
 } from './native';
 import { sampleLibrary } from './samples';
 
@@ -113,6 +114,7 @@ export interface ApplicationClient {
   readonly importSavedPublicHashPage: typeof importSavedPublicHashPage | null;
   readonly recovery: typeof workspaceRecovery | null;
   readonly saveHandoff: typeof saveHandoff | null;
+  readonly manualSaves: typeof manualSaves | null;
   readonly retroAchievements: typeof retroAchievements | null;
   readonly retroAchievementsCredentials: typeof retroAchievementsCredentials | null;
   readonly launchModePreference: typeof launchModePreference | null;
@@ -195,6 +197,7 @@ const nativeClient: ApplicationClient = {
   importSavedPublicHashPage,
   recovery: workspaceRecovery,
   saveHandoff,
+  manualSaves,
   portable: portableFolders,
   retroAchievements,
   retroAchievementsCredentials,
@@ -313,6 +316,7 @@ export function createFixtureClient(
     importSavedPublicHashPage: null,
     recovery: null,
     saveHandoff: null,
+    manualSaves: null,
     portable: null,
     retroAchievements: null,
     retroAchievementsCredentials: null,

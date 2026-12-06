@@ -34,6 +34,7 @@ mod android_library;
 mod cached_game_icon;
 mod cartridge_patch;
 mod folder_watch;
+mod manual_save;
 mod ppsspp_play;
 mod ra_account;
 mod ra_credentials;
@@ -1440,6 +1441,9 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             create_workspace_backup,
             save_handoff::verify_save_handoff,
             save_handoff::keep_save_handoff_copy,
+            manual_save::snapshot_selected_save,
+            manual_save::get_manual_save_snapshots,
+            manual_save::export_manual_save_snapshot,
             create_restore_destination_backup,
             preview_restore,
             restore_workspace,

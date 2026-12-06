@@ -47,6 +47,7 @@ import {
 import { CatalogPatchPreparation } from './CatalogPatchPreparation';
 import { CopyText } from './CopyText';
 import { DiscManifestDetails } from './DiscManifestDetails';
+import { ManualSaveSnapshots } from './ManualSaveSnapshots';
 import { PpssppPlay } from './PpssppPlay';
 import { RetroAchievementsCheck } from './RetroAchievementsCheck';
 
@@ -358,6 +359,15 @@ export function FileDetails({
             </>
           )}
         </section>
+      )}
+      {client.manualSaves && canUseDesktopActions && (
+        <ManualSaveSnapshots
+          key={[entry.id, entry.sha256].join(':')}
+          clientId={client.id}
+          copyId={entry.id}
+          copySha256={entry.sha256}
+          service={client.manualSaves}
+        />
       )}
       <section className="detail-section">
         <div className="section-title">

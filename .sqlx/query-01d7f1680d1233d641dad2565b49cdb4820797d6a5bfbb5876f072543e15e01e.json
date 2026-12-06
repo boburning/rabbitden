@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT sequence FROM save_snapshots WHERE copy_id = ? AND id = ?",
+  "query": "SELECT sequence FROM save_snapshots\n                     WHERE copy_id = ? AND id = ? AND (NOT ? OR context IS NULL)",
   "describe": {
     "columns": [
       {
@@ -16,11 +16,11 @@
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 3
     },
     "nullable": [
       false
     ]
   },
-  "hash": "dc75b7e5fead71598c4759210681ad1ef06865a79290f8e41f31b15ada0e8443"
+  "hash": "01d7f1680d1233d641dad2565b49cdb4820797d6a5bfbb5876f072543e15e01e"
 }

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "INSERT INTO save_snapshots\n                (id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256, content, context)\n               SELECT lower(hex(randomblob(16))), id, coalesce(?, sha256), ?, ?, ?, ?, ?,\n                      CASE WHEN ? IS NULL THEN ? ELSE json_set(?, '$.launchOrder', ?) END\n               FROM library_entries WHERE id = ? AND (\n                   ? IS NULL OR (\n                       sha256 = ?\n                       AND ? > (SELECT invalid_through_order FROM retroarch_play_order WHERE singleton = 1)\n                   )\n               )\n               RETURNING id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256,\n                         context as \"context: Json<RetroArchSaveContext>\"",
+  "query": "SELECT id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256,\n                      context as \"context: Json<RetroArchSaveContext>\"\n             FROM save_snapshots WHERE copy_id = ? AND (NOT ? OR context IS NULL)\n               AND sequence <= coalesce(? - 1, 9223372036854775807)\n             ORDER BY sequence DESC LIMIT 51",
   "describe": {
     "columns": [
       {
@@ -93,7 +93,7 @@
       }
     ],
     "parameters": {
-      "Right": 14
+      "Right": 3
     },
     "nullable": [
       false,
@@ -106,5 +106,5 @@
       true
     ]
   },
-  "hash": "aeb97f71533f4673ed2b1e2ccd794eab45080647e8d96fdea8d684118747a2ee"
+  "hash": "61b38c2c8c130efb84c444cf34f5a82b2ad197d2d2aeec38693bd7aebac68ea6"
 }

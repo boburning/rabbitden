@@ -881,6 +881,8 @@ You can use the playlist's copy ID when saving a manual snapshot for the game. T
 
 ### Save a local snapshot
 
+In desktop Library, open a file’s details and expand **Save snapshots**. Select **Keep a save file** and choose a regular local file of 8 MiB or less. The snapshot records the selected copy’s last inventoried fingerprint and leaves the source file in place. Return to **Save snapshots** to export a saved file to an unused filename. History labels snapshots kept for earlier file versions. File format, emulator compatibility, account and play mode are unknown for a manual snapshot.
+
 A snapshot is a saved copy of a file. Run `raden save-snapshot <copy-id> <save-file>` to save one local file in the workspace. Use the copy ID from `raden library --json`. Select a regular file of 8 MiB or less.
 
 RADen records the snapshot ID, file name, time, byte count, and SHA-256 fingerprint. It also records the library copy and its last saved file fingerprint. The account, emulator, mode, and save format are unknown for this manual selection.
