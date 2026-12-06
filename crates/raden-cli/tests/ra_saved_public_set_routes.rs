@@ -2,6 +2,136 @@ use serde_json::{Value, json};
 use std::{fs, process::Command};
 use tempfile::TempDir;
 
+#[tokio::test]
+async fn retains_published_membership_with_the_exact_saved_capture() {
+    use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
+
+    let temp = TempDir::new().unwrap();
+    let path = temp.path().join("route.html");
+    let workspace = temp.path().join("workspace");
+    let run_at = |data: &str, args: &[&str], expected| {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .args(["--data-dir", data, "--json"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(expected), "{args:?} {output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let run = |args: &[&str], expected| run_at("workspace", args, expected);
+    let read = |game| run(&["ra-public-set-route", "achievements", game, "789"], 0);
+    let import = |when, expected| {
+        run(
+            &[
+                "import-ra-public-set-route",
+                "route.html",
+                "--captured-at",
+                when,
+            ],
+            expected,
+        )
+    };
+    let write = |game_id: u32, count, achievements: Value| {
+        let route = format!("/game/{game_id}?set=789");
+        let relationship = game_id + 500;
+        let page = json!({
+            "component":"game/[game]", "url":route,
+            "props":{
+                "game":{
+                    "id":game_id, "title":"Fixture", "system":{"id":4,"name":"Game Boy"},
+                    "achievementsPublished":4, "releases":[],
+                    "gameAchievementSets":[{"id":relationship,
+                        "achievementSet":{"id":789,"achievementsPublished":count,"achievements":achievements}}]
+                },
+                "initialView":"achievements","isViewingPublishedAchievements":true,
+                "targetAchievementSetId":789,"backingGame":{"id":193},
+                "selectableGameAchievementSets":[{"id":relationship,"type":"bonus",
+                    "achievementSet":{"id":789,"achievementsPublished":count}}]
+            }
+        });
+        fs::write(
+            &path,
+            format!(
+                r#"<head><link rel="canonical" href="https://retroachievements.org/game/{game_id}">
+            <link rel="canonical" href="https://retroachievements.org{route}" data-inertia></head>
+            <script data-page="app" type="application/json">{page}</script>"#
+            ),
+        )
+        .unwrap();
+    };
+    assert_eq!(
+        run(&["ra-public-set-route", "achievements", "81", "789"], 1)["error"]["code"],
+        "filesystem_error"
+    );
+    assert!(!workspace.exists());
+
+    write(81, 2, json!([{"id":42},{"id":7}]));
+    let baseline = import("2026-01-01T00:00:00Z", 0);
+    let original = read("81");
+    assert_eq!(original["publishedAchievementIds"], json!([42, 7]));
+    assert_eq!(original["pageSha256"], baseline["route"]["pageSha256"]);
+    assert_eq!(original["backingGameId"], 193);
+    assert!(read("82").is_null());
+    let database = workspace.join("library.sqlite3");
+    let before = fs::read(&database).unwrap();
+    assert_eq!(read("81"), original);
+    assert_eq!(fs::read(&database).unwrap(), before);
+
+    let mut db = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&database))
+        .await
+        .unwrap();
+    sqlx::query("UPDATE ra_public_set_routes SET published_achievement_ids = NULL")
+        .execute(&mut db)
+        .await
+        .unwrap();
+    db.close().await.unwrap();
+    assert!(read("81")["publishedAchievementIds"].is_null());
+    let upgraded = import("2026-01-05T00:00:00Z", 0);
+    assert_eq!(upgraded["updated"], true);
+    assert_eq!(upgraded["route"], baseline["route"]);
+    assert_eq!(read("81"), original);
+    assert_eq!(import("2026-01-05T00:00:00Z", 0)["updated"], false);
+
+    write(82, 0, json!([]));
+    import("2026-01-01T00:00:00Z", 0);
+    assert_eq!(read("82")["publishedAchievementIds"], json!([]));
+    assert_eq!(read("81"), original);
+
+    write(81, 2, json!([{"id":42}]));
+    import("2026-01-02T00:00:00Z", 0);
+    let incomplete = read("81");
+    assert!(incomplete["publishedAchievementIds"].is_null());
+    assert_ne!(incomplete["pageSha256"], original["pageSha256"]);
+    write(81, 2, json!([{"id":42},{"id":7}]));
+    import("2026-01-01T00:00:00Z", 1);
+    assert_eq!(read("81"), incomplete);
+    import("2026-01-03T00:00:00Z", 0);
+    let current = read("81");
+    assert_eq!(current["publishedAchievementIds"], json!([42, 7]));
+    run(&["backup-workspace", "saved.sqlite3"], 0);
+    fs::create_dir(temp.path().join("restored")).unwrap();
+    let plan = run(&["preview-restore", "saved.sqlite3", "restored"], 0);
+    run(
+        &[
+            "restore-workspace",
+            "saved.sqlite3",
+            "restored",
+            "--fingerprint",
+            plan["fingerprint"].as_str().unwrap(),
+        ],
+        0,
+    );
+    assert_eq!(
+        run_at(
+            "restored",
+            &["ra-public-set-route", "achievements", "81", "789"],
+            0
+        ),
+        current
+    );
+}
+
 #[test]
 fn saves_distinct_parent_routes_and_preserves_them_through_workspace_replacement() {
     let temp = TempDir::new().unwrap();

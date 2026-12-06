@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT published_achievement_ids FROM ra_public_set_routes WHERE game_id = ? AND set_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "published_achievement_ids",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_public_set_routes",
+            "name": "published_achievement_ids"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "a5236713eac4b643b6a6ec781a284154f86d8c4c0a0d92fc63ed7469f188ecf2"
+}
