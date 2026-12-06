@@ -689,17 +689,36 @@ export const verifiedFamicomDiskCopy = verifiedCopyService(
 
 export const nesPatchPreparation = {
   open: openPreparedCopy,
-  choosePatch: async () => {
+  choosePatch: async (format: 'bps' | 'ips') => {
+    const ips = format === 'ips';
     const selected = await open({
-      title: 'Choose a BPS patch',
+      title: ips ? 'Choose an IPS patch' : 'Choose a BPS patch',
       directory: false,
       multiple: false,
-      filters: [{ name: 'BPS patch', extensions: ['bps'] }],
+      filters: [
+        ips
+          ? { name: 'IPS patch or archive', extensions: ['ips', 'zip', '7z', 'gz', 'gzip'] }
+          : { name: 'BPS patch', extensions: ['bps'] },
+      ],
     });
     return typeof selected === 'string' ? selected : null;
   },
-  review: async (copyId: string, sourceSha256: string, pageGameId: number, patch: string) =>
-    unwrapCommand(await commands.reviewNesPatch(copyId, sourceSha256, pageGameId, patch)),
+  review: async (
+    copyId: string,
+    sourceSha256: string,
+    pageGameId: number,
+    patch: string,
+    ipsSourceSha256?: string,
+  ) =>
+    unwrapCommand(
+      await commands.reviewNesPatch(
+        copyId,
+        sourceSha256,
+        pageGameId,
+        patch,
+        ipsSourceSha256 ?? null,
+      ),
+    ),
   save: async (review: RaNesPatchReview, patch: string) => {
     const destination = await chooseCartridgeCopyDestination('prepared.nes', 'nes');
     if (!destination) return null;

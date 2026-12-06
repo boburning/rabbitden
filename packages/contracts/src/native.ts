@@ -65,8 +65,8 @@ export const commands = {
 	reviewCatalogPatch: (copyId: string, sourceSha256: string, systemId: number, pageGameId: number, options?: InvokeOptions) => typedError<RaCatalogPatchReviewResult_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_catalog_patch", { copyId, sourceSha256, systemId, pageGameId }, options)),
 	saveReviewedCatalogPatch: (review: RaCatalogPatchReview, destination: string, options?: InvokeOptions) => typedError<RaPreparation_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("save_reviewed_catalog_patch", { review, destination }, options)),
 	openPreparedCatalogCopy: (request: RaPreparedCopyOpenRequest, options?: InvokeOptions) => typedError<RaPreparedCopyOpen_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("open_prepared_catalog_copy", { request }, options)),
-	reviewNesPatch: (copyId: string, sourceSha256: string, pageGameId: number, patch: string, options?: InvokeOptions) => typedError<RaNesPatchResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("review_nes_patch", { copyId, sourceSha256, pageGameId, patch }, options)),
-	saveReviewedNesPatch: (review: RaNesPatchReview, patch: string, destination: string, options?: InvokeOptions) => typedError<RaNesPatchResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("save_reviewed_nes_patch", { review, patch, destination }, options)),
+	reviewNesPatch: (copyId: string, sourceSha256: string, pageGameId: number, patch: string, ipsSourceSha256: string | null, options?: InvokeOptions) => typedError<RaNesPatchResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("review_nes_patch", { copyId, sourceSha256, pageGameId, patch, ipsSourceSha256 }, options)),
+	saveReviewedNesPatch: (review: RaNesPatchReview_Deserialize, patch: string, destination: string, options?: InvokeOptions) => typedError<RaNesPatchResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("save_reviewed_nes_patch", { review, patch, destination }, options)),
 	saveVerifiedNesCopy: (copyId: string, sourceSha256: string, pageGameId: number, listingCaptureSha256: string, destination: string, options?: InvokeOptions) => typedError<RaPreparation_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("save_verified_nes_copy", { copyId, sourceSha256, pageGameId, listingCaptureSha256, destination }, options)),
 	saveVerifiedGameBoyCopy: (copyId: string, sourceSha256: string, pageGameId: number, listingCaptureSha256: string, destination: string, options?: InvokeOptions) => typedError<RaPreparation_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("save_verified_game_boy_copy", { copyId, sourceSha256, pageGameId, listingCaptureSha256, destination }, options)),
 	saveVerifiedGameBoyColorCopy: (copyId: string, sourceSha256: string, pageGameId: number, listingCaptureSha256: string, destination: string, options?: InvokeOptions) => typedError<RaPreparation_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("save_verified_game_boy_color_copy", { copyId, sourceSha256, pageGameId, listingCaptureSha256, destination }, options)),
@@ -1064,16 +1064,31 @@ export type RaListingMatch = {
 
 export type RaNesPatchResult = RaNesPatchResult_Serialize | RaNesPatchResult_Deserialize;
 
-export type RaNesPatchResult_Deserialize = { state: "unsupported_platform" } | { state: "ready"; review: RaNesPatchReview } | { state: "saved"; output: string; directorySyncError?: string | null; openRequest?: RaPreparedCopyOpenRequest | null; copy: RaPreparedCopy_Deserialize } | { state: "copy_rejected"; reason: RaHashStatus_Deserialize } | { state: "patch_rejected"; reason: string } | { state: "listing_unverified"; raHash: string } | { state: "review_changed" } | { state: "output_exists" } | { state: "invalid_output_extension" };
+export type RaNesPatchResult_Deserialize = { state: "unsupported_platform" } | { state: "ready"; review: RaNesPatchReview_Deserialize } | { state: "saved"; output: string; directorySyncError?: string | null; openRequest?: RaPreparedCopyOpenRequest | null; copy: RaPreparedCopy_Deserialize } | { state: "copy_rejected"; reason: RaHashStatus_Deserialize } | { state: "patch_rejected"; reason: string } | { state: "listing_unverified"; raHash: string } | { state: "review_changed" } | { state: "output_exists" } | { state: "invalid_output_extension" };
 
-export type RaNesPatchResult_Serialize = { state: "unsupported_platform" } | { state: "ready"; review: RaNesPatchReview } | { state: "saved"; output: string; directorySyncError: string | null; openRequest: RaPreparedCopyOpenRequest | null; copy: RaPreparedCopy_Serialize } | { state: "copy_rejected"; reason: RaHashStatus_Serialize } | { state: "patch_rejected"; reason: string } | { state: "listing_unverified"; raHash: string } | { state: "review_changed" } | { state: "output_exists" } | { state: "invalid_output_extension" };
+export type RaNesPatchResult_Serialize = { state: "unsupported_platform" } | { state: "ready"; review: RaNesPatchReview_Serialize } | { state: "saved"; output: string; directorySyncError: string | null; openRequest: RaPreparedCopyOpenRequest | null; copy: RaPreparedCopy_Serialize } | { state: "copy_rejected"; reason: RaHashStatus_Serialize } | { state: "patch_rejected"; reason: string } | { state: "listing_unverified"; raHash: string } | { state: "review_changed" } | { state: "output_exists" } | { state: "invalid_output_extension" };
 
-export type RaNesPatchReview = {
+export type RaNesPatchReview = RaNesPatchReview_Serialize | RaNesPatchReview_Deserialize;
+
+export type RaNesPatchReview_Deserialize = {
 	copyId: string,
 	pageGameId: number,
 	listingTitle: string,
 	listingCaptureSha256: string,
 	sourceSha256: string,
+	ipsSourceSha256?: string | null,
+	patchSha256: string,
+	outputSha256: string,
+	raHash: string,
+};
+
+export type RaNesPatchReview_Serialize = {
+	copyId: string,
+	pageGameId: number,
+	listingTitle: string,
+	listingCaptureSha256: string,
+	sourceSha256: string,
+	ipsSourceSha256?: string,
 	patchSha256: string,
 	outputSha256: string,
 	raHash: string,

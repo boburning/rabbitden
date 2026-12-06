@@ -5441,3 +5441,80 @@ export const GameBoyColorTemporaryPlayFromTheOwningGame: Story = {
     await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
   },
 };
+
+const ipsPath = '/example/patches/orbit.ips';
+const ipsInputSha256 = '5'.repeat(64);
+const ipsReview = { ...patchReview, ipsSourceSha256: ipsInputSha256 };
+const chooseNesIpsPatch = fn<PatchPreparation['choosePatch']>(async () => ipsPath);
+const reviewNesIpsPatch = fn<PatchPreparation['review']>(
+  async (_copyId, _sourceSha256, _pageGameId, _patch, expectedSourceSha256) =>
+    expectedSourceSha256 === ipsInputSha256
+      ? { state: 'ready', review: ipsReview }
+      : {
+          state: 'patch_rejected',
+          reason: 'The decoded NES source does not match the expected SHA-256',
+        },
+);
+const saveNesIpsPatch = fn<PatchPreparation['save']>(async () => ({ state: 'review_changed' }));
+
+export const ReviewAnIpsPatchAgainstTheDecodedSource: Story = {
+  args: {
+    client: {
+      ...progressClient,
+      readCapabilities: async () => ({
+        ...(await progressClient.readCapabilities()),
+        patching: true,
+      }),
+      nesPatchPreparation: {
+        choosePatch: chooseNesIpsPatch,
+        review: reviewNesIpsPatch,
+        save: saveNesIpsPatch,
+        open: openNesCopy,
+      },
+    },
+  },
+  beforeEach: () => {
+    chooseNesIpsPatch.mockClear();
+    reviewNesIpsPatch.mockClear();
+    saveNesIpsPatch.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    await userEvent.click(
+      await canvas.findByText('Prepare a patched NES copy', { selector: 'summary' }),
+    );
+    const page = await canvas.findByRole('spinbutton', { name: 'RetroAchievements game page ID' });
+    await userEvent.type(page, String(ipsReview.pageGameId));
+    await userEvent.click(canvas.getByRole('button', { name: 'Choose IPS patch' }));
+    await expect(chooseNesIpsPatch).toHaveBeenCalledWith('ips');
+    const input = await canvas.findByRole('textbox', { name: 'Expected source SHA-256' });
+    await expect(input).toHaveAccessibleDescription(/decoded NES image/);
+    const review = canvas.getByRole('button', { name: 'Review patch' });
+    await userEvent.click(review);
+    await expect(reviewNesIpsPatch).not.toHaveBeenCalled();
+    await userEvent.type(input, '6'.repeat(64));
+    await userEvent.click(review);
+    await expect(await canvas.findByText(/decoded NES source does not match/)).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: 'Save prepared copy' }),
+    ).not.toBeInTheDocument();
+
+    await userEvent.clear(input);
+    await userEvent.type(input, ipsInputSha256);
+    await userEvent.click(review);
+    const heading = await canvas.findByRole('heading', { name: 'Review patched copy' });
+    await expect(heading).toHaveFocus();
+    await expect(reviewNesIpsPatch).toHaveBeenLastCalledWith(
+      copyId,
+      observation.fileSha256,
+      patchReview.pageGameId,
+      ipsPath,
+      ipsInputSha256,
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Save prepared copy' }));
+    await expect(saveNesIpsPatch).toHaveBeenCalledWith(ipsReview, ipsPath);
+    await expect(await canvas.findByText(/patch or saved listing changed/)).toBeVisible();
+  },
+};

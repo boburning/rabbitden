@@ -23,6 +23,8 @@ import {
 
 type RaNesPatchResult = Awaited<ReturnType<NesPatchPreparationClient['review']>>;
 type RaNesPatchReview = Parameters<NesPatchPreparationClient['save']>[0];
+type PatchFormat = Parameters<NesPatchPreparationClient['choosePatch']>[0];
+type PatchSelection = { format: PatchFormat; path: string };
 type SaveOutcome = { result: RaNesPatchResult | null | undefined; error: Error | null };
 
 function preparationMessage(result: RaNesPatchResult) {
@@ -83,7 +85,8 @@ export function NesPatchPreparation({
   const outcome = useQuery<SaveOutcome | null>({ queryKey: outcomeKey, queryFn: skipToken });
   const [open, setOpen] = useState(saving || !!outcome.data);
   const [page, setPage] = useState('');
-  const [patch, setPatch] = useState<string | null>(null);
+  const [patch, setPatch] = useState<PatchSelection | null>(null);
+  const [ipsSourceSha256, setIpsSourceSha256] = useState('');
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const disclosure = useRef<HTMLDetailsElement>(null);
   const openCopy = usePreparedCopyOpening(clientId, mutationKey, service.open, (entry) => {
@@ -97,8 +100,22 @@ export function NesPatchPreparation({
   };
   const check = useMutation({
     mutationKey,
-    mutationFn: ({ pageId, patchPath }: { pageId: number; patchPath: string }) =>
-      service.review(copyId, sourceSha256, pageId, patchPath),
+    mutationFn: ({
+      pageId,
+      selection,
+      expectedSourceSha256,
+    }: {
+      pageId: number;
+      selection: PatchSelection;
+      expectedSourceSha256: string;
+    }) =>
+      service.review(
+        copyId,
+        sourceSha256,
+        pageId,
+        selection.path,
+        ...(selection.format === 'ips' ? ([expectedSourceSha256] as const) : ([] as const)),
+      ),
     networkMode: 'always',
     retry: false,
   });
@@ -115,11 +132,12 @@ export function NesPatchPreparation({
   });
   const choose = useMutation({
     mutationKey,
-    mutationFn: () => service.choosePatch(),
+    mutationFn: (format: PatchFormat) => service.choosePatch(format),
     networkMode: 'always',
-    onSuccess: (result) => {
-      if (!result) return;
-      setPatch(result);
+    onSuccess: (path, format) => {
+      if (!path) return;
+      setPatch({ path, format });
+      setIpsSourceSha256('');
       check.reset();
       clearOutcome();
     },
@@ -159,7 +177,11 @@ export function NesPatchPreparation({
           if (!patch || queryClient.isMutating({ mutationKey })) return;
           clearOutcome();
           choose.reset();
-          check.mutate({ pageId: Number(page), patchPath: patch });
+          check.mutate({
+            pageId: Number(page),
+            selection: patch,
+            expectedSourceSha256: ipsSourceSha256,
+          });
         }}
       >
         <label htmlFor={id}>RetroAchievements game page ID</label>
@@ -184,20 +206,49 @@ export function NesPatchPreparation({
           }}
         />
         <div className="ra-check-actions">
-          <Button
-            size="sm"
-            type="button"
-            variant="secondary"
-            disabled={busy}
-            focusableWhenDisabled
-            onClick={() => {
-              if (!queryClient.isMutating({ mutationKey })) choose.mutate();
-            }}
-          >
-            Choose BPS patch
-          </Button>
-          {patch && <span>{folderName(patch)}</span>}
+          {(['bps', 'ips'] as const).map((format) => (
+            <Button
+              key={format}
+              size="sm"
+              type="button"
+              variant="secondary"
+              disabled={busy}
+              focusableWhenDisabled
+              onClick={() => {
+                if (!queryClient.isMutating({ mutationKey })) choose.mutate(format);
+              }}
+            >
+              Choose {format.toUpperCase()} patch
+            </Button>
+          ))}
+          {patch && <span>{folderName(patch.path)}</span>}
         </div>
+        {patch?.format === 'ips' && (
+          <>
+            <label htmlFor={`${id}-ips-source`}>Expected source SHA-256</label>
+            <p id={`${id}-ips-hint`}>
+              Use the fingerprint of the decoded NES image this patch was made for, including its
+              iNES header.
+            </p>
+            <Input
+              id={`${id}-ips-source`}
+              type="text"
+              required
+              pattern="[0-9a-fA-F]{64}"
+              spellCheck={false}
+              autoCapitalize="none"
+              aria-describedby={`${id}-ips-hint`}
+              value={ipsSourceSha256}
+              readOnly={busy}
+              onChange={(event) => {
+                setIpsSourceSha256(event.currentTarget.value.trim());
+                check.reset();
+                choose.reset();
+                clearOutcome();
+              }}
+            />
+          </>
+        )}
         <Button type="submit" size="sm" disabled={!patch || busy} focusableWhenDisabled>
           Review patch
         </Button>
@@ -222,6 +273,12 @@ export function NesPatchPreparation({
               Review patched copy
             </h5>
             <dl className="detail-facts">
+              {review.ipsSourceSha256 && (
+                <div>
+                  <dt>Expected source SHA-256</dt>
+                  <dd className="fingerprint">{review.ipsSourceSha256}</dd>
+                </div>
+              )}
               <div>
                 <dt>Matches saved listing</dt>
                 <dd>
@@ -244,7 +301,7 @@ export function NesPatchPreparation({
               focusableWhenDisabled
               onClick={() => {
                 if (!queryClient.isMutating({ mutationKey })) {
-                  save.mutate({ review, patch });
+                  save.mutate({ review, patch: patch.path });
                 }
               }}
             >
