@@ -280,6 +280,7 @@ function GamePlayControls({
         surface={surface}
         onPrimaryAction={onPrimaryAction}
         expectedOwnerGameId={gameId}
+        gameBoyColorRaw={target.gameBoyColorListingSha256 !== undefined}
         allowStart={allowStart}
       />
     </section>

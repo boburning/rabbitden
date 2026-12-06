@@ -508,7 +508,9 @@ On Windows x64, use the temporary play command with the official RetroArch 1.22.
 
 In Linux x64 desktop **Library**, check a raw Game Boy Color `.gbc` against one saved Game Boy Color listing. With the verified Debian Gambatte pair saved under **Game Boy** in **Emulators**, choose **Play temporarily**. Close RetroArch normally to see the observed result and open **Session details** for the listing and prepared cartridge fingerprint. The private session discards progress and leaves RetroAchievements tracking off.
 
-In Windows x64 desktop **Library**, use the same steps with the verified RetroArch and Gambatte pair saved under **Game Boy** in **Emulators**. While RetroArch is open, select **Return to session** in the same copy's details to bring its window forward. If Windows declines, select RetroArch on the taskbar.
+In Linux x64 desktop **Game** or **Library**, select **Keep a new cartridge save** for a checked raw Game Boy Color copy. Choose a fresh game or a previous snapshot under **Cartridge saves**, and close RetroArch normally to keep a new save. The selected snapshot stays intact, and the receipt records the new cartridge snapshot.
+
+In Windows x64 desktop **Library**, use the temporary play steps with the verified RetroArch and Gambatte pair saved under **Game Boy** in **Emulators**. While RetroArch is open, select **Return to session** in the same copy's details to bring its window forward. If Windows declines, select RetroArch on the taskbar.
 
 On either desktop, open the saved **Game** to play its one checked raw Game Boy Color copy. If more than one checked copy matches, choose the copy in **Library** first. **Play temporarily** rechecks the copy, saved listing and game ownership before opening RetroArch. Return to the same Game to see the session result.
 

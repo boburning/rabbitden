@@ -5182,31 +5182,31 @@ const readGameBoyColorRecovery = fn<
   NonNullable<ApplicationClient['retroArchSetup']>['readRecovery']
 >(async () => ({ files: [], truncated: false, changed: 0, unreadable: 0 }));
 
-export const LinuxGameBoyColorTemporaryPlay: Story = {
-  args: {
-    client: {
-      ...linuxGameBoyPlayClient,
-      readCapabilities: async () => ({
-        ...(await linuxGameBoyPlayClient.readCapabilities()),
-        retroarchGameBoyColorTemporaryPlay: true,
-      }),
-      retroAchievements: {
-        ...linuxGameBoyPlayClient.retroAchievements,
-        check: checkGameBoyColor,
-        read: async (copyId, systemId) => ({
-          identity: checkGameBoyColor.mock.calls.length
-            ? gameBoyColorIdentity
-            : { copyId, systemId, observation: null, state: 'unobserved' },
-          ownership: { state: 'hash_unavailable' },
-        }),
-      },
-      retroArchSetup: {
-        ...linuxGameBoyPlayClient.retroArchSetup,
-        readRecovery: readGameBoyColorRecovery,
-        play: temporaryPlay,
-      },
-    },
+const linuxGameBoyColorPlayClient = {
+  ...linuxGameBoyPlayClient,
+  readCapabilities: async () => ({
+    ...(await linuxGameBoyPlayClient.readCapabilities()),
+    retroarchGameBoyColorTemporaryPlay: true,
+  }),
+  retroAchievements: {
+    ...linuxGameBoyPlayClient.retroAchievements,
+    check: checkGameBoyColor,
+    read: async (copyId, systemId) => ({
+      identity: checkGameBoyColor.mock.calls.length
+        ? gameBoyColorIdentity
+        : { copyId, systemId, observation: null, state: 'unobserved' },
+      ownership: { state: 'hash_unavailable' },
+    }),
   },
+  retroArchSetup: {
+    ...linuxGameBoyPlayClient.retroArchSetup,
+    readRecovery: readGameBoyColorRecovery,
+    play: temporaryPlay,
+  },
+} satisfies ApplicationClient;
+
+export const LinuxGameBoyColorTemporaryPlay: Story = {
+  args: { client: linuxGameBoyColorPlayClient },
   beforeEach: () => {
     checkGameBoyColor.mockClear();
     temporaryPlay.mockClear();
@@ -5224,7 +5224,9 @@ export const LinuxGameBoyColorTemporaryPlay: Story = {
       GAME_BOY_COLOR_SYSTEM_ID,
     );
     await waitFor(() => expect(play).not.toHaveAttribute('aria-disabled', 'true'));
-    await expect(canvas.queryByText('Keep a new cartridge save')).not.toBeInTheDocument();
+    await expect(
+      canvas.getByRole('checkbox', { name: 'Keep a new cartridge save' }),
+    ).not.toBeChecked();
     await expect(canvas.queryByText('Checkpoint', { selector: 'summary' })).not.toBeInTheDocument();
     await expect(readGameBoyColorRecovery).not.toHaveBeenCalled();
     play.focus();
@@ -5245,6 +5247,74 @@ export const LinuxGameBoyColorTemporaryPlay: Story = {
       ),
     ).toBeVisible();
     await expect(readGameBoyColorRecovery).not.toHaveBeenCalled();
+  },
+};
+
+const colorSnapshot = {
+  ...cartridgeSave,
+  copyId: gameBoyColorCopyId,
+  copySha256: gameBoyColorObservation.fileSha256,
+};
+const readColorSaves = fn<NonNullable<ApplicationClient['retroArchSetup']>['readHistory']>(
+  async () => ({ snapshots: [colorSnapshot], nextBefore: null }),
+);
+const resumeColorSave = fn<NonNullable<ApplicationClient['retroArchSetup']>['play']>(async () => ({
+  state: 'interrupted',
+}));
+
+export const LinuxGameBoyColorResumesASelectedCartridgeSave: Story = {
+  args: {
+    client: {
+      ...linuxGameBoyColorPlayClient,
+      retroArchSetup: {
+        ...linuxGameBoyColorPlayClient.retroArchSetup,
+        readHistory: readColorSaves,
+        play: resumeColorSave,
+      },
+    },
+  },
+  beforeEach: () => {
+    checkGameBoyColor.mockClear();
+    readColorSaves.mockClear();
+    resumeColorSave.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Moonlit Meadow.gbc' }),
+    );
+    await userEvent.click(await canvas.findByRole('button', { name: 'Check file' }));
+    const keep = await canvas.findByRole('checkbox', { name: 'Keep a new cartridge save' });
+    await expect(keep).not.toBeChecked();
+    await expect(readColorSaves).not.toHaveBeenCalled();
+    await userEvent.click(keep);
+    await expect(canvas.getByRole('button', { name: 'Play and keep a save' })).toBeVisible();
+    await expect(canvas.queryByText('Checkpoint', { selector: 'summary' })).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(readColorSaves).toHaveBeenCalledWith(
+        gameBoyColorCopyId,
+        gameBoyColorObservation.fileSha256,
+        gameBoyColorIdentity.listing.pageGameId,
+        gameBoyColorObservation.raHash,
+        null,
+      ),
+    );
+    const choice = await canvas.findByRole('combobox', { name: 'Start with' });
+    await userEvent.selectOptions(choice, colorSnapshot.id);
+    const play = canvas.getByRole('button', { name: 'Play from selected save' });
+    play.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(resumeColorSave).toHaveBeenCalledWith(
+      gameBoyColorCopyId,
+      gameBoyColorObservation.fileSha256,
+      gameBoyColorIdentity.listing.pageGameId,
+      'record_local_save',
+      colorSnapshot.id,
+      'game_boy',
+      null,
+      gameBoyColorIdentity.listing.captureSha256,
+    );
+    await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
+    await expect(play).toHaveFocus();
   },
 };
 

@@ -3,6 +3,7 @@ use crate::emulators::{GAME_BOY_SYSTEM_ID, NES_FAMICOM_SYSTEM_ID};
 use crate::{
     Channel, Error, Library, Result, RetroArchSaveCapture, RetroArchSaveContext, RetroArchSystem,
     emulators::retroarch_session::{CHECKPOINT_FORMAT, RetroArchSaveFile, RetroArchSessionReceipt},
+    store::GAME_BOY_COLOR_SYSTEM_ID,
 };
 
 pub(in crate::emulators::retroarch) const FILE_NAME: &str = "cartridge.srm";
@@ -68,7 +69,7 @@ pub(crate) fn known_save_context(
     ra_hash: &str,
 ) -> bool {
     let core = match context.system_id {
-        GAME_BOY_SYSTEM_ID => GAME_BOY_CORE_SHA256,
+        GAME_BOY_SYSTEM_ID | GAME_BOY_COLOR_SYSTEM_ID => GAME_BOY_CORE_SHA256,
         NES_FAMICOM_SYSTEM_ID => NES_CORE_SHA256,
         _ => return false,
     };
@@ -132,14 +133,15 @@ fn save_reported(log: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        CHECKPOINT_FORMAT, EXECUTABLE_SHA256, GAME_BOY_CORE_SHA256, NES_CORE_SHA256, VERSION,
-        known_checkpoint_context, known_save_context, nes_save_size, save_reported,
+        CHECKPOINT_FORMAT, EXECUTABLE_SHA256, GAME_BOY_COLOR_SYSTEM_ID, GAME_BOY_CORE_SHA256,
+        NES_CORE_SHA256, VERSION, known_checkpoint_context, known_save_context, nes_save_size,
+        save_reported,
     };
     use crate::Error;
     use crate::{RetroArchSaveContext, RetroArchSystem, emulators::NES_FAMICOM_SYSTEM_ID};
 
     #[test]
-    fn distinguishes_pinned_nes_sram_and_checkpoints() {
+    fn distinguishes_pinned_cartridge_sram_and_checkpoints() {
         let mut context = RetroArchSaveContext {
             system_id: NES_FAMICOM_SYSTEM_ID,
             page_game_id: 7,
@@ -186,6 +188,16 @@ mod tests {
         ));
         context.format = "srm".into();
         assert!(!known_save_context(&context, 7, "game"));
+        context.system_id = GAME_BOY_COLOR_SYSTEM_ID;
+        assert!(known_save_context(&context, 7, "game"));
+        context.format = CHECKPOINT_FORMAT.into();
+        assert!(!known_save_context(&context, 7, "game"));
+        assert!(!known_checkpoint_context(
+            &context,
+            7,
+            "game",
+            RetroArchSystem::GameBoy
+        ));
     }
 
     #[tokio::test]

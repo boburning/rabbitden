@@ -268,22 +268,30 @@ pub async fn play_saved_retroarch(
     }
 }
 
-/// Start temporary Game Boy Color play with the saved x64 Gambatte setup.
+/// Start Game Boy Color play with the saved x64 Gambatte setup.
 pub async fn play_saved_retroarch_game_boy_color(
     library: &Library,
     channel: Channel,
     active: &ActiveRetroArchPlay,
     scope: &RetroArchPlayScope,
     listing_capture_sha256: &str,
-    expected_owner_game_id: Option<u32>,
+    play: SavedRetroArchPlay<'_>,
 ) -> Result<RetroArchPlayResult> {
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
+        let SavedRetroArchPlay {
+            system,
+            session,
+            input_snapshot_id,
+            expected_owner_game_id,
+        } = play;
+        if !matches!(system, RetroArchSystem::GameBoy) {
+            return Ok(RetroArchPlayResult::UnsupportedPlatform);
+        }
         let Some(_reservation) = active.reserve(scope) else {
             return Ok(RetroArchPlayResult::AlreadyRunning);
         };
-        let Some(files) = crate::read_retroarch_files(channel, RetroArchSystem::GameBoy).await?
-        else {
+        let Some(files) = crate::read_retroarch_files(channel, system).await? else {
             return Ok(RetroArchPlayResult::SetupRequired);
         };
         #[cfg(target_os = "linux")]
@@ -299,9 +307,9 @@ pub async fn play_saved_retroarch_game_boy_color(
                 page_game_id: scope.page_game_id,
                 executable: Path::new(&files.executable),
                 core: Path::new(&files.core),
-                input_snapshot_id: None,
+                input_snapshot_id,
             },
-            RetroArchSession::TemporaryPlay,
+            session,
             cancelled,
             Some(super::retroarch::ManagedRetroArchPlay {
                 active,
@@ -320,7 +328,7 @@ pub async fn play_saved_retroarch_game_boy_color(
             active,
             scope,
             listing_capture_sha256,
-            expected_owner_game_id,
+            play,
         );
         Ok(RetroArchPlayResult::UnsupportedPlatform)
     }
