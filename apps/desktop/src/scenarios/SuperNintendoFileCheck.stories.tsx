@@ -327,6 +327,9 @@ export const WindowsSuperNintendoReturnsToItsWindow: Story = {
     const launch = await canvas.findByRole('button', { name: 'Play temporarily' });
     await userEvent.click(await canvas.findByRole('button', { name: 'Check file' }));
     await waitFor(() => expect(launch).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(
+      canvas.getByText(/Cartridge saves from this session are temporary\./),
+    ).toBeVisible();
     let finish = () => {};
     play.mockReturnValueOnce(
       new Promise((resolve) => {
