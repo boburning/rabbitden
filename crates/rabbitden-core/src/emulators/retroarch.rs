@@ -563,6 +563,8 @@ async fn run_retroarch_content(
     .map_err(|error| file_error(&config, error))?;
 
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let mut game_boy_color_source = None;
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     let linux_play = if let Some(preparation_order) = linux_preparation_order {
         let save_file = match session {
             RetroArchSession::RecordCheckpoint => Some((
@@ -631,7 +633,8 @@ async fn run_retroarch_content(
             )
             .await?;
         if game_boy_color {
-            Library::require_current_game_boy_color_play(&mut guard, &copy).await?;
+            game_boy_color_source =
+                Some(Library::observe_current_game_boy_color_play(&mut guard, &copy).await?);
         }
         Some((staged, save, scope, order, guard))
     } else {
@@ -652,6 +655,10 @@ async fn run_retroarch_content(
     };
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     let started_at = jiff::Timestamp::now();
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    if let Some(source) = &game_boy_color_source {
+        source.recheck().map_err(|_| Error::LibraryChanged)?;
+    }
     #[cfg(target_os = "linux")]
     let (mut child, stderr) = start_linux_session(
         &directory,
@@ -665,6 +672,7 @@ async fn run_retroarch_content(
     .map_err(|error| file_error(Path::new(&executable), error))?;
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     let linux_play = linux_play.map(|(_, save, scope, order, guard)| {
+        drop(game_boy_color_source);
         drop(guard);
         (save, scope, order)
     });

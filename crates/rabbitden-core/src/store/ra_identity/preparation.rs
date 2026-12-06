@@ -333,18 +333,20 @@ impl Library {
     }
 
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    pub(crate) async fn require_current_game_boy_color_play(
+    pub(crate) async fn observe_current_game_boy_color_play(
         read: &mut sqlx::SqliteConnection,
         copy: &RaPreparedCopy,
-    ) -> Result<()> {
-        let source = probe_source(read, &copy.copy_id).await?;
-        if source.is_none_or(|source| {
-            source.availability != "present"
-                || source.sha256 != copy.source_sha256
-                || !matches_extension(Path::new(&source.relative_path), "gbc")
-        }) {
-            return Err(Error::LibraryChanged);
-        }
+    ) -> Result<crate::scanner::CopyObservation> {
+        let expected_bytes = copy.output_bytes as u64;
+        let source = probe_source(read, &copy.copy_id)
+            .await?
+            .filter(|source| {
+                source.availability == "present"
+                    && source.sha256 == copy.source_sha256
+                    && u64::try_from(source.size_bytes) == Ok(expected_bytes)
+                    && matches_extension(Path::new(&source.relative_path), "gbc")
+            })
+            .ok_or(Error::LibraryChanged)?;
         let listing = selected_listing(
             read,
             GAME_BOY_COLOR_SYSTEM_ID,
@@ -355,7 +357,20 @@ impl Library {
         if listing.is_none_or(|listing| listing.capture_sha256 != copy.listing.capture_sha256) {
             return Err(Error::LibraryChanged);
         }
-        Ok(())
+        match tokio::task::spawn_blocking(move || {
+            crate::scanner::observe_verified_copy(
+                Path::new(&source.locator),
+                Path::new(&source.relative_path),
+                expected_bytes,
+                &source.sha256,
+            )
+        })
+        .await?
+        {
+            Ok(Some(observation)) => Ok(observation),
+            Ok(None) | Err(Error::ScanSource { .. }) => Err(Error::LibraryChanged),
+            Err(error) => Err(error),
+        }
     }
 
     /// Prepare the exact NES selection and public listing shown before choosing a destination.

@@ -325,17 +325,29 @@ async fn reviewed_game_boy_color_copy_reopens_as_its_own_library_entry() {
         assert_eq!(copy.source_sha256, copy.output_sha256);
         assert_eq!(fs::read(&launch_path).unwrap(), color);
         let mut guard = library.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-        Library::require_current_game_boy_color_play(&mut guard, &copy)
+        Library::observe_current_game_boy_color_play(&mut guard, &copy)
             .await
             .unwrap();
         guard.rollback().await.unwrap();
+
+        let original = games.join(&raw.file_name);
+        let mut changed = color.clone();
+        changed[0] ^= 1;
+        fs::write(&original, changed).unwrap();
+        let mut guard = library.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        assert!(matches!(
+            Library::observe_current_game_boy_color_play(&mut guard, &copy).await,
+            Err(crate::Error::LibraryChanged)
+        ));
+        guard.rollback().await.unwrap();
+        fs::write(&original, &color).unwrap();
 
         let refreshed = listing.replace("2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z");
         fs::write(&capture, refreshed).unwrap();
         library.import_ra_capture(&capture).await.unwrap();
         let mut guard = library.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
         assert!(matches!(
-            Library::require_current_game_boy_color_play(&mut guard, &copy).await,
+            Library::observe_current_game_boy_color_play(&mut guard, &copy).await,
             Err(crate::Error::LibraryChanged)
         ));
     }
