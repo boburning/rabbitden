@@ -998,6 +998,7 @@ fn verified_seekable_cartridge(
         Path::new(&source.relative_path),
         size,
         &source.sha256,
+        source.windows_ntfs_identity.as_deref(),
     )?
     else {
         return Ok(Err(RaHashStatus::CopyChanged));
@@ -1076,6 +1077,7 @@ fn verified_arduboy_package(
         size,
         &source.sha256,
         size as usize,
+        source.windows_ntfs_identity.as_deref(),
     )?
     else {
         return Ok(Err(RaHashStatus::CopyChanged));
@@ -1101,6 +1103,7 @@ fn read_cartridge_source(
         size,
         &source.sha256,
         source_limit as usize,
+        source.windows_ntfs_identity.as_deref(),
     )?
     else {
         return Ok(Err(RaHashStatus::CopyChanged));

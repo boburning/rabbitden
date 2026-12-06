@@ -18,8 +18,9 @@ pub(crate) fn read_verified_copy(
     expected_bytes: u64,
     expected_sha256: &str,
     limit: usize,
+    expected_ntfs_key: Option<&[u8]>,
 ) -> Result<Option<Vec<u8>>> {
-    let bytes = observe_copy(root, relative, expected_bytes, |file| {
+    let bytes = observe_copy(root, relative, expected_bytes, expected_ntfs_key, |file| {
         read_copy_bytes(file, expected_bytes, limit)
     })?;
     let Some(bytes) = bytes else {
@@ -44,11 +45,16 @@ pub(crate) fn snapshot_verified_copy(
     relative: &Path,
     expected_bytes: u64,
     expected_sha256: &str,
+    expected_ntfs_key: Option<&[u8]>,
 ) -> Result<Option<File>> {
-    Ok(
-        observe_verified_snapshot(root, relative, expected_bytes, expected_sha256)?
-            .map(|(snapshot, _)| snapshot),
-    )
+    Ok(observe_verified_snapshot(
+        root,
+        relative,
+        expected_bytes,
+        expected_sha256,
+        expected_ntfs_key,
+    )?
+    .map(|(snapshot, _)| snapshot))
 }
 
 /// Keep the registered source open alongside its exact, seekable snapshot.
@@ -57,8 +63,9 @@ pub(crate) fn observe_verified_snapshot(
     relative: &Path,
     expected_bytes: u64,
     expected_sha256: &str,
+    expected_ntfs_key: Option<&[u8]>,
 ) -> Result<Option<(File, CopyObservation)>> {
-    observe_open_copy(root, relative, expected_bytes, None, |file| {
+    observe_open_copy(root, relative, expected_bytes, expected_ntfs_key, |file| {
         snapshot_open_copy(file, expected_bytes, expected_sha256)
     })
     .map_err(classify_scratch_error)
@@ -74,7 +81,7 @@ pub(crate) fn capture_verified_copy(
     buffer_limit: usize,
     should_spool: impl FnOnce(&mut File, u64) -> io::Result<bool>,
 ) -> Result<Option<VerifiedCopyInput>> {
-    observe_copy(root, relative, expected_bytes, |file| {
+    observe_copy(root, relative, expected_bytes, None, |file| {
         let spool = match should_spool(file, expected_bytes) {
             Ok(spool) => spool,
             Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
@@ -207,11 +214,16 @@ pub(crate) fn observe_verified_copy(
     relative: &Path,
     expected_bytes: u64,
     expected_sha256: &str,
+    expected_ntfs_key: Option<&[u8]>,
 ) -> Result<Option<CopyObservation>> {
-    Ok(
-        observe_verified_prefix::<0>(root, relative, expected_bytes, expected_sha256, None)?
-            .map(|(_, observation)| observation),
-    )
+    Ok(observe_verified_prefix::<0>(
+        root,
+        relative,
+        expected_bytes,
+        expected_sha256,
+        expected_ntfs_key,
+    )?
+    .map(|(_, observation)| observation))
 }
 
 /// Capture a prefix and retain the open source for a final path and metadata check.
@@ -247,9 +259,13 @@ fn observe_copy<T>(
     root: &Path,
     relative: &Path,
     expected_bytes: u64,
+    expected_ntfs_key: Option<&[u8]>,
     read: impl FnOnce(&mut File) -> io::Result<Option<T>>,
 ) -> Result<Option<T>> {
-    Ok(observe_open_copy(root, relative, expected_bytes, None, read)?.map(|(result, _)| result))
+    Ok(
+        observe_open_copy(root, relative, expected_bytes, expected_ntfs_key, read)?
+            .map(|(result, _)| result),
+    )
 }
 
 pub(crate) struct CopyObservation {
@@ -288,6 +304,23 @@ impl CopyObservation {
     }
 }
 
+pub(crate) fn open_current_copy_root(
+    root: &Path,
+    expected_ntfs_key: Option<&[u8]>,
+    access_path: &Path,
+) -> Result<ScanRoot> {
+    let access_error = |source| Error::ScanSource {
+        path: access_path.to_owned(),
+        source,
+    };
+    verify_saved_root_path(root)?;
+    let source = open_root_directory(root).map_err(access_error)?;
+    source.require_ntfs_binding(expected_ntfs_key)?;
+    verify_root(root, Some(&source)).map_err(access_error)?;
+    verify_saved_root_path(root)?;
+    Ok(source)
+}
+
 fn observe_open_copy<T>(
     root: &Path,
     relative: &Path,
@@ -309,11 +342,7 @@ fn observe_open_copy<T>(
         path: path.clone(),
         source,
     };
-    verify_saved_root_path(root)?;
-    let source = open_root_directory(root).map_err(access_error)?;
-    source.require_ntfs_binding(expected_ntfs_key)?;
-    verify_root(root, Some(&source)).map_err(access_error)?;
-    verify_saved_root_path(root)?;
+    let source = open_current_copy_root(root, expected_ntfs_key, &path)?;
     let mut file = open_at_current_path(&source.directory, relative).map_err(access_error)?;
     let opened = file.metadata().map_err(access_error)?;
     if !opened.is_file() || opened.len() != expected_bytes {
@@ -346,7 +375,7 @@ mod tests {
         let path = root.join(relative);
         fs::write(&path, b"original").unwrap();
 
-        let result = observe_copy(&root, relative, 8, |file| {
+        let result = observe_copy(&root, relative, 8, None, |file| {
             fs::write(&path, b"short")?;
             let mut bytes = Vec::new();
             file.read_to_end(&mut bytes)?;

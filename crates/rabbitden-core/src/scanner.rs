@@ -19,8 +19,8 @@ mod read_copy;
 mod walk;
 pub(crate) use read_copy::{
     CopyObservation, VerifiedCopyInput, capture_verified_copy, observe_verified_copy,
-    observe_verified_prefix, observe_verified_snapshot, read_verified_copy, read_verified_prefix,
-    snapshot_verified_copy,
+    observe_verified_prefix, observe_verified_snapshot, open_current_copy_root, read_verified_copy,
+    read_verified_prefix, snapshot_verified_copy,
 };
 
 // A transport representation limit, not a maximum ROM size or scan budget.

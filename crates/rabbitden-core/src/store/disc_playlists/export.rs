@@ -172,8 +172,8 @@ fn prepare_playlist(
         if verified.insert(id) {
             let size = u64::try_from(source.size_bytes)
                 .map_err(|_| Error::InvalidStoredValue("Negative disc size".into()))?;
-            let observation =
-                observe_verified_copy(root, path, size, &source.sha256)?.ok_or_else(|| {
+            let observation = observe_verified_copy(root, path, size, &source.sha256, None)?
+                .ok_or_else(|| {
                     file_error(
                         &root.join(path),
                         io::Error::other(

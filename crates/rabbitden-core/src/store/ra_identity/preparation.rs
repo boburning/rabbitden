@@ -16,7 +16,7 @@ use crate::{
     Error, Library, RaListingMatch, Result,
     backup::{StagedOutput, available_destination, file_error},
     fingerprint::{fingerprint_copy, fingerprint_reader},
-    scanner::observe_verified_copy,
+    scanner::{ScanRoot, observe_verified_copy, open_current_copy_root},
 };
 use rabbitden_rcheevos::{VALIDATOR_REVISION, VERSION};
 use serde::Serialize;
@@ -408,6 +408,7 @@ impl Library {
                 Path::new(&source.relative_path),
                 expected_bytes,
                 &source.sha256,
+                source.windows_ntfs_identity.as_deref(),
             )
         })
         .await?
@@ -1212,7 +1213,12 @@ impl Library {
         }
         drop(read);
 
-        let staged = tokio::task::spawn_blocking(move || stage_image(&output, bytes)).await?;
+        let selected = source.clone();
+        let staged = tokio::task::spawn_blocking(move || {
+            let _root = open_preparation_root(&selected)?;
+            stage_image(&output, bytes)
+        })
+        .await?;
         let (staged, output, output_sha256, output_bytes) = match staged {
             Ok(staged) => staged,
             Err(Error::BackupDestinationInUse(output)) => {
@@ -1245,23 +1251,25 @@ impl Library {
         {
             return Ok(RaPreparation::PatchReferenceChanged);
         }
-        let reviewed_source = selection.capture_sha256.is_some().then(|| source.clone());
+        let reviewed = selection.capture_sha256.is_some();
+        let selected = source.clone();
         let publication = tokio::task::spawn_blocking(move || {
             let publication = staged.publish_with_check(&output, || {
                 // A reviewed source can change on disk without a new Library scan.
-                let Some(source) = reviewed_source else {
-                    return Ok(None);
-                };
-                let size = u64::try_from(source.size_bytes)
+                if !reviewed {
+                    return Ok((open_preparation_root(&selected)?, None));
+                }
+                let size = u64::try_from(selected.size_bytes)
                     .map_err(|_| Error::InvalidStoredValue("Negative cartridge size".into()))?;
-                observe_verified_copy(
-                    Path::new(&source.locator),
-                    Path::new(&source.relative_path),
+                let observation = observe_verified_copy(
+                    Path::new(&selected.locator),
+                    Path::new(&selected.relative_path),
                     size,
-                    &source.sha256,
+                    &selected.sha256,
+                    selected.windows_ntfs_identity.as_deref(),
                 )?
-                .map(Some)
-                .ok_or(Error::LibraryChanged)
+                .ok_or(Error::LibraryChanged)?;
+                Ok((None, Some(observation)))
             });
             (output, publication)
         })
@@ -1444,6 +1452,15 @@ fn apply_patch(
             catalog,
         }),
     }))
+}
+
+fn open_preparation_root(source: &ProbeSource) -> Result<Option<ScanRoot>> {
+    let root = Path::new(&source.locator);
+    source
+        .windows_ntfs_identity
+        .as_deref()
+        .map(|key| open_current_copy_root(root, Some(key), root))
+        .transpose()
 }
 
 fn stage_image(

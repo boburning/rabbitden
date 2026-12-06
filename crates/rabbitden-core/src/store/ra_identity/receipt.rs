@@ -313,6 +313,7 @@ fn verify_candidate(
             Path::new(name),
             copy.output_bytes,
             &copy.output_sha256,
+            None,
         )
         .map(|file| file.map(VerifiedCopyInput::Seekable))
     } else {
@@ -322,6 +323,7 @@ fn verify_candidate(
             copy.output_bytes,
             &copy.output_sha256,
             decoded_limit as usize,
+            None,
         )
         .map(|bytes| bytes.map(VerifiedCopyInput::Buffered))
     };
