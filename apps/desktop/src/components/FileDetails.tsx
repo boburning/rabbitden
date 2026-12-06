@@ -205,6 +205,7 @@ export function FileDetails({
         sourceSha256={entry.sha256}
         systemId={cartridgeSystem}
         service={catalogPatch}
+        exportReceipt={client.exportPreparedCopyReceipt}
         suggestedListing={suggestedListing}
         refreshListing={refreshListing}
         onOpened={openPrepared}

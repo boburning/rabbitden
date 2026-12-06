@@ -14,7 +14,12 @@ import { Input } from '@/components/ui/input';
 
 import { errorMessage } from '../lib/errors';
 import { folderName, formatDate } from '../lib/format';
-import { type CatalogPatchPreparationClient, usePreparedCopyOpening } from '../lib/library-queries';
+import {
+  type CatalogPatchPreparationClient,
+  type ExportPreparedCopyReceiptClient,
+  usePreparedCopyOpening,
+  usePreparedCopyReceiptExport,
+} from '../lib/library-queries';
 
 type ReviewResult = NonNullable<Awaited<ReturnType<CatalogPatchPreparationClient['review']>>>;
 type ReadyReview = Extract<ReviewResult, { state: 'ready' }>;
@@ -84,6 +89,7 @@ export function CatalogPatchPreparation({
   sourceSha256,
   systemId,
   service,
+  exportReceipt,
   suggestedListing,
   refreshListing,
   onOpened,
@@ -93,6 +99,7 @@ export function CatalogPatchPreparation({
   sourceSha256: string;
   systemId: number;
   service: CatalogPatchPreparationClient;
+  exportReceipt: ExportPreparedCopyReceiptClient | undefined;
   suggestedListing: RaListingMatch | undefined;
   refreshListing: (() => void) | undefined;
   onOpened: (entry: LibraryEntry) => void;
@@ -121,7 +128,11 @@ export function CatalogPatchPreparation({
     saveButton.current = button;
   }, []);
   const receiptHeading = useRef<HTMLHeadingElement>(null);
-  const clearOutcome = () => cache.setQueryData(outcomeKey, null);
+  const exporting = usePreparedCopyReceiptExport(key, exportReceipt);
+  const clearOutcome = () => {
+    cache.setQueryData(outcomeKey, null);
+    exporting.reset();
+  };
   const check = useMutation({
     mutationKey: key,
     mutationFn: ({ pageId }: ReviewPage) => service.review(copyId, sourceSha256, systemId, pageId),
@@ -250,7 +261,9 @@ export function CatalogPatchPreparation({
               ? 'Checking prepared copy'
               : saving
                 ? 'Preparing cartridge copy'
-                : 'Checking saved listings'
+                : exporting.isExporting
+                  ? 'Exporting preparation receipt'
+                  : 'Checking saved listings'
           }
         />
       )}
@@ -316,19 +329,39 @@ export function CatalogPatchPreparation({
           </dl>
         )}
         {openCopy.status && <p>{openCopy.status}</p>}
+        {exporting.status && <p>{exporting.status}</p>}
+        {exporting.data && <p className="path-text">{exporting.data.output}</p>}
       </div>
-      {saved && !saved.directorySyncError && (
-        <Button
-          type="button"
-          size="sm"
-          disabled={busy}
-          focusableWhenDisabled
-          onClick={() => {
-            if (!cache.isMutating({ mutationKey: key })) openCopy.mutate(saved);
-          }}
-        >
-          Open prepared copy
-        </Button>
+      {saved && (!saved.directorySyncError || exportReceipt) && (
+        <div className="ra-check-actions">
+          {!saved.directorySyncError && (
+            <Button
+              type="button"
+              size="sm"
+              disabled={busy}
+              focusableWhenDisabled
+              onClick={() => {
+                if (!cache.isMutating({ mutationKey: key })) openCopy.mutate(saved);
+              }}
+            >
+              Open prepared copy
+            </Button>
+          )}
+          {exportReceipt && (
+            <Button
+              type="button"
+              size="sm"
+              variant="link"
+              disabled={busy}
+              focusableWhenDisabled
+              onClick={() => {
+                if (!cache.isMutating({ mutationKey: key })) exporting.mutate(saved);
+              }}
+            >
+              {exporting.isExporting ? 'Exporting receipt…' : 'Export receipt'}
+            </Button>
+          )}
+        </div>
       )}
     </details>
   );
