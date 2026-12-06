@@ -327,6 +327,7 @@ export function FileDetails({
             entry={entry}
             review={review}
             compareChdParent={client.compareDiscChdParent}
+            verifyPlaylistTracks={manifestKind === 'm3u' ? client.verifyDiscPlaylistTracks : null}
             kind={manifestKind}
             onPlayStationVerified={() => setPlayStationPbpVerified(true)}
           />

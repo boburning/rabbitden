@@ -91,6 +91,10 @@ export async function reviewDiscPlaylist(
   return unwrapCommand(await commands.reviewLibraryDiscPlaylist(copyId, sourceSha256, verifyFiles));
 }
 
+export async function verifyDiscPlaylistTracks(copyId: string, sourceSha256: string) {
+  return unwrapCommand(await commands.verifyLibraryDiscPlaylistTracks(copyId, sourceSha256));
+}
+
 export async function reviewCueSheet(copyId: string, sourceSha256: string, verifyFiles = false) {
   return unwrapCommand(await commands.reviewLibraryCueSheet(copyId, sourceSha256, verifyFiles));
 }

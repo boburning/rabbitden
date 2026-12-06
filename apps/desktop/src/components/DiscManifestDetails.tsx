@@ -19,6 +19,7 @@ import type {
   DiscMdsReviewClient,
   DiscPbpReviewClient,
   DiscPlaylistReviewClient,
+  DiscPlaylistTracksClient,
   DiscTocReviewClient,
   DiscUsbExtremeReviewClient,
   DiscWbfsReviewClient,
@@ -89,6 +90,7 @@ type ReviewResult = NonNullable<
       | DiscMdsReviewClient
       | DiscPbpReviewClient
       | DiscPlaylistReviewClient
+      | DiscPlaylistTracksClient
       | DiscTocReviewClient
       | DiscWbfsReviewClient
     >
@@ -99,11 +101,13 @@ type ReviewClient = (
   sourceSha256: string,
   verifyFiles?: boolean,
 ) => Promise<ReviewResult | null>;
-type ReviewAction = 'inventory' | 'files';
+type FileReviewAction = 'inventory' | 'files';
+type ReviewAction = FileReviewAction | 'tracks';
 const isFileVerification: NonNullable<MutationFilters['predicate']> = ({ state }) => {
   const { variables } = state;
   return (
     variables === 'files' ||
+    variables === 'tracks' ||
     (typeof variables === 'object' &&
       variables !== null &&
       'action' in variables &&
@@ -118,7 +122,9 @@ function CueFiles({ result }: { result: CueReview }) {
       <ol className="disc-playlist-members" aria-label="CUE file order">
         {result.files.map((file) => (
           <li key={file.lineNumber}>
-            <strong>{file.relativePath ?? `Line ${file.lineNumber}`}</strong>
+            <strong className="path-text whitespace-pre-wrap">
+              {file.relativePath ?? `Line ${file.lineNumber}`}
+            </strong>
             <p>
               {file.fileType} · {referenceStatus[file.reference.state]}
             </p>
@@ -164,7 +170,9 @@ function GdiTracks({ result }: { result: NonNullable<Awaited<ReturnType<DiscGdiR
     <ol className="disc-playlist-members" aria-label="GDI track order">
       {result.tracks.map((track) => (
         <li key={track.lineNumber} value={track.trackNumber}>
-          <strong>{track.relativePath ?? `Line ${track.lineNumber}`}</strong>
+          <strong className="path-text whitespace-pre-wrap">
+            {track.relativePath ?? `Line ${track.lineNumber}`}
+          </strong>
           <p>
             {track.reference.state === 'unsupported_format'
               ? 'Unsupported track type or sector size.'
@@ -214,7 +222,9 @@ function TocTracks({ result }: { result: TocReview }) {
               <ul className="cue-tracks">
                 {track.files.map((file, index) => (
                   <li key={`${file.lineNumber}:${index}`}>
-                    <strong>{file.relativePath ?? `Line ${file.lineNumber}`}</strong>
+                    <strong className="path-text whitespace-pre-wrap">
+                      {file.relativePath ?? `Line ${file.lineNumber}`}
+                    </strong>
                     <p>
                       {file.directive} · {referenceStatus[file.reference.state]}
                     </p>
@@ -336,7 +346,7 @@ function CloneCdFiles({ result }: { result: CcdReview }) {
           <dd>
             {files.length === 0 ? (
               <>
-                <p className="path-text">{expectedPath}</p>
+                <p className="path-text whitespace-pre-wrap">{expectedPath}</p>
                 <p>No matching file in the saved inventory.</p>
               </>
             ) : (
@@ -395,11 +405,62 @@ function WbfsFiles({ result }: { result: WbfsReview }) {
   );
 }
 
+type PlaylistTrackReview = NonNullable<Awaited<ReturnType<DiscPlaylistTracksClient>>>;
+
+function PlaylistMemberTracks({ result }: { result: PlaylistTrackReview['trackReviews'][string] }) {
+  switch (result.state) {
+    case 'ccd':
+      return <CloneCdFiles result={result.review} />;
+    case 'cue':
+      return <CueFiles result={result.review} />;
+    case 'gdi':
+      return <GdiTracks result={result.review} />;
+    case 'mds':
+      return <MdsFiles result={result.review} />;
+    case 'toc':
+      return <TocTracks result={result.review} />;
+    case 'chd':
+      return <ChdHeader result={result.review} />;
+    case 'descriptor_changed':
+      return <p>Disc descriptor changed. Rescan its folder before verifying again.</p>;
+    case 'failed':
+      return <p>{result.message}</p>;
+  }
+}
+
+function PlaylistFiles({
+  result,
+}: {
+  result: PlaylistTrackReview | NonNullable<Awaited<ReturnType<DiscPlaylistReviewClient>>>;
+}) {
+  return (
+    <ol className="disc-playlist-members" aria-label="Playlist order">
+      {result.members.map((member) => {
+        const tracks =
+          'trackReviews' in result && 'copyId' in member.reference
+            ? result.trackReviews[member.reference.copyId]
+            : undefined;
+        return (
+          <li key={member.lineNumber}>
+            <strong className="path-text whitespace-pre-wrap">
+              {member.relativePath ?? `Line ${member.lineNumber}`}
+            </strong>
+            <p>{referenceStatus[member.reference.state]}</p>
+            {member.verification && <p>Disc file {verificationStatus[member.verification]}</p>}
+            {tracks && <PlaylistMemberTracks result={tracks} />}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 export function DiscManifestDetails({
   clientId,
   entry,
   review,
   compareChdParent,
+  verifyPlaylistTracks,
   kind,
   onPlayStationVerified,
 }: {
@@ -407,6 +468,7 @@ export function DiscManifestDetails({
   entry: LibraryEntry;
   review: ReviewClient;
   compareChdParent: ChdParentComparisonClient | null;
+  verifyPlaylistTracks: DiscPlaylistTracksClient | null;
   kind: keyof typeof manifestNames;
   onPlayStationVerified: () => void;
 }) {
@@ -427,8 +489,13 @@ export function DiscManifestDetails({
   const available = entry.availability === 'present';
   const inspection = useMutation<ReviewResult | null, Error, ReviewAction>({
     mutationKey,
-    mutationFn: (action) =>
-      action === 'files' ? review(entry.id, entry.sha256, true) : review(entry.id, entry.sha256),
+    mutationFn: (action) => {
+      if (action === 'tracks')
+        return verifyPlaylistTracks?.(entry.id, entry.sha256) ?? Promise.resolve(null);
+      return action === 'files'
+        ? review(entry.id, entry.sha256, true)
+        : review(entry.id, entry.sha256);
+    },
     networkMode: 'always',
     retry: false,
     onSuccess: (result) => {
@@ -437,13 +504,15 @@ export function DiscManifestDetails({
   });
   const inspect = (action: ReviewAction) => {
     if (queryClient.isMutating(parentComparison) || queryClient.isMutating(currentReview)) return;
-    if (action === 'files' && queryClient.isMutating(fileVerification)) return;
+    if (action !== 'inventory' && queryClient.isMutating(fileVerification)) return;
     inspection.mutate(action);
   };
   const checkingFiles = reviewing && inspection.variables === 'files';
   const result = available && !reviewing && inspection.isSuccess ? inspection.data : null;
   let status = '';
   if (!available) status = `${title} missing at last scan.`;
+  else if (reviewing && inspection.variables === 'tracks')
+    status = 'Verifying tracks and sidecars…';
   else if (checkingFiles && verify) status = verify.pending;
   else if (reviewing) status = `Reviewing ${subject}…`;
   else if (inspection.isError) {
@@ -504,21 +573,22 @@ export function DiscManifestDetails({
             {verify.action}
           </Button>
         )}
+        {verifyPlaylistTracks && (
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={!available || reviewing || verifyingFiles}
+            focusableWhenDisabled
+            onClick={() => inspect('tracks')}
+          >
+            Verify tracks and sidecars
+          </Button>
+        )}
       </div>
       <p className="status-text disc-playlist-status" role="status">
         {status}
       </p>
-      {result && 'members' in result && (
-        <ol className="disc-playlist-members" aria-label="Playlist order">
-          {result.members.map((member) => (
-            <li key={member.lineNumber}>
-              <strong>{member.relativePath ?? `Line ${member.lineNumber}`}</strong>
-              <p>{referenceStatus[member.reference.state]}</p>
-              {member.verification && <p>Disc file {verificationStatus[member.verification]}</p>}
-            </li>
-          ))}
-        </ol>
-      )}
+      {result && 'members' in result && <PlaylistFiles result={result} />}
       {result && 'trackIssues' in result && <CueFiles result={result} />}
       {result && 'sourceIssues' in result && <TocTracks result={result} />}
       {result && 'tracks' in result && !('sourceIssues' in result) && <GdiTracks result={result} />}
@@ -588,7 +658,7 @@ export function UsbExtremeDetails({
   });
   const files = useMutation({
     mutationKey,
-    mutationFn: ({ action, number }: { action: ReviewAction; number: number }) =>
+    mutationFn: ({ action, number }: { action: FileReviewAction; number: number }) =>
       review(entry.id, entry.sha256, number, action === 'files'),
     networkMode: 'always',
     retry: false,

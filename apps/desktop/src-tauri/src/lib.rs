@@ -1,25 +1,26 @@
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 use rabbitden_core::RaWebApi;
 use rabbitden_core::{
-    ActiveRetroArchPlay, Capabilities, Channel, CopyRelink, DiscCcdReview, DiscChdParentMatch,
-    DiscCueReview, DiscGdiInventory, DiscMdsReview, DiscMemberVerification, DiscPlaylistInventory,
-    DiscReference, DiscTocReview, DiscUsbExtremeReview, DiscWbfsExtent, ErrorCode, Library,
-    LibraryLocation, LibraryOverview, LibraryPage, LibraryPageRequest, PortableBinding,
-    PortableCopyPage, PortableLibrary, RaAchievementProgressFilter, RaAchievementProgressPage,
-    RaGameOwnership, RaIdentification, RaSavedGame, RaSelectedGameProgress, ReconciliationReport,
-    RetroArchFiles, RetroArchPlayResult, RetroArchPlayScope, RetroArchPlayTarget,
-    RetroArchRecoveryFiles, RetroArchRecoveryKind, RetroArchSession, RetroArchSetup,
-    RetroArchSystem, RetroArchWindowReturn, RootRebindReview, SaveComparison, SaveFileExport,
-    SaveRestore, SaveSnapshotPage, ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob,
-    ScanJobPage, ScanJobPageRequest, ScanReport, ScanUpdate, WorkspaceBackup,
-    WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
-    WorkspaceRestoreTarget, backup_restore_destination, capabilities, inspect_portable_copies,
-    inspect_portable_library, preview_workspace_replacement, preview_workspace_replacement_undo,
-    preview_workspace_restore, replace_workspace, restore_workspace_backup,
-    undo_workspace_replacement,
+    ActiveRetroArchPlay, Capabilities, Channel, CopyRelink, DiscCcdReview, DiscChdHeader,
+    DiscChdParentMatch, DiscCueReview, DiscGdiInventory, DiscMdsReview, DiscMemberVerification,
+    DiscPlaylistInventory, DiscPlaylistMember, DiscPlaylistTrackReview, DiscReference,
+    DiscTocReview, DiscUsbExtremeReview, DiscWbfsExtent, ErrorCode, Library, LibraryLocation,
+    LibraryOverview, LibraryPage, LibraryPageRequest, PortableBinding, PortableCopyPage,
+    PortableLibrary, RaAchievementProgressFilter, RaAchievementProgressPage, RaGameOwnership,
+    RaIdentification, RaSavedGame, RaSelectedGameProgress, ReconciliationReport, RetroArchFiles,
+    RetroArchPlayResult, RetroArchPlayScope, RetroArchPlayTarget, RetroArchRecoveryFiles,
+    RetroArchRecoveryKind, RetroArchSession, RetroArchSetup, RetroArchSystem,
+    RetroArchWindowReturn, RootRebindReview, SaveComparison, SaveFileExport, SaveRestore,
+    SaveSnapshotPage, ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage,
+    ScanJobPageRequest, ScanReport, ScanUpdate, WorkspaceBackup, WorkspaceReplacementReceipt,
+    WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreTarget,
+    backup_restore_destination, capabilities, inspect_portable_copies, inspect_portable_library,
+    preview_workspace_replacement, preview_workspace_replacement_undo, preview_workspace_restore,
+    replace_workspace, restore_workspace_backup, undo_workspace_replacement,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 use tauri::State;
@@ -218,6 +219,72 @@ async fn review_library_disc_playlist(
         .await
         .map(Some)
         .map_err(CommandError::inventory)
+}
+
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+struct DiscPlaylistTrackDetails {
+    members: Vec<DiscPlaylistMember>,
+    track_reviews: BTreeMap<String, PlaylistMemberTrackDetails>,
+}
+
+#[derive(Serialize, Type)]
+#[serde(tag = "state", rename_all = "snake_case")]
+enum PlaylistMemberTrackDetails {
+    Ccd { review: DiscCcdReview },
+    Cue { review: DiscCueReview },
+    Gdi { review: DiscGdiInventory },
+    Mds { review: DiscMdsReview },
+    Toc { review: DiscTocReview },
+    Chd { review: ChdHeaderDetails },
+    DescriptorChanged,
+    Failed { code: ErrorCode, message: String },
+}
+
+impl From<DiscPlaylistTrackReview> for PlaylistMemberTrackDetails {
+    fn from(result: DiscPlaylistTrackReview) -> Self {
+        match result {
+            DiscPlaylistTrackReview::Ccd { review } => Self::Ccd { review },
+            DiscPlaylistTrackReview::Cue { review } => Self::Cue { review },
+            DiscPlaylistTrackReview::Gdi { review } => Self::Gdi {
+                review: review.into(),
+            },
+            DiscPlaylistTrackReview::Mds { review } => Self::Mds { review },
+            DiscPlaylistTrackReview::Toc { review } => Self::Toc { review },
+            DiscPlaylistTrackReview::Chd { review } => Self::Chd {
+                review: review.header.into(),
+            },
+            DiscPlaylistTrackReview::DescriptorChanged => Self::DescriptorChanged,
+            DiscPlaylistTrackReview::Failed { code, message } => Self::Failed { code, message },
+        }
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn verify_library_disc_playlist_tracks(
+    copy_id: String,
+    source_sha256: String,
+    state: State<'_, AppState>,
+) -> Result<Option<DiscPlaylistTrackDetails>, CommandError> {
+    if !cfg!(any(target_os = "linux", target_os = "macos", windows)) {
+        return Ok(None);
+    }
+    let review = state
+        .library()
+        .await?
+        .verify_selected_disc_playlist_tracks(&copy_id, &source_sha256)
+        .await
+        .map_err(CommandError::inventory)?;
+    Ok(Some(DiscPlaylistTrackDetails {
+        members: review.members,
+        track_reviews: review
+            .track_reviews
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(copy_id, tracks)| (copy_id, tracks.into()))
+            .collect(),
+    }))
 }
 
 #[tauri::command]
@@ -443,6 +510,22 @@ struct ChdHeaderDetails {
     parent_sha1: Option<String>,
 }
 
+impl From<DiscChdHeader> for ChdHeaderDetails {
+    fn from(header: DiscChdHeader) -> Self {
+        Self {
+            version: header.version,
+            // The declared size can exceed JavaScript's exact integer range.
+            logical_bytes: header.logical_bytes.to_string(),
+            hunk_bytes: header.hunk_bytes,
+            unit_bytes: header.unit_bytes,
+            compression: header.compression,
+            sha1: header.sha1,
+            data_sha1: header.data_sha1,
+            parent_sha1: header.parent_sha1,
+        }
+    }
+}
+
 #[tauri::command]
 #[specta::specta]
 async fn review_library_disc_chd(
@@ -459,18 +542,7 @@ async fn review_library_disc_chd(
         .inspect_selected_disc_chd(&copy_id, &source_sha256)
         .await
         .map_err(CommandError::inventory)?;
-    let header = review.header;
-    Ok(Some(ChdHeaderDetails {
-        version: header.version,
-        // The declared size can exceed JavaScript's exact integer range.
-        logical_bytes: header.logical_bytes.to_string(),
-        hunk_bytes: header.hunk_bytes,
-        unit_bytes: header.unit_bytes,
-        compression: header.compression,
-        sha1: header.sha1,
-        data_sha1: header.data_sha1,
-        parent_sha1: header.parent_sha1,
-    }))
+    Ok(Some(review.header.into()))
 }
 
 #[derive(Serialize, Type)]
@@ -1535,6 +1607,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             get_library_overview,
             get_library_page,
             review_library_disc_playlist,
+            verify_library_disc_playlist_tracks,
             review_library_cue_sheet,
             review_library_disc_gdi,
             review_library_disc_chd,

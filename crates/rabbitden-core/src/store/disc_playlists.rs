@@ -302,6 +302,16 @@ impl Library {
             .await
     }
 
+    /// Verify the selected playlist and its referenced tracks, sidecars and CHD headers.
+    pub async fn verify_selected_disc_playlist_tracks(
+        &self,
+        copy_id: &str,
+        sha256: &str,
+    ) -> Result<DiscPlaylistReview> {
+        self.review_disc_playlist(copy_id, DiscFileCheck::Tracks, Some(sha256))
+            .await
+    }
+
     async fn review_disc_playlist(
         &self,
         copy_id: &str,
@@ -938,7 +948,15 @@ mod tests {
         assert!(
             matches!(changed, Err(Error::InvalidDiscPlaylist(message)) if message.starts_with("The playlist changed"))
         );
+        assert!(matches!(
+            library.verify_selected_disc_playlist_tracks(&selected.id, &selected.sha256).await,
+            Err(Error::InvalidDiscPlaylist(message)) if message.starts_with("The playlist changed")
+        ));
         library.scan(&games).await.unwrap();
+        assert!(matches!(
+            library.verify_selected_disc_playlist_tracks(&selected.id, &selected.sha256).await,
+            Err(Error::InvalidDiscPlaylist(message)) if message.starts_with("The playlist changed")
+        ));
         let stale = library
             .inspect_selected_disc_playlist(&selected.id, &selected.sha256, false)
             .await;

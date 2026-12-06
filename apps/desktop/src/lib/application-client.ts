@@ -63,6 +63,7 @@ import {
   reviewDiscWbfs,
   reviewDiscUsbExtreme,
   reviewDiscPlaylist,
+  verifyDiscPlaylistTracks,
   retryScan,
   scanLibrary,
   verifiedNesCopy,
@@ -164,6 +165,7 @@ export interface ApplicationClient {
   readonly verifiedPc8800DiskCopy: typeof verifiedPc8800DiskCopy | null;
   readonly locateCartridge: typeof locateCartridge | null;
   readonly reviewDiscPlaylist: typeof reviewDiscPlaylist | null;
+  readonly verifyDiscPlaylistTracks: typeof verifyDiscPlaylistTracks | null;
   readonly reviewCueSheet: typeof reviewCueSheet | null;
   readonly reviewDiscGdi: typeof reviewDiscGdi | null;
   readonly reviewDiscPbp: typeof reviewDiscPbp | null;
@@ -253,6 +255,7 @@ const nativeClient: ApplicationClient = {
   verifiedPcEngineCopy,
   locateCartridge,
   reviewDiscPlaylist,
+  verifyDiscPlaylistTracks,
   reviewCueSheet,
   reviewDiscGdi,
   reviewDiscPbp,
@@ -376,6 +379,7 @@ export function createFixtureClient(
     verifiedPc8800DiskCopy: null,
     locateCartridge: null,
     reviewDiscPlaylist: null,
+    verifyDiscPlaylistTracks: null,
     reviewCueSheet: null,
     reviewDiscGdi: null,
     reviewDiscPbp: null,

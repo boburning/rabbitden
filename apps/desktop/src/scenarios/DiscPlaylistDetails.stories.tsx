@@ -158,3 +158,133 @@ export const VerifyDirectPlaylistFilesInOrder: Story = {
     await expect(action).toHaveFocus();
   },
 };
+
+type VerifyTracks = NonNullable<ApplicationClient['verifyDiscPlaylistTracks']>;
+const verifyTracks = fn<VerifyTracks>();
+const mdf = 'Media/Étoile  Disc.mdf';
+const invalid = 'The MDS descriptor has an invalid file reference';
+const largeChd = 9007199254740993n;
+
+export const VerifiesTrackFilesBesideTheirOwnDisc: Story = {
+  args: {
+    client: { ...fixture, reviewDiscPlaylist: review, verifyDiscPlaylistTracks: verifyTracks },
+  },
+  beforeEach: () => {
+    review.mockClear();
+    verifyTracks.mockReset();
+    verifyTracks
+      .mockResolvedValueOnce({
+        members: ['First.cue', 'Malformed.MDS', 'Later.MDS', 'Final.chd', 'Later.MDS'].map(
+          (relativePath, index) => ({
+            discNumber: index + 1,
+            lineNumber: index + 2,
+            relativePath,
+            reference: { state: 'recorded_present', copyId: relativePath, sha256: '1'.repeat(64) },
+            verification: 'verified',
+          }),
+        ),
+        trackReviews: {
+          'First.cue': {
+            state: 'cue',
+            review: {
+              copyId: 'First.cue',
+              sha256: '1'.repeat(64),
+              trackIssues: [],
+              files: (
+                [
+                  ['Track  1.bin', 'changed'],
+                  ['Track 1.bin', 'verified'],
+                ] as const
+              ).map(([relativePath, verification], index) => ({
+                lineNumber: 1 + index,
+                relativePath,
+                fileType: 'BINARY',
+                tracks: [],
+                reference: {
+                  state: 'recorded_present',
+                  copyId: relativePath,
+                  sha256: '2'.repeat(64),
+                },
+                verification,
+              })),
+            },
+          },
+          'Malformed.MDS': { state: 'failed', code: 'invalid_emulator_content', message: invalid },
+          'Later.MDS': {
+            state: 'mds',
+            review: {
+              copyId: 'Later.MDS',
+              sha256: '1'.repeat(64),
+              version: [1, 5],
+              declaredName: 'Media\\Étoile  Disc.mdf',
+              files: [
+                {
+                  relativePath: mdf,
+                  reference: {
+                    state: 'recorded_present',
+                    copyId: 'disc-data',
+                    sha256: 'a'.repeat(64),
+                  },
+                  verification: 'unavailable',
+                },
+              ],
+            },
+          },
+          'Final.chd': {
+            state: 'chd',
+            review: {
+              version: 5,
+              logicalBytes: largeChd.toString(),
+              hunkBytes: 4096,
+              unitBytes: 2048,
+              compression: ['zlib'],
+              parentSha1: 'b'.repeat(40),
+              sha1: null,
+              dataSha1: null,
+            },
+          },
+        },
+      })
+      .mockRejectedValueOnce(new Error(changed));
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orchard discs.m3u' }),
+    );
+    const action = canvas.getByRole('button', { name: 'Verify tracks and sidecars' });
+    action.focus();
+    await userEvent.keyboard('{Enter}');
+    const order = await canvas.findByRole('list', { name: 'Playlist order' });
+    const rows = [...order.children];
+    await expect(rows.map((row) => row.querySelector('strong')?.textContent)).toEqual([
+      'First.cue',
+      'Malformed.MDS',
+      'Later.MDS',
+      'Final.chd',
+      'Later.MDS',
+    ]);
+    for (const [path, status] of [
+      ['Track  1.bin', 'Track bytes changed since the last scan.'],
+      ['Track 1.bin', 'Track bytes match the last scan.'],
+    ] as const) {
+      const file = canvas.getByText(path, { normalizer: (value) => value });
+      await expect(file).toHaveStyle({ whiteSpace: 'pre-wrap' });
+      await expect(file.closest('li')).toHaveTextContent(status);
+    }
+    await expect(rows[1]).toHaveTextContent(invalid);
+    await expect(rows[2]).toHaveTextContent('File bytes could not be read.');
+    await expect(rows[3]).toHaveTextContent(`${largeChd.toLocaleString()} bytes`);
+    await expect(rows[3]).toHaveTextContent('Required parent SHA-1');
+    await expect(rows[4]).toHaveTextContent('File bytes could not be read.');
+    const paths = canvas.getAllByText(mdf, { normalizer: (value) => value });
+    await expect(paths).toHaveLength(2);
+    await expect(paths[0]).toHaveStyle({ whiteSpace: 'pre-wrap' });
+    await expect(verifyTracks).toHaveBeenLastCalledWith(playlist.id, playlist.sha256);
+    await expect(review).not.toHaveBeenCalled();
+    await expect(action).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText(changed)).toBeVisible();
+    await expect(canvas.queryByRole('list', { name: 'Playlist order' })).toBeNull();
+    await expect(action).toHaveFocus();
+  },
+};
