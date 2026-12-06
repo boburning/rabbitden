@@ -7,10 +7,12 @@ use rabbitden_core::{
 const TEMPORARY_PLAY_NOTICE: &str =
     "Temporary play discards progress. Close the RetroArch window to end the session.";
 
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+use super::RawRetroArchFiles;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use super::LinuxRetroArchFiles;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+use std::path::PathBuf;
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[derive(Clone, Copy)]
@@ -23,7 +25,7 @@ pub(super) enum LinuxSetup {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(super) async fn linux_setup(
     channel: Option<Channel>,
-    files: &LinuxRetroArchFiles,
+    files: &RawRetroArchFiles,
     profile: LinuxSetup,
     json: bool,
 ) -> Result<u8, Error> {
@@ -63,10 +65,10 @@ pub(super) async fn linux_setup(
         match profile {
             LinuxSetup::GameBoy => rabbitden_core::read_linux_game_boy_retroarch(channel).await?,
             LinuxSetup::SuperNintendo => {
-                read_linux_raw_files(channel, LinuxRawPlay::SuperNintendo).await?
+                read_linux_raw_files(channel, RawPlay::SuperNintendo).await?
             }
             LinuxSetup::GameBoyAdvance => {
-                read_linux_raw_files(channel, LinuxRawPlay::GameBoyAdvance).await?
+                read_linux_raw_files(channel, RawPlay::GameBoyAdvance).await?
             }
         }
     };
@@ -90,7 +92,7 @@ pub(super) async fn linux_setup(
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(super) async fn linux_game_boy_play_paths(
     channel: Option<Channel>,
-    files: &LinuxRetroArchFiles,
+    files: &RawRetroArchFiles,
     managed_save: bool,
 ) -> Result<(PathBuf, PathBuf), Error> {
     if let Some((executable, core)) = files.executable.as_ref().zip(files.core.as_ref()) {
@@ -112,41 +114,51 @@ pub(super) async fn linux_game_boy_play_paths(
     Ok((PathBuf::from(files.executable), PathBuf::from(files.core)))
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub(super) async fn linux_raw_play_paths(
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+pub(super) async fn raw_play_paths(
     channel: Option<Channel>,
-    files: &LinuxRetroArchFiles,
-    system: LinuxRawPlay,
+    files: &RawRetroArchFiles,
+    system: RawPlay,
 ) -> Result<(PathBuf, PathBuf), Error> {
     if let Some((executable, core)) = files.executable.as_ref().zip(files.core.as_ref()) {
         return Ok((executable.clone(), core.clone()));
     }
-    let channel = channel.ok_or(Error::InvalidEmulatorInstallation(
-        "Supply --executable and --core when selecting a data directory",
-    ))?;
-    let files = read_linux_raw_files(channel, system).await?.ok_or(
+    #[cfg(windows)]
+    {
+        let _ = (channel, system);
+        Err(Error::InvalidEmulatorInstallation(
+            "Supply --executable and --core for Windows Super Nintendo play",
+        ))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let channel = channel.ok_or(Error::InvalidEmulatorInstallation(
+            "Supply --executable and --core when selecting a data directory",
+        ))?;
+        let files = read_linux_raw_files(channel, system).await?.ok_or(
         Error::InvalidEmulatorInstallation(match system {
-            LinuxRawPlay::SuperNintendo => {
+            RawPlay::SuperNintendo => {
                 "Run raden retroarch-super-nintendo-setup to save the emulator paths or supply --executable and --core"
             }
-            LinuxRawPlay::GameBoyAdvance => {
+            RawPlay::GameBoyAdvance => {
                 "Run raden retroarch-game-boy-advance-setup to save the emulator paths or supply --executable and --core"
             }
         }),
     )?;
-    Ok((PathBuf::from(files.executable), PathBuf::from(files.core)))
+        Ok((PathBuf::from(files.executable), PathBuf::from(files.core)))
+    }
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 async fn read_linux_raw_files(
     channel: Channel,
-    system: LinuxRawPlay,
+    system: RawPlay,
 ) -> Result<Option<rabbitden_core::RetroArchFiles>, Error> {
     match system {
-        LinuxRawPlay::SuperNintendo => {
+        RawPlay::SuperNintendo => {
             rabbitden_core::read_linux_super_nintendo_retroarch(channel).await
         }
-        LinuxRawPlay::GameBoyAdvance => {
+        RawPlay::GameBoyAdvance => {
             rabbitden_core::read_linux_game_boy_advance_retroarch(channel).await
         }
     }
@@ -232,19 +244,20 @@ pub(super) async fn run_game_boy_color(
     emit_raw_play(&result, 6, session, json)
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 #[derive(Clone, Copy)]
-pub(super) enum LinuxRawPlay {
+pub(super) enum RawPlay {
     SuperNintendo,
+    #[cfg(target_os = "linux")]
     GameBoyAdvance,
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub(super) async fn run_linux_raw(
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+pub(super) async fn run_raw(
     library: &Library,
     channel: Channel,
     selection: RetroArchSelection<'_>,
-    system: LinuxRawPlay,
+    system: RawPlay,
     json: bool,
 ) -> Result<u8, Error> {
     let cancelled = interruptions().map_err(|source| Error::Io {
@@ -256,12 +269,13 @@ pub(super) async fn run_linux_raw(
         print_play_notice(session, None);
     }
     let (system_id, result) = match system {
-        LinuxRawPlay::SuperNintendo => (
+        RawPlay::SuperNintendo => (
             3,
             rabbitden_core::play_retroarch_super_nintendo(library, channel, selection, cancelled)
                 .await?,
         ),
-        LinuxRawPlay::GameBoyAdvance => (
+        #[cfg(target_os = "linux")]
+        RawPlay::GameBoyAdvance => (
             5,
             rabbitden_core::play_retroarch_game_boy_advance(library, channel, selection, cancelled)
                 .await?,

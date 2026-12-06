@@ -88,9 +88,9 @@ impl RetroArchArguments {
     }
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 #[derive(Args)]
-struct LinuxRetroArchFiles {
+struct RawRetroArchFiles {
     /// Path to the local RetroArch executable.
     #[arg(long, requires = "core")]
     executable: Option<PathBuf>,
@@ -683,7 +683,7 @@ enum Command {
         copy: RetroArchCopyArguments,
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
         #[command(flatten)]
-        files: LinuxRetroArchFiles,
+        files: RawRetroArchFiles,
         /// Download and apply a catalog BPS archive. Give the target RA hash if several targets match.
         #[arg(long, value_name = "TARGET_MD5")]
         catalog_patch: Option<Option<String>>,
@@ -739,13 +739,13 @@ enum Command {
         )]
         use_checkpoint: Option<String>,
     },
-    /// Play a verified raw Super Nintendo cartridge temporarily on Linux x64 X11.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    /// Play a verified raw Super Nintendo cartridge temporarily on Linux x64 X11 or Windows x64.
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     PlayRetroarchSuperNintendo {
         #[command(flatten)]
         copy: RetroArchCopyArguments,
         #[command(flatten)]
-        files: LinuxRetroArchFiles,
+        files: RawRetroArchFiles,
     },
     /// Play a verified raw Game Boy Advance cartridge temporarily on Linux x64 X11.
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -753,25 +753,25 @@ enum Command {
         #[command(flatten)]
         copy: RetroArchCopyArguments,
         #[command(flatten)]
-        files: LinuxRetroArchFiles,
+        files: RawRetroArchFiles,
     },
     /// Show or save the Linux x64 RetroArch and mGBA setup.
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     RetroarchGameBoyAdvanceSetup {
         #[command(flatten)]
-        files: LinuxRetroArchFiles,
+        files: RawRetroArchFiles,
     },
     /// Show or save the Linux x64 RetroArch and Snes9x setup.
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     RetroarchSuperNintendoSetup {
         #[command(flatten)]
-        files: LinuxRetroArchFiles,
+        files: RawRetroArchFiles,
     },
     /// Show or save the Linux x64 Debian RetroArch and Gambatte setup for managed Game Boy play.
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     RetroarchGameBoySetup {
         #[command(flatten)]
-        files: LinuxRetroArchFiles,
+        files: RawRetroArchFiles,
     },
     /// Show the last verified RetroArch play for a copy's saved fingerprint.
     LastRetroarchPlay {
@@ -1209,6 +1209,27 @@ pub fn main_entry() -> ExitCode {
     }
 }
 
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+async fn run_raw_play(
+    library: &rabbitden_core::Library,
+    channel: Option<Channel>,
+    copy: &RetroArchCopyArguments,
+    raw_play: Option<&(retroarch::RawPlay, (PathBuf, PathBuf))>,
+    json: bool,
+) -> rabbitden_core::Result<u8> {
+    let (system, (executable, core)) = raw_play.ok_or(Error::InvalidEmulatorInstallation(
+        "Choose a RetroArch setup first",
+    ))?;
+    retroarch::run_raw(
+        library,
+        channel.unwrap_or(Channel::Stable),
+        copy.selection(executable, core),
+        *system,
+        json,
+    )
+    .await
+}
+
 async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     let ra_read_limits = args.ra_read_limits.overrides();
     match &args.command {
@@ -1595,20 +1616,21 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     } else {
         None
     };
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let linux_raw_play = match &args.command {
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    let raw_play = match &args.command {
         Command::PlayRetroarchSuperNintendo { files, .. } => {
-            let system = retroarch::LinuxRawPlay::SuperNintendo;
+            let system = retroarch::RawPlay::SuperNintendo;
             Some((
                 system,
-                retroarch::linux_raw_play_paths(channel, files, system).await?,
+                retroarch::raw_play_paths(channel, files, system).await?,
             ))
         }
+        #[cfg(target_os = "linux")]
         Command::PlayRetroarchGameBoyAdvance { files, .. } => {
-            let system = retroarch::LinuxRawPlay::GameBoyAdvance;
+            let system = retroarch::RawPlay::GameBoyAdvance;
             Some((
                 system,
-                retroarch::linux_raw_play_paths(channel, files, system).await?,
+                retroarch::raw_play_paths(channel, files, system).await?,
             ))
         }
         _ => None,
@@ -2704,23 +2726,13 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             )
             .await
         }
+        #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+        Command::PlayRetroarchSuperNintendo { copy, .. } => {
+            run_raw_play(&library, channel, &copy, raw_play.as_ref(), args.json).await
+        }
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        Command::PlayRetroarchSuperNintendo { copy, .. }
-        | Command::PlayRetroarchGameBoyAdvance { copy, .. } => {
-            let (system, (executable, core)) =
-                linux_raw_play
-                    .as_ref()
-                    .ok_or(Error::InvalidEmulatorInstallation(
-                        "Choose a RetroArch setup first",
-                    ))?;
-            retroarch::run_linux_raw(
-                &library,
-                channel.unwrap_or(Channel::Stable),
-                copy.selection(executable, core),
-                *system,
-                args.json,
-            )
-            .await
+        Command::PlayRetroarchGameBoyAdvance { copy, .. } => {
+            run_raw_play(&library, channel, &copy, raw_play.as_ref(), args.json).await
         }
         Command::LastRetroarchPlay { copy_id } => {
             let play = library.last_retroarch_play(&copy_id).await?;
