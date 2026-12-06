@@ -12,6 +12,7 @@ import { formatBytes, formatDate } from '../lib/format';
 import {
   AMSTRAD_CPC_SYSTEM_ID,
   APPLE_II_SYSTEM_ID,
+  ARDUBOY_SYSTEM_ID,
   ATARI_2600_SYSTEM_ID,
   ATARI_7800_SYSTEM_ID,
   ATARI_JAGUAR_SYSTEM_ID,
@@ -97,6 +98,7 @@ const desktopCheckSystems = [
   { id: SG_1000_SYSTEM_ID, name: 'SG-1000', extensions: ['sg'], locate: true },
   { id: FAMICOM_DISK_SYSTEM_ID, name: 'Famicom Disk System', extensions: ['fds'], locate: true },
   { id: MSX_SYSTEM_ID, name: 'MSX', extensions: ['mx1', 'mx2', 'cas'], locate: false },
+  { id: ARDUBOY_SYSTEM_ID, name: 'Arduboy', extensions: ['arduboy'], locate: false },
   { id: APPLE_II_SYSTEM_ID, name: 'Apple II', extensions: ['po', '2mg', '2img'], locate: false },
   { id: PC_8800_SYSTEM_ID, name: 'PC-8000 / PC-8800', extensions: ['d88'], locate: true },
   { id: ATARI_2600_SYSTEM_ID, name: 'Atari 2600', extensions: ['a26'], locate: true },
