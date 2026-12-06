@@ -254,6 +254,9 @@ export function RetroArchPlay({
   const refusedSave =
     play?.error instanceof ApplicationError && play.error.code === 'invalid_save_snapshot';
   const receipt = play?.result?.state === 'process_exited' ? play.result.receipt : null;
+  const observation = receipt?.observation;
+  const displayServerReported =
+    observation?.windowsDisplayServerReported ?? observation?.linuxX11DisplayServerReported;
   const capture = receipt?.saveCapture;
   const reportedPath = capture?.state === 'failed' ? capture.retainedFile : null;
   const checkpointCapture = receipt?.checkpointCapture;
@@ -686,13 +689,56 @@ export function RetroArchPlay({
             : 'Review RetroArch setup'}
         </Link>
       )}
-      {receipt && (
+      {receipt && observation && (
         <details className="ra-session-receipt">
           <summary>Session details</summary>
           {receipt.playRecordWarning && (
             <p>Could not save the local play record. {receipt.playRecordWarning}</p>
           )}
+          {observation.logTruncated && <p>RetroArch’s log was incomplete.</p>}
+          {observation.differentContentLoadReported &&
+            (observation.coreInitializationReported || observation.contentRunReported) && (
+              <p>The reported activity may belong to a different cartridge.</p>
+            )}
           <dl className="detail-facts">
+            <div>
+              <dt>RetroArch version</dt>
+              <dd>{observation.retroarchVersion ?? 'Not reported'}</dd>
+            </div>
+            <div>
+              <dt>Cartridge load</dt>
+              <dd>
+                {observation.differentContentLoadReported
+                  ? 'Different cartridge reported'
+                  : observation.contentLoadReported
+                    ? 'Selected cartridge reported'
+                    : 'Not reported'}
+              </dd>
+            </div>
+            <div>
+              <dt>Core initialization</dt>
+              <dd>{observation.coreInitializationReported ? 'Reported' : 'Not reported'}</dd>
+            </div>
+            {typeof displayServerReported === 'boolean' && (
+              <div>
+                <dt>Window display server</dt>
+                <dd>
+                  {displayServerReported
+                    ? observation.windowsDisplayServerReported
+                      ? 'Win32 reported'
+                      : 'X11 reported'
+                    : 'Not reported'}
+                </dd>
+              </div>
+            )}
+            <div>
+              <dt>Content execution</dt>
+              <dd>{observation.contentRunReported ? 'Reported' : 'Not reported'}</dd>
+            </div>
+            <div>
+              <dt>Exit code</dt>
+              <dd>{receipt.exitCode ?? 'Not reported'}</dd>
+            </div>
             <div>
               <dt>Public listing page</dt>
               <dd>{receipt.pageGameId}</dd>
