@@ -73,11 +73,23 @@ impl ScanProgress {
 pub(crate) struct ScanRoot {
     directory: Dir,
     identity: FileIdentity,
+    #[cfg(windows)]
+    ntfs_key: Option<[u8; 24]>,
 }
 
 impl ScanRoot {
     pub(crate) fn matches_watch(&self, anchor: &WatchAnchor) -> bool {
         self.identity == anchor.identity
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn ntfs_key(&self) -> Option<&[u8]> {
+        self.ntfs_key.as_ref().map(<[u8; 24]>::as_slice)
+    }
+
+    #[cfg(not(windows))]
+    pub(crate) fn ntfs_key(&self) -> Option<&[u8]> {
+        None
     }
 }
 
@@ -104,6 +116,8 @@ pub(crate) fn open_root_directory(path: &Path) -> io::Result<ScanRoot> {
     let file = crate::paths::open_scan_directory(path)?;
     let identity = directory_identity(&file)?;
     Ok(ScanRoot {
+        #[cfg(windows)]
+        ntfs_key: identity.local_ntfs_key(&file),
         directory: Dir::from_std_file(file),
         identity,
     })

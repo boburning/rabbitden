@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE library_roots SET last_scanned_at = ?,\n             windows_ntfs_identity = coalesce(?2, iif(?3, NULL, windows_ntfs_identity))\n             WHERE id = ?4",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "2bf4269633c74e7ecd206fdfbff388b83e9c7872a08d36346f80e77650da63bb"
+}

@@ -168,22 +168,39 @@ impl Operation {
             .to_str()
             .ok_or_else(|| Error::UnsupportedPath(root.clone()))?
             .to_owned();
-        let selected_root = (root_to_rebind.is_some() || root_to_refresh.is_some())
-            .then(|| scanner::open_root_directory(&root))
-            .transpose()
-            .map_err(|error| {
-                if root_to_refresh.is_some() {
-                    Error::ScanSource {
-                        path: root.clone(),
-                        source: error,
+        let saved_ntfs_key = if cfg!(windows) && root_to_rebind.is_none() {
+            sqlx::query_scalar!(
+                "SELECT windows_ntfs_identity FROM library_roots WHERE locator = ? AND storage_kind = 'desktop_directory'",
+                root_path,
+            )
+            .fetch_optional(&self.pool)
+            .await?
+            .flatten()
+        } else {
+            None
+        };
+        let selected_root =
+            (root_to_rebind.is_some() || root_to_refresh.is_some() || saved_ntfs_key.is_some())
+                .then(|| scanner::open_root_directory(&root))
+                .transpose()
+                .map_err(|error| {
+                    if root_to_rebind.is_none() {
+                        Error::ScanSource {
+                            path: root.clone(),
+                            source: error,
+                        }
+                    } else {
+                        Error::RebindIncomplete {
+                            path: root.clone(),
+                            issue: error.to_string(),
+                        }
                     }
-                } else {
-                    Error::RebindIncomplete {
-                        path: root.clone(),
-                        issue: error.to_string(),
-                    }
-                }
-            })?;
+                })?;
+        if let Some(saved) = saved_ntfs_key.as_deref()
+            && selected_root.as_ref().and_then(ScanRoot::ntfs_key) != Some(saved)
+        {
+            return Err(Error::RootBindingChanged);
+        }
         if root_to_refresh.is_some() {
             verify_saved_root_path(&root)?;
         }
@@ -449,9 +466,19 @@ impl Operation {
             .execute(&mut *transaction)
             .await?;
         }
+        let selected = run
+            .selected_root
+            .as_ref()
+            .or(collected.opened_root.as_ref());
+        let ntfs_key = selected.and_then(ScanRoot::ntfs_key);
+        let rebound = run.root_to_rebind.is_some();
         sqlx::query!(
-            "UPDATE library_roots SET last_scanned_at = ? WHERE id = ?",
+            "UPDATE library_roots SET last_scanned_at = ?,
+             windows_ntfs_identity = coalesce(?2, iif(?3, NULL, windows_ntfs_identity))
+             WHERE id = ?4",
             completed_at,
+            ntfs_key,
+            rebound,
             root_id,
         )
         .execute(&mut *transaction)
@@ -467,10 +494,6 @@ impl Operation {
         .await?;
         jobs::complete(&mut transaction, &run.id, history_id, &completed_at).await?;
         staging::clear(&mut transaction, &run.id).await?;
-        let selected = run
-            .selected_root
-            .as_ref()
-            .or(collected.opened_root.as_ref());
         scanner::verify_root(Path::new(&report.root_path), selected)
             .map_err(|error| scan_source_error(run, error))?;
         if run.root_to_refresh.is_some() {
