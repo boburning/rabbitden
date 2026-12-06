@@ -14,6 +14,7 @@ mod chd;
 mod cue;
 mod export;
 mod gdi;
+mod mds;
 mod ps1_pbp;
 mod toc;
 pub use ccd::{DiscCcdFile, DiscCcdReview, DiscCcdSidecar};
@@ -23,6 +24,7 @@ pub use export::{DiscPlaylistExport, DiscPlaylistExportMember};
 pub use gdi::{
     DiscGdiInventory, DiscGdiInventoryTrack, DiscGdiReview, DiscGdiTrack, DiscGdiTrackExtent,
 };
+pub use mds::{DiscMdsFile, DiscMdsReview};
 pub use ps1_pbp::DiscPbpReview;
 pub use toc::{DiscTocFile, DiscTocReview, DiscTocSourceIssue, DiscTocTrack};
 
@@ -143,6 +145,7 @@ enum DiscManifestKind {
     Ccd,
     Cue,
     Gdi,
+    Mds,
     Toc,
 }
 
@@ -156,7 +159,9 @@ impl DiscManifestKind {
     fn error(self, message: &'static str) -> Error {
         match self {
             Self::Playlist => Error::InvalidDiscPlaylist(message),
-            Self::Ccd | Self::Cue | Self::Gdi | Self::Toc => Error::InvalidEmulatorContent(message),
+            Self::Ccd | Self::Cue | Self::Gdi | Self::Mds | Self::Toc => {
+                Error::InvalidEmulatorContent(message)
+            }
         }
     }
 
@@ -168,6 +173,7 @@ impl DiscManifestKind {
             Self::Ccd => "The CCD file changed. Rescan its folder and review the file again",
             Self::Cue => "The CUE sheet changed. Rescan its folder and review the sheet again",
             Self::Gdi => "The GDI file changed. Rescan its folder and review the file again",
+            Self::Mds => "The MDS file changed. Rescan its folder and review the file again",
             Self::Toc => "The TOC file changed. Rescan its folder and review the file again",
         })
     }
@@ -181,6 +187,7 @@ impl DiscManifestKind {
             Self::Ccd => ("ccd", "Choose a present CCD file from the desktop library"),
             Self::Cue => ("cue", "Choose a present CUE sheet from the desktop library"),
             Self::Gdi => ("gdi", "Choose a present GDI file from the desktop library"),
+            Self::Mds => ("mds", "Choose a present MDS file from the desktop library"),
             Self::Toc => ("toc", "Choose a present TOC file from the desktop library"),
         }
     }
@@ -391,7 +398,7 @@ impl Library {
                     .await?;
                 Ok(DiscPlaylistTrackReview::Toc { review })
             }
-            DiscManifestKind::Ccd | DiscManifestKind::Playlist => {
+            DiscManifestKind::Ccd | DiscManifestKind::Mds | DiscManifestKind::Playlist => {
                 unreachable!("only supported playlist track descriptors are selected")
             }
         }
@@ -443,6 +450,7 @@ impl Library {
                 DiscManifestKind::Ccd => "Choose a CCD file",
                 DiscManifestKind::Cue => "Choose a CUE sheet",
                 DiscManifestKind::Gdi => "Choose a GDI file",
+                DiscManifestKind::Mds => "Choose an MDS file",
                 DiscManifestKind::Toc => "Choose a TOC file",
             }));
         }
@@ -454,6 +462,7 @@ impl Library {
                 DiscManifestKind::Ccd => "Choose a CCD file of 64 KiB or less",
                 DiscManifestKind::Cue => "Choose a CUE sheet of 64 KiB or less",
                 DiscManifestKind::Gdi => "Choose a GDI file of 64 KiB or less",
+                DiscManifestKind::Mds => "Choose an MDS file of 64 KiB or less",
                 DiscManifestKind::Toc => "Choose a TOC file of 64 KiB or less",
             }));
         }
@@ -556,6 +565,9 @@ impl Library {
                     }
                     DiscManifestKind::Gdi => {
                         "The disc inventory changed. Review the GDI file again"
+                    }
+                    DiscManifestKind::Mds => {
+                        "The disc inventory changed. Review the MDS file again"
                     }
                     DiscManifestKind::Toc => {
                         "The disc inventory changed. Review the TOC file again"

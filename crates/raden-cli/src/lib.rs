@@ -876,6 +876,13 @@ enum Command {
         #[arg(long)]
         verify_files: bool,
     },
+    /// Review the MDF data file declared by a scanned MDS version 1 descriptor.
+    InspectDiscMds {
+        copy_id: String,
+        /// Compare the indexed data file with its saved fingerprint.
+        #[arg(long)]
+        verify_files: bool,
+    },
     /// Review the declared disc order of a scanned PlayStation PBP.
     InspectDiscPbp { copy_id: String },
     /// Review the declared geometry and parent requirement of a scanned CHD v5 image.
@@ -2805,6 +2812,18 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             }
             Ok(0)
         }
+        Command::InspectDiscMds {
+            copy_id,
+            verify_files,
+        } => {
+            let review = library.inspect_disc_mds(&copy_id, verify_files).await?;
+            if args.json {
+                emit_json(&review)?;
+            } else {
+                print_disc_mds(review);
+            }
+            Ok(0)
+        }
         Command::InspectDiscChd {
             copy_id,
             parent_copy,
@@ -3716,6 +3735,26 @@ fn print_disc_ccd(review: rabbitden_core::DiscCcdReview) {
                 "Choose an IMG or SUB file.",
             );
         }
+    }
+}
+
+fn print_disc_mds(review: rabbitden_core::DiscMdsReview) {
+    let [major, minor] = review.version;
+    println!(
+        "MDS version {major}.{minor} file {} (SHA-256 {})",
+        review.copy_id, review.sha256
+    );
+    println!("Declared data file {:?}", review.declared_name);
+    for file in review.files {
+        if let Some(path) = file.relative_path {
+            println!("  {path:?}");
+        }
+        print_disc_reference(
+            file.reference,
+            file.verification,
+            "Use a relative filename beside the MDS file or in its subfolders.",
+            "This review supports MDF data files.",
+        );
     }
 }
 
