@@ -1,7 +1,7 @@
 use super::{
     ArchiveReadLimitOverrides, NES_SYSTEM_ID, RaPreparation, RaPreparedVerification,
     RaPreparedVerificationState,
-    preparation::{BatchRecovery, valid_ips_source_sha256},
+    preparation::{PreparationRecovery, valid_ips_source_sha256},
     receipt::verify_batch_receipt,
 };
 use crate::{
@@ -326,7 +326,10 @@ impl Library {
                     verification.state,
                     RaPreparedVerificationState::OutputMissing
                 ) {
-                    Some(BatchRecovery::from_receipt(&preparation, &destination)?)
+                    Some(PreparationRecovery::from_receipt(
+                        &preparation,
+                        &destination,
+                    )?)
                 } else {
                     None
                 };
@@ -355,7 +358,7 @@ impl Library {
         &self,
         request: &RaPreparationBatchRequest,
         output: &Path,
-        prior: Option<(Value, BatchRecovery)>,
+        prior: Option<(Value, PreparationRecovery)>,
     ) -> RaPreparationBatchOutcome {
         let (prior_preparation, recovery) = match prior {
             Some((receipt, recovery)) => (Some(Box::new(receipt)), Some(recovery)),

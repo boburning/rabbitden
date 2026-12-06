@@ -1,16 +1,22 @@
 use super::{
-    Library, ListingSelection, PatchInput, PreparationSource, RaPreparation, RaPreparedPatch,
-    Result,
+    Library, ListingSelection, NES_SYSTEM_ID, PatchInput, PreparationSource, ProbeSource,
+    RaPreparation, RaPreparedCopyOpenRequest, RaPreparedPatch, Result, valid_ips_source_sha256,
 };
 use crate::{
     Error,
     backup::{file_error, resolve_destination_path},
+    inventory,
     paths::open_no_follow,
-    store::ra_identity::batch::RaPreparationBatchRequest,
+    store::copy_relink::{FileLocation, location_is_occupied},
+    store::ra_identity::{batch::RaPreparationBatchRequest, receipt::known_prepared_receipt},
 };
 use serde::Deserialize;
 use serde_json::Value;
-use std::path::{Path, PathBuf};
+use sqlx::SqliteConnection;
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 #[cfg(feature = "ra-web-api")]
 use {
@@ -31,12 +37,13 @@ struct RecoveryReceipt {
     patch: Option<Value>,
 }
 
-pub(in crate::store::ra_identity) struct BatchRecovery {
+pub(in crate::store::ra_identity) struct PreparationRecovery {
     receipt: RecoveryReceipt,
     parent: same_file::Handle,
+    workspace_fingerprint: Option<String>,
 }
 
-impl BatchRecovery {
+impl PreparationRecovery {
     pub(in crate::store::ra_identity) fn from_receipt(
         receipt: &Value,
         destination: &Path,
@@ -48,7 +55,11 @@ impl BatchRecovery {
             return Err(Error::RootBindingChanged);
         }
         let parent = destination_parent(destination)?;
-        Ok(Self { receipt, parent })
+        Ok(Self {
+            receipt,
+            parent,
+            workspace_fingerprint: None,
+        })
     }
 
     pub(super) fn source_sha256(&self) -> &str {
@@ -66,10 +77,11 @@ impl BatchRecovery {
     }
 
     pub(super) fn recheck_destination(&self) -> Result<()> {
-        let output = &self.receipt.output;
-        if resolve_destination_path(output)? != *output
-            || destination_parent(output)? != self.parent
-        {
+        self.recheck_resolved_destination(&resolve_destination_path(&self.receipt.output)?)
+    }
+
+    pub(super) fn recheck_resolved_destination(&self, resolved: &Path) -> Result<()> {
+        if resolved != self.receipt.output || destination_parent(resolved)? != self.parent {
             return Err(Error::RootBindingChanged);
         }
         Ok(())
@@ -92,6 +104,69 @@ impl BatchRecovery {
         }
         Ok(actual == recorded)
     }
+
+    pub(super) async fn check_workspace(
+        &self,
+        connection: &mut SqliteConnection,
+        copy_id: &str,
+        source: &ProbeSource,
+    ) -> Result<()> {
+        let Some(fingerprint) = &self.workspace_fingerprint else {
+            return Ok(());
+        };
+        let output = &self.receipt.output;
+        if !known_prepared_receipt(connection, copy_id, output, fingerprint).await? {
+            return Err(Error::InvalidStoredValue(
+                "Choose a preparation receipt recorded in this workspace".into(),
+            ));
+        }
+        let existing =
+            inventory::entry_at_path(connection, &source.root_id, self.relative_output(source)?)
+                .await?;
+        if existing.as_ref().is_some_and(|entry| {
+            entry.id == copy_id
+                || entry.sha256 != self.receipt.output_sha256
+                || entry.size_bytes != self.receipt.output_bytes as u64
+        }) {
+            return Err(recorded_location_conflict());
+        }
+        let output = output.clone();
+        let root = PathBuf::from(&source.locator);
+        let location =
+            tokio::task::spawn_blocking(move || FileLocation::capture_destination(&output, &root))
+                .await??;
+        let current_id = existing.as_ref().map_or("", |entry| entry.id.as_str());
+        if location_is_occupied(connection, &Arc::new(location), current_id).await? {
+            return Err(recorded_location_conflict());
+        }
+        Ok(())
+    }
+
+    pub(super) fn is_workspace_rebuild(&self) -> bool {
+        self.workspace_fingerprint.is_some()
+    }
+
+    pub(super) fn require_workspace_folder(&self, source: &ProbeSource) -> Result<()> {
+        if self.is_workspace_rebuild() {
+            self.relative_output(source)?;
+        }
+        Ok(())
+    }
+
+    fn relative_output(&self, source: &ProbeSource) -> Result<&str> {
+        self.receipt
+            .output
+            .strip_prefix(&source.locator)
+            .ok()
+            .and_then(Path::to_str)
+            .ok_or(Error::RootBindingChanged)
+    }
+}
+
+fn recorded_location_conflict() -> Error {
+    Error::InvalidStoredValue(
+        "Library tracks a different copy or version at the recorded location".into(),
+    )
 }
 
 fn destination_parent(output: &Path) -> Result<same_file::Handle> {
@@ -110,11 +185,55 @@ fn destination_parent(output: &Path) -> Result<same_file::Handle> {
 }
 
 impl Library {
+    pub(in crate::store::ra_identity) async fn prepare_recorded_nes_ips(
+        &self,
+        request: RaPreparedCopyOpenRequest,
+        patch_path: &Path,
+        receipt: Value,
+        fingerprint: String,
+    ) -> Result<RaPreparation> {
+        let output = request.output.clone();
+        let mut recovery = tokio::task::spawn_blocking(move || {
+            PreparationRecovery::from_receipt(&receipt, &output)
+        })
+        .await??;
+        let source_sha256 = recovery
+            .receipt
+            .patch
+            .as_ref()
+            .filter(|patch| patch["format"] == "ips")
+            .and_then(|patch| patch["inputSha256"].as_str())
+            .filter(|sha256| valid_ips_source_sha256(sha256))
+            .ok_or_else(|| {
+                Error::InvalidStoredValue(
+                    "Choose a receipt for a reviewed local NES IPS patch".into(),
+                )
+            })?
+            .to_owned();
+        recovery.workspace_fingerprint = Some(fingerprint);
+        self.start_cartridge_preparation(
+            &request.source_copy_id,
+            ListingSelection {
+                system_id: NES_SYSTEM_ID,
+                page_game_id: request.page_game_id,
+                capture_sha256: Some(request.listing_capture_sha256),
+                retain_receipt: false,
+            },
+            &request.output,
+            Some(PatchInput::LocalIps {
+                path: patch_path.to_owned(),
+                source_sha256,
+            }),
+            PreparationSource::Recovery(Box::new(recovery)),
+        )
+        .await
+    }
+
     pub(in crate::store::ra_identity) async fn prepare_batch_item(
         &self,
         request: &RaPreparationBatchRequest,
         output: &Path,
-        recovery: Option<BatchRecovery>,
+        recovery: Option<PreparationRecovery>,
     ) -> Result<RaPreparation> {
         let system = request.system_id.get();
         let page = request.page_game_id.get();

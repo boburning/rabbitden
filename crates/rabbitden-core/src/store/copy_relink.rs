@@ -7,7 +7,7 @@ use crate::{
     scanner::{CopyObservation, FileIdentity, observe_verified_copy},
 };
 use serde::Serialize;
-use sqlx::SqlitePool;
+use sqlx::SqliteConnection;
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -62,7 +62,11 @@ impl Library {
         let verified =
             tokio::task::spawn_blocking(move || verify_location(&missing, &selected, &database))
                 .await??;
-        if location_is_occupied(&self.pool, &verified.location, copy_id).await? {
+        let occupied = {
+            let mut read = self.pool.acquire().await?;
+            location_is_occupied(&mut read, &verified.location, copy_id).await?
+        };
+        if occupied {
             return Err(Error::InvalidCopyRelink(
                 "Library already tracks a copy at the selected location.",
             ));
@@ -112,7 +116,7 @@ struct VerifiedLocation {
 
 pub(super) struct FileLocation {
     path: PathBuf,
-    file: FileIdentity,
+    file: Option<FileIdentity>,
     parent: PathBuf,
     parent_identity: FileIdentity,
     directories: Vec<(usize, FileIdentity)>,
@@ -232,10 +236,10 @@ fn verify_location(
     })
 }
 
-// The inventory lock keeps roots, observations and anchors steady across these reads.
+// Hold the inventory lock or the publication writer across these reads.
 // Read only path records, in bounded batches, and check aliases on the actual filesystem.
 pub(super) async fn location_is_occupied(
-    workspace: &SqlitePool,
+    connection: &mut SqliteConnection,
     location: &Arc<FileLocation>,
     copy_id: &str,
 ) -> Result<bool> {
@@ -248,7 +252,7 @@ pub(super) async fn location_is_occupied(
             after_root,
             BATCH,
         )
-        .fetch_all(workspace)
+        .fetch_all(&mut *connection)
         .await?;
         let Some(last) = roots.last() else {
             return Ok(false);
@@ -295,7 +299,7 @@ pub(super) async fn location_is_occupied(
                     copy_id,
                     BATCH,
                 )
-                .fetch_all(workspace)
+                .fetch_all(&mut *connection)
                 .await?;
                 let Some(last) = paths.last() else { break };
                 after_path.clone_from(last);
@@ -322,12 +326,20 @@ pub(super) async fn location_is_occupied(
 
 impl FileLocation {
     pub(super) fn capture(path: &Path, root: &Path, observation: &CopyObservation) -> Result<Self> {
+        Self::capture_bound(path, root, Some(observation.file_identity()?))
+    }
+
+    pub(super) fn capture_destination(path: &Path, root: &Path) -> Result<Self> {
+        Self::capture_bound(path, root, None)
+    }
+
+    fn capture_bound(path: &Path, root: &Path, file: Option<FileIdentity>) -> Result<Self> {
         let parent = path
             .parent()
             .ok_or_else(|| Error::UnsupportedPath(path.into()))?;
         let location = Self {
             path: path.into(),
-            file: observation.file_identity()?,
+            file,
             parent: parent.into(),
             parent_identity: FileIdentity::at_path(parent)
                 .map_err(|error| file_error(parent, error))?,
@@ -372,13 +384,18 @@ impl FileLocation {
         let Some(parent) = bound.parent() else {
             return false;
         };
-        if !FileIdentity::at_path(bound).is_ok_and(|identity| identity == self.file)
+        let selected_name = self.path.file_name();
+        let bound_name = bound.file_name();
+        let Some(file) = &self.file else {
+            return matching_destination_name(selected_name, bound_name)
+                && FileIdentity::at_path(parent)
+                    .is_ok_and(|identity| identity == self.parent_identity);
+        };
+        if !FileIdentity::at_path(bound).is_ok_and(|identity| &identity == file)
             || !FileIdentity::at_path(parent).is_ok_and(|identity| identity == self.parent_identity)
         {
             return false;
         }
-        let selected_name = self.path.file_name();
-        let bound_name = bound.file_name();
         if selected_name == bound_name {
             return true;
         }
@@ -401,6 +418,21 @@ impl FileLocation {
     }
 }
 
+fn matching_destination_name(
+    selected: Option<&std::ffi::OsStr>,
+    bound: Option<&std::ffi::OsStr>,
+) -> bool {
+    if selected == bound {
+        return true;
+    }
+    // A case-insensitive volume can be mounted on any host. When the file is
+    // absent, keep possible case aliases reserved until they can be checked.
+    selected
+        .and_then(std::ffi::OsStr::to_str)
+        .zip(bound.and_then(std::ffi::OsStr::to_str))
+        .is_some_and(|(selected, bound)| selected.to_uppercase() == bound.to_uppercase())
+}
+
 fn require_absent(path: &Path) -> Result<()> {
     match fs::symlink_metadata(path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -415,6 +447,20 @@ fn require_absent(path: &Path) -> Result<()> {
 mod tests {
     use super::*;
     use crate::{Availability, LibraryPageRequest};
+
+    #[test]
+    fn an_absent_destination_reserves_case_aliases_in_its_physical_parent() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let other_folder = root.join("other");
+        fs::create_dir(&other_folder).unwrap();
+        let output = root.join("Prepared.nes");
+        let location = FileLocation::capture_destination(&output, root).unwrap();
+        assert!(!output.exists());
+        assert!(location.matches_entry(&root.join("prepared.NES")));
+        assert!(!location.matches_entry(&other_folder.join("prepared.NES")));
+        assert!(!location.matches_entry(&root.join("something-else.nes")));
+    }
 
     #[cfg(windows)]
     #[tokio::test]

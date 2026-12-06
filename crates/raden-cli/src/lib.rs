@@ -696,6 +696,14 @@ enum Command {
         /// Path to the prepared file to check.
         output: PathBuf,
     },
+    /// Rebuild a missing NES copy from its recorded desktop IPS preparation.
+    RebuildPreparedCopy {
+        /// The exported desktop preparation receipt from this workspace.
+        receipt: PathBuf,
+        /// The exact local IPS patch used for the recorded preparation.
+        #[arg(long, value_name = "FILE")]
+        ips_patch: PathBuf,
+    },
     /// Check that a listed cartridge runs in a local RetroArch installation.
     #[cfg(any(target_os = "linux", windows))]
     ProbeRetroarch {
@@ -2911,13 +2919,13 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     .prepare_ra_copy(&copy_id, system_id, page_game_id.get(), &output)
                     .await?
             };
-            if args.json {
-                emit_json(&preparation)?;
-            } else {
-                print_ra_preparation(&preparation);
-            }
-            let completed = matches!(preparation, RaPreparation::Prepared { copy } if copy.directory_sync_error.is_none());
-            Ok(u8::from(!completed))
+            report_ra_preparation(&preparation, args.json)
+        }
+        Command::RebuildPreparedCopy { receipt, ips_patch } => {
+            let preparation = library
+                .rebuild_prepared_nes_ips(&receipt, &ips_patch)
+                .await?;
+            report_ra_preparation(&preparation, args.json)
         }
         Command::PrepareRaBatch {
             request,
@@ -4253,6 +4261,16 @@ fn supported_file_import_output(
         );
     }
     Ok(0)
+}
+
+fn report_ra_preparation(preparation: &RaPreparation, json: bool) -> rabbitden_core::Result<u8> {
+    if json {
+        emit_json(preparation)?;
+    } else {
+        print_ra_preparation(preparation);
+    }
+    let completed = matches!(preparation, RaPreparation::Prepared { copy } if copy.directory_sync_error.is_none());
+    Ok(u8::from(!completed))
 }
 
 fn print_ra_preparation(preparation: &RaPreparation) {
