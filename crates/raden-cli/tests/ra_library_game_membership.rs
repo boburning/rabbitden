@@ -7,13 +7,215 @@ fn raden_json(
     args: &[&str],
     expected: i32,
 ) -> Result<Value, Box<dyn std::error::Error>> {
+    raden_json_at(temp, "isolated workspace", args, expected)
+}
+
+fn raden_json_at(
+    temp: &TempDir,
+    data_dir: &str,
+    args: &[&str],
+    expected: i32,
+) -> Result<Value, Box<dyn std::error::Error>> {
     let output = Command::new(env!("CARGO_BIN_EXE_raden"))
         .current_dir(temp.path())
-        .args(["--data-dir", "isolated workspace", "--json"])
+        .args(["--data-dir", data_dir, "--json"])
         .args(args)
         .output()?;
     assert_eq!(output.status.code(), Some(expected), "{args:?} {output:?}");
     Ok(serde_json::from_slice(&output.stdout)?)
+}
+
+#[test]
+fn adopts_a_reviewed_revision_without_overwriting_personal_shelf_edits() {
+    let temp = TempDir::new().unwrap();
+    let run = |args: &[&str], expected| raden_json(&temp, args, expected).unwrap();
+    let shelf =
+        |args: &[&str], expected| run(&[&["ra-library-shelf"][..], args].concat(), expected);
+    let original = "https://retroachievements.org/user/Player/game-checklist?list=Start:81,82,83";
+    let proposal =
+        "https://retroachievements.org/user/Player/game-checklist?list=Next:84,82,86,85%7C85,999";
+    let alternative = "https://retroachievements.org/user/Player/game-checklist?list=Other:81,84";
+    let next = "https://retroachievements.org/user/Player/game-checklist?list=Later:86,85";
+    let id = "33333333333333333333333333333333";
+    let missing = shelf(
+        &["adopt-revision", id, proposal, "--from", &"0".repeat(64)],
+        1,
+    );
+    assert_eq!(missing["error"]["code"], "filesystem_error");
+    assert!(!temp.path().join("isolated workspace").exists());
+    for game_id in ["81", "82", "83", "84", "85", "86"] {
+        write_game_fixture(&temp, "game.html", game_id.parse().unwrap(), "Saved game").unwrap();
+        run(
+            &[
+                "ra-library-game",
+                game_id,
+                "save",
+                "game.html",
+                "--captured-at",
+                "2026-01-01T00:00:00Z",
+            ],
+            0,
+        );
+    }
+    let adopted = shelf(&["adopt-checklist", "Original shelf", original], 0);
+    let id = adopted["shelf"]["shelfId"].as_str().unwrap();
+    assert_eq!(adopted["revision"], 1);
+    shelf(&["rename", id, "Personal shelf name"], 0);
+    fs::write(temp.path().join("notes.txt"), "Private note").unwrap();
+    shelf(&["notes", id, "set", "notes.txt"], 0);
+    shelf(&["remove", id, "82"], 0);
+    shelf(&["move", id, "83", "earlier"], 0);
+    shelf(&["add", id, "84"], 0);
+    let revision_one = shelf(&["checklist-source", id], 0);
+    run(&["backup-workspace", "revision-one.sqlite3"], 0);
+
+    let compared = shelf(&["compare-checklist", id, proposal], 0);
+    assert_eq!(compared["pinnedRevision"], 1);
+    let token = compared["pinnedRevisionToken"].as_str().unwrap();
+    let revised = shelf(&["adopt-revision", id, proposal, "--from", token], 0);
+    assert_eq!(revised["updated"], true);
+    assert_eq!(revised["revision"], 2);
+    assert_eq!(revised["addedGames"], 2);
+    assert_eq!(revised["shelf"]["name"], "Personal shelf name");
+    let plain = Command::new(env!("CARGO_BIN_EXE_raden"))
+        .current_dir(temp.path())
+        .args([
+            "--data-dir",
+            "isolated workspace",
+            "ra-library-shelf",
+            "checklist-source",
+            id,
+        ])
+        .output()
+        .unwrap();
+    assert!(plain.status.success(), "{plain:?}");
+    let plain = String::from_utf8(plain.stdout).unwrap();
+    assert!(plain.contains("Game 82 (ineligible for checklist adoption)"));
+    assert_eq!(
+        revised["contents"]["groups"][0]["entries"][1]["initialShelfGameId"],
+        Value::Null
+    );
+    assert_eq!(
+        revised["contents"]["groups"][1]["entries"][1]["initialShelfGameId"],
+        Value::Null
+    );
+    assert_eq!(shelf(&["notes", id], 0), json!({"notes":"Private note"}));
+    let games = shelf(&["show", id], 0);
+    let ids: Vec<_> = games["games"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|game| game["gameId"].as_u64().unwrap())
+        .collect();
+    assert_eq!(ids, [83, 81, 84, 86, 85]);
+    assert_eq!(
+        shelf(&["checklist-source", id, "--revision", "1"], 0),
+        revision_one
+    );
+    assert!(shelf(&["checklist-source", id, "--revision", "3"], 0).is_null());
+    let current = shelf(&["checklist-source", id], 0);
+    assert_eq!(current["sourceUrl"], proposal);
+    assert_eq!(current["revision"], 2);
+    assert_eq!(
+        shelf(&["adopt-checklist", "Original shelf", original], 0),
+        revision_one
+    );
+    let retry = shelf(&["adopt-revision", id, proposal, "--from", token], 0);
+    assert_eq!(retry["updated"], false);
+    assert_eq!(retry["addedGames"], 0);
+    let stale = shelf(&["adopt-revision", id, next, "--from", token], 1);
+    assert_eq!(stale["error"]["code"], "invalid_ra_library_shelf");
+    assert_eq!(shelf(&["show", id], 0), games);
+    let compared = shelf(&["compare-checklist", id, next], 0);
+    assert_eq!(compared["pinnedRevision"], 2);
+    let revision_two_token = compared["pinnedRevisionToken"].as_str().unwrap();
+    assert_ne!(revision_two_token, token);
+    run(&["backup-workspace", "revision-two.sqlite3"], 0);
+
+    let restore = |archive: &str, destination: &str| {
+        fs::create_dir(temp.path().join(destination)).unwrap();
+        let preview = run(&["preview-restore", archive, destination], 0);
+        run(
+            &[
+                "restore-workspace",
+                archive,
+                destination,
+                "--fingerprint",
+                preview["fingerprint"].as_str().unwrap(),
+            ],
+            0,
+        );
+    };
+    restore("revision-two.sqlite3", "restored");
+    let separate = |name: &str, args: &[&str], expected| {
+        raden_json_at(
+            &temp,
+            name,
+            &[&["ra-library-shelf"][..], args].concat(),
+            expected,
+        )
+        .unwrap()
+    };
+    assert_eq!(separate("restored", &["checklist-source", id], 0), current);
+    assert_eq!(
+        separate("restored", &["checklist-source", id, "--revision", "1"], 0),
+        revision_one
+    );
+    assert_eq!(separate("restored", &["show", id], 0), games);
+
+    let replace = [
+        "revision-one.sqlite3",
+        "isolated workspace",
+        "--preserved-backup",
+        "revision-two.sqlite3",
+    ];
+    let preview = run(&[&["preview-replace"][..], &replace].concat(), 0);
+    run(
+        &[
+            &["replace-workspace"][..],
+            &replace,
+            &["--fingerprint", preview["fingerprint"].as_str().unwrap()],
+        ]
+        .concat(),
+        0,
+    );
+    assert_eq!(shelf(&["checklist-source", id], 0), revision_one);
+    let undo = [
+        "revision-two.sqlite3",
+        "isolated workspace",
+        "--installed-backup",
+        "revision-one.sqlite3",
+    ];
+    let preview = run(&[&["preview-undo-replacement"][..], &undo].concat(), 0);
+    run(
+        &[
+            &["undo-replacement"][..],
+            &undo,
+            &["--fingerprint", preview["fingerprint"].as_str().unwrap()],
+        ]
+        .concat(),
+        0,
+    );
+    assert_eq!(shelf(&["checklist-source", id], 0), current);
+    assert_eq!(shelf(&["show", id], 0), games);
+
+    restore("revision-one.sqlite3", "divergent");
+    let fork = separate(
+        "divergent",
+        &["adopt-revision", id, alternative, "--from", token],
+        0,
+    );
+    assert_eq!(fork["revision"], 2);
+    let stale_fork = separate(
+        "divergent",
+        &["adopt-revision", id, next, "--from", revision_two_token],
+        1,
+    );
+    assert_eq!(stale_fork["error"]["code"], "invalid_ra_library_shelf");
+    assert_eq!(
+        separate("divergent", &["checklist-source", id], 0)["sourceUrl"],
+        alternative
+    );
 }
 
 fn write_game_fixture(temp: &TempDir, file: &str, id: u32, title: &str) -> std::io::Result<()> {

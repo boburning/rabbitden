@@ -1924,6 +1924,17 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         return Box::pin(saves::run(location, args.command, args.json)).await;
     }
     if let Command::RaLibraryShelf {
+        command:
+            ra_library_shelf::Command::AdoptRevision {
+                shelf_id,
+                link,
+                from,
+            },
+    } = &args.command
+    {
+        return ra_library_shelf::adopt_revision(&location, shelf_id, link, from, args.json).await;
+    }
+    if let Command::RaLibraryShelf {
         command: ra_library_shelf::Command::CompareChecklist { shelf_id, link },
     } = &args.command
     {

@@ -47,8 +47,20 @@ pub(crate) enum Command {
     },
     /// Pin a previewed RetroAchievements game checklist to a new manual shelf.
     AdoptChecklist { name: String, link: String },
-    /// Show the pinned checklist source and its initial matches.
-    ChecklistSource { shelf_id: String },
+    /// Adopt a reviewed game checklist revision into the same shelf.
+    AdoptRevision {
+        shelf_id: String,
+        link: String,
+        /// Pinned revision token from compare-checklist.
+        #[arg(long)]
+        from: String,
+    },
+    /// Show the current or an earlier checklist source.
+    ChecklistSource {
+        shelf_id: String,
+        #[arg(long)]
+        revision: Option<NonZeroU32>,
+    },
     /// Compare a proposed checklist link with the pinned source.
     CompareChecklist { shelf_id: String, link: String },
     /// Rename a saved shelf.
@@ -188,16 +200,25 @@ pub(crate) async fn run(library: &Library, command: Command, json: bool) -> Resu
                 print_checklist_source(&adopted);
             }
         }
-        Command::ChecklistSource { shelf_id } => {
-            let source = library.ra_library_shelf_checklist_source(&shelf_id).await?;
+        Command::ChecklistSource { shelf_id, revision } => {
+            let source = library
+                .ra_library_shelf_checklist_source(&shelf_id, revision)
+                .await?;
             if json {
                 emit_json(&source)?;
             } else if let Some(source) = source {
                 print_checklist_source(&source);
             } else {
-                println!("This shelf has no adopted checklist source.");
+                println!(
+                    "{}",
+                    match revision {
+                        Some(_) => "This checklist revision could not be found.",
+                        None => "This shelf has no adopted checklist source.",
+                    }
+                );
             }
         }
+        Command::AdoptRevision { .. } => unreachable!("adoption opens an existing workspace"),
         Command::CompareChecklist { .. } => unreachable!("comparison opens an existing workspace"),
         Command::Rename { shelf_id, name } => {
             let shelf = library.rename_ra_library_shelf(&shelf_id, &name).await?;
@@ -260,7 +281,8 @@ async fn shelf_notes(
 fn print_checklist_source(adoption: &RaAdoptedGameChecklist) {
     print_shelf(&adoption.shelf);
     println!(
-        "Checklist for {} adopted {}",
+        "Checklist revision {} for {} adopted {}",
+        adoption.revision,
         terminal_label(&adoption.contents.target_account),
         adoption.adopted_at
     );
@@ -279,16 +301,45 @@ fn print_checklist_source(adoption: &RaAdoptedGameChecklist) {
             ) {
                 (_, Some(id), _) => format!("shelf game {id} at adoption"),
                 (Some(set), None, _) => {
-                    format!("backing game {} was outside Library", set.backing_game_id)
+                    format!(
+                        "backing game {} was ineligible for checklist adoption",
+                        set.backing_game_id
+                    )
                 }
                 (None, None, RaChecklistReference::Game { .. }) => {
-                    "outside Library at adoption".into()
+                    "ineligible for checklist adoption".into()
                 }
                 (None, None, _) => "unresolved at adoption".into(),
             };
             println!("- {reference} ({status})");
         }
     }
+}
+
+pub(crate) async fn adopt_revision(
+    location: &LibraryLocation,
+    shelf_id: &str,
+    link: &str,
+    from: &str,
+    json: bool,
+) -> Result<u8> {
+    let result = location
+        .adopt_ra_game_checklist_revision(shelf_id, link, from)
+        .await?;
+    if json {
+        emit_json(&result)?;
+    } else if result.updated {
+        println!(
+            "Pinned checklist revision {} and added {} shelf games.",
+            result.adoption.revision, result.added_games
+        );
+    } else {
+        println!(
+            "This link is already pinned at revision {}.",
+            result.adoption.revision
+        );
+    }
+    Ok(0)
 }
 
 pub(crate) async fn compare_checklist(
@@ -311,6 +362,8 @@ pub(crate) async fn compare_checklist(
 }
 
 fn print_checklist_comparison(comparison: &rabbitden_core::RaGameChecklistComparison) {
+    println!("Pinned revision {}", comparison.pinned_revision);
+    println!("Pinned revision token {}", comparison.pinned_revision_token);
     if comparison.target_account_changed {
         println!("The target account name changed.");
     }

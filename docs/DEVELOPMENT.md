@@ -772,6 +772,8 @@ Open that source again with `raden ra-library-shelf checklist-source <shelf-id>`
 
 Run `raden ra-library-shelf compare-checklist <shelf-id> '<link>'` to review a proposed official game checklist against the pinned link. Review the target accounts and the ordered groups on both sides. Added and absent entries count each occurrence of an exact game or game/set reference across groups. Moving an entry between groups keeps its occurrence count. The comparison reads an existing workspace offline and leaves its schema, pin, personal edits and Library membership intact. Its JSON contains only the public definitions and differences. A shelf without a pinned checklist returns `null`.
 
+After review, run `raden ra-library-shelf adopt-revision <shelf-id> '<link>' --from <token>` using the pinned revision token from that comparison. RADen saves the new public definition and appends eligible saved Library games in their first listed order. It keeps your shelf's name, notes, existing order, added games and deliberate removals. Games absent from the new link stay on the shelf. If the pin changed, compare the proposed link again. Read an earlier public definition with `raden ra-library-shelf checklist-source <shelf-id> --revision <number>`. The original adoption is revision 1. Full workspace backups retain the revision history.
+
 ### Export a RetroAchievements checklist link
 
 Put the public contents you want to share in a JSON file. Enter the target RetroAchievements username using 1 to 20 ASCII letters, digits or underscores. Each group has a heading or `null`, followed by the chosen references in order.

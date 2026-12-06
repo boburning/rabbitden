@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT revision, source_url, adopted_at, contents\n             FROM ra_game_checklist_revisions WHERE shelf_id = ? AND revision <= ?\n             ORDER BY revision DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "revision",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_game_checklist_revisions",
+            "name": "revision"
+          }
+        }
+      },
+      {
+        "name": "source_url",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_game_checklist_revisions",
+            "name": "source_url"
+          }
+        }
+      },
+      {
+        "name": "adopted_at",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_game_checklist_revisions",
+            "name": "adopted_at"
+          }
+        }
+      },
+      {
+        "name": "contents",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_game_checklist_revisions",
+            "name": "contents"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "50a54928d6957edcd8aa2f9020368b14610e4f6f41e0ea52ddc180c3eec37aef"
+}
