@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO ra_library_shelves (shelf_id, name) VALUES (lower(hex(randomblob(16))), ?)\n             RETURNING shelf_id, name",
+  "describe": {
+    "columns": [
+      {
+        "name": "shelf_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_library_shelves",
+            "name": "shelf_id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_library_shelves",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "d039fe0ced2e11b2e299eb8f691bae27613e7d1c1ef827a616c2e5a817e1fdf8"
+}

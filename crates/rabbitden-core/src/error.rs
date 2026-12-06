@@ -19,6 +19,7 @@ pub enum ErrorCode {
     MigrationError,
     InvalidStoredData,
     InvalidLibraryPage,
+    InvalidRaLibraryShelf,
     InvalidCopyRelink,
     InvalidScanJobPage,
     InvalidScanIssuePage,
@@ -69,6 +70,7 @@ impl std::fmt::Display for ErrorCode {
             Self::MigrationError => "migration_error",
             Self::InvalidStoredData => "invalid_stored_data",
             Self::InvalidLibraryPage => "invalid_library_page",
+            Self::InvalidRaLibraryShelf => "invalid_ra_library_shelf",
             Self::InvalidCopyRelink => "invalid_copy_relink",
             Self::InvalidScanJobPage => "invalid_scan_job_page",
             Self::InvalidScanIssuePage => "invalid_scan_issue_page",
@@ -183,6 +185,8 @@ pub enum Error {
     #[error("Cannot read this library page: {0}")]
     InvalidLibraryPage(&'static str),
     #[error("{0}")]
+    InvalidRaLibraryShelf(&'static str),
+    #[error("{0}")]
     InvalidCopyRelink(&'static str),
     #[error("Cannot read this scan history page: {0}")]
     InvalidScanJobPage(&'static str),
@@ -268,6 +272,7 @@ impl Error {
                 ErrorCode::InvalidStoredData
             }
             Self::InvalidLibraryPage(_) => ErrorCode::InvalidLibraryPage,
+            Self::InvalidRaLibraryShelf(_) => ErrorCode::InvalidRaLibraryShelf,
             Self::InvalidCopyRelink(_) => ErrorCode::InvalidCopyRelink,
             Self::InvalidScanJobPage(_) => ErrorCode::InvalidScanJobPage,
             Self::InvalidScanIssuePage(_) => ErrorCode::InvalidScanIssuePage,

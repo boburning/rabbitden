@@ -2,40 +2,49 @@ use serde_json::{Value, json};
 use std::{fs, process::Command};
 use tempfile::TempDir;
 
-#[test]
-fn stores_membership_before_local_files_and_undoes_only_the_exact_removal() {
-    let temp = TempDir::new().unwrap();
-    let run = |args: &[&str], expected| {
-        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
-            .current_dir(temp.path())
-            .args(["--data-dir", "isolated workspace", "--json"])
-            .args(args)
-            .output()
-            .unwrap();
-        assert_eq!(output.status.code(), Some(expected), "{args:?} {output:?}");
-        serde_json::from_slice::<Value>(&output.stdout).unwrap()
-    };
-    let game =
-        |args: &[&str], expected| run(&[&["ra-library-game", "81"][..], args].concat(), expected);
+fn raden_json(
+    temp: &TempDir,
+    args: &[&str],
+    expected: i32,
+) -> Result<Value, Box<dyn std::error::Error>> {
+    let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+        .current_dir(temp.path())
+        .args(["--data-dir", "isolated workspace", "--json"])
+        .args(args)
+        .output()?;
+    assert_eq!(output.status.code(), Some(expected), "{args:?} {output:?}");
+    Ok(serde_json::from_slice(&output.stdout)?)
+}
+
+fn write_game_fixture(temp: &TempDir, file: &str, id: u32, title: &str) -> std::io::Result<()> {
+    let route = format!("/game/{id}");
     let page = json!({
-        "component": "game/[game]", "url": "/game/81",
+        "component": "game/[game]", "url": route,
         "props": {
             "game": {
-                "id": 81, "title": "Fixture", "system": {"id": 4, "name": "Game Boy"},
+                "id": id, "title": title, "system": {"id": 4, "name": "Game Boy"},
                 "achievementsPublished": 0, "releases": []
             },
-            "backingGame": {"id": 81}, "initialView": "achievements",
+            "backingGame": {"id": id}, "initialView": "achievements",
             "isViewingPublishedAchievements": true, "selectableGameAchievementSets": []
         }
     });
     fs::write(
-        temp.path().join("game.html"),
+        temp.path().join(file),
         format!(
-            r#"<html><head><link rel="canonical" href="https://retroachievements.org/game/81"></head>
+            r#"<html><head><link rel="canonical" href="https://retroachievements.org{route}"></head>
                <body><script data-page="app" type="application/json">{page}</script></body></html>"#
         ),
     )
-    .unwrap();
+}
+
+#[test]
+fn stores_membership_before_local_files_and_undoes_only_the_exact_removal() {
+    let temp = TempDir::new().unwrap();
+    let run = |args: &[&str], expected| raden_json(&temp, args, expected).unwrap();
+    let game =
+        |args: &[&str], expected| run(&[&["ra-library-game", "81"][..], args].concat(), expected);
+    write_game_fixture(&temp, "game.html", 81, "Fixture").unwrap();
     let save = ["save", "game.html", "--captured-at", "2026-01-01T00:00:00Z"];
     let launch = ["launch-mode", "--game-id", "81"];
 
@@ -64,17 +73,11 @@ fn stores_membership_before_local_files_and_undoes_only_the_exact_removal() {
     assert_eq!(game(&save, 0), saved);
     assert_eq!(game(&[], 0), saved);
 
-    let mut second_page = page.clone();
-    second_page["url"] = "/game/82".into();
-    second_page["props"]["game"]["id"] = 82.into();
-    second_page["props"]["game"]["title"] = "Fixture second game 100%_complete".into();
-    second_page["props"]["backingGame"]["id"] = 82.into();
-    fs::write(
-        temp.path().join("second.html"),
-        format!(
-            r#"<html><head><link rel="canonical" href="https://retroachievements.org/game/82"></head>
-               <body><script data-page="app" type="application/json">{second_page}</script></body></html>"#
-        ),
+    write_game_fixture(
+        &temp,
+        "second.html",
+        82,
+        "Fixture second game 100%_complete",
     )
     .unwrap();
     let second = run(
@@ -220,4 +223,122 @@ fn stores_membership_before_local_files_and_undoes_only_the_exact_removal() {
     assert_eq!(run(&launch, 0), stored_launch);
     assert_eq!(run(&["library"], 0), copies);
     assert_eq!(fs::read(&source).unwrap(), original_bytes);
+}
+
+#[test]
+fn preserves_manual_shelf_order_across_library_and_shelf_removals() {
+    let temp = TempDir::new().unwrap();
+    let run = |args: &[&str], expected| raden_json(&temp, args, expected).unwrap();
+    let shelf =
+        |args: &[&str], expected| run(&[&["ra-library-shelf"][..], args].concat(), expected);
+    let saved_shelf = shelf(&["create", "Weekend games"], 0);
+    let id = saved_shelf["shelfId"].as_str().unwrap();
+    let other = shelf(&["create", "Favorites"], 0);
+    assert_ne!(other["shelfId"], id);
+    let first = shelf(&["list", "--limit", "1"], 0);
+    let cursor = first["nextAfterShelfId"].as_str().unwrap();
+    let second = shelf(&["list", "--limit", "1", "--after", cursor], 0);
+    assert_ne!(first["shelves"][0], second["shelves"][0]);
+    assert!(second["nextAfterShelfId"].is_null());
+    assert_eq!(
+        shelf(&["add", id, "81"], 1)["error"]["code"],
+        "invalid_ra_library_shelf"
+    );
+    assert!(
+        shelf(&["show", id], 0)["games"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+
+    for (game_id, id, title) in [("81", 81, "First fixture"), ("82", 82, "Second fixture")] {
+        write_game_fixture(&temp, "game.html", id, title).unwrap();
+        run(
+            &[
+                "ra-library-game",
+                game_id,
+                "save",
+                "game.html",
+                "--captured-at",
+                "2026-01-01T00:00:00Z",
+            ],
+            0,
+        );
+    }
+
+    assert_eq!(shelf(&["add", id, "82"], 0)["updated"], true);
+    assert_eq!(shelf(&["add", id, "81"], 0)["updated"], true);
+    assert_eq!(shelf(&["add", id, "82"], 0)["updated"], false);
+    let first = shelf(&["show", id, "--limit", "1"], 0);
+    assert_eq!(first["shelf"], saved_shelf);
+    assert_eq!(first["games"][0]["gameId"], 82);
+    let position = first["nextAfterPosition"].as_i64().unwrap().to_string();
+    let second = shelf(&["show", id, "--limit", "1", "--after", &position], 0);
+    assert_eq!(second["games"][0]["gameId"], 81);
+    assert!(second["nextAfterPosition"].is_null());
+    run(&["backup-workspace", "shelf-before.sqlite3"], 0);
+
+    let checked = run(&["ra-library-game", "82", "remove"], 0);
+    let remaining = shelf(&["show", id], 0);
+    assert_eq!(remaining["games"][0]["gameId"], 82);
+    assert_eq!(remaining["games"][0]["inLibrary"], false);
+    assert_eq!(shelf(&["remove", id, "82"], 0)["updated"], true);
+    assert_eq!(shelf(&["remove", id, "82"], 0)["updated"], false);
+    let visible = shelf(&["show", id], 0);
+    assert_eq!(visible["games"], second["games"]);
+
+    run(&["backup-workspace", "shelf-after.sqlite3"], 0);
+    let replace = [
+        "shelf-before.sqlite3",
+        "isolated workspace",
+        "--preserved-backup",
+        "shelf-after.sqlite3",
+    ];
+    let preview = run(&[&["preview-replace"][..], &replace].concat(), 0);
+    run(
+        &[
+            &["replace-workspace"][..],
+            &replace,
+            &["--fingerprint", preview["fingerprint"].as_str().unwrap()],
+        ]
+        .concat(),
+        0,
+    );
+    assert_eq!(
+        shelf(&["show", id], 0)["games"],
+        json!([first["games"][0], second["games"][0]])
+    );
+    let undo = [
+        "shelf-after.sqlite3",
+        "isolated workspace",
+        "--installed-backup",
+        "shelf-before.sqlite3",
+    ];
+    let preview = run(&[&["preview-undo-replacement"][..], &undo].concat(), 0);
+    run(
+        &[
+            &["undo-replacement"][..],
+            &undo,
+            &["--fingerprint", preview["fingerprint"].as_str().unwrap()],
+        ]
+        .concat(),
+        0,
+    );
+    assert_eq!(shelf(&["show", id], 0), visible);
+
+    let receipt = checked["removalId"].as_str().unwrap();
+    run(&["ra-library-game", "82", "undo", receipt], 0);
+    assert_eq!(shelf(&["show", id], 0)["games"], second["games"]);
+    assert_eq!(shelf(&["add", id, "82"], 0)["updated"], true);
+    let restored = shelf(&["show", id], 0);
+    assert_eq!(
+        restored["games"],
+        json!([first["games"][0], second["games"][0]])
+    );
+    assert!(
+        run(&["library"], 0)["entries"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
 }

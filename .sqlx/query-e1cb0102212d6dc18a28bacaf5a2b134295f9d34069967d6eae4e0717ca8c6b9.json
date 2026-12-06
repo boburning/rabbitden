@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE ra_library_shelf_games SET removed_at = ?\n             WHERE shelf_id = ? AND game_id = ? AND removed_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "e1cb0102212d6dc18a28bacaf5a2b134295f9d34069967d6eae4e0717ca8c6b9"
+}

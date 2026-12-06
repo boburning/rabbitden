@@ -35,6 +35,7 @@ mod credentials;
 #[cfg(any(target_os = "linux", windows))]
 mod emulator_signals;
 mod ppsspp;
+mod ra_library_shelf;
 mod ra_read_limits;
 #[cfg(any(target_os = "linux", windows))]
 mod retroarch;
@@ -559,6 +560,11 @@ enum Command {
         game_id: NonZeroU32,
         #[command(subcommand)]
         change: Option<RaLibraryGameCommand>,
+    },
+    /// Organize saved Library games on named manual shelves.
+    RaLibraryShelf {
+        #[command(subcommand)]
+        command: ra_library_shelf::Command,
     },
     /// Show the saved launch mode preference.
     LaunchMode {
@@ -2262,6 +2268,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             }
             profile_output(profile, args.json)
         }
+        Command::RaLibraryShelf { command } => {
+            ra_library_shelf::run(&library, command, args.json).await
+        }
         Command::RaLibraryGames {
             limit,
             after,
@@ -3293,10 +3302,7 @@ fn print_ra_checklist(
         Kind::Game => "Game checklist",
         Kind::Achievement => "Achievement checklist",
     };
-    println!(
-        "{label} for {}",
-        checklist_terminal_text(&preview.target_account)
-    );
+    println!("{label} for {}", terminal_label(&preview.target_account));
     if saved.is_some() {
         println!("Preview with saved set-route evidence. Player progress is unverified.");
     } else {
@@ -3305,7 +3311,7 @@ fn print_ra_checklist(
     for group in &preview.groups {
         println!();
         if let Some(heading) = &group.heading {
-            println!("{}", checklist_terminal_text(heading));
+            println!("{}", terminal_label(heading));
         }
         for reference in &group.references {
             match reference {
@@ -3331,14 +3337,16 @@ fn print_ra_checklist(
     }
 }
 
-fn checklist_terminal_text(text: &str) -> String {
+fn terminal_label(text: &str) -> String {
     let mut displayed = String::with_capacity(text.len());
     for character in text.chars() {
         // Escape the Unicode Bidi_Control property while retaining RTL letters.
-        if matches!(
-            character,
-            '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
-        ) {
+        if character.is_control()
+            || matches!(
+                character,
+                '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+            )
+        {
             displayed.extend(character.escape_unicode());
         } else {
             displayed.push(character);

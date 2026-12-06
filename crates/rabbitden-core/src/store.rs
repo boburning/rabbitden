@@ -40,6 +40,7 @@ mod ra_game_sets;
 mod ra_identity;
 #[cfg(feature = "ra-public-html")]
 mod ra_library_game_membership;
+mod ra_library_shelves;
 mod ra_player_goals;
 mod ra_provider;
 #[cfg(feature = "ra-public-html")]
@@ -115,6 +116,9 @@ pub use ra_identity::{RaBatchCatalogPatch, RaPreparedPatchCatalog};
 #[cfg(feature = "ra-public-html")]
 pub use ra_library_game_membership::{
     RaLibraryGameMembership, RaLibraryGamePage, RaLibraryGameUndo,
+};
+pub use ra_library_shelves::{
+    RaLibraryShelf, RaLibraryShelfGame, RaLibraryShelfGamePage, RaLibraryShelfPage,
 };
 pub use ra_player_goals::{RaPlayerGoal, RaPlayerGoalKind, RaPlayerGoalSave};
 pub use ra_provider::{

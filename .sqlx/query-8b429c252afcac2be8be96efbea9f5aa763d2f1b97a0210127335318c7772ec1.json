@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (\n                SELECT 1 FROM ra_library_game_membership WHERE game_id = ? AND removed_at IS NULL\n            ) AS \"saved!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "saved!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8b429c252afcac2be8be96efbea9f5aa763d2f1b97a0210127335318c7772ec1"
+}

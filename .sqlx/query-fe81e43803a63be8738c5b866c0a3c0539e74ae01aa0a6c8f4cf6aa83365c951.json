@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO ra_library_shelf_games (shelf_id, game_id, position)\n             SELECT ?, ?, coalesce(max(position), 0) + 1\n             FROM ra_library_shelf_games WHERE shelf_id = ?\n             ON CONFLICT (shelf_id, game_id) DO UPDATE SET removed_at = NULL\n             WHERE ra_library_shelf_games.removed_at IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "fe81e43803a63be8738c5b866c0a3c0539e74ae01aa0a6c8f4cf6aa83365c951"
+}
