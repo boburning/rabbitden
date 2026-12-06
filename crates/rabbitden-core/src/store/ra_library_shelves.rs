@@ -1,10 +1,9 @@
-use crate::{Error, Library, Result, backup::file_error, paths::open_no_follow};
+use super::private_notes::{MAX_NOTES_BYTES, read_notes_file};
+use crate::{Error, Library, Result};
 use jiff::Timestamp;
 use serde::Serialize;
 use sqlx::SqliteConnection;
-use std::{io::Read, num::NonZeroU32, path::Path};
-
-const MAX_NOTES_BYTES: usize = 64 * 1024;
+use std::{num::NonZeroU32, path::Path};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -114,7 +113,14 @@ impl Library {
         path: impl AsRef<Path>,
     ) -> Result<()> {
         let path = path.as_ref().to_owned();
-        let notes = tokio::task::spawn_blocking(move || read_notes_file(&path)).await??;
+        let notes = tokio::task::spawn_blocking(move || {
+            read_notes_file(
+                &path,
+                "Shelf notes can be at most 64 KiB",
+                Error::InvalidRaLibraryShelf,
+            )
+        })
+        .await??;
         self.set_ra_library_shelf_notes(shelf_id, &notes).await
     }
 
@@ -395,31 +401,6 @@ pub(super) async fn read_shelf(
 
 fn shelf_missing() -> Error {
     Error::InvalidRaLibraryShelf("This shelf could not be found in the selected workspace")
-}
-
-fn read_notes_file(path: &Path) -> Result<String> {
-    let selected = std::fs::canonicalize(path).map_err(|error| file_error(path, error))?;
-    let file = open_no_follow(&selected).map_err(|error| file_error(path, error))?;
-    if !file
-        .metadata()
-        .map_err(|error| file_error(path, error))?
-        .is_file()
-    {
-        return Err(Error::InvalidRaLibraryShelf(
-            "Choose a regular UTF-8 text file for the notes",
-        ));
-    }
-    let mut notes = Vec::new();
-    file.take(MAX_NOTES_BYTES as u64 + 1)
-        .read_to_end(&mut notes)
-        .map_err(|error| file_error(path, error))?;
-    if notes.len() > MAX_NOTES_BYTES {
-        return Err(Error::InvalidRaLibraryShelf(
-            "Shelf notes can be at most 64 KiB",
-        ));
-    }
-    String::from_utf8(notes)
-        .map_err(|_| Error::InvalidRaLibraryShelf("Choose a UTF-8 text file for the notes"))
 }
 
 pub(super) fn normalize_shelf_id(shelf_id: &str) -> Result<String> {

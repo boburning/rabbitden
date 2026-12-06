@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM ra_working_on_notes\n             WHERE account_ulid = ? AND game_id = ? AND set_id = ? AND achievement_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "0bcd375442d6d105fc320c86162c312bec3989d9a3df653a81bb2b91ff755aa6"
+}

@@ -1,7 +1,7 @@
-use crate::emit_json;
+use crate::{emit_json, terminal_label};
 use clap::{Args, Subcommand};
-use rabbitden_core::{LibraryLocation, RaWorkingOnAdd, Result};
-use std::num::NonZeroU32;
+use rabbitden_core::{LibraryLocation, RaWorkingOnAdd, RaWorkingOnNoteSave, Result};
+use std::{num::NonZeroU32, path::PathBuf};
 
 #[derive(Args)]
 pub(crate) struct Request {
@@ -28,6 +28,20 @@ enum Action {
     Add { achievement_id: NonZeroU32 },
     /// Remove an achievement from this plan.
     Remove { achievement_id: NonZeroU32 },
+    /// Read or change private notes for this objective.
+    Notes {
+        achievement_id: NonZeroU32,
+        #[command(subcommand)]
+        change: Option<NotesChange>,
+    },
+}
+
+#[derive(Subcommand)]
+enum NotesChange {
+    /// Save the exact UTF-8 text from a local file.
+    Set { file: PathBuf },
+    /// Remove the saved note.
+    Clear,
 }
 
 pub(crate) async fn run(location: &LibraryLocation, request: &Request, json: bool) -> Result<u8> {
@@ -97,6 +111,68 @@ pub(crate) async fn run(location: &LibraryLocation, request: &Request, json: boo
                 RaWorkingOnAdd::MembershipUnavailable | RaWorkingOnAdd::AchievementNotPublished
             )))
         }
+        Action::Notes {
+            achievement_id,
+            change,
+        } => match change {
+            None => {
+                let notes = location
+                    .ra_working_on_note(account, *game_id, *set_id, *achievement_id)
+                    .await?;
+                if json {
+                    emit_json(&serde_json::json!({ "notes": notes }))?;
+                } else if let Some(notes) = notes {
+                    for line in notes.lines() {
+                        println!("{}", terminal_label(line));
+                    }
+                } else {
+                    println!("This objective has no saved note.");
+                }
+                Ok(0)
+            }
+            Some(NotesChange::Set { file }) => {
+                let result = location
+                    .open()
+                    .await?
+                    .save_ra_working_on_note_from_file(
+                        account,
+                        *game_id,
+                        *set_id,
+                        *achievement_id,
+                        file,
+                    )
+                    .await?;
+                if json {
+                    emit_json(&result)?;
+                } else {
+                    match result {
+                        RaWorkingOnNoteSave::Saved => println!("Working on note saved."),
+                        RaWorkingOnNoteSave::ObjectiveUnavailable => println!(
+                            "Add this objective to Working on before saving its first note."
+                        ),
+                        RaWorkingOnNoteSave::InvalidNoteLength => {
+                            println!("Choose a nonempty UTF-8 notes file of at most 64 KiB.")
+                        }
+                    }
+                }
+                Ok(u8::from(!matches!(result, RaWorkingOnNoteSave::Saved)))
+            }
+            Some(NotesChange::Clear) => {
+                let cleared = location
+                    .open()
+                    .await?
+                    .clear_ra_working_on_note(account, *game_id, *set_id, *achievement_id)
+                    .await?;
+                if json {
+                    emit_json(&cleared)?;
+                } else if cleared {
+                    println!("Working on note cleared.");
+                } else {
+                    println!("This objective has no saved note.");
+                }
+                Ok(0)
+            }
+        },
         Action::Remove { achievement_id } => {
             let removed = location
                 .open()
