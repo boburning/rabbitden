@@ -168,9 +168,9 @@ impl Channel {
     }
 }
 
+// A redirected Windows user cache can add a package prefix to the launch path.
 #[cfg(any(windows, all(target_os = "linux", target_arch = "x86_64")))]
-pub(crate) const RETROARCH_WORKSPACE_NAMESPACE: &str =
-    "io.github.boburning.rabbitden.retroarch-workspaces";
+pub(crate) const RETROARCH_WORKSPACE_NAMESPACE: &str = "RAbbitDen-RetroArch";
 
 /// The user-local cache base and the stable key for an already opened database.
 #[cfg(any(windows, all(target_os = "linux", target_arch = "x86_64")))]
