@@ -1736,47 +1736,38 @@ mod tests {
                 page_game_id: copy.listing.page_game_id,
                 listing_capture_sha256: copy.listing.capture_sha256.clone(),
             };
-            if atari || matches!(system, SEGA32X_SYSTEM_ID | SG1000_SYSTEM_ID) {
-                let source_path = games.join(&name);
-                let mut changed = image.clone();
-                let header_offset = match system {
-                    ATARI7800_SYSTEM_ID => Some(17),
-                    ATARI_LYNX_SYSTEM_ID => Some(10),
-                    _ => None,
-                };
-                changed[header_offset.unwrap_or(1)] ^= 1;
-                if header_offset.is_some() {
-                    let cartridge = CartridgeSystem::for_system(system).unwrap();
-                    assert_eq!(cartridge.hash(&changed).as_deref(), Ok(hash));
-                }
-                fs::write(&source_path, changed).unwrap();
-                assert!(matches!(
-                    library.open_prepared_ra_copy(open_request()).await.unwrap(),
-                    RaPreparedCopyOpen::SourceChanged
-                ));
-                assert!(
-                    library
-                        .snapshot()
-                        .await
-                        .unwrap()
-                        .entries
-                        .iter()
-                        .all(|entry| { Path::new(&entry.path) != output })
-                );
-                assert_eq!(fs::read(&output).unwrap(), image);
-                fs::write(source_path, &image).unwrap();
+            let read_inventory = || {
+                library.library_page(crate::LibraryPageRequest {
+                    root_id: None,
+                    availability: None,
+                    query: None,
+                    page_size: 50,
+                    cursor: None,
+                })
+            };
+            let before = read_inventory().await.unwrap();
+            let source_path = games.join(&name);
+            let mut changed = image.clone();
+            let header_offset = match system {
+                ATARI7800_SYSTEM_ID => Some(17),
+                ATARI_LYNX_SYSTEM_ID => Some(10),
+                _ => None,
+            };
+            changed[header_offset.unwrap_or(1)] ^= 1;
+            if header_offset.is_some() {
+                let cartridge = CartridgeSystem::for_system(system).unwrap();
+                assert_eq!(cartridge.hash(&changed).as_deref(), Ok(hash));
             }
+            fs::write(&source_path, changed).unwrap();
+            assert!(matches!(
+                library.open_prepared_ra_copy(open_request()).await.unwrap(),
+                RaPreparedCopyOpen::SourceChanged
+            ));
+            assert_eq!(before.revision, read_inventory().await.unwrap().revision);
+            assert_eq!(fs::read(&output).unwrap(), image);
+            fs::write(&source_path, &image).unwrap();
+
             if system == ATARI_JAGUAR_SYSTEM_ID {
-                let read_inventory = || {
-                    library.library_page(crate::LibraryPageRequest {
-                        root_id: None,
-                        availability: None,
-                        query: None,
-                        page_size: 50,
-                        cursor: None,
-                    })
-                };
-                let before = read_inventory().await.unwrap();
                 let generic = before
                     .entries
                     .iter()
@@ -1794,26 +1785,26 @@ mod tests {
                     RaPreparedCopyOpen::SourceChanged
                 ));
                 assert_eq!(before.revision, read_inventory().await.unwrap().revision);
-                fs::remove_file(&output).unwrap();
-                fs::hard_link(games.join(&name), &output).unwrap();
-                assert!(matches!(
-                    library.open_prepared_ra_copy(open_request()).await.unwrap(),
-                    RaPreparedCopyOpen::OutputChanged
-                ));
-                let after = read_inventory().await.unwrap();
-                assert_eq!(before.revision, after.revision);
-                assert_eq!(before.entries.len(), after.entries.len());
-                assert!(
-                    after
-                        .entries
-                        .iter()
-                        .all(|entry| Path::new(&entry.path) != output)
-                );
-                assert_eq!(fs::read(&output).unwrap(), image);
-                assert_eq!(fs::read(games.join(&name)).unwrap(), image);
-                fs::remove_file(&output).unwrap();
-                fs::write(&output, &image).unwrap();
             }
+            fs::remove_file(&output).unwrap();
+            fs::hard_link(&source_path, &output).unwrap();
+            assert!(matches!(
+                library.open_prepared_ra_copy(open_request()).await.unwrap(),
+                RaPreparedCopyOpen::OutputChanged
+            ));
+            let after = read_inventory().await.unwrap();
+            assert_eq!(before.revision, after.revision);
+            assert_eq!(before.entries.len(), after.entries.len());
+            assert!(
+                after
+                    .entries
+                    .iter()
+                    .all(|entry| Path::new(&entry.path) != output)
+            );
+            assert_eq!(fs::read(&output).unwrap(), image);
+            assert_eq!(fs::read(&source_path).unwrap(), image);
+            fs::remove_file(&output).unwrap();
+            fs::write(&output, &image).unwrap();
             let RaPreparedCopyOpen::Opened { entry } =
                 library.open_prepared_ra_copy(open_request()).await.unwrap()
             else {

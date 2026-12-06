@@ -256,7 +256,12 @@ fn output_has_receipt_path(path: &Path) -> bool {
 fn requires_current_raw_source(cartridge: CartridgeSystem) -> bool {
     matches!(
         cartridge,
-        CartridgeSystem::Sega32x
+        CartridgeSystem::MegaDrive
+            | CartridgeSystem::MasterSystem
+            | CartridgeSystem::GameGear
+            | CartridgeSystem::Nintendo64
+            | CartridgeSystem::Snes
+            | CartridgeSystem::Sega32x
             | CartridgeSystem::Sg1000
             | CartridgeSystem::Atari2600
             | CartridgeSystem::Atari7800
