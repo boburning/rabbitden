@@ -968,17 +968,17 @@ async fn moves_visible_shelf_games_while_removed_positions_stay_reserved() {
         Ok(RaLibraryShelfGameMove::Moved)
     ));
 
+    let first_removal = library
+        .remove_ra_library_game_from_active_shelf(id, game_id)
+        .await
+        .unwrap()
+        .unwrap();
     assert!(
         library
             .remove_ra_library_game_from_active_shelf(id, game_id)
             .await
             .unwrap()
-    );
-    assert!(
-        !library
-            .remove_ra_library_game_from_active_shelf(id, game_id)
-            .await
-            .unwrap()
+            .is_none()
     );
     assert!(matches!(
         library
@@ -991,6 +991,49 @@ async fn moves_visible_shelf_games_while_removed_positions_stay_reserved() {
         2
     );
     assert_eq!(run(&["ra-library-game", "82"], 0)["inLibrary"], true);
-    assert_eq!(shelf(&["add", id, "82"], 0)["updated"], true);
+    shelf(&["archive", id], 0);
+    assert!(matches!(
+        library
+            .undo_ra_library_game_removal_from_active_shelf(id, game_id, &first_removal)
+            .await,
+        Err(Error::InvalidRaLibraryShelf(_))
+    ));
+    shelf(&["restore", id], 0);
+    assert!(
+        library
+            .undo_ra_library_game_removal_from_active_shelf(id, game_id, &first_removal)
+            .await
+            .unwrap()
+    );
     assert_eq!(shelf(&["show", id], 0)["games"], later["games"]);
+
+    let second_removal = library
+        .remove_ra_library_game_from_active_shelf(id, game_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_ne!(first_removal, second_removal);
+    assert!(
+        !library
+            .undo_ra_library_game_removal_from_active_shelf(id, game_id, &first_removal)
+            .await
+            .unwrap()
+    );
+    run(&["ra-library-game", "82", "remove"], 0);
+    assert!(
+        library
+            .undo_ra_library_game_removal_from_active_shelf(id, game_id, &second_removal)
+            .await
+            .unwrap()
+    );
+    let page = shelf(&["show", id], 0);
+    assert_eq!(page["games"][0]["gameId"], 82);
+    assert_eq!(page["games"][0]["position"], later["games"][0]["position"]);
+    assert_eq!(page["games"][0]["inLibrary"], false);
+    assert!(
+        !library
+            .undo_ra_library_game_removal_from_active_shelf(id, game_id, &second_removal)
+            .await
+            .unwrap()
+    );
 }

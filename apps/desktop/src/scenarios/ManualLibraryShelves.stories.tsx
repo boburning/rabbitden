@@ -20,6 +20,9 @@ const rejectAdd: Shelves['addGame'] = async () => {
 const rejectRemove: Shelves['removeGame'] = async () => {
   throw new Error('Removing games is unavailable in this scenario.');
 };
+const rejectUndo: Shelves['undoRemoveGame'] = async () => {
+  throw new Error('Undoing removal is unavailable in this scenario.');
+};
 const rejectMove: Shelves['moveGame'] = async () => {
   throw new Error('Moving games is unavailable in this scenario.');
 };
@@ -63,6 +66,7 @@ const client: ApplicationClient = {
     notes: null,
     addGame: rejectAdd,
     removeGame: rejectRemove,
+    undoRemoveGame: rejectUndo,
     moveGame: rejectMove,
     create: rejectCreate,
     list,
@@ -153,6 +157,7 @@ export const KeepInventoryAndShelfPagingIndependent: Story = {
         notes: null,
         addGame: rejectAdd,
         removeGame: rejectRemove,
+        undoRemoveGame: rejectUndo,
         moveGame: rejectMove,
         create: rejectCreate,
         list,
@@ -206,6 +211,7 @@ const archiveClient: ApplicationClient = {
     notes: null,
     addGame: rejectAdd,
     removeGame: rejectRemove,
+    undoRemoveGame: rejectUndo,
     moveGame: rejectMove,
     create: rejectCreate,
     list: async (_after, browseArchived) => {
@@ -299,6 +305,7 @@ const activeShelfService: Shelves = {
   notes: null,
   addGame: rejectAdd,
   removeGame: rejectRemove,
+  undoRemoveGame: rejectUndo,
   moveGame: rejectMove,
   create: rejectCreate,
   list: async (_after, archivedView) => ({
@@ -576,6 +583,7 @@ export const BrowseThePinnedChecklistSourceFromAShelf: Story = {
         notes: null,
         addGame: rejectAdd,
         removeGame: rejectRemove,
+        undoRemoveGame: rejectUndo,
         moveGame: rejectMove,
         create: rejectCreate,
         list,
@@ -850,7 +858,7 @@ let refreshInterrupted = false;
 const removeShelfGame = fn<Shelves['removeGame']>(async (_shelfId, gameId) => {
   remainingGames = remainingGames.filter((game) => game.gameId !== gameId);
   refreshInterrupted = true;
-  return true;
+  return 'a'.repeat(32);
 });
 const removableShelf: Shelves = {
   ...activeShelfService,
@@ -1362,5 +1370,97 @@ export const BrowsesEarlierChecklistRevisionsWithoutFollowingANewerPin: Story = 
     await userEvent.click(source.getByRole('button', { name: 'Open latest revision' }));
     await expect(await source.findByText(/Revision 4.*1–30 of 32/)).toBeVisible();
     await expect(readChecklistSource).toHaveBeenLastCalledWith(featured.shelfId, null, 0);
+  },
+};
+
+const undoShelfGame = fn<Shelves['undoRemoveGame']>(async () => {
+  remainingGames = [{ ...shelfGames[0]!, inLibrary: false }, ...remainingGames];
+  return true;
+});
+
+export const UndoesOnlyTheLastRecordedShelfRemoval: Story = {
+  args: {
+    initialEntry: `/library?manualShelf="${featured.shelfId}"`,
+    client: { ...client, manualShelves: { ...removableShelf, undoRemoveGame: undoShelfGame } },
+  },
+  beforeEach: () => {
+    remainingGames = [{ ...shelfGames[0]!, inLibrary: false }, shelfGames[1]!];
+    refreshInterrupted = false;
+    removeShelfGame.mockClear();
+    undoShelfGame.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const shelf = within(await canvas.findByRole('region', { name: featured.name }));
+    await userEvent.click(shelf.getByRole('button', { name: 'Edit shelf games' }));
+    await userEvent.click(
+      shelf.getByRole('button', { name: 'Remove from shelf: First saved game' }),
+    );
+    await expect(await shelf.findByText('Game removed from this shelf.')).toBeVisible();
+    await expect(shelf.queryByRole('link', { name: 'First saved game' })).not.toBeInTheDocument();
+    await userEvent.click(shelf.getByRole('button', { name: 'Done editing games' }));
+    await userEvent.click(shelf.getByRole('button', { name: 'Undo removal' }));
+    await expect(await shelf.findByText('Game restored to this shelf.')).toBeVisible();
+    await expect(undoShelfGame).toHaveBeenLastCalledWith(featured.shelfId, 9172, 'a'.repeat(32));
+    await expect(await shelf.findByRole('link', { name: 'First saved game' })).toBeVisible();
+    await expect(shelf.getByText('Removed from Library')).toBeVisible();
+    await expect(shelf.queryByRole('button', { name: 'Undo removal' })).not.toBeInTheDocument();
+    await expect(shelf.getByRole('heading')).toHaveFocus();
+
+    await userEvent.click(shelf.getByRole('button', { name: 'Edit shelf games' }));
+    await userEvent.click(
+      shelf.getByRole('button', { name: 'Remove from shelf: First saved game' }),
+    );
+    await expect(await shelf.findByText('Game removed from this shelf.')).toBeVisible();
+    undoShelfGame.mockResolvedValueOnce(false);
+    await userEvent.click(shelf.getByRole('button', { name: 'Undo removal' }));
+    await expect(
+      await shelf.findByText('This removal is no longer available to undo.'),
+    ).toBeVisible();
+    await expect(shelf.queryByRole('link', { name: 'First saved game' })).not.toBeInTheDocument();
+    await expect(shelf.queryByRole('button', { name: 'Undo removal' })).not.toBeInTheDocument();
+    await expect(shelf.getByRole('link', { name: 'Second saved game' })).toBeVisible();
+  },
+};
+
+export const ShowsAnUndoWriteFailureWhenTheCurrentShelfPageAlsoFails: Story = {
+  args: { initialEntry: `/library?manualShelf="${featured.shelfId}"` },
+  render: (args) => {
+    let removed = false;
+    let undoAttempts = 0;
+    const manualShelves: Shelves = {
+      ...activeShelfService,
+      games: async (_shelfId, after) => {
+        if (after) throw new Error('Next shelf page did not load.');
+        return {
+          shelf: featured,
+          games: removed ? [] : shelfGames.slice(0, 1),
+          nextAfterPosition: '1',
+        };
+      },
+      removeGame: async () => {
+        removed = true;
+        return 'a'.repeat(32);
+      },
+      undoRemoveGame: async () => {
+        if (++undoAttempts === 1) throw new Error('Undo write interrupted.');
+        removed = false;
+        return true;
+      },
+    };
+    return <ApplicationScenario {...args} client={{ ...client, manualShelves }} />;
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Edit shelf games' }));
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Remove from shelf: First saved game' }),
+    );
+    await expect(await canvas.findByText('Game removed from this shelf.')).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Next page' }));
+    await expect(await canvas.findByText('Next shelf page did not load.')).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Undo removal' }));
+    await expect(await canvas.findByText('Undo write interrupted.')).toBeVisible();
+    await expect(canvas.getByText('Next shelf page did not load.')).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Undo removal' }));
+    await expect(await canvas.findByText('Game restored to this shelf.')).toBeVisible();
   },
 };

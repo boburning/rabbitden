@@ -28,9 +28,13 @@ type ShelfPage = Awaited<ReturnType<ManualShelvesClient['list']>>;
 type ShelfGamePage = Awaited<ReturnType<ManualShelvesClient['games']>>;
 
 type MoveDirection = Parameters<ManualShelvesClient['moveGame']>[2];
-type GameEdit = { shelfId: string; gameId: number; action: 'remove' | MoveDirection };
+type GameEdit = { shelfId: string; gameId: number } & (
+  | { action: 'remove' | MoveDirection }
+  | { action: 'undo'; removalId: string }
+);
 type GameEditResult =
-  | { action: 'remove'; removed: boolean }
+  | { action: 'remove'; removalId: string | null }
+  | { action: 'undo'; restored: boolean }
   | { action: MoveDirection; state: Awaited<ReturnType<ManualShelvesClient['moveGame']>> };
 
 const gameActions = [
@@ -41,7 +45,12 @@ const gameActions = [
 
 function gameEditReceipt(result: GameEditResult) {
   if (result.action === 'remove') {
-    return result.removed ? 'Game removed from this shelf.' : 'Game is already off this shelf.';
+    return result.removalId ? 'Game removed from this shelf.' : 'Game is already off this shelf.';
+  }
+  if (result.action === 'undo') {
+    return result.restored
+      ? 'Game restored to this shelf.'
+      : 'This removal is no longer available to undo.';
   }
   if (result.state === 'game_missing') return 'This game is no longer on this shelf.';
   if (result.state === 'moved') {
@@ -116,6 +125,7 @@ function ShelfBrowser({ clientId, service, revisions, shelf }: Props & { shelf: 
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const archiveButton = useRef<HTMLButtonElement>(null);
+  const undoButton = useRef<HTMLButtonElement>(null);
   const origin = useLocation({ select: (location) => location.state.manualShelfGameOrigin });
   const initialOrigin = useRef(origin);
   const pendingOrigin = useRef(origin !== undefined);
@@ -135,10 +145,21 @@ function ShelfBrowser({ clientId, service, revisions, shelf }: Props & { shelf: 
   const editingMember = useIsMutating({ mutationKey: gameEditKey, exact: true }) > 0;
   const editGame = useMutation({
     mutationKey: gameEditKey,
-    mutationFn: async ({ shelfId, gameId, action }: GameEdit): Promise<GameEditResult> =>
-      action === 'remove'
-        ? { action, removed: await service.removeGame(shelfId, gameId) }
-        : { action, state: await service.moveGame(shelfId, gameId, action) },
+    mutationFn: async (edit: GameEdit): Promise<GameEditResult> => {
+      const { shelfId, gameId, action } = edit;
+      switch (action) {
+        case 'undo':
+          return {
+            action,
+            restored: await service.undoRemoveGame(shelfId, gameId, edit.removalId),
+          };
+        case 'remove':
+          return { action, removalId: await service.removeGame(shelfId, gameId) };
+        case 'earlier':
+        case 'later':
+          return { action, state: await service.moveGame(shelfId, gameId, action) };
+      }
+    },
     networkMode: 'always',
     retry: false,
     gcTime: 0,
@@ -146,8 +167,18 @@ function ShelfBrowser({ clientId, service, revisions, shelf }: Props & { shelf: 
       const reads = { queryKey: [...key, 'games', shelfId] };
       await queryClient.cancelQueries(reads);
       restoreGameFocus(shelfId, gameId);
-      if (outcome.action !== 'remove' && outcome.state !== 'game_missing') {
-        // A swap can affect any page sharing these position cursors.
+      if (
+        outcome.action === 'undo' &&
+        undoButton.current &&
+        document.activeElement === undoButton.current
+      ) {
+        heading.current?.focus();
+      }
+      if (
+        outcome.action === 'undo' ||
+        (outcome.action !== 'remove' && outcome.state !== 'game_missing')
+      ) {
+        // Reordering or restoring a game can change which entries appear on each page.
         await queryClient.invalidateQueries(reads, { cancelRefetch: false });
         return;
       }
@@ -163,7 +194,16 @@ function ShelfBrowser({ clientId, service, revisions, shelf }: Props & { shelf: 
       }
     },
   });
-  const gameEditHere = !listOpen && editGame.variables?.shelfId === shelf;
+  const currentEdit = editGame.variables;
+  const gameEditHere = !listOpen && currentEdit?.shelfId === shelf;
+  const undoReceipt =
+    !gameEditHere || !currentEdit
+      ? undefined
+      : editGame.data?.action === 'remove' && editGame.data.removalId
+        ? { gameId: currentEdit.gameId, removalId: editGame.data.removalId }
+        : currentEdit.action === 'undo' && (editGame.isPending || editGame.isError)
+          ? currentEdit
+          : undefined;
   const archiveKey = [...key, 'change-archive-state'] as const;
   const updatingArchive = useIsMutating({ mutationKey: archiveKey, exact: true }) > 0;
   const changeArchive = useMutation({
@@ -284,13 +324,13 @@ function ShelfBrowser({ clientId, service, revisions, shelf }: Props & { shelf: 
     changeArchive.mutate({ shelfId, archived: value });
   }
 
-  function editShelfGame(gameId: number, action: GameEdit['action']) {
+  function submitShelfGameEdit(edit: GameEdit) {
     if (
       queryClient.isMutating({ mutationKey: gameEditKey, exact: true }) ||
       queryClient.isMutating({ mutationKey: archiveKey, exact: true })
     )
       return;
-    editGame.mutate({ shelfId: shelf, gameId, action });
+    editGame.mutate(edit);
   }
 
   function changePage(after: string | undefined, prior: readonly (string | undefined)[]) {
@@ -424,18 +464,42 @@ function ShelfBrowser({ clientId, service, revisions, shelf }: Props & { shelf: 
           onClick={() => {
             if (editingGames && games.length === 0) heading.current?.focus();
             setEditingShelf(editingGames ? undefined : shelf);
-            editGame.reset();
+            if (!undoReceipt) editGame.reset();
           }}
         >
           {editingGames ? 'Done editing games' : 'Edit shelf games'}
         </Button>
       )}
-      {!archivedHere && !unavailable && gameEditHere && editGame.isSuccess && (
-        <p role="status">{gameEditReceipt(editGame.data)}</p>
+      {!archivedHere && !unavailable && gameEditHere && (editGame.isSuccess || undoReceipt) && (
+        <div className="manual-shelf-restore-result" data-shelf-detail-control>
+          {editGame.isSuccess && <p role="status">{gameEditReceipt(editGame.data)}</p>}
+          {undoReceipt && (
+            <Button
+              ref={undoButton}
+              type="button"
+              size="sm"
+              variant="link"
+              disabled={editingMember || updatingArchive}
+              focusableWhenDisabled
+              onClick={() =>
+                submitShelfGameEdit({
+                  shelfId: shelf,
+                  gameId: undoReceipt.gameId,
+                  action: 'undo',
+                  removalId: undoReceipt.removalId,
+                })
+              }
+            >
+              {editGame.isPending ? 'Undoing removal…' : 'Undo removal'}
+            </Button>
+          )}
+        </div>
       )}
-      {games && gameEditHere && editGame.isError && !invalidShelf(editGame.error) && (
-        <p role="alert">{errorMessage(editGame.error)}</p>
-      )}
+      {!archivedHere &&
+        !unavailable &&
+        gameEditHere &&
+        editGame.isError &&
+        !invalidShelf(editGame.error) && <p role="alert">{errorMessage(editGame.error)}</p>}
       {!archivedHere && !unavailable && result.isPending && (
         <p role="status">Opening {listOpen ? 'shelves' : 'shelf'}…</p>
       )}
@@ -554,7 +618,9 @@ function ShelfBrowser({ clientId, service, revisions, shelf }: Props & { shelf: 
                             (action !== 'remove' && members.isError)
                           }
                           focusableWhenDisabled
-                          onClick={() => editShelfGame(game.gameId, action)}
+                          onClick={() =>
+                            submitShelfGameEdit({ shelfId: shelf, gameId: game.gameId, action })
+                          }
                         >
                           {visible}
                         </Button>

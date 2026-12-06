@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE ra_library_shelf_games\n               SET removed_at = ?, removal_id = lower(hex(randomblob(16)))\n               WHERE shelf_id = ? AND game_id = ? AND removed_at IS NULL\n               RETURNING removal_id AS \"removal_id!\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "removal_id!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_library_shelf_games",
+            "name": "removal_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "2a5c9c3aaa527e34300abc3bb1117cb6fefde33efeba611fc75855a711e00268"
+}

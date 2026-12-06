@@ -650,6 +650,9 @@ export const AddsASavedGameToAManualShelf: Story = {
         moveGame: async () => {
           throw new Error('Moving games is unavailable in this scenario.');
         },
+        undoRemoveGame: async () => {
+          throw new Error('Undoing removal is unavailable in this scenario.');
+        },
         removeGame: async () => {
           throw new Error('Removing games is unavailable in this scenario.');
         },

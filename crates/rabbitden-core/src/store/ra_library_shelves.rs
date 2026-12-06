@@ -288,7 +288,7 @@ impl Library {
             "INSERT INTO ra_library_shelf_games (shelf_id, game_id, position)
              SELECT ?, ?, coalesce(max(position), 0) + 1
              FROM ra_library_shelf_games WHERE shelf_id = ?
-             ON CONFLICT (shelf_id, game_id) DO UPDATE SET removed_at = NULL
+             ON CONFLICT (shelf_id, game_id) DO UPDATE SET removed_at = NULL, removal_id = NULL
              WHERE ra_library_shelf_games.removed_at IS NOT NULL",
             shelf_id,
             game_id,
@@ -307,15 +307,18 @@ impl Library {
         shelf_id: &str,
         game_id: NonZeroU32,
     ) -> Result<bool> {
-        self.remove_game_from_shelf(shelf_id, game_id, false).await
+        Ok(self
+            .remove_game_from_shelf(shelf_id, game_id, false)
+            .await?
+            .is_some())
     }
 
-    /// Remove a visible game while the shelf is still active.
+    /// Remove a visible game while the shelf is still active, returning its exact removal receipt.
     pub async fn remove_ra_library_game_from_active_shelf(
         &self,
         shelf_id: &str,
         game_id: NonZeroU32,
-    ) -> Result<bool> {
+    ) -> Result<Option<String>> {
         self.remove_game_from_shelf(shelf_id, game_id, true).await
     }
 
@@ -324,7 +327,7 @@ impl Library {
         shelf_id: &str,
         game_id: NonZeroU32,
         active_only: bool,
-    ) -> Result<bool> {
+    ) -> Result<Option<String>> {
         let shelf_id = normalize_shelf_id(shelf_id)?;
         let game_id = i64::from(game_id.get());
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
@@ -334,18 +337,49 @@ impl Library {
             read_shelf(&mut write, &shelf_id).await?;
         }
         let removed_at = format!("{:.9}", Timestamp::now());
-        let changed = sqlx::query!(
-            "UPDATE ra_library_shelf_games SET removed_at = ?
-             WHERE shelf_id = ? AND game_id = ? AND removed_at IS NULL",
+        let removal_id = sqlx::query_scalar!(
+            r#"UPDATE ra_library_shelf_games
+               SET removed_at = ?, removal_id = lower(hex(randomblob(16)))
+               WHERE shelf_id = ? AND game_id = ? AND removed_at IS NULL
+               RETURNING removal_id AS "removal_id!""#,
             removed_at,
             shelf_id,
-            game_id
+            game_id,
+        )
+        .fetch_optional(&mut *write)
+        .await?;
+        write.commit().await?;
+        Ok(removal_id)
+    }
+
+    /// Restore the entry at its saved position only when the exact removal still matches.
+    pub async fn undo_ra_library_game_removal_from_active_shelf(
+        &self,
+        shelf_id: &str,
+        game_id: NonZeroU32,
+        removal_id: &str,
+    ) -> Result<bool> {
+        let shelf_id = normalize_shelf_id(shelf_id)?;
+        if removal_id.len() != 32 || !removal_id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Ok(false);
+        }
+        let game_id = i64::from(game_id.get());
+        let removal_id = removal_id.to_ascii_lowercase();
+        let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        read_active_shelf(&mut write, &shelf_id).await?;
+        let changed = sqlx::query!(
+            "UPDATE ra_library_shelf_games SET removed_at = NULL, removal_id = NULL
+             WHERE shelf_id = ? AND game_id = ? AND removal_id = ?",
+            shelf_id,
+            game_id,
+            removal_id,
         )
         .execute(&mut *write)
         .await?
-        .rows_affected();
+        .rows_affected()
+            != 0;
         write.commit().await?;
-        Ok(changed != 0)
+        Ok(changed)
     }
 
     /// Move a visible entry past its neighbor in one transaction.
