@@ -354,6 +354,7 @@ pub async fn play_saved_retroarch_super_nintendo(
             listing_capture_sha256,
             session: RetroArchSession::TemporaryPlay,
             input_snapshot_id: None,
+            expected_owner_game_id: None,
         },
     )
     .await
@@ -366,12 +367,10 @@ pub async fn play_saved_retroarch_game_boy_advance(
     channel: Channel,
     active: &ActiveRetroArchPlay,
     scope: &RetroArchPlayScope,
-    listing_capture_sha256: &str,
-    session: RetroArchSession,
-    input_snapshot_id: Option<&str>,
+    play: SavedRawCartridgePlay<'_>,
 ) -> Result<RetroArchPlayResult> {
     if !matches!(
-        session,
+        play.session,
         RetroArchSession::TemporaryPlay | RetroArchSession::RecordCheckpoint
     ) {
         return Ok(RetroArchPlayResult::UnsupportedPlatform);
@@ -382,20 +381,17 @@ pub async fn play_saved_retroarch_game_boy_advance(
         active,
         scope,
         super::retroarch::RawCartridge::GameBoyAdvance,
-        SavedRawCartridgePlay {
-            listing_capture_sha256,
-            session,
-            input_snapshot_id,
-        },
+        play,
     )
     .await
 }
 
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-struct SavedRawCartridgePlay<'a> {
-    listing_capture_sha256: &'a str,
-    session: RetroArchSession,
-    input_snapshot_id: Option<&'a str>,
+pub struct SavedRawCartridgePlay<'a> {
+    pub listing_capture_sha256: &'a str,
+    pub session: RetroArchSession,
+    pub input_snapshot_id: Option<&'a str>,
+    pub expected_owner_game_id: Option<u32>,
 }
 
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
@@ -412,6 +408,7 @@ async fn play_saved_raw_cartridge(
         listing_capture_sha256,
         session,
         input_snapshot_id,
+        expected_owner_game_id,
     } = play;
     let Some(_reservation) = active.reserve(scope) else {
         return Ok(RetroArchPlayResult::AlreadyRunning);
@@ -443,7 +440,7 @@ async fn play_saved_raw_cartridge(
         cancelled,
         Some(super::retroarch::ManagedRetroArchPlay {
             active,
-            expected_owner_game_id: None,
+            expected_owner_game_id,
         }),
         RetroArchContent::Raw(cartridge, Some(listing_capture_sha256)),
     )

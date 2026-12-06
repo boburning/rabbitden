@@ -1210,7 +1210,7 @@ async fn get_recent_retroarch_play(
 ) -> Result<Option<RetroArchPlayTarget>, CommandError> {
     let supported = capabilities();
     let super_nintendo = for_home && supported.retroarch_super_nintendo_temporary_play;
-    let game_boy_advance = for_home && supported.retroarch_game_boy_advance_temporary_play;
+    let game_boy_advance = supported.retroarch_game_boy_advance_temporary_play;
     let system = match retroarch_play_systems() {
         [] if !super_nintendo && !game_boy_advance => return Ok(None),
         [only] => Some(*only),
@@ -1248,14 +1248,16 @@ async fn get_game_retroarch_play_targets(
     state: State<'_, AppState>,
 ) -> Result<Vec<RetroArchPlayTarget>, CommandError> {
     let systems = retroarch_play_systems();
-    let game_boy_color = capabilities().retroarch_game_boy_color_temporary_play;
-    if systems.is_empty() && !game_boy_color {
+    let supported = capabilities();
+    let game_boy_color = supported.retroarch_game_boy_color_temporary_play;
+    let game_boy_advance = supported.retroarch_game_boy_advance_temporary_play;
+    if systems.is_empty() && !game_boy_color && !game_boy_advance {
         return Ok(Vec::new());
     }
     state
         .library()
         .await?
-        .game_retroarch_play_targets(game_id, systems, game_boy_color)
+        .game_retroarch_play_targets(game_id, systems, game_boy_color, game_boy_advance)
         .await
         .map_err(CommandError::inventory)
 }
@@ -1566,9 +1568,7 @@ async fn play_retroarch(
     };
     let Some(system) = system.standard() else {
         #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-        if let Some(capture) = raw_listing_capture_sha256.as_deref()
-            && expected_owner_game_id.is_none()
-        {
+        if let Some(capture) = raw_listing_capture_sha256.as_deref() {
             let temporary =
                 matches!(session, RetroArchSession::TemporaryPlay) && input_snapshot_id.is_none();
             let active = &state.retroarch_play;
@@ -1581,13 +1581,18 @@ async fn play_retroarch(
                         channel,
                         active,
                         &scope,
-                        capture,
-                        session,
-                        input_snapshot_id.as_deref(),
+                        rabbitden_core::SavedRawCartridgePlay {
+                            listing_capture_sha256: capture,
+                            session,
+                            input_snapshot_id: input_snapshot_id.as_deref(),
+                            expected_owner_game_id,
+                        },
                     )
                     .await
                 }
-                RetroArchSetupSystem::SuperNintendo if temporary => {
+                RetroArchSetupSystem::SuperNintendo
+                    if temporary && expected_owner_game_id.is_none() =>
+                {
                     rabbitden_core::play_saved_retroarch_super_nintendo(
                         state.library().await?,
                         channel,

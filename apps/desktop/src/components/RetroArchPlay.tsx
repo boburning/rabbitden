@@ -65,7 +65,7 @@ export function RetroArchPlay({
   isFileCheckPending?: (() => boolean) | undefined;
   onPrimaryAction?: ((action: HTMLElement | null) => void) | undefined;
   onCopyRecoveryChange?: ((target: RetroArchPlayTarget | null) => void) | undefined;
-  expectedOwnerGameId?: number;
+  expectedOwnerGameId?: number | undefined;
   listingCaptureSha256?: string | undefined;
   gameBoyColorRaw?: boolean;
   system?: RetroArchSetupSystem;
@@ -117,18 +117,21 @@ export function RetroArchPlay({
   const outcomeKey = [
     ...mutationKey,
     'outcome',
-    ...(rawCartridge && surface === 'home' ? [listingCaptureSha256] : []),
+    ...(rawCartridge && surface !== 'library' ? [listingCaptureSha256, expectedOwnerGameId] : []),
   ] as const;
   const recoveryScope = ['retroarch-recovery-files', clientId, copyId, sourceSha256] as const;
   const recoveryKey = [...recoveryScope, 'cartridge_save'] as const;
   const checkpointRecoveryKey = [...recoveryScope, 'checkpoint'] as const;
   const historyKey = [...mutationKey, 'save-history', raHash] as const;
-  const checkpointKey = [
+  const checkpointPrefix = [
     ...mutationKey,
     'checkpoint',
     raHash,
     ...(gameBoyAdvance ? [pageGameId] : []),
   ] as const;
+  const checkpointKey = gameBoyAdvance
+    ? [...checkpointPrefix, expectedOwnerGameId]
+    : checkpointPrefix;
   const saveFileKey = ['retroarch-save-file', clientId] as const;
   const saveFileBusy = useIsMutating({ mutationKey: saveFileKey }) > 0;
   const exportSave = useMutation({
@@ -160,7 +163,10 @@ export function RetroArchPlay({
       predicate: (mutation) => {
         const owner = retroArchLaunchOwner(mutation.state.variables);
         return (
-          expectedOwnerGameId === undefined || owner === undefined || owner === expectedOwnerGameId
+          surface === 'library' ||
+          expectedOwnerGameId === undefined ||
+          owner === expectedOwnerGameId ||
+          (!gameBoyAdvance && owner === undefined)
         );
       },
     },
@@ -226,7 +232,7 @@ export function RetroArchPlay({
       system: RetroArchSetupSystem;
       session: PlaySession;
       inputSnapshotId: string | null;
-      checkpointKey: readonly unknown[];
+      checkpointPrefix: readonly unknown[];
       playTarget: RetroArchPlayTarget | null;
       ownerGameId: number | null;
       listingCaptureSha256?: string | undefined;
@@ -259,16 +265,15 @@ export function RetroArchPlay({
       onCopyRecoveryChange?.(copyRefused ? request.playTarget : null);
       if (request.ownerGameId !== null && copyRefused) {
         const check = { queryKey: [...applicationKeys.raCopyChecks(clientId), copyId] };
-        await queryClient.cancelQueries(check);
-        await queryClient.invalidateQueries(check);
-        if (homeColor) {
-          const targets = {
-            queryKey: [...applicationKeys.raGamePlayTargets(clientId), request.ownerGameId],
-            exact: true,
-          };
-          await queryClient.cancelQueries(targets);
-          await queryClient.invalidateQueries(targets);
-        }
+        const targets = {
+          queryKey: [...applicationKeys.raGamePlayTargets(clientId), request.ownerGameId],
+          exact: true,
+        };
+        await Promise.all([queryClient.cancelQueries(check), queryClient.cancelQueries(targets)]);
+        await Promise.all([
+          queryClient.invalidateQueries(check),
+          queryClient.invalidateQueries(targets),
+        ]);
       }
       if (result?.state === 'process_exited' && result.receipt.saveCapture?.state === 'failed') {
         const retained = { queryKey: recoveryKey, exact: true };
@@ -301,14 +306,18 @@ export function RetroArchPlay({
           error instanceof ApplicationError &&
           error.code === 'invalid_save_snapshot')
       ) {
-        const savedCheckpoint = { queryKey: request.checkpointKey, exact: true };
+        const savedCheckpoint = { queryKey: request.checkpointPrefix, exact: !gameBoyAdvance };
         await queryClient.cancelQueries(savedCheckpoint);
         await queryClient.invalidateQueries(savedCheckpoint);
       }
-      if (
-        result?.state === 'process_exited' ||
-        ((homeColor || (surface === 'home' && rawCartridge)) && copyRefused)
-      ) {
+      if (result?.state === 'process_exited' || result?.state === 'interrupted') {
+        const targets = { queryKey: applicationKeys.raGamePlayTargets(clientId) };
+        await queryClient.cancelQueries(targets);
+        await Promise.all([
+          queryClient.invalidateQueries(targets),
+          refreshRecentRetroArchPlay(queryClient, clientId),
+        ]);
+      } else if ((homeColor || (surface === 'home' && rawCartridge)) && copyRefused) {
         await refreshRecentRetroArchPlay(queryClient, clientId);
       }
     },
@@ -339,8 +348,14 @@ export function RetroArchPlay({
   const hasSelection = keepLocalSave && snapshotId !== '';
   const unavailableSelection = snapshotId !== '' && !selectedSave;
   const selectionNeedsOlderPage = unavailableSelection && history.hasNextPage;
+  const checkpointMatchesOwner =
+    !gameBoyAdvance ||
+    expectedOwnerGameId === undefined ||
+    checkpoint.data?.context?.ownerGameId === expectedOwnerGameId;
   const resumePoint =
-    hasCheckpointScope && !keepLocalSave && !checkpoint.isError ? checkpoint.data : null;
+    hasCheckpointScope && !keepLocalSave && !checkpoint.isError && checkpointMatchesOwner
+      ? checkpoint.data
+      : null;
   const reviewCheckpoint = hasCheckpointScope && !keepLocalSave && checkpoint.isError;
   const shouldKeepCheckpoint = !keepLocalSave && !resumePoint && keepCheckpoint;
   const showHistory = saveHistoryOpen && hasSaveScope;
@@ -384,11 +399,16 @@ export function RetroArchPlay({
     ? (returnMessage ?? windowMessage)
     : pending
       ? 'Another RetroArch session is in progress.'
-      : play?.error
-        ? errorMessage(play.error)
-        : play?.result
-          ? playFeedback(play.result)
-          : null;
+      : gameBoyAdvance &&
+          expectedOwnerGameId !== undefined &&
+          play?.error instanceof ApplicationError &&
+          play.error.code === 'library_changed'
+        ? 'The copy or its saved game match changed.'
+        : play?.error
+          ? errorMessage(play.error)
+          : play?.result
+            ? playFeedback(play.result)
+            : null;
 
   const primaryAction = useRef<HTMLButtonElement>(null);
   const primaryDisabled = canReturn
@@ -423,7 +443,7 @@ export function RetroArchPlay({
       system,
       session,
       inputSnapshotId: id ?? (hasSelection ? snapshotId : null),
-      checkpointKey,
+      checkpointPrefix,
       ownerGameId: expectedOwnerGameId ?? null,
       listingCaptureSha256,
       playTarget:
@@ -509,7 +529,7 @@ export function RetroArchPlay({
                     ? 'Play and keep a checkpoint'
                     : hasCheckpointScope && checkpoint.isPending
                       ? 'Opening saved checkpoint…'
-                      : (gameBoyAdvance && surface === 'home') ||
+                      : (gameBoyAdvance && surface !== 'library') ||
                           (!gameBoyColor && !rawCartridge && surface !== 'library' && windows) ||
                           gameBoy
                         ? 'Play'
@@ -794,7 +814,7 @@ export function RetroArchPlay({
           <p>No cartridge saves for this copy yet.</p>
         )}
       </div>
-      {needsCopyCheck && (!rawCartridge || surface === 'home') && (
+      {needsCopyCheck && (!rawCartridge || surface !== 'library') && (
         <Link
           ref={primaryDisabled ? onPrimaryAction : undefined}
           to="/library"

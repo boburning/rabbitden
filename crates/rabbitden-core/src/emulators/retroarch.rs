@@ -194,10 +194,12 @@ fn build_save_context(
     version: &str,
     input_snapshot_id: Option<&str>,
     format: &str,
+    owner_game_id: Option<u32>,
 ) -> crate::RetroArchSaveContext {
     crate::RetroArchSaveContext {
         system_id: copy.system_id,
         page_game_id: copy.listing.page_game_id,
+        owner_game_id,
         ra_hash: copy.ra_hash.clone(),
         listing_capture_sha256: copy.listing.capture_sha256.clone(),
         content_sha256: copy.output_sha256.clone(),
@@ -737,7 +739,34 @@ pub(super) async fn run_retroarch_content(
         });
     }
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-    let expected_owner = expected_owner_game_id.map(|game_id| (copy.system_id, game_id));
+    let scope = crate::RetroArchPlayScope {
+        copy_id: copy.copy_id.clone(),
+        source_sha256: copy.source_sha256.clone(),
+        page_game_id: copy.listing.page_game_id,
+    };
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    let game_boy_advance_checkpoint =
+        save_checkpoint && matches!(profile, CartridgeProfile::GameBoyAdvance);
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    let launch_owner = if expected_owner_game_id.is_none()
+        && !matches!(session, RetroArchSession::HeadlessProbe)
+    {
+        library
+            .current_retroarch_owner(&scope, &copy.ra_hash, copy.system_id)
+            .await?
+    } else {
+        expected_owner_game_id
+    };
+    #[cfg(all(windows, not(target_arch = "x86_64")))]
+    let launch_owner = None;
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    let checkpoint_owner = launch_owner.filter(|_| game_boy_advance_checkpoint);
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    let expected_owner = if game_boy_advance_checkpoint {
+        Some((copy.system_id, checkpoint_owner))
+    } else {
+        launch_owner.map(|game_id| (copy.system_id, Some(game_id)))
+    };
     let config = directory.join(CONFIG);
     #[cfg(windows)]
     if !matches!(session, RetroArchSession::HeadlessProbe) {
@@ -818,6 +847,7 @@ pub(super) async fn run_retroarch_content(
                 linux::installation::VERSION,
                 input_snapshot_id,
                 format,
+                checkpoint_owner,
             );
             let path = directory.join(file_name);
             if let Some(id) = input_snapshot_id {
@@ -837,11 +867,6 @@ pub(super) async fn run_retroarch_content(
             Some((context, path, expected_bytes))
         } else {
             None
-        };
-        let scope = crate::RetroArchPlayScope {
-            copy_id: copy.copy_id.clone(),
-            source_sha256: copy.source_sha256.clone(),
-            page_game_id: copy.listing.page_game_id,
         };
         let order = library
             .reserve_retroarch_play_order_if_current(Some(preparation_order))
@@ -939,6 +964,7 @@ pub(super) async fn run_retroarch_content(
                 windows::RETROARCH_VERSION,
                 input_snapshot_id,
                 format,
+                checkpoint_owner,
             );
             if let Some(id) = input_snapshot_id {
                 let path = directory.join(name);
@@ -980,11 +1006,6 @@ pub(super) async fn run_retroarch_content(
                 Some(Ok(order)) => order,
                 Some(Err(error)) => return Err(error),
                 None => return Err(Error::LibraryChanged),
-            };
-            let scope = crate::RetroArchPlayScope {
-                copy_id: copy.copy_id.clone(),
-                source_sha256: copy.source_sha256.clone(),
-                page_game_id: copy.listing.page_game_id,
             };
             Some(
                 library
@@ -1137,6 +1158,7 @@ pub(super) async fn run_retroarch_content(
                     &receipt.ra_hash,
                     started_at,
                     order,
+                    launch_owner,
                 )
                 .await;
             receipt.play_record_warning = record.err().map(|error| error.to_string());
@@ -1206,6 +1228,7 @@ pub(super) async fn run_retroarch_content(
                         &receipt.ra_hash,
                         started_at,
                         order,
+                        launch_owner,
                     )
                     .await
             }

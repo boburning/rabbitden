@@ -1917,6 +1917,7 @@ export type RetroArchSaveContext = RetroArchSaveContext_Serialize | RetroArchSav
 export type RetroArchSaveContext_Deserialize = {
 	systemId: number,
 	pageGameId: number,
+	ownerGameId?: number | null,
 	raHash: string,
 	listingCaptureSha256: string,
 	contentSha256: string,
@@ -1932,6 +1933,7 @@ export type RetroArchSaveContext_Deserialize = {
 export type RetroArchSaveContext_Serialize = {
 	systemId: number,
 	pageGameId: number,
+	ownerGameId?: number,
 	raHash: string,
 	listingCaptureSha256: string,
 	contentSha256: string,

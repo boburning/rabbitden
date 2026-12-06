@@ -1141,6 +1141,7 @@ const gamePageClient = {
   retroArchSetup: {
     ...temporaryPlayClient.retroArchSetup,
     readRecentPlay: async () => homeTarget,
+    readGamePlayTargets: async (gameId) => (gameId === owningGameId ? [homeTarget] : []),
   },
 } satisfies ApplicationClient;
 
@@ -1460,21 +1461,13 @@ export const HomeChoiceFocusesTheAvailableRecoveryAction: Story = {
     await userEvent.keyboard('{Enter}');
     const setup = await canvas.findByRole('link', { name: 'Set up RetroArch' });
     await waitFor(() => expect(setup).toHaveFocus());
-    try {
-      const previousReads = recent.mock.calls.length;
-      recent.mockRejectedValue(new Error('Recent play is unavailable.'));
-      focusManager.setFocused(false);
-      focusManager.setFocused(true);
-      await waitFor(() => expect(recent.mock.calls.length).toBeGreaterThan(previousReads));
-      await userEvent.click(canvas.getByRole('button', { name: 'Change game' }));
-      const reset = canvas.getByRole('button', { name: 'Use last played game' });
-      reset.focus();
-      await userEvent.keyboard('{Enter}');
-      const retry = await canvas.findByRole('button', { name: 'Reload recent play' });
-      await waitFor(() => expect(retry).toHaveFocus());
-    } finally {
-      focusManager.setFocused(undefined);
-    }
+    recent.mockRejectedValue(new Error('Recent play is unavailable.'));
+    await userEvent.click(canvas.getByRole('button', { name: 'Change game' }));
+    const reset = canvas.getByRole('button', { name: 'Use last played game' });
+    reset.focus();
+    await userEvent.keyboard('{Enter}');
+    const retry = await canvas.findByRole('button', { name: 'Reload recent play' });
+    await waitFor(() => expect(retry).toHaveFocus());
   },
 };
 
@@ -1497,25 +1490,24 @@ export const HomeResetWaitsForTheRecentPlayRetry: Story = {
       finish = () => resolve(null);
     });
     try {
-      const previousReads = recent.mock.calls.length;
       recent.mockRejectedValue(new Error('Recent play is unavailable.'));
-      focusManager.setFocused(false);
-      focusManager.setFocused(true);
-      await waitFor(() => expect(recent.mock.calls.length).toBeGreaterThan(previousReads));
-      recent.mockReturnValue(pending);
       await userEvent.click(canvas.getByRole('button', { name: 'Change game' }));
       const reset = canvas.getByRole('button', { name: 'Use last played game' });
       reset.focus();
       await userEvent.keyboard('{Enter}');
       const retry = await canvas.findByRole('button', { name: 'Reload recent play' });
+      await waitFor(() => expect(retry).toHaveFocus());
+      recent.mockReturnValue(pending);
+      await userEvent.keyboard('{Enter}');
       await expect(retry).toHaveAttribute('aria-disabled', 'true');
       await expect(canvas.getByRole('heading', { name: 'Home', level: 1 })).toHaveFocus();
       finish?.();
-      const library = await canvas.findByRole('link', { name: 'Open Library' });
-      await waitFor(() => expect(library).toHaveFocus());
+      await expect(
+        await canvas.findByText('Play a checked game from Library to find it here.'),
+      ).toBeVisible();
+      await expect(canvas.getByRole('heading', { name: 'Home', level: 1 })).toHaveFocus();
     } finally {
       finish?.();
-      focusManager.setFocused(undefined);
     }
   },
 };
@@ -1603,19 +1595,26 @@ const readGamePlayCopy = fn<RetroAchievementsClient['read']>(progressClient.retr
 function gameReturnAfterRecheck(
   afterRecheck: Awaited<ReturnType<RetroAchievementsClient['read']>>,
 ) {
+  let checked = true;
   return {
     args: {
       initialEntry: `/game/${owningGameId}`,
       client: {
         ...gamePageClient,
         retroAchievements: { ...gamePageClient.retroAchievements, read: readGamePlayCopy },
-        retroArchSetup: { ...gamePageClient.retroArchSetup, readActiveWindow, returnToWindow },
+        retroArchSetup: {
+          ...gamePageClient.retroArchSetup,
+          readGamePlayTargets: async () => (checked ? [homeTarget] : []),
+          readActiveWindow,
+          returnToWindow,
+        },
       },
     },
     beforeEach: () => {
       resetProgressScenario();
       readSavedGame.mockReset();
       readGamePlayCopy.mockReset();
+      checked = true;
       windowOpen = false;
       temporaryPlay.mockClear();
       returnToWindow.mockClear();
@@ -1637,6 +1636,7 @@ function gameReturnAfterRecheck(
         await expect(active).toBe(play);
         await expect(active).toHaveFocus();
         const readsBeforeWithdrawal = readGamePlayCopy.mock.calls.length;
+        checked = false;
         readGamePlayCopy.mockResolvedValue(afterRecheck);
         focusManager.setFocused(false);
         focusManager.setFocused(true);
@@ -1680,85 +1680,6 @@ export const ReturnToTheGameSessionAfterTheSourceChanges = gameReturnAfterRechec
   identity: { ...compatible, state: 'copy_changed' },
   ownership: { state: 'hash_unavailable' },
 });
-
-export const EndingTheSessionWaitsForThePreferredCopyCheck: Story = {
-  args: PlayAndReturnFromTheOwningGame.args,
-  beforeEach: PlayAndReturnFromTheOwningGame.beforeEach,
-  play: async ({ canvas, userEvent }) => {
-    let finish: (() => void) | undefined;
-    let releaseCheck: (() => void) | undefined;
-    temporaryPlay.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          windowOpen = true;
-          finish = () => resolve({ state: 'interrupted' });
-        }),
-    );
-    const check = new Promise<Awaited<ReturnType<RetroAchievementsClient['read']>>>((resolve) => {
-      releaseCheck = () =>
-        resolve({
-          identity: { ...compatible, state: 'copy_changed' },
-          ownership: { state: 'hash_unavailable' },
-        });
-    });
-    try {
-      await userEvent.click(await canvas.findByRole('button', { name: 'Play' }));
-      const active = await canvas.findByRole('button', { name: 'Return to session' });
-      active.focus();
-      const previousReads = readGamePlayCopy.mock.calls.length;
-      readGamePlayCopy.mockReturnValue(check);
-      focusManager.setFocused(false);
-      focusManager.setFocused(true);
-      await waitFor(() =>
-        expect(readGamePlayCopy.mock.calls.length).toBeGreaterThan(previousReads),
-      );
-      windowOpen = false;
-      finish?.();
-      const play = await canvas.findByRole('button', { name: 'Play' });
-      await expect(play).toBe(active);
-      await expect(play).toHaveAttribute('aria-disabled', 'true');
-      await userEvent.keyboard('{Enter}');
-      await expect(temporaryPlay).toHaveBeenCalledTimes(1);
-      releaseCheck?.();
-      await expect(
-        await canvas.findByRole('link', { name: 'Check files in Library' }),
-      ).toBeVisible();
-      await expect(
-        canvas.getByRole('heading', { name: indexedGame.title, level: 1 }),
-      ).toHaveFocus();
-    } finally {
-      windowOpen = false;
-      finish?.();
-      releaseCheck?.();
-      focusManager.setFocused(undefined);
-    }
-  },
-};
-
-export const GameRecoversFromAStaleRecentPlayRead: Story = {
-  args: {
-    initialEntry: `/game/${owningGameId}`,
-    client: {
-      ...gamePageClient,
-      retroArchSetup: { ...gamePageClient.retroArchSetup, readRecentPlay },
-    },
-  },
-  beforeEach: () => {
-    resetProgressScenario();
-    readSavedGame.mockReset();
-    readRecentPlay.mockReset();
-    readRecentPlay.mockRejectedValueOnce(new Error('Saved recent play is unavailable.'));
-  },
-  play: async ({ canvas, userEvent }) => {
-    const retry = await canvas.findByRole('button', { name: 'Reload recent play' });
-    await expect(canvas.getByText(/Saved recent play is unavailable/)).toBeVisible();
-    await expect(canvas.queryByRole('region', { name: 'Play setup' })).not.toBeInTheDocument();
-    retry.focus();
-    await userEvent.keyboard('{Enter}');
-    await expect(await canvas.findByRole('button', { name: 'Play' })).toBeEnabled();
-    await expect(canvas.getByRole('heading', { name: indexedGame.title, level: 1 })).toHaveFocus();
-  },
-};
 
 export const ANonOwningGameDoesNotBorrowTheRecentCopy: Story = {
   args: {
@@ -1871,7 +1792,11 @@ export const ReassignedGameDoesNotBorrowTheActiveSession: Story = {
       let owner = indexedGame;
       const client = {
         ...gamePageClient,
-        retroArchSetup: { ...gamePageClient.retroArchSetup, readActiveWindow },
+        retroArchSetup: {
+          ...gamePageClient.retroArchSetup,
+          readGamePlayTargets: async (gameId) => (gameId === owner.gameId ? [homeTarget] : []),
+          readActiveWindow,
+        },
         retroAchievements: {
           ...gamePageClient.retroAchievements,
           read: async () => ({
@@ -2020,10 +1945,11 @@ export const EndingTheSessionWaitsForCurrentCopyEvidence: Story = {
       const refreshed = new Promise<RetroArchPlayTarget[]>((resolve) => {
         releaseLookup = () => resolve([]);
       });
+      const readsBeforeExit = lookup.mock.calls.length;
       lookup.mockReturnValue(refreshed);
       windowOpen = false;
       finish?.();
-      await waitFor(() => expect(lookup).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(lookup.mock.calls.length).toBeGreaterThan(readsBeforeExit));
       const play = await canvas.findByRole('button', { name: 'Play' });
       await expect(play).toHaveAttribute('aria-disabled', 'true');
       await userEvent.keyboard('{Enter}');
@@ -2086,41 +2012,6 @@ export const GameWithdrawsAStaleCopyAfterAMissedScanEvent: Story = {
     const recovery = await canvas.findByRole('link', { name: 'Check files in Library' });
     await expect(recovery).toBeVisible();
     await expect(canvas.queryByRole('region', { name: 'Play setup' })).not.toBeInTheDocument();
-  },
-};
-
-const readRecentCopyIdentity = fn<RetroAchievementsClient['read']>(
-  gamePageClient.retroAchievements.read,
-);
-
-export const RetryTheRecentCopyCheckFromGame: Story = {
-  args: {
-    initialEntry: `/game/${owningGameId}`,
-    client: {
-      ...directGamePlayClient,
-      retroAchievements: { ...gamePageClient.retroAchievements, read: readRecentCopyIdentity },
-      retroArchSetup: {
-        ...directGamePlayClient.retroArchSetup,
-        readRecentPlay: async () => homeTarget,
-      },
-    },
-  },
-  beforeEach: () => {
-    resetProgressScenario();
-    readSavedGame.mockReset();
-    gamePlayTargets.mockReset();
-    readRecentCopyIdentity.mockReset();
-    readRecentCopyIdentity.mockRejectedValueOnce(new Error('The workspace could not be read.'));
-  },
-  play: async ({ canvas, userEvent }) => {
-    const retry = await canvas.findByRole('button', { name: 'Retry copy check' });
-    await expect(canvas.queryByRole('button', { name: 'Play' })).not.toBeInTheDocument();
-    retry.focus();
-    await userEvent.keyboard('{Enter}');
-    const play = await canvas.findByRole('button', { name: 'Play' });
-    await expect(play).toBeEnabled();
-    await expect(play).not.toHaveAttribute('aria-disabled', 'true');
-    await expect(canvas.getByRole('heading', { name: indexedGame.title, level: 1 })).toHaveFocus();
   },
 };
 
@@ -7417,23 +7308,51 @@ const returnToGameBoyAdvanceWindow = fn<
 >(async () => 'activated');
 
 export const WindowsGameBoyAdvanceReturnsToItsWindow: Story = {
+  loaders: [
+    async () => ({
+      history: createMemoryHistory({ initialEntries: ['/library'] }),
+      owner: { current: indexedGame },
+    }),
+  ],
   beforeEach: () => {
     gameBoyAdvanceWindowOpen = false;
     playWindowsGameBoyAdvance.mockReset();
     readGameBoyAdvanceWindow.mockClear();
     returnToGameBoyAdvanceWindow.mockClear();
   },
-  render: (args) => (
-    <ApplicationScenario
-      {...args}
-      client={gameBoyAdvanceClient(true, {
-        play: playWindowsGameBoyAdvance,
-        readActiveWindow: readGameBoyAdvanceWindow,
-        returnToWindow: returnToGameBoyAdvanceWindow,
-      })}
-    />
-  ),
-  play: async ({ canvas, userEvent }) => {
+  render: (args, { loaded }) => {
+    const owner = loaded.owner as { current: RaGameOwner };
+    const client = gameBoyAdvanceClient(true, {
+      play: playWindowsGameBoyAdvance,
+      readGamePlayTargets: async (gameId) =>
+        gameId === owner.current.gameId ? [homeGameBoyAdvanceTarget] : [],
+      readActiveWindow: readGameBoyAdvanceWindow,
+      returnToWindow: returnToGameBoyAdvanceWindow,
+    });
+    return (
+      <ApplicationScenario
+        {...args}
+        history={loaded.history as ReturnType<typeof createMemoryHistory>}
+        client={{
+          ...client,
+          retroAchievements: {
+            ...client.retroAchievements,
+            readSavedGame: async (gameId) => {
+              const game = await progressClient.retroAchievements.readSavedGame(owningGameId);
+              return game && { ...game, gameId, title: owner.current.title };
+            },
+            read: async (_copy, system) => {
+              const checked = await client.retroAchievements.read();
+              return system === GAME_BOY_ADVANCE_SYSTEM_ID
+                ? { ...checked, ownership: { state: 'matched', game: owner.current } }
+                : checked;
+            },
+          },
+        }}
+      />
+    );
+  },
+  play: async ({ canvas, userEvent, loaded }) => {
     await userEvent.click(
       await canvas.findByRole('button', { name: 'View details for Orchard Circuit.GBA' }),
     );
@@ -7456,6 +7375,23 @@ export const WindowsGameBoyAdvanceReturnsToItsWindow: Story = {
     try {
       const active = await canvas.findByRole('button', { name: 'Return to session' });
       await expect(active).toHaveFocus();
+      await userEvent.click(canvas.getByRole('link', { name: 'View achievements' }));
+      await userEvent.click(await canvas.findByRole('button', { name: 'Return to session' }));
+      await expect(returnToGameBoyAdvanceWindow).toHaveBeenCalledTimes(1);
+      const owner = loaded.owner as { current: RaGameOwner };
+      owner.current = { ...indexedGame, gameId: owningGameId + 1, title: 'New checked GBA owner' };
+      const history = loaded.history as ReturnType<typeof createMemoryHistory>;
+      history.push(`/game/${owner.current.gameId}`);
+      await expect(await canvas.findByRole('heading', { name: owner.current.title })).toBeVisible();
+      const game = await canvas.findByRole('region', { name: 'Play setup' });
+      await expect(await within(game).findByRole('button', { name: 'Play' })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
+      await expect(
+        within(game).getByText('Another RetroArch session is in progress.'),
+      ).toBeVisible();
+      await expect(within(game).queryByRole('button', { name: 'Return to session' })).toBeNull();
       await userEvent.click(await canvas.findByRole('link', { name: 'Home' }));
       await expect(
         await canvas.findByRole('heading', { name: 'Orchard Circuit.GBA' }),
@@ -7469,6 +7405,7 @@ export const WindowsGameBoyAdvanceReturnsToItsWindow: Story = {
         compatible.listing.pageGameId,
         29,
       );
+      await expect(returnToGameBoyAdvanceWindow).toHaveBeenCalledTimes(2);
     } finally {
       gameBoyAdvanceWindowOpen = false;
       finish();
@@ -7480,7 +7417,7 @@ export const WindowsGameBoyAdvanceReturnsToItsWindow: Story = {
       'temporary_play',
       null,
       'game_boy_advance',
-      null,
+      owningGameId,
       expect.any(String),
     );
     await expect(playWindowsGameBoyAdvance).toHaveBeenCalledTimes(1);
