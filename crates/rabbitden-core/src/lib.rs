@@ -43,20 +43,18 @@ pub use emulators::retroarch::play_retroarch_game_boy;
 pub use emulators::retroarch::play_retroarch_game_boy_color;
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub use emulators::retroarch::play_retroarch_super_nintendo;
-#[cfg(any(target_os = "linux", windows))]
-pub use emulators::retroarch::{RetroArchProbe, run_retroarch_probe, run_retroarch_session};
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub use emulators::retroarch::{
-    checkpoint_retroarch_game_boy_advance, play_retroarch_game_boy_advance,
+    RawCartridge, checkpoint_retroarch_game_boy_advance, play_retroarch_game_boy_advance,
 };
+#[cfg(any(target_os = "linux", windows))]
+pub use emulators::retroarch::{RetroArchProbe, run_retroarch_probe, run_retroarch_session};
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub use emulators::retroarch_recovery::export_retroarch_recovery_file;
 pub use emulators::retroarch_recovery::{
     RetroArchRecoveryFile, RetroArchRecoveryFiles, RetroArchRecoveryKind,
     read_retroarch_recovery_files,
 };
-#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-pub use emulators::retroarch_session::play_saved_retroarch_super_nintendo;
 pub use emulators::retroarch_session::{
     RetroArchPlayResult, RetroArchProbePatch, RetroArchSaveCapture, RetroArchSelection,
     RetroArchSession, RetroArchSessionReceipt, RetroArchSessionResult, SavedRetroArchPlay,
@@ -66,8 +64,7 @@ pub use emulators::retroarch_session::{
 };
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub use emulators::retroarch_session::{
-    SavedRawCartridgePlay, play_saved_retroarch_game_boy_advance,
-    read_retroarch_game_boy_advance_checkpoint,
+    SavedRawCartridgePlay, play_saved_raw_cartridge, read_raw_retroarch_checkpoint,
 };
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub use emulators::{ActiveLinuxPlay, play_managed_ppsspp_homebrew};

@@ -612,8 +612,8 @@ export function RetroAchievementsCheck(
               ? confirmedListing?.captureSha256
               : undefined
           }
-          isFileCheckPending={rawGameBoyAdvance ? isChecking : undefined}
-          expectedOwnerGameId={rawSuperNintendo ? undefined : game?.gameId}
+          isFileCheckPending={rawCartridge ? isChecking : undefined}
+          expectedOwnerGameId={game?.gameId}
           gameBoyColorRaw={rawGameBoyColor && result?.observation?.rawInput === true}
           raHash={result?.observation?.raHash}
           profile={playProfile}

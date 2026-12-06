@@ -55,7 +55,7 @@ const SNES: Core = Core {
 
 // mGBA from the official Linux x64 RetroArch 1.20.0 cores archive.
 pub(in crate::emulators::retroarch) const GBA_CORE_NAME: &str = "mgba_libretro.so";
-pub(super) const GAME_BOY_ADVANCE_CORE_SHA256: &str =
+const GAME_BOY_ADVANCE_CORE_SHA256: &str =
     "549b94ed59e685eae0948b249aebc32879490aeafedb8890e8343a40f9e4bce4";
 const GBA: Core = Core {
     file_name: GBA_CORE_NAME,

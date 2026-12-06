@@ -95,7 +95,7 @@ export function RetroArchPlay({
   const keepLocalSave = canKeepCartridgeSave && keepLocalSaveSelected;
   const hasSaveScope = canKeepCartridgeSave && pageGameId !== undefined && raHash !== undefined;
   const hasCheckpointScope =
-    (canKeepCartridgeSave || gameBoyAdvance) &&
+    (canKeepCartridgeSave || gameBoyAdvance || (superNintendo && surface === 'library')) &&
     pageGameId !== undefined &&
     raHash !== undefined &&
     (!needsListingCapture || listingCaptureSha256 !== undefined);
@@ -131,7 +131,7 @@ export function RetroArchPlay({
     ...mutationKey,
     'checkpoint',
     raHash,
-    ...(gameBoyAdvance ? [pageGameId] : []),
+    ...(rawCartridge ? [pageGameId] : []),
   ] as const;
   const checkpointKey = [...checkpointPrefix, expectedOwnerGameId] as const;
   const saveFileKey = ['retroarch-save-file', clientId] as const;
@@ -337,7 +337,7 @@ export function RetroArchPlay({
   const reportedCheckpoint =
     checkpointCapture?.state === 'failed' ? checkpointCapture.retainedFile : null;
   const canExportCheckpoint =
-    !superNintendo && surface !== 'home' && (!gameBoyColor || surface === 'library');
+    surface === 'library' || (surface === 'game' && !superNintendo && !gameBoyColor);
   const setupRequired = saved.data === null;
   const needsCopyCheck = rawCartridge
     ? retroArchCopyRefused(play?.result, play?.error ?? null)
