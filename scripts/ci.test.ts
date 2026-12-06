@@ -71,6 +71,16 @@ await test('Rust changes retain native consumers and contract drift without Java
   }
 });
 
+await test('shared display-path cases select both Rust and desktop checks', () => {
+  assert.deepEqual(selectChecks(['crates/rabbitden-core/src/paths/display-cases.json']), {
+    ...none,
+    core: true,
+    frontend: true,
+    native: true,
+    tooling: true,
+  });
+});
+
 await test('JavaScript dependency changes select JavaScript consumers', () => {
   for (const path of ['apps/desktop/package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']) {
     assert.deepEqual(selectChecks([path]), { ...none, frontend: true, tooling: true }, path);
