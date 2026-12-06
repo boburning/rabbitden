@@ -10,7 +10,7 @@ use zip::ZipArchive;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod linux;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub use linux::play_ppsspp_homebrew;
+pub use linux::{play_managed_ppsspp_homebrew, play_ppsspp_homebrew};
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod windows;
 #[cfg(all(windows, target_arch = "x86_64"))]

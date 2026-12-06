@@ -52,6 +52,8 @@ pub use emulators::retroarch_session::{
     export_retroarch_save, play_saved_retroarch, play_saved_retroarch_game_boy_color,
     read_retroarch_checkpoint, read_retroarch_save_history,
 };
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use emulators::{ActiveLinuxPlay, play_managed_ppsspp_homebrew};
 pub use emulators::{ActiveRetroArchPlay, RetroArchPlayScope, RetroArchWindowReturn};
 pub use emulators::{
     LibretroCoreDeclaration, RetroArchBuild, RetroArchFiles, RetroArchInstallation, RetroArchSetup,
