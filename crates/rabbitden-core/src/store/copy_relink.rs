@@ -208,7 +208,7 @@ fn verify_location(
             })?
             .1
     } else {
-        observe_verified_copy(root, relative, size, &missing.sha256)?.ok_or_else(mismatch)?
+        observe_verified_copy(root, relative, size, &missing.sha256, None)?.ok_or_else(mismatch)?
     };
     observation.require_ntfs_root_binding(missing.windows_ntfs_identity.as_deref())?;
     let to_text = |path: &Path| {

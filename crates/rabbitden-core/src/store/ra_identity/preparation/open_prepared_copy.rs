@@ -213,6 +213,7 @@ impl Library {
                     Path::new(&selected.relative_path),
                     expected_bytes,
                     &selected.sha256,
+                    selected.windows_ntfs_identity.as_deref(),
                 )
             })
             .await?
@@ -407,7 +408,13 @@ fn verify_output(
     let root = Path::new(&target.locator);
     let relative = Path::new(&target.relative_path);
     let size_bytes = target.size_bytes as u64;
-    let Some(observation) = observe_verified_copy(root, relative, size_bytes, &target.sha256)?
+    let Some(observation) = observe_verified_copy(
+        root,
+        relative,
+        size_bytes,
+        &target.sha256,
+        target.windows_ntfs_identity.as_deref(),
+    )?
     else {
         return Ok(None);
     };

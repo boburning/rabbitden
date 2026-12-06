@@ -76,7 +76,7 @@ impl Library {
                 read_homebrew_zip(root, relative, size, &source.sha256)?.0
             } else {
                 let bytes =
-                    read_verified_copy(root, relative, size, &source.sha256, MAX_PBP_BYTES)?
+                    read_verified_copy(root, relative, size, &source.sha256, MAX_PBP_BYTES, None)?
                         .ok_or(Error::LibraryChanged)?;
                 validate_pbp(&bytes)?;
                 bytes
@@ -124,8 +124,9 @@ pub(super) fn read_homebrew_zip(
             },
         ));
     }
-    let (snapshot, observation) = observe_verified_snapshot(root, relative, size, archive_sha256)?
-        .ok_or(Error::LibraryChanged)?;
+    let (snapshot, observation) =
+        observe_verified_snapshot(root, relative, size, archive_sha256, None)?
+            .ok_or(Error::LibraryChanged)?;
     let bytes =
         read_zip_member(snapshot, &["pbp"], limits)?.map_err(Error::InvalidPspHomebrewZip)?;
     validate_pbp(&bytes)?;

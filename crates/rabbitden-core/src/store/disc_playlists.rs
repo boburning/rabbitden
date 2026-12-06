@@ -714,7 +714,8 @@ fn verify_indexed_disc_files(
         let size = u64::try_from(member.size_bytes)
             .map_err(|_| Error::InvalidStoredValue("Negative disc file size".into()))?;
         let path = &member.relative_path;
-        let status = match observe_verified_copy(root, Path::new(path), size, &member.sha256) {
+        let status = match observe_verified_copy(root, Path::new(path), size, &member.sha256, None)
+        {
             Ok(Some(observation)) => {
                 observations.push((path, observation));
                 DiscMemberVerification::Verified

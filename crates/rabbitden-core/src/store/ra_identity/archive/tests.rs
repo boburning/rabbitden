@@ -3517,20 +3517,72 @@ async fn reviewed_super_nintendo_copy_preserves_the_copier_header_and_opens_sepa
         .unwrap();
     assert!(matches!(occupied, RaPreparation::OutputExists { .. }));
     assert_eq!(fs::read(&output).unwrap(), cartridge);
-    let opened = library
-        .open_prepared_ra_copy(RaPreparedCopyOpenRequest {
-            source_copy_id: selected.id.clone(),
-            source_sha256: selected.sha256.clone(),
-            output: copy.output,
-            output_sha256: copy.output_sha256,
-            output_bytes: u32::try_from(copy.output_bytes).unwrap(),
-            ra_hash: copy.ra_hash,
-            system_id: copy.system_id,
-            page_game_id: 99,
-            listing_capture_sha256: capture_sha,
-        })
-        .await
-        .unwrap();
+    let request = || RaPreparedCopyOpenRequest {
+        source_copy_id: selected.id.clone(),
+        source_sha256: selected.sha256.clone(),
+        output: copy.output.clone(),
+        output_sha256: copy.output_sha256.clone(),
+        output_bytes: u32::try_from(copy.output_bytes).unwrap(),
+        ra_hash: copy.ra_hash.clone(),
+        system_id: copy.system_id,
+        page_game_id: 99,
+        listing_capture_sha256: capture_sha.clone(),
+    };
+
+    #[cfg(windows)]
+    {
+        let mut read = library.pool.acquire().await.unwrap();
+        let registered = crate::store::ra_identity::probe_source(&mut read, &selected.id)
+            .await
+            .unwrap()
+            .unwrap();
+        drop(read);
+        if registered.windows_ntfs_identity.is_some() {
+            let original = temp.path().join("original");
+            let substitute = temp.path().join("substitute");
+            fs::rename(&games, &original).unwrap();
+            fs::create_dir(&games).unwrap();
+            fs::write(&source, &cartridge).unwrap();
+            fs::write(&output, &cartridge).unwrap();
+
+            let new_output = games.join("new.sfc");
+            assert!(matches!(
+                library
+                    .prepare_reviewed_super_nintendo_copy(
+                        &selected.id,
+                        selected.sha256.clone(),
+                        99,
+                        capture_sha.clone(),
+                        &new_output,
+                    )
+                    .await,
+                Err(crate::Error::RootBindingChanged)
+            ));
+            assert!(!new_output.exists());
+            assert!(matches!(
+                library.open_desktop_prepared_ra_copy(request()).await,
+                Err(crate::Error::RootBindingChanged)
+            ));
+            // The shared non-desktop SNES route checks the prepared file without rereading the source.
+            assert!(matches!(
+                library.open_prepared_ra_copy(request()).await,
+                Err(crate::Error::RootBindingChanged)
+            ));
+            assert_eq!(
+                serde_json::to_value(library.snapshot().await.unwrap()).unwrap(),
+                serde_json::to_value(&snapshot).unwrap()
+            );
+            fs::rename(&games, &substitute).unwrap();
+            fs::rename(&original, &games).unwrap();
+            assert_eq!(fs::read(substitute.join("source.SMC")).unwrap(), cartridge);
+            assert_eq!(
+                fs::read(substitute.join("prepared.sfc")).unwrap(),
+                cartridge
+            );
+        }
+    }
+
+    let opened = library.open_prepared_ra_copy(request()).await.unwrap();
     let RaPreparedCopyOpen::Opened { entry } = opened else {
         panic!("Expected the separate Super Nintendo copy to open");
     };
