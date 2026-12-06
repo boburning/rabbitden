@@ -310,6 +310,72 @@ const activeShelfClient: ApplicationClient = {
   manualShelves: activeShelfService,
 };
 
+const decimalShelf = { shelfId: '9'.repeat(32), name: 'Exact link shelf' };
+const exponentShapedShelfId = '10000000000000000000000000e00001';
+const afterExactPage = '9007199254740995';
+const deepLinkedGames = fn<Shelves['games']>(async (shelfId, after) => ({
+  shelf: { ...decimalShelf, shelfId },
+  games: [
+    {
+      gameId: 228,
+      title:
+        after === exactCursor
+          ? 'Exact cursor page'
+          : after === afterExactPage
+            ? 'Next cursor page'
+            : 'First game page',
+      inLibrary: true,
+    },
+  ],
+  nextAfterPosition: after === exactCursor ? afterExactPage : null,
+}));
+const deepLinkedList = fn<Shelves['list']>(async () => ({
+  shelves: [decimalShelf],
+  nextAfterShelfId: null,
+}));
+const linkedShelfClient: ApplicationClient = {
+  ...client,
+  manualShelves: { ...activeShelfService, games: deepLinkedGames, list: deepLinkedList },
+};
+
+export const OpensAnUnquotedShelfLinkAtItsExactPage: Story = {
+  args: {
+    initialEntry: `/library?manualShelf=${decimalShelf.shelfId}&shelfGamesAfter=${exactCursor}&shelfListAfter=${exponentShapedShelfId}`,
+    client: linkedShelfClient,
+  },
+  beforeEach: () => {
+    deepLinkedGames.mockClear();
+    deepLinkedList.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const shelf = within(await canvas.findByRole('region', { name: decimalShelf.name }));
+    await expect(shelf.getByRole('link', { name: 'Exact cursor page' })).toBeVisible();
+    await expect(deepLinkedGames).toHaveBeenLastCalledWith(decimalShelf.shelfId, exactCursor);
+    await userEvent.click(shelf.getByRole('button', { name: 'Next page' }));
+    await expect(await shelf.findByRole('link', { name: 'Next cursor page' })).toBeVisible();
+    await expect(deepLinkedGames).toHaveBeenLastCalledWith(decimalShelf.shelfId, afterExactPage);
+    await userEvent.click(shelf.getByRole('button', { name: 'Previous page' }));
+    await expect(await shelf.findByRole('link', { name: 'Exact cursor page' })).toBeVisible();
+    await userEvent.click(shelf.getByRole('button', { name: 'All shelves' }));
+    await expect(await canvas.findByRole('button', { name: decimalShelf.name })).toBeVisible();
+    await expect(deepLinkedList).toHaveBeenLastCalledWith(exponentShapedShelfId, false);
+  },
+};
+
+export const DropsACursorOutsideTheShelfStorageRange: Story = {
+  args: {
+    initialEntry: `/library?manualShelf=${exponentShapedShelfId}&shelfGamesAfter=9223372036854775808`,
+    client: linkedShelfClient,
+  },
+  beforeEach: () => {
+    deepLinkedGames.mockClear();
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole('link', { name: 'First game page' })).toBeVisible();
+    await expect(deepLinkedGames).toHaveBeenLastCalledWith(exponentShapedShelfId, null);
+  },
+};
+
 export const ArchiveAndReopenAManualShelf: Story = {
   args: { client: activeShelfClient },
   beforeEach: () => {

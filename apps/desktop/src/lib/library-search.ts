@@ -1,5 +1,5 @@
 import type { LibraryEntry, LibraryPageRequest } from '@rabbitden/contracts';
-import type { HistoryState } from '@tanstack/react-router';
+import { defaultParseSearch, type HistoryState } from '@tanstack/react-router';
 
 type AvailabilityFilter = 'all' | 'present' | 'missing';
 
@@ -10,9 +10,9 @@ export interface LibrarySearch {
   cursor?: string;
   savedQuery?: string;
   savedAfter?: number;
-  manualShelf?: string;
-  shelfListAfter?: string;
-  shelfGamesAfter?: string;
+  manualShelf?: string | undefined;
+  shelfListAfter?: string | undefined;
+  shelfGamesAfter?: string | undefined;
 }
 
 interface ManualShelfPageHistory {
@@ -47,6 +47,21 @@ declare module '@tanstack/react-router' {
   }
 }
 
+const shelfLinkFields = ['manualShelf', 'shelfListAfter', 'shelfGamesAfter'] as const;
+const maxShelfPosition = '9223372036854775807';
+
+export function parseApplicationSearch(search: string): Record<string, unknown> {
+  const parsed: Record<string, unknown> = defaultParseSearch(search);
+  let raw: URLSearchParams | undefined;
+  // The default parser may already have rounded bare decimal text.
+  for (const field of shelfLinkFields) {
+    if (typeof parsed[field] !== 'number') continue;
+    const value = (raw ??= new URLSearchParams(search)).get(field);
+    if (value !== null) parsed[field] = value;
+  }
+  return parsed;
+}
+
 /** URL values only filter local records; they never grant filesystem access. */
 export function validateLibrarySearch(raw: Record<string, unknown>): LibrarySearch {
   const search: LibrarySearch = {};
@@ -64,22 +79,34 @@ export function validateLibrarySearch(raw: Record<string, unknown>): LibrarySear
   ) {
     search.savedAfter = raw.savedAfter;
   }
-  if (raw.manualShelf === 'all' || raw.manualShelf === 'archived' || isShelfId(raw.manualShelf)) {
-    search.manualShelf = raw.manualShelf;
-    if (isShelfId(raw.shelfListAfter)) search.shelfListAfter = raw.shelfListAfter;
-    if (
-      isShelfId(raw.manualShelf) &&
-      typeof raw.shelfGamesAfter === 'string' &&
-      /^[1-9]\d{0,18}$/.test(raw.shelfGamesAfter)
-    ) {
-      search.shelfGamesAfter = raw.shelfGamesAfter;
-    }
+  const shelf = raw.manualShelf;
+  const manualShelf =
+    shelf === 'all' || shelf === 'archived' || isShelfId(shelf) ? shelf : undefined;
+  // TanStack merges these values into the parsed search, so clear rejected shelf fields explicitly.
+  if ('manualShelf' in raw) search.manualShelf = manualShelf;
+  if ('shelfListAfter' in raw) {
+    search.shelfListAfter =
+      manualShelf && isShelfId(raw.shelfListAfter) ? raw.shelfListAfter : undefined;
+  }
+  if ('shelfGamesAfter' in raw) {
+    search.shelfGamesAfter =
+      isShelfId(manualShelf) && isShelfPosition(raw.shelfGamesAfter)
+        ? raw.shelfGamesAfter
+        : undefined;
   }
   return search;
 }
 
 function isShelfId(value: unknown): value is string {
   return typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
+}
+
+function isShelfPosition(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    /^[1-9]\d{0,18}$/.test(value) &&
+    (value.length < maxShelfPosition.length || value <= maxShelfPosition)
+  );
 }
 
 export function manualShelfPaginationState({
