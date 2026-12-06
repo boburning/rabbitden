@@ -61,7 +61,9 @@ pub use disc_playlists::{
     DiscGdiTrackExtent, DiscMdsFile, DiscMdsReview, DiscMemberVerification, DiscPbpReview,
     DiscPlaylistExport, DiscPlaylistExportMember, DiscPlaylistInventory, DiscPlaylistMember,
     DiscPlaylistReview, DiscPlaylistTrackReview, DiscReference, DiscTocFile, DiscTocReview,
-    DiscTocSourceIssue, DiscTocTrack, DiscWbfsExtent, DiscWbfsPart, DiscWbfsReview,
+    DiscTocSourceIssue, DiscTocTrack, DiscUsbExtremeEntry, DiscUsbExtremeEntryStatus,
+    DiscUsbExtremeMedia, DiscUsbExtremePart, DiscUsbExtremeReview, DiscUsbExtremeSelection,
+    DiscWbfsExtent, DiscWbfsPart, DiscWbfsReview,
 };
 pub use last_retroarch_play::{LastRetroArchPlay, RetroArchPlayTarget};
 pub use launch_mode::{LaunchModePreference, PlayMode};

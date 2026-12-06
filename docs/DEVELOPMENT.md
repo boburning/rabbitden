@@ -903,6 +903,10 @@ Run `raden inspect-disc-wbfs <copy-id>` in an existing workspace to compare a sc
 
 Add `--verify-files` to check indexed continuations against their saved SHA-256. Only a contiguous prefix of matching files counts toward the live length. Scan newly added files before reviewing them. A matching length leaves sector contents, game identity, and emulator playback to separate checks.
 
+Run `raden inspect-disc-usb-extreme <copy-id>` in an existing workspace to list the entries in a scanned USBExtreme `ul.cfg` of 64 KiB or less. Add `--entry <number>` to review one entry's numbered split ISO files. The review supports printable ASCII titles and standard PS2 startup IDs such as `SLUS_123.45`. It follows one to ten parts, from `.00` through `.09`. Parts resolve in the same directory as `ul.cfg` in its registered folder. Invalid or unsupported entries remain visible in the list. [Open PS2 Loader's iso2opl writer](https://github.com/ps2homebrew/Open-PS2-Loader/blob/e1a95f30fc4827e7708451cce6af205f746df523/pc/iso2opl/src/iso2opl.c)
+
+Add `--verify-files` along with the entry number to compare each indexed part with its saved SHA-256. Scan newly added files before verifying them. The review shows dependency and file verification results. Image reconstruction, ISO sector contents, and emulator loading require separate checks.
+
 ### Save a local snapshot
 
 In desktop Library, open a file’s details and expand **Save snapshots**. Select **Keep a save file** and choose a regular local file of 8 MiB or less. The snapshot records the selected copy’s last inventoried fingerprint and leaves the source file in place. Return to **Save snapshots** to export a saved file to an unused filename. History labels snapshots kept for earlier file versions. File format, emulator compatibility, account and play mode are unknown for a manual snapshot.

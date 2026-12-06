@@ -1,12 +1,8 @@
 use super::{
     DiscMemberVerification, DiscReference, IndexedMember, has_extension, indexed_disc_files,
-    probe_source,
+    open_disc_review_workspace, probe_source, verify_indexed_disc_files,
 };
-use crate::{
-    Error, LibraryLocation, Result,
-    scanner::{observe_verified_copy, observe_verified_prefix},
-    schema::{inspect_workspace, open_read_only},
-};
+use crate::{Error, LibraryLocation, Result, scanner::observe_verified_prefix};
 use serde::Serialize;
 use sqlx::SqlitePool;
 use std::{collections::HashMap, path::Path};
@@ -54,25 +50,12 @@ impl LibraryLocation {
         copy_id: &str,
         verify_files: bool,
     ) -> Result<DiscWbfsReview> {
-        let path = match self {
-            Self::Channel(channel) => channel.checked_database_path()?,
-            Self::Explicit(path) => std::fs::canonicalize(path).map_err(|source| Error::Io {
-                path: path.clone(),
-                source,
-            })?,
-        };
-        let pool = open_read_only(&path).await?;
-        let result = async {
-            let mut read = pool.begin().await?;
-            if !inspect_workspace(&mut read, &path).await? {
-                return Err(Error::InvalidWorkspaceSchema(
-                    "Open and update the workspace before reviewing the WBFS image",
-                ));
-            }
-            read.commit().await?;
-            review_wbfs(&pool, copy_id, verify_files).await
-        }
-        .await;
+        let pool = open_disc_review_workspace(
+            self,
+            "Open and update the workspace before reviewing the WBFS image",
+        )
+        .await?;
+        let result = review_wbfs(&pool, copy_id, verify_files).await;
         pool.close().await;
         result
     }
@@ -154,44 +137,24 @@ fn review_continuations(
         .iter()
         .map(|member| (member.relative_path.as_str(), member))
         .collect();
-    let mut observations = Vec::new();
+    let verification = if verify_files {
+        verify_indexed_disc_files(root, indexed)?
+    } else {
+        HashMap::new()
+    };
     let mut parts = Vec::with_capacity(paths.len());
     for (index, relative_path) in paths.into_iter().enumerate() {
         let entry = by_path.get(relative_path.as_str()).copied();
         let size_bytes = entry
             .map(|member| checked_size(member.size_bytes))
             .transpose()?;
-        let verification =
-            if let (true, Some(member), Some(size)) = (verify_files, entry, size_bytes) {
-                let status = match observe_verified_copy(
-                    root,
-                    Path::new(&relative_path),
-                    size,
-                    &member.sha256,
-                ) {
-                    Ok(Some(observation)) => {
-                        observations.push((index, observation));
-                        DiscMemberVerification::Verified
-                    }
-                    Ok(None) => DiscMemberVerification::Changed,
-                    Err(_) => DiscMemberVerification::Unavailable,
-                };
-                Some(status)
-            } else {
-                None
-            };
         parts.push(DiscWbfsPart {
             number: index + 1,
             reference: entry.map_or(DiscReference::Unindexed, IndexedMember::reference),
+            verification: verification.get(&relative_path).copied(),
             relative_path,
             size_bytes,
-            verification,
         });
-    }
-    for (index, observation) in observations {
-        if observation.recheck().is_err() {
-            parts[index].verification = Some(DiscMemberVerification::Unavailable);
-        }
     }
     Ok(parts)
 }

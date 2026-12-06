@@ -127,8 +127,9 @@ pub use store::{
     DiscCueTrackIssue, DiscGdiInventory, DiscGdiInventoryTrack, DiscGdiReview, DiscGdiTrack,
     DiscGdiTrackExtent, DiscMdsFile, DiscMdsReview, DiscPbpReview, DiscPlaylistExport,
     DiscPlaylistExportMember, DiscPlaylistTrackReview, DiscTocFile, DiscTocReview,
-    DiscTocSourceIssue, DiscTocTrack, DiscWbfsExtent, DiscWbfsPart, DiscWbfsReview,
-    PspHomebrewInspection,
+    DiscTocSourceIssue, DiscTocTrack, DiscUsbExtremeEntry, DiscUsbExtremeEntryStatus,
+    DiscUsbExtremeMedia, DiscUsbExtremePart, DiscUsbExtremeReview, DiscUsbExtremeSelection,
+    DiscWbfsExtent, DiscWbfsPart, DiscWbfsReview, PspHomebrewInspection,
 };
 pub use store::{LastRetroArchPlay, RetroArchPlayTarget};
 #[cfg(feature = "ra-web-api")]
