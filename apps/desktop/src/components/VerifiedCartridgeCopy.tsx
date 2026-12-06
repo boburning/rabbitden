@@ -21,9 +21,13 @@ import {
 type SaveResult = NonNullable<Awaited<ReturnType<VerifiedCartridgeCopyClient['save']>>>;
 type SaveOutcome = { result: SaveResult | null | undefined; error: Error | null };
 
+function mediumName(extension: string) {
+  if (extension === 'cas') return 'cassette image';
+  return ['fds', 'd88', 'dsk', 'po', '2mg'].includes(extension) ? 'disk image' : 'cartridge copy';
+}
+
 function saveStatus(result: SaveResult, extension: string, system: string) {
-  const diskImage = ['fds', 'd88', 'dsk', 'po', '2mg'].includes(extension);
-  const medium = diskImage ? 'disk image' : 'cartridge copy';
+  const medium = mediumName(extension);
   switch (result.state) {
     case 'prepared':
       return result.copy.directorySyncError
@@ -34,7 +38,12 @@ function saveStatus(result: SaveResult, extension: string, system: string) {
         return 'The source file changed. Rescan its folder and check the file again.';
       if (result.reason.state === 'copy_unavailable')
         return 'The source file is unavailable. Check its folder and scan again.';
-      if (diskImage) {
+      if (medium === 'cassette image') {
+        return result.reason.state === 'unsupported_format'
+          ? 'Choose a raw MSX cassette in .cas format.'
+          : 'Could not read a supported MSX cassette from this file.';
+      }
+      if (medium === 'disk image') {
         if (result.reason.state === 'unsupported_format')
           return extension === '2mg'
             ? 'Choose a valid Apple II 2IMG disk image.'
@@ -141,6 +150,7 @@ export function VerifiedCartridgeCopy({
     | 'vb'
     | 'min'
     | 'fds'
+    | 'cas'
     | 'd88'
     | 'dsk'
     | 'po'
@@ -190,6 +200,7 @@ export function VerifiedCartridgeCopy({
     vb: 'Virtual Boy',
     min: 'Pokémon Mini',
     fds: 'Famicom Disk System',
+    cas: 'MSX',
     d88: 'PC-8000 / PC-8800',
     dsk: 'Amstrad CPC',
     po: 'Apple II',
@@ -246,9 +257,10 @@ export function VerifiedCartridgeCopy({
     : result
       ? saveStatus(result, extension, system)
       : null;
-  const diskImage = ['fds', 'd88', 'dsk', 'po', '2mg'].includes(extension);
-  const savingText = diskImage ? 'Saving disk image…' : 'Saving cartridge copy…';
-  const saveAction = diskImage ? 'Save separate disk image' : `Save separate ${system} copy`;
+  const medium = mediumName(extension);
+  const savingText = `Saving ${medium}…`;
+  const saveAction =
+    medium === 'cartridge copy' ? `Save separate ${system} copy` : `Save separate ${medium}`;
 
   return (
     <div className="ra-file-check">
