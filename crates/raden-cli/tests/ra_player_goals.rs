@@ -19,6 +19,8 @@ async fn retains_exact_goals_and_unavailable_targets_across_workspace_recovery()
         assert_eq!(output.status.code(), Some(expected), "{args:?} {output:?}");
         serde_json::from_slice::<Value>(&output.stdout).unwrap()
     };
+    assert_eq!(run(&["ra-goals"], 1)["error"]["code"], "filesystem_error");
+    assert!(!temp.path().join("workspace").exists());
     run(&["set-launch-mode", "hardcore", "--game-id", "42"], 0);
     let mut db = SqliteConnection::connect_with(
         &SqliteConnectOptions::new().filename(temp.path().join("workspace/library.sqlite3")),
@@ -37,6 +39,63 @@ async fn retains_exact_goals_and_unavailable_targets_across_workspace_recovery()
             .execute(&mut db)
             .await
             .unwrap();
+    }
+    for (system, game, title) in [
+        (4, 42, "Known Game"),
+        (4, 43, "One Conflicting Title"),
+        (5, 43, "Another Conflicting Title"),
+    ] {
+        sqlx::query(
+            "INSERT INTO ra_game_index
+              (system_id, game_id, title, published_achievements, source_url, captured_at, capture_sha256, row_sha256)
+             VALUES (?, ?, ?, 2, 'https://retroachievements.org/', '2026-01-01T00:00:00Z', ?, ?)",
+        )
+        .bind(system)
+        .bind(game)
+        .bind(title)
+        .bind("a".repeat(64))
+        .bind("b".repeat(64))
+        .execute(&mut db)
+        .await
+        .unwrap();
+    }
+    db.close().await.unwrap();
+    assert_eq!(
+        run(&["ra-goals"], 1)["error"]["code"],
+        "invalid_ra_account_identifier"
+    );
+    assert_eq!(
+        run(&["ra-goals", "--account", PLAYER], 0)["goals"],
+        json!([])
+    );
+    let mut db = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new().filename(temp.path().join("workspace/library.sqlite3")),
+    )
+    .await
+    .unwrap();
+    for damaged in ["not-a-ulid", &PLAYER.to_ascii_lowercase()] {
+        sqlx::query(
+            "INSERT INTO ra_account_profiles VALUES (?, 'Invalid profile', 1, 2, 0, ?, ?, ?)",
+        )
+        .bind(damaged)
+        .bind("https://retroachievements.org/API/API_GetUserProfile.php?u=Example")
+        .bind("2026-01-01T00:00:00Z")
+        .bind("a".repeat(64))
+        .execute(&mut db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO ra_account_selection VALUES (1, ?)
+             ON CONFLICT(singleton) DO UPDATE SET account_ulid = excluded.account_ulid",
+        )
+        .bind(damaged)
+        .execute(&mut db)
+        .await
+        .unwrap();
+        assert_eq!(
+            run(&["ra-goals"], 1)["error"]["code"],
+            "invalid_stored_data"
+        );
     }
     db.close().await.unwrap();
     run(&["ra-account", "select", PLAYER], 0);
@@ -132,6 +191,29 @@ async fn retains_exact_goals_and_unavailable_targets_across_workspace_recovery()
     ));
     drop(library);
     run(&["ra-account", "select", PLAYER], 0);
+    let second = run(&["ra-goal", "43", "master", "201"], 0)["goal"].clone();
+    let mut named = first.clone();
+    named["title"] = json!("Known Game");
+    let mut ambiguous = second;
+    ambiguous["title"] = Value::Null;
+    let mut other_entry = other;
+    other_entry["title"] = json!("Known Game");
+    assert_eq!(
+        run(&["ra-goals", "--limit", "1"], 0),
+        json!({"accountUlid": PLAYER, "goals": [named], "nextAfterGameId": 42})
+    );
+    assert_eq!(
+        run(&["ra-goals", "--limit", "1", "--after", "42"], 0),
+        json!({"accountUlid": PLAYER, "goals": [ambiguous], "nextAfterGameId": null})
+    );
+    assert_eq!(
+        run(&["ra-goals", "--limit", "1", "--after", "43"], 0)["goals"],
+        json!([])
+    );
+    assert_eq!(
+        run(&["ra-goals", "--account", OTHER], 0),
+        json!({"accountUlid": OTHER, "goals": [other_entry], "nextAfterGameId": null})
+    );
 
     for unavailable in ["103", "104", "201"] {
         assert_eq!(
@@ -150,12 +232,14 @@ async fn retains_exact_goals_and_unavailable_targets_across_workspace_recovery()
     assert_eq!(withdrawn["setId"], 102);
     assert_eq!(withdrawn["targetAvailable"], false);
     assert_eq!(withdrawn["kind"], "complete");
+    assert_eq!(run(&["ra-goals"], 0)["goals"][0]["targetAvailable"], false);
     import(
         42,
         "2026-01-04T00:00:00Z",
         &[(101, "core", 2), (102, "challenge", 3)],
     );
     assert_eq!(run(&goal, 0), current);
+    assert_eq!(run(&["ra-goals"], 0)["goals"][0]["targetAvailable"], true);
     import(42, "2026-01-05T00:00:00Z", &[(101, "core", 2)]);
     assert_eq!(run(&goal, 0), withdrawn);
     run(&["backup-workspace", "preserved.sqlite3"], 0);
@@ -176,6 +260,7 @@ async fn retains_exact_goals_and_unavailable_targets_across_workspace_recovery()
         0,
     );
     assert_eq!(run(&goal, 0), first);
+    assert_eq!(run(&["ra-goals"], 0)["goals"][0]["targetAvailable"], true);
     let undo = [
         "preserved.sqlite3",
         "workspace",

@@ -879,6 +879,8 @@ Run `raden ra-goal <game-id>` to read the selected account's goal. Choose a publ
 
 The goal belongs to the account, game and exact set. Its mode stays independent of the launch preference. If an updated catalog removes the set or marks it unavailable, RADen keeps the goal and reports the unavailable target. A later catalog that lists the same published set makes the target available again. You can also choose another set or run `raden ra-goal <game-id> clear`. Saving a goal records your intention. Milestone completion uses its own sourced progress.
 
+Run `raden ra-goals` to browse saved finish goals for the selected profile across games. Pass `--account <ULID>` to browse another saved profile. Use `--limit` to choose a page size and pass the last page's continuation ID to `--after`. The offline page includes unavailable sets and games with no installed copy. A game title appears when there is one matching row in your saved game index.
+
 ### Read saved achievement details
 
 Run `raden ra-achievement-progress <game-id> <achievement-id>` to read the earned dates captured by the existing game progress refresh. Add `--account <ULID>` to read a different saved profile, or `--json` to include the capture source and fingerprint. RADen checks the exact published ID in the account's saved response. The result distinguishes a missing detail snapshot, an achievement absent from the captured list, and a listed achievement with no reported unlock. The command reads the workspace without contacting RetroAchievements.
