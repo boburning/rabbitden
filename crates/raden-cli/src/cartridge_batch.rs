@@ -83,6 +83,9 @@ pub(super) async fn run(
                         );
                     }
                     RaPreparation::OutputExists { .. } => println!("output already exists."),
+                    RaPreparation::DestinationRecorded { .. } => {
+                        println!("an earlier preparation uses that location.")
+                    }
                     RaPreparation::PatchNotListed => {
                         println!("no qualified RAPatches archive is listed for this choice.");
                     }

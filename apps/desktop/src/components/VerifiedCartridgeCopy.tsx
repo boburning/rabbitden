@@ -113,6 +113,8 @@ function saveStatus(result: SaveResult, extension: string, system: string) {
       return 'The current listing no longer matches this check. Check the file again.';
     case 'output_exists':
       return 'A file already exists at that destination. Choose a new filename.';
+    case 'destination_recorded':
+      return 'An earlier preparation uses this location. Choose a different filename or folder.';
     case 'invalid_output_extension':
       return `Choose a filename ending in .${result.expected}.`;
     case 'invalid_output_extensions':

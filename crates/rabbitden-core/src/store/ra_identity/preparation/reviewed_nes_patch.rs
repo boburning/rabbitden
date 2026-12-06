@@ -58,6 +58,7 @@ pub enum RaNesPatchResult {
     },
     ReviewChanged,
     OutputExists,
+    DestinationRecorded,
     InvalidOutputExtension,
 }
 
@@ -276,6 +277,7 @@ fn patch_result(result: RaPreparation) -> Result<RaNesPatchResult> {
         RaPreparation::CopyRejected { reason } => RaNesPatchResult::CopyRejected { reason },
         RaPreparation::PatchRejected { reason } => RaNesPatchResult::PatchRejected { reason },
         RaPreparation::OutputExists { .. } => RaNesPatchResult::OutputExists,
+        RaPreparation::DestinationRecorded { .. } => RaNesPatchResult::DestinationRecorded,
         RaPreparation::InvalidOutputExtension { .. } => RaNesPatchResult::InvalidOutputExtension,
         _ => {
             return Err(Error::InvalidStoredValue(

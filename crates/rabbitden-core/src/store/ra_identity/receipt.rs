@@ -266,9 +266,7 @@ pub(super) async fn record_prepared_receipt(
     }))?;
     sqlx::query!(
         "INSERT INTO prepared_copy_receipts (source_copy_id, output_path, receipt_sha256)
-         VALUES (?, ?, ?)
-         ON CONFLICT (source_copy_id, output_path) DO UPDATE
-         SET receipt_sha256 = excluded.receipt_sha256",
+         VALUES (?, ?, ?)",
         copy.copy_id,
         output,
         fingerprint,
@@ -276,6 +274,21 @@ pub(super) async fn record_prepared_receipt(
     .execute(transaction)
     .await?;
     Ok(())
+}
+
+pub(super) async fn prepared_destination_recorded(
+    transaction: &mut SqliteConnection,
+    output: &Path,
+) -> Result<bool> {
+    let path = output
+        .to_str()
+        .ok_or_else(|| Error::UnsupportedPath(output.to_owned()))?;
+    Ok(sqlx::query_scalar!(
+        r#"SELECT EXISTS(SELECT 1 FROM prepared_copy_receipts WHERE output_path = ?) AS "recorded!: bool""#,
+        path,
+    )
+    .fetch_one(transaction)
+    .await?)
 }
 
 pub(super) async fn known_prepared_receipt(
@@ -699,7 +712,7 @@ mod tests {
                 &original.id,
                 original.sha256.clone(),
                 99,
-                listing.capture_sha256,
+                listing.capture_sha256.clone(),
                 &output,
             )
             .await
@@ -774,6 +787,22 @@ mod tests {
         fs::remove_file(&output).unwrap();
         library.scan(&games).await.unwrap();
         let missing_revision = library.library_overview().await.unwrap().revision;
+        for source in [original, other] {
+            assert!(matches!(
+                library
+                    .prepare_reviewed_nes_copy(
+                        &source.id,
+                        source.sha256.clone(),
+                        99,
+                        listing.capture_sha256.clone(),
+                        &output,
+                    )
+                    .await
+                    .unwrap(),
+                crate::RaPreparation::DestinationRecorded { .. }
+            ));
+        }
+        assert!(!output.exists());
         assert!(matches!(
             reopen().await.unwrap(),
             RaPreparedCopyOpen::OutputChanged

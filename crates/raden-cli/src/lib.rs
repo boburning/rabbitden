@@ -4289,6 +4289,12 @@ fn print_ra_preparation(preparation: &RaPreparation) {
                 rabbitden_core::display_path(&output.to_string_lossy())
             );
         }
+        RaPreparation::DestinationRecorded { output } => {
+            eprintln!(
+                "An earlier preparation uses {}. Choose a different filename or folder.",
+                rabbitden_core::display_path(&output.to_string_lossy())
+            );
+        }
         RaPreparation::Prepared { copy } => {
             println!(
                 "Prepared {}",

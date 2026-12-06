@@ -1,0 +1,1 @@
+CREATE INDEX prepared_copy_receipt_destinations ON prepared_copy_receipts(output_path);
