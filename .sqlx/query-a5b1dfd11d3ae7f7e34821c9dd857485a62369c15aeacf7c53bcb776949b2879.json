@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (\n                SELECT 1 FROM ra_working_on\n                WHERE account_ulid = ? AND game_id = ? AND set_id = ? AND achievement_id = ?\n            ) AS \"already_added!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "already_added!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a5b1dfd11d3ae7f7e34821c9dd857485a62369c15aeacf7c53bcb776949b2879"
+}

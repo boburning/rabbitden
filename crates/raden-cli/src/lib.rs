@@ -39,6 +39,7 @@ mod emulator_signals;
 mod ppsspp;
 mod ra_library_shelf;
 mod ra_read_limits;
+mod ra_working_on;
 #[cfg(any(target_os = "linux", windows))]
 mod retroarch;
 mod saves;
@@ -562,6 +563,8 @@ enum Command {
         #[command(subcommand)]
         change: Option<RaGoalCommand>,
     },
+    /// Manage Working on objectives for one profile and exact achievement set.
+    RaWorkingOn(ra_working_on::Request),
     /// Browse one saved profile's RetroAchievements finish goals.
     RaGoals {
         /// Use this account ULID instead of the local account selection.
@@ -1917,6 +1920,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         return Ok(0);
     }
+    if let Command::RaWorkingOn(request) = &args.command {
+        return ra_working_on::run(&location, request, args.json).await;
+    }
     if let Command::RaGoals {
         account,
         limit,
@@ -2017,6 +2023,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::BackupWorkspace { .. } => unreachable!("backup reads an existing workspace"),
         Command::ExportLibrary { .. } => unreachable!("export reads an existing workspace"),
         Command::RaGoals { .. } => unreachable!("goal pages read an existing workspace"),
+        Command::RaWorkingOn(_) => unreachable!("Working on uses its own workspace access"),
         Command::InspectDiscWbfs { .. } => unreachable!("WBFS review reads an existing workspace"),
         Command::InspectDiscUsbExtreme { .. } => {
             unreachable!("USBExtreme review reads an existing workspace")

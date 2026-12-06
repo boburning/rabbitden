@@ -116,6 +116,8 @@ pub use store::PreparedAndroidRaHashPage;
 pub use store::RaBatchIpsPatch;
 #[cfg(feature = "ra-public-html")]
 pub use store::RaPublicCatalogImport;
+#[cfg(feature = "ra-public-html")]
+pub use store::RaPublicSetRouteImport;
 pub use store::{
     AndroidInventoryFile, AndroidInventoryFolder, AndroidInventoryPage, AndroidPreparedCartridge,
     AndroidRaPreparation, AndroidTreeAddress, ArchiveReadError, ArchiveReadLimitOverrides,
@@ -170,10 +172,10 @@ pub use store::{
     RaPublicCatalogRequest, RaPublicCatalogSummary, RaPublicCatalogSystem, RaPublicCatalogSystems,
     RaSavedPublicCatalog,
 };
-#[cfg(feature = "ra-public-html")]
 pub use store::{
-    RaChecklistSavedSetRoute, RaPublicSetRouteImport, RaPublicSetRoutePage,
-    RaSavedPublicSetAchievements, RaSavedPublicSetRoute,
+    RaChecklistSavedSetRoute, RaPublicGameSetMembership, RaPublicSetRoutePage,
+    RaSavedPublicSetAchievements, RaSavedPublicSetRoute, RaWorkingOnAdd, RaWorkingOnEntry,
+    RaWorkingOnPage,
 };
 #[cfg(feature = "ra-public-html")]
 pub use store::{RaLibraryGameMembership, RaLibraryGamePage, RaLibraryGameUndo};
@@ -189,10 +191,10 @@ pub use store::{
 #[cfg(feature = "ra-public-html")]
 pub use store::{
     RaPublicGameAdvisory, RaPublicGameAdvisoryKind, RaPublicGameCredit, RaPublicGameCreditRole,
-    RaPublicGameOverview, RaPublicGameRelease, RaPublicGameSetMembership, RaPublicGameSetOverview,
-    RaPublicSystemCatalogScope, RaPublicSystemGameCatalog, RaPublicSystemGamePage,
-    inspect_ra_public_game_overview, inspect_ra_public_game_set_page,
-    inspect_ra_public_system_game_catalog, inspect_ra_public_system_game_page,
+    RaPublicGameOverview, RaPublicGameRelease, RaPublicGameSetOverview, RaPublicSystemCatalogScope,
+    RaPublicSystemGameCatalog, RaPublicSystemGamePage, inspect_ra_public_game_overview,
+    inspect_ra_public_game_set_page, inspect_ra_public_system_game_catalog,
+    inspect_ra_public_system_game_page,
 };
 pub use store::{RaPublicSystemCatalogPage, RaPublicSystemGame};
 pub use store::{RaSystemRoster, RaSystemRosterEntry, RaSystemRosterImport};

@@ -45,12 +45,12 @@ mod ra_library_game_membership;
 mod ra_library_shelves;
 mod ra_player_goals;
 mod ra_provider;
-#[cfg(feature = "ra-public-html")]
 mod ra_public_set_routes;
 mod ra_public_system_catalog;
 mod ra_subset_preferences;
 mod ra_supported_files;
 mod ra_system_roster;
+mod ra_working_on;
 mod save_snapshots;
 mod watch_root;
 pub use android_inventory::{
@@ -88,10 +88,10 @@ pub use ra_catalog::{
 #[cfg(feature = "ra-public-html")]
 pub use ra_catalog::{
     RaPublicGameAdvisory, RaPublicGameAdvisoryKind, RaPublicGameCredit, RaPublicGameCreditRole,
-    RaPublicGameOverview, RaPublicGameRelease, RaPublicGameSetMembership, RaPublicGameSetOverview,
-    RaPublicSystemCatalogScope, RaPublicSystemGameCatalog, RaPublicSystemGamePage,
-    inspect_ra_public_game_overview, inspect_ra_public_game_set_page,
-    inspect_ra_public_system_game_catalog, inspect_ra_public_system_game_page,
+    RaPublicGameOverview, RaPublicGameRelease, RaPublicGameSetOverview, RaPublicSystemCatalogScope,
+    RaPublicSystemGameCatalog, RaPublicSystemGamePage, inspect_ra_public_game_overview,
+    inspect_ra_public_game_set_page, inspect_ra_public_system_game_catalog,
+    inspect_ra_public_system_game_page,
 };
 pub use ra_catalog::{RaPublicSystemCatalogPage, RaPublicSystemGame};
 #[cfg(feature = "ra-public-html")]
@@ -140,8 +140,9 @@ pub use ra_provider::{
     PreparedAndroidRaCheck, PreparedAndroidRaOutput,
 };
 #[cfg(feature = "ra-public-html")]
+pub use ra_public_set_routes::RaPublicSetRouteImport;
 pub use ra_public_set_routes::{
-    RaChecklistSavedSetRoute, RaPublicSetRouteImport, RaPublicSetRoutePage,
+    RaChecklistSavedSetRoute, RaPublicGameSetMembership, RaPublicSetRoutePage,
     RaSavedPublicSetAchievements, RaSavedPublicSetRoute,
 };
 #[cfg(feature = "ra-public-html")]
@@ -162,6 +163,7 @@ pub use ra_supported_files::{
     RaSupportedFileSource, RaSupportedFiles,
 };
 pub use ra_system_roster::{RaSystemRoster, RaSystemRosterEntry, RaSystemRosterImport};
+pub use ra_working_on::{RaWorkingOnAdd, RaWorkingOnEntry, RaWorkingOnPage};
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub(crate) use save_snapshots::MAX_SAVE_BYTES;
 #[cfg(all(windows, target_arch = "x86_64"))]

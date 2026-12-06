@@ -1,0 +1,116 @@
+use crate::emit_json;
+use clap::{Args, Subcommand};
+use rabbitden_core::{LibraryLocation, RaWorkingOnAdd, Result};
+use std::num::NonZeroU32;
+
+#[derive(Args)]
+pub(crate) struct Request {
+    game_id: NonZeroU32,
+    set_id: NonZeroU32,
+    /// Use this saved profile instead of the local account selection.
+    #[arg(long, value_name = "ULID")]
+    account: Option<String>,
+    #[command(subcommand)]
+    action: Action,
+}
+
+#[derive(Subcommand)]
+enum Action {
+    /// Read objectives in the order they were added.
+    List {
+        #[arg(long, default_value_t = 50, value_parser = clap::value_parser!(u16).range(1..=100))]
+        limit: u16,
+        /// Continue using the cursor from the previous page.
+        #[arg(long)]
+        cursor: Option<String>,
+    },
+    /// Add an achievement listed in the saved published set.
+    Add { achievement_id: NonZeroU32 },
+    /// Remove an achievement from this plan.
+    Remove { achievement_id: NonZeroU32 },
+}
+
+pub(crate) async fn run(location: &LibraryLocation, request: &Request, json: bool) -> Result<u8> {
+    let Request {
+        game_id,
+        set_id,
+        account,
+        action,
+    } = request;
+    let account = account.as_deref();
+    match action {
+        Action::List { limit, cursor } => {
+            let page = location
+                .ra_working_on_page(account, *game_id, *set_id, *limit, cursor.as_deref())
+                .await?;
+            if json {
+                emit_json(&page)?;
+            } else if page.entries.is_empty() {
+                println!("No saved objectives on this page.");
+            } else {
+                for entry in page.entries {
+                    let achievement_id = entry.achievement_id;
+                    match entry.published_in_saved_set {
+                        Some(true) => println!("Achievement {achievement_id}"),
+                        Some(false) => println!(
+                            "Achievement {achievement_id} is absent from the saved published set."
+                        ),
+                        None => println!(
+                            "Achievement {achievement_id} (saved set membership unavailable)"
+                        ),
+                    }
+                }
+                if let Some(cursor) = page.next_cursor {
+                    println!(
+                        "Use --cursor '{cursor}' with the same profile, game and set to continue."
+                    );
+                }
+            }
+            Ok(0)
+        }
+        Action::Add { achievement_id } => {
+            let result = location
+                .open()
+                .await?
+                .add_ra_working_on(account, *game_id, *set_id, *achievement_id)
+                .await?;
+            if json {
+                emit_json(&result)?;
+            } else {
+                match result {
+                    RaWorkingOnAdd::Added => {
+                        println!("Added achievement {achievement_id} to Working on.")
+                    }
+                    RaWorkingOnAdd::AlreadyAdded => {
+                        println!("Achievement {achievement_id} is already in Working on.")
+                    }
+                    RaWorkingOnAdd::MembershipUnavailable => println!(
+                        "Import a public capture with the published IDs for this exact set before adding an objective."
+                    ),
+                    RaWorkingOnAdd::AchievementNotPublished => println!(
+                        "The saved published set does not list achievement {achievement_id}."
+                    ),
+                }
+            }
+            Ok(u8::from(matches!(
+                result,
+                RaWorkingOnAdd::MembershipUnavailable | RaWorkingOnAdd::AchievementNotPublished
+            )))
+        }
+        Action::Remove { achievement_id } => {
+            let removed = location
+                .open()
+                .await?
+                .remove_ra_working_on(account, *game_id, *set_id, *achievement_id)
+                .await?;
+            if json {
+                emit_json(&removed)?;
+            } else if removed {
+                println!("Removed achievement {achievement_id} from Working on.");
+            } else {
+                println!("Achievement {achievement_id} is absent from Working on.");
+            }
+            Ok(0)
+        }
+    }
+}
