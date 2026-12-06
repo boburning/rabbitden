@@ -32,6 +32,8 @@ pub use channel::{Channel, ChannelDirectories, LibraryLocation};
 pub use diagnostics::{DiagnosticPreview, DiagnosticSelection};
 #[cfg(any(target_os = "linux", all(windows, target_arch = "x86_64")))]
 pub use emulators::retroarch::play_retroarch_game_boy;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use emulators::retroarch::play_retroarch_game_boy_color;
 #[cfg(any(target_os = "linux", windows))]
 pub use emulators::retroarch::{RetroArchProbe, run_retroarch_probe, run_retroarch_session};
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
