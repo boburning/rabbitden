@@ -208,6 +208,26 @@ impl CartridgeSystem {
         }
     }
 
+    fn is_dedicated_desktop_cartridge(self) -> bool {
+        matches!(
+            self,
+            Self::PcEngine
+                | Self::MegaDuck
+                | Self::NeoGeoCartridge
+                | Self::ColecoVision
+                | Self::Vectrex
+                | Self::ChannelF
+                | Self::Supervision
+        )
+    }
+
+    fn matches_dedicated_desktop_path(self, path: &Path) -> bool {
+        path.extension().is_some_and(|extension| {
+            extension.eq_ignore_ascii_case(self.extension())
+                || (matches!(self, Self::ColecoVision) && extension.eq_ignore_ascii_case("cv"))
+        })
+    }
+
     pub(super) fn prepared_extension(self, verified_bytes: &[u8]) -> &'static str {
         match self {
             Self::Apple2 => apple2_disk_extension(verified_bytes).unwrap_or(self.extension()),
@@ -547,13 +567,11 @@ impl Library {
         system_id: u32,
     ) -> Result<RaIdentification> {
         let read = match system_id {
-            PC_ENGINE_SYSTEM_ID
-            | MEGA_DUCK_SYSTEM_ID
-            | ARCADE_SYSTEM_ID
-            | COLECOVISION_SYSTEM_ID
-            | VECTREX_SYSTEM_ID
-            | CHANNEL_F_SYSTEM_ID
-            | SUPERVISION_SYSTEM_ID => CartridgeRead::DedicatedRaw,
+            _ if CartridgeSystem::for_system(system_id)
+                .is_some_and(CartridgeSystem::is_dedicated_desktop_cartridge) =>
+            {
+                CartridgeRead::DedicatedRaw
+            }
             MASTER_SYSTEM_ID
             | GAME_GEAR_SYSTEM_ID
             | SEGA32X_SYSTEM_ID
@@ -665,13 +683,7 @@ impl Library {
             return Ok((None, RaHashStatus::CopyUnavailable.into()));
         }
         if matches!(input, CartridgeRead::DedicatedRaw)
-            && !Path::new(&source.relative_path)
-                .extension()
-                .is_some_and(|extension| {
-                    extension.eq_ignore_ascii_case(cartridge.extension())
-                        || (matches!(cartridge, CartridgeSystem::ColecoVision)
-                            && extension.eq_ignore_ascii_case("cv"))
-                })
+            && !cartridge.matches_dedicated_desktop_path(Path::new(&source.relative_path))
         {
             return Ok((Some(source), RaHashStatus::UnsupportedFormat.into()));
         }

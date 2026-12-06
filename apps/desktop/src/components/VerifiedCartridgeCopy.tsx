@@ -41,11 +41,26 @@ function saveStatus(result: SaveResult, extension: string, system: string) {
         return 'Choose a raw Super Nintendo cartridge in .sfc or .smc format.';
       if (
         result.reason.state === 'unsupported_format' &&
-        ['sms', 'gg', '32x', 'sg', 'a26', 'a78', 'lnx', 'min', 'nds', 'duck', 'neo'].includes(
-          extension,
-        )
+        [
+          'sms',
+          'gg',
+          '32x',
+          'sg',
+          'a26',
+          'a78',
+          'lnx',
+          'min',
+          'nds',
+          'duck',
+          'neo',
+          'vec',
+          'chf',
+          'sv',
+        ].includes(extension)
       )
         return `Choose a raw ${system} cartridge in .${extension} format.`;
+      if (result.reason.state === 'unsupported_format' && extension === 'col')
+        return 'Choose a raw ColecoVision cartridge in .col or .cv format.';
       if (result.reason.state === 'unsupported_format' && extension === 'pce')
         return 'Choose a raw PC Engine HuCard image in .pce format.';
       if (result.reason.state === 'unsupported_format' && extension === 'jag')
@@ -119,6 +134,10 @@ export function VerifiedCartridgeCopy({
     | 'fds'
     | 'nds'
     | 'dsi'
+    | 'col'
+    | 'vec'
+    | 'chf'
+    | 'sv'
     | 'pce'
     | 'duck'
     | 'neo';
@@ -131,6 +150,10 @@ export function VerifiedCartridgeCopy({
     nes: 'NES',
     nds: 'Nintendo DS',
     dsi: 'Nintendo DSi',
+    col: 'ColecoVision',
+    vec: 'Vectrex',
+    chf: 'Fairchild Channel F',
+    sv: 'Watara Supervision',
     pce: 'PC Engine HuCard',
     duck: 'Mega Duck',
     neo: 'consolidated Neo Geo',

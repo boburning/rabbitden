@@ -1,8 +1,8 @@
 use super::{
     super::{CartridgeProbe, CartridgeRead, computed_cartridge_hash, write_ra_observation},
     ArchiveReadLimits, CartridgeSystem, Library, PreparationSourceFormat, ProbeSource, Result,
-    desktop_nintendo_ds_extension, is_dedicated_desktop_cartridge, matches_extension, probe_source,
-    read_cartridge_source, selected_listing, verified_seekable_cartridge,
+    desktop_nintendo_ds_extension, matches_extension, probe_source, read_cartridge_source,
+    selected_listing, verified_seekable_cartridge,
 };
 use crate::{
     Availability, Compatibility, Error, LibraryEntry, inventory, jobs,
@@ -94,10 +94,14 @@ impl Library {
             | CartridgeSystem::GameBoyAdvance
             | CartridgeSystem::PcEngine
             | CartridgeSystem::MegaDuck
-            | CartridgeSystem::NeoGeoCartridge),
+            | CartridgeSystem::NeoGeoCartridge
+            | CartridgeSystem::ColecoVision
+            | CartridgeSystem::Vectrex
+            | CartridgeSystem::ChannelF
+            | CartridgeSystem::Supervision),
         ) = CartridgeSystem::for_system(request.system_id).filter(|cartridge| {
             desktop
-                || (!is_dedicated_desktop_cartridge(*cartridge)
+                || (!cartridge.is_dedicated_desktop_cartridge()
                     && !matches!(
                         cartridge,
                         CartridgeSystem::VirtualBoy
@@ -310,7 +314,7 @@ fn requires_identical_raw_source(cartridge: CartridgeSystem, desktop: bool) -> b
             | CartridgeSystem::WonderSwan
             | CartridgeSystem::FamicomDisk
     ) || (desktop
-        && (is_dedicated_desktop_cartridge(cartridge)
+        && (cartridge.is_dedicated_desktop_cartridge()
             || matches!(
                 cartridge,
                 CartridgeSystem::MegaDrive

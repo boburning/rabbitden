@@ -84,6 +84,10 @@ import {
   verifiedFamicomDiskCopy,
   verifiedMegaDuckCopy,
   verifiedNeoGeoCopy,
+  verifiedColecoVisionCopy,
+  verifiedVectrexCopy,
+  verifiedChannelFCopy,
+  verifiedSupervisionCopy,
   verifiedPcEngineCopy,
   watchScanUpdates,
   workspaceRecovery,
@@ -133,6 +137,10 @@ export interface ApplicationClient {
   readonly verifiedVirtualBoyCopy: typeof verifiedVirtualBoyCopy | null;
   readonly verifiedPokemonMiniCopy: typeof verifiedPokemonMiniCopy | null;
   readonly verifiedNintendoDsCopy: typeof verifiedNintendoDsCopy | null;
+  readonly verifiedColecoVisionCopy: typeof verifiedColecoVisionCopy | null;
+  readonly verifiedVectrexCopy: typeof verifiedVectrexCopy | null;
+  readonly verifiedChannelFCopy: typeof verifiedChannelFCopy | null;
+  readonly verifiedSupervisionCopy: typeof verifiedSupervisionCopy | null;
   readonly verifiedPcEngineCopy: typeof verifiedPcEngineCopy | null;
   readonly verifiedMegaDuckCopy: typeof verifiedMegaDuckCopy | null;
   readonly verifiedNeoGeoCopy: typeof verifiedNeoGeoCopy | null;
@@ -212,6 +220,10 @@ const nativeClient: ApplicationClient = {
   verifiedFamicomDiskCopy,
   verifiedMegaDuckCopy,
   verifiedNeoGeoCopy,
+  verifiedColecoVisionCopy,
+  verifiedVectrexCopy,
+  verifiedChannelFCopy,
+  verifiedSupervisionCopy,
   verifiedPcEngineCopy,
   locateCartridge,
   reviewDiscPlaylist,
@@ -319,6 +331,10 @@ export function createFixtureClient(
     verifiedVirtualBoyCopy: null,
     verifiedPokemonMiniCopy: null,
     verifiedNintendoDsCopy: null,
+    verifiedColecoVisionCopy: null,
+    verifiedVectrexCopy: null,
+    verifiedChannelFCopy: null,
+    verifiedSupervisionCopy: null,
     verifiedPcEngineCopy: null,
     verifiedMegaDuckCopy: null,
     verifiedNeoGeoCopy: null,

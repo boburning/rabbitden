@@ -243,22 +243,26 @@ export function RetroAchievementsCheck(
       [COLECOVISION_SYSTEM_ID]: {
         extension: 'col',
         systemName: 'ColecoVision',
-        copyService: false,
+        copyService:
+          capabilities.data?.verifiedDedicatedCartridgeCopy && client.verifiedColecoVisionCopy,
       },
       [VECTREX_SYSTEM_ID]: {
         extension: 'vec',
         systemName: 'Vectrex',
-        copyService: false,
+        copyService:
+          capabilities.data?.verifiedDedicatedCartridgeCopy && client.verifiedVectrexCopy,
       },
       [CHANNEL_F_SYSTEM_ID]: {
         extension: 'chf',
         systemName: 'Fairchild Channel F',
-        copyService: false,
+        copyService:
+          capabilities.data?.verifiedDedicatedCartridgeCopy && client.verifiedChannelFCopy,
       },
       [SUPERVISION_SYSTEM_ID]: {
         extension: 'sv',
         systemName: 'Watara Supervision',
-        copyService: false,
+        copyService:
+          capabilities.data?.verifiedDedicatedCartridgeCopy && client.verifiedSupervisionCopy,
       },
       [PC_ENGINE_SYSTEM_ID]: {
         extension: 'pce',
