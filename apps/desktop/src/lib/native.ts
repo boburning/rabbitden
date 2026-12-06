@@ -217,6 +217,8 @@ export const manualShelves = {
   create: async (name: string) => unwrapCommand(await commands.createManualShelf(name)),
   addGame: async (shelfId: string, gameId: number) =>
     unwrapCommand(await commands.addManualShelfGame(shelfId, gameId)),
+  removeGame: async (shelfId: string, gameId: number) =>
+    unwrapCommand(await commands.removeManualShelfGame(shelfId, gameId)),
   list: async (after: string | null, archived: boolean) =>
     unwrapCommand(await commands.getManualShelves(after, archived)),
   games: async (shelfId: string, after: string | null) =>

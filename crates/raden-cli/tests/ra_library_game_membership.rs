@@ -797,8 +797,8 @@ async fn edits_private_shelf_details_without_changing_the_adopted_source() {
     assert_eq!(shelf(&["checklist-source", id], 0), current);
 }
 
-#[test]
-fn moves_visible_shelf_games_while_removed_positions_stay_reserved() {
+#[tokio::test]
+async fn moves_visible_shelf_games_while_removed_positions_stay_reserved() {
     let temp = TempDir::new().unwrap();
     let run = |args: &[&str], expected| raden_json(&temp, args, expected).unwrap();
     let shelf =
@@ -844,4 +844,37 @@ fn moves_visible_shelf_games_while_removed_positions_stay_reserved() {
     assert_eq!(later["games"][0]["gameId"], 82);
     assert_eq!(later["games"][1]["gameId"], 83);
     assert_eq!(later["games"][2]["gameId"], 81);
+
+    let library = Library::open(temp.path().join("isolated workspace/library.sqlite3"))
+        .await
+        .unwrap();
+    let game_id = NonZeroU32::new(82).unwrap();
+    shelf(&["archive", id], 0);
+    assert!(matches!(
+        library
+            .remove_ra_library_game_from_active_shelf(id, game_id)
+            .await,
+        Err(Error::InvalidRaLibraryShelf(_))
+    ));
+    assert_eq!(shelf(&["show", id], 0)["games"], later["games"]);
+    shelf(&["restore", id], 0);
+    assert!(
+        library
+            .remove_ra_library_game_from_active_shelf(id, game_id)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !library
+            .remove_ra_library_game_from_active_shelf(id, game_id)
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        shelf(&["show", id], 0)["games"].as_array().unwrap().len(),
+        2
+    );
+    assert_eq!(run(&["ra-library-game", "82"], 0)["inLibrary"], true);
+    assert_eq!(shelf(&["add", id, "82"], 0)["updated"], true);
+    assert_eq!(shelf(&["show", id], 0)["games"], later["games"]);
 }

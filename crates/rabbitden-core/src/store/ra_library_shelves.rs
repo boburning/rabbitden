@@ -276,10 +276,32 @@ impl Library {
         shelf_id: &str,
         game_id: NonZeroU32,
     ) -> Result<bool> {
+        self.remove_game_from_shelf(shelf_id, game_id, false).await
+    }
+
+    /// Remove a visible game while the shelf is still active.
+    pub async fn remove_ra_library_game_from_active_shelf(
+        &self,
+        shelf_id: &str,
+        game_id: NonZeroU32,
+    ) -> Result<bool> {
+        self.remove_game_from_shelf(shelf_id, game_id, true).await
+    }
+
+    async fn remove_game_from_shelf(
+        &self,
+        shelf_id: &str,
+        game_id: NonZeroU32,
+        active_only: bool,
+    ) -> Result<bool> {
         let shelf_id = normalize_shelf_id(shelf_id)?;
         let game_id = i64::from(game_id.get());
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        read_shelf(&mut write, &shelf_id).await?;
+        if active_only {
+            read_active_shelf(&mut write, &shelf_id).await?;
+        } else {
+            read_shelf(&mut write, &shelf_id).await?;
+        }
         let removed_at = format!("{:.9}", Timestamp::now());
         let changed = sqlx::query!(
             "UPDATE ra_library_shelf_games SET removed_at = ?

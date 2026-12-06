@@ -1,6 +1,6 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, Link, useLocation, useRouter } from '@tanstack/react-router';
-import { useEffect, useId, useLayoutEffect, useRef, type MouseEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 
 import { Button } from '@/components/ui/button';
 
@@ -19,6 +19,25 @@ type Props = {
   service: ManualShelvesClient;
 };
 type ShelfPage = Awaited<ReturnType<ManualShelvesClient['list']>>;
+type ShelfGamePage = Awaited<ReturnType<ManualShelvesClient['games']>>;
+
+function invalidShelf(error: unknown) {
+  return error instanceof ApplicationError && error.code === 'invalid_ra_library_shelf';
+}
+
+function restoreGameFocus(shelfId: string, gameId?: number) {
+  const focused = document.activeElement;
+  const shelf = focused?.closest<HTMLElement>('[data-manual-shelf-id]');
+  const row = focused?.closest<HTMLElement>('[data-manual-shelf-game]');
+  if (
+    shelf?.dataset.manualShelfId === shelfId &&
+    (gameId === undefined
+      ? focused?.closest('[data-shelf-detail-control]')
+      : row?.dataset.manualShelfGame === String(gameId))
+  ) {
+    shelf.querySelector<HTMLHeadingElement>('h2')?.focus();
+  }
+}
 
 export function ManualLibraryShelves(props: Props) {
   const id = useId();
@@ -79,6 +98,34 @@ function ShelfBrowser({ clientId, service, shelf }: Props & { shelf: string }) {
   const previous = history?.shelf === shelf && history.after === cursor ? history.previous : [];
   const key = applicationKeys.manualShelves(clientId);
   const queryClient = useQueryClient();
+  const [editingShelf, setEditingShelf] = useState<string>();
+  const editingGames = editingShelf === shelf;
+  const removalKey = [...key, 'remove-game'] as const;
+  const removingGame = useIsMutating({ mutationKey: removalKey, exact: true }) > 0;
+  const removeGame = useMutation({
+    mutationKey: removalKey,
+    mutationFn: ({ shelfId, gameId }: { shelfId: string; gameId: number }) =>
+      service.removeGame(shelfId, gameId),
+    networkMode: 'always',
+    retry: false,
+    gcTime: 0,
+    onSuccess: async (_changed, { shelfId, gameId }) => {
+      const reads = { queryKey: [...key, 'games', shelfId] };
+      await queryClient.cancelQueries(reads);
+      restoreGameFocus(shelfId, gameId);
+      queryClient.setQueriesData<ShelfGamePage>(reads, (page) =>
+        page ? { ...page, games: page.games.filter((game) => game.gameId !== gameId) } : page,
+      );
+      void queryClient.invalidateQueries(reads, { cancelRefetch: false });
+    },
+    onError: (error, { shelfId }) => {
+      if (invalidShelf(error)) {
+        restoreGameFocus(shelfId);
+        void queryClient.resetQueries({ queryKey: [...key, 'games', shelfId] });
+      }
+    },
+  });
+  const removalHere = !listOpen && removeGame.variables?.shelfId === shelf;
   const archiveKey = [...key, 'change-archive-state'] as const;
   const updatingArchive = useIsMutating({ mutationKey: archiveKey, exact: true }) > 0;
   const changeArchive = useMutation({
@@ -137,12 +184,9 @@ function ShelfBrowser({ clientId, service, shelf }: Props & { shelf: string }) {
   });
   const result = listOpen ? list : members;
   const shelves = listOpen ? list.data?.shelves : undefined;
-  const games = !listOpen && !archivedHere && members.isSuccess ? members.data.games : undefined;
   const next = listOpen ? list.data?.nextAfterShelfId : members.data?.nextAfterPosition;
-  const unavailable =
-    !listOpen &&
-    result.error instanceof ApplicationError &&
-    result.error.code === 'invalid_ra_library_shelf';
+  const unavailable = !listOpen && invalidShelf(result.error);
+  const games = !listOpen && !archivedHere && !unavailable ? members.data?.games : undefined;
 
   useLayoutEffect(() => {
     if (!pendingOrigin.current) return;
@@ -168,6 +212,8 @@ function ShelfBrowser({ clientId, service, shelf }: Props & { shelf: string }) {
   function openShelf(selected: string) {
     heading.current?.focus();
     changeArchive.reset();
+    setEditingShelf(undefined);
+    removeGame.reset();
     const switchArchive = archived !== (selected === 'archived');
     void navigate({
       search: (current) =>
@@ -262,7 +308,7 @@ function ShelfBrowser({ clientId, service, shelf }: Props & { shelf: string }) {
           type="button"
           size="sm"
           variant="secondary"
-          disabled={updatingArchive}
+          disabled={updatingArchive || removingGame}
           focusableWhenDisabled
           data-shelf-detail-control
           onClick={(event) => updateArchive(event, shelf, true)}
@@ -305,19 +351,47 @@ function ShelfBrowser({ clientId, service, shelf }: Props & { shelf: string }) {
           />
         </div>
       )}
-      {!archivedHere && result.isPending && (
+      {games && (editingGames || games.length > 0) && (
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          disabled={removingGame}
+          focusableWhenDisabled
+          data-shelf-detail-control
+          onClick={() => {
+            if (editingGames && games.length === 0) heading.current?.focus();
+            setEditingShelf(editingGames ? undefined : shelf);
+            removeGame.reset();
+          }}
+        >
+          {editingGames ? 'Done editing games' : 'Edit shelf games'}
+        </Button>
+      )}
+      {games && removalHere && removeGame.isSuccess && (
+        <p role="status">
+          {removeGame.data ? 'Game removed from this shelf.' : 'Game is already off this shelf.'}
+        </p>
+      )}
+      {games && removalHere && removeGame.isError && !invalidShelf(removeGame.error) && (
+        <p role="alert">{errorMessage(removeGame.error)}</p>
+      )}
+      {!archivedHere && !unavailable && result.isPending && (
         <p role="status">Opening {listOpen ? 'shelves' : 'shelf'}…</p>
       )}
-      {!archivedHere && !(archiveResultHere && changeArchive.isPending) && result.isError && (
-        <>
-          <p role="alert">
-            {unavailable
-              ? 'This active shelf is unavailable.'
-              : listOpen && list.data
-                ? `Couldn’t refresh ${archived ? 'the archive' : 'manual shelves'}. Showing the last loaded shelves. ${errorMessage(result.error)}`
-                : errorMessage(result.error)}
-          </p>
-          {!unavailable && (
+      {!archivedHere &&
+        !(archiveResultHere && changeArchive.isPending) &&
+        (unavailable || result.isError) && (
+          <>
+            <p role="alert">
+              {unavailable
+                ? 'This active shelf is unavailable.'
+                : listOpen && list.data
+                  ? `Couldn’t refresh ${archived ? 'the archive' : 'manual shelves'}. Showing the last loaded shelves. ${errorMessage(result.error)}`
+                  : games
+                    ? `Couldn’t refresh the shelf. Showing the last loaded games. ${errorMessage(result.error)}`
+                    : errorMessage(result.error)}
+            </p>
             <Button
               type="button"
               size="sm"
@@ -331,9 +405,8 @@ function ShelfBrowser({ clientId, service, shelf }: Props & { shelf: string }) {
             >
               Retry {listOpen ? 'shelves' : 'shelf'}
             </Button>
-          )}
-        </>
-      )}
+          </>
+        )}
       {shelves?.length === 0 && (
         <p>
           {cursor
@@ -343,8 +416,8 @@ function ShelfBrowser({ clientId, service, shelf }: Props & { shelf: string }) {
               : 'No saved manual shelves.'}
         </p>
       )}
-      {games?.length === 0 && (
-        <p>{cursor ? 'No more games on this page.' : 'This shelf has no games.'}</p>
+      {games?.length === 0 && !members.isFetching && !members.isError && !removingGame && (
+        <p>{cursor || next ? 'No games on this page.' : 'This shelf has no games.'}</p>
       )}
       {shelves && shelves.length > 0 && (
         <ul>
@@ -382,19 +455,46 @@ function ShelfBrowser({ clientId, service, shelf }: Props & { shelf: string }) {
       )}
       {games && games.length > 0 && (
         <ul data-shelf-detail-control>
-          {games.map((game) => (
-            <li key={game.gameId}>
-              <Link
-                to="/game/$gameId"
-                params={{ gameId: String(game.gameId) }}
-                ref={game.gameId === initialOrigin.current ? originLink : undefined}
-                onClick={(event) => rememberGame(event, game.gameId)}
-              >
-                {game.title}
-              </Link>
-              {!game.inLibrary && <span className="manual-shelf-state">Removed from Library</span>}
-            </li>
-          ))}
+          {games.map((game) => {
+            const removing =
+              removalHere && removeGame.isPending && removeGame.variables.gameId === game.gameId;
+            return (
+              <li key={game.gameId} data-manual-shelf-game={game.gameId}>
+                <div className="manual-shelf-game-row">
+                  <Link
+                    to="/game/$gameId"
+                    params={{ gameId: String(game.gameId) }}
+                    ref={game.gameId === initialOrigin.current ? originLink : undefined}
+                    onClick={(event) => rememberGame(event, game.gameId)}
+                  >
+                    {game.title}
+                  </Link>
+                  {!game.inLibrary && (
+                    <span className="manual-shelf-state">Removed from Library</span>
+                  )}
+                  {editingGames && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      aria-label={
+                        removing ? `Removing ${game.title}` : `Remove from shelf: ${game.title}`
+                      }
+                      disabled={removingGame || updatingArchive}
+                      focusableWhenDisabled
+                      onClick={() => {
+                        if (queryClient.isMutating({ mutationKey: removalKey, exact: true }))
+                          return;
+                        removeGame.mutate({ shelfId: shelf, gameId: game.gameId });
+                      }}
+                    >
+                      {removing ? 'Removing…' : 'Remove from shelf'}
+                    </Button>
+                  )}
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
       {!archivedHere && !unavailable && (cursor || next) && (
@@ -410,7 +510,9 @@ function ShelfBrowser({ clientId, service, shelf }: Props & { shelf: string }) {
                 : undefined
             }
             next={
-              result.isSuccess && next ? () => changePage(next, [...previous, cursor]) : undefined
+              (listOpen ? result.isSuccess : games) && next
+                ? () => changePage(next, [...previous, cursor])
+                : undefined
             }
           />
         </div>
