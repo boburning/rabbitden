@@ -148,35 +148,30 @@ pub(crate) enum CollectionFailure {
 pub(crate) fn collect(
     root: &Path,
     database: &Path,
-    selected_root: Option<&ScanRoot>,
+    selected_root: Option<&io::Result<ScanRoot>>,
     progress: &ScanProgress,
     mut stage: impl FnMut(ScanObservation) -> io::Result<()>,
 ) -> Result<CollectedScan, CollectionFailure> {
     let mut opened = None;
-    let selected = match selected_root {
-        Some(root) => root,
-        None => {
-            let directory = match open_root_directory(root) {
-                Ok(directory) => directory,
-                Err(error) => {
-                    let code = if error.kind() == io::ErrorKind::NotADirectory {
-                        ScanIssueCode::RootNotDirectory
-                    } else {
-                        ScanIssueCode::EntryUnreadable
-                    };
-                    stage(ScanObservation::Issue(ScanIssue {
-                        path: root.to_string_lossy().into_owned(),
-                        code,
-                        message: error.to_string(),
-                    }))
-                    .map_err(CollectionFailure::Traverse)?;
-                    return Ok(CollectedScan {
-                        diagnostics: ScanDiagnostics::default(),
-                        opened_root: None,
-                    });
-                }
+    let opened_result = selected_root.unwrap_or_else(|| opened.insert(open_root_directory(root)));
+    let selected = match opened_result {
+        Ok(directory) => directory,
+        Err(error) => {
+            let code = if error.kind() == io::ErrorKind::NotADirectory {
+                ScanIssueCode::RootNotDirectory
+            } else {
+                ScanIssueCode::EntryUnreadable
             };
-            opened.insert(directory)
+            stage(ScanObservation::Issue(ScanIssue {
+                path: root.to_string_lossy().into_owned(),
+                code,
+                message: error.to_string(),
+            }))
+            .map_err(CollectionFailure::Traverse)?;
+            return Ok(CollectedScan {
+                diagnostics: ScanDiagnostics::default(),
+                opened_root: None,
+            });
         }
     };
     verify_root(root, Some(selected)).map_err(CollectionFailure::Source)?;
@@ -185,7 +180,7 @@ pub(crate) fn collect(
     verify_root(root, Some(selected)).map_err(CollectionFailure::Source)?;
     Ok(CollectedScan {
         diagnostics,
-        opened_root: opened,
+        opened_root: opened.and_then(Result::ok),
     })
 }
 
@@ -419,7 +414,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("replacement");
         fs::create_dir(&root).unwrap();
-        let selected = open_root_directory(&root).unwrap();
+        let selected = Ok(open_root_directory(&root).unwrap());
         let database = temp.path().join("library.sqlite3");
         let progress = ScanProgress::default();
         let no_files = |_| panic!("the test directory has no files");

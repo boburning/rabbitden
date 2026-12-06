@@ -26,17 +26,17 @@ pub(crate) async fn start(
     pool: &SqlitePool,
     root_path: &str,
     rebind_root_id: Option<&str>,
-    rebind_ntfs_identity: Option<&[u8]>,
+    target_ntfs_identity: Option<&[u8]>,
     refresh_root_id: Option<&str>,
     retry_of: Option<&str>,
     started_at: &str,
 ) -> Result<String> {
     Ok(sqlx::query_scalar!(
-        "INSERT INTO scan_jobs (id, root_path, rebind_root_id, rebind_ntfs_identity, refresh_root_id, retry_of, state, started_at, updated_at)
+        "INSERT INTO scan_jobs (id, root_path, rebind_root_id, target_ntfs_identity, refresh_root_id, retry_of, state, started_at, updated_at)
          VALUES (lower(hex(randomblob(16))), ?, ?, ?, ?, ?, 'running', ?, ?) RETURNING id",
         root_path,
         rebind_root_id,
-        rebind_ntfs_identity,
+        target_ntfs_identity,
         refresh_root_id,
         retry_of,
         started_at,
@@ -46,9 +46,9 @@ pub(crate) async fn start(
     .await?)
 }
 
-pub(crate) async fn rebind_ntfs_identity(pool: &SqlitePool, id: &str) -> Result<Option<Vec<u8>>> {
+pub(crate) async fn target_ntfs_identity(pool: &SqlitePool, id: &str) -> Result<Option<Vec<u8>>> {
     sqlx::query_scalar!(
-        "SELECT rebind_ntfs_identity FROM scan_jobs WHERE id = ?",
+        "SELECT target_ntfs_identity FROM scan_jobs WHERE id = ?",
         id
     )
     .fetch_optional(pool)
