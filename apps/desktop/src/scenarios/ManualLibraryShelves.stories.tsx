@@ -14,6 +14,9 @@ const featured = { shelfId: '1'.repeat(32), name: 'Weekend shelf' };
 const empty = { shelfId: '2'.repeat(32), name: 'Empty shelf' };
 const archived = '3'.repeat(32);
 const exactCursor = '9007199254740993';
+const rejectCreate: Shelves['create'] = async () => {
+  throw new Error('Shelf creation is unavailable in this scenario.');
+};
 const list = fn<Shelves['list']>(async (after) =>
   after
     ? { shelves: [empty], nextAfterShelfId: null }
@@ -45,6 +48,7 @@ const client: ApplicationClient = {
   environment: 'fixture',
   readCapabilities: async () => ({ ...(await fixture.readCapabilities()), localInventory: true }),
   manualShelves: {
+    create: rejectCreate,
     list,
     games,
     restore: async () => false,
@@ -129,6 +133,7 @@ export const KeepInventoryAndShelfPagingIndependent: Story = {
     client: {
       ...createPagedLibraryScenario(),
       manualShelves: {
+        create: rejectCreate,
         list,
         games,
         restore: async () => false,
@@ -176,6 +181,7 @@ const restoreArchive = fn<Shelves['restore']>(async () => {
 const archiveClient: ApplicationClient = {
   ...client,
   manualShelves: {
+    create: rejectCreate,
     list: async (_after, browseArchived) => {
       if (browseArchived && !shelfArchived && delayArchiveRefresh) {
         delayArchiveRefresh = false;
@@ -263,6 +269,7 @@ const restoreActiveShelf = fn<Shelves['restore']>(async () => {
   return true;
 });
 const activeShelfService: Shelves = {
+  create: rejectCreate,
   list: async (_after, archivedView) => ({
     shelves: archivedView === activeShelfMovedToArchive ? [featured] : [],
     nextAfterShelfId: null,
@@ -468,6 +475,7 @@ export const BrowseThePinnedChecklistSourceFromAShelf: Story = {
     client: {
       ...createPagedLibraryScenario(),
       manualShelves: {
+        create: rejectCreate,
         list,
         games,
         restore: async () => false,
@@ -567,5 +575,87 @@ export const KeepFocusWhenArchivingAnOpenChecklistSource: Story = {
     await expect(await canvas.findByText('Shelf archived.')).toBeVisible();
     await expect(canvas.queryByRole('region', { name: 'Saved checklist source' })).toBeNull();
     await expect(canvas.getByRole('heading', { name: featured.name, level: 2 })).toHaveFocus();
+  },
+};
+
+const createdShelf = { shelfId: '0'.repeat(31) + 'a', name: 'After the credits' };
+let shelfCreated = false;
+let finishCreatingShelf: (() => void) | undefined;
+const createShelf = fn<Shelves['create']>(
+  async () =>
+    new Promise((resolve) => {
+      finishCreatingShelf = () => {
+        shelfCreated = true;
+        resolve(createdShelf);
+      };
+    }),
+);
+
+export const CreateAnEmptyManualShelfFromAnotherPage: Story = {
+  args: {
+    client: {
+      ...client,
+      manualShelves: {
+        ...activeShelfService,
+        create: createShelf,
+        list: async (after) =>
+          after
+            ? { shelves: [empty], nextAfterShelfId: null }
+            : {
+                shelves: shelfCreated ? [createdShelf, featured] : [featured],
+                nextAfterShelfId: featured.shelfId,
+              },
+        games: async (id, after) =>
+          id === createdShelf.shelfId
+            ? { shelf: createdShelf, games: [], nextAfterPosition: null }
+            : games(id, after),
+      },
+    },
+  },
+  beforeEach: () => {
+    shelfCreated = false;
+    finishCreatingShelf = undefined;
+    createShelf.mockReset();
+    createShelf.mockRejectedValueOnce(new Error('The workspace could not save the shelf.'));
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Manual shelves' }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'Next page' }));
+    await expect(await canvas.findByRole('button', { name: empty.name })).toBeVisible();
+    const newShelf = canvas.getByRole('button', { name: 'New shelf' });
+    await userEvent.click(newShelf);
+    let name = canvas.getByRole('textbox', { name: 'Shelf name' });
+    await expect(name).toHaveFocus();
+    await userEvent.type(name, '  {Enter}');
+    await expect(createShelf).not.toHaveBeenCalled();
+    await userEvent.type(name, 'Discard this');
+    await userEvent.click(canvas.getByRole('button', { name: 'Cancel' }));
+    await expect(canvas.getByRole('button', { name: 'New shelf' })).toHaveFocus();
+    await expect(createShelf).not.toHaveBeenCalled();
+    await userEvent.keyboard('{Enter}');
+    name = canvas.getByRole('textbox', { name: 'Shelf name' });
+    await expect(name).toHaveValue('');
+    await userEvent.type(name, createdShelf.name);
+    const submit = canvas.getByRole('button', { name: 'Create shelf' });
+    await userEvent.click(submit);
+    await expect(await canvas.findByRole('alert')).toHaveTextContent(
+      'The workspace could not save the shelf.',
+    );
+    await expect(name).toHaveValue(createdShelf.name);
+    await expect(submit).toHaveFocus();
+
+    await userEvent.keyboard('{Enter}{Enter}');
+    await expect(await canvas.findByRole('button', { name: 'Creating shelf…' })).toBeVisible();
+    await expect(createShelf).toHaveBeenCalledTimes(2);
+    await expect(createShelf.mock.lastCall?.[0]).toBe(createdShelf.name);
+    finishCreatingShelf?.();
+    await expect(await canvas.findByText(`${createdShelf.name} created.`)).toBeVisible();
+    const open = canvas.getByRole('button', { name: 'Open shelf' });
+    await expect(open).toHaveFocus();
+    await expect(canvas.getByRole('button', { name: empty.name })).toBeVisible();
+    await userEvent.keyboard('{Enter}');
+    const shelf = within(await canvas.findByRole('region', { name: createdShelf.name }));
+    await expect(shelf.getByText('This shelf has no games.')).toBeVisible();
+    await expect(shelf.getByRole('heading', { name: createdShelf.name })).toHaveFocus();
   },
 };

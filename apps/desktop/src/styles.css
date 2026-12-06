@@ -2156,6 +2156,23 @@ input[type='search']::-webkit-search-cancel-button {
   color: var(--muted);
   font-size: 0.875rem;
 }
+.manual-shelf-create,
+.manual-shelf-create form {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+}
+.manual-shelf-create form {
+  inline-size: min(100%, 24rem);
+}
+.manual-shelf-create-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
 .manual-shelf-checklist-content {
   display: grid;
   justify-items: start;

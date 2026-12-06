@@ -265,6 +265,9 @@ const adoptChecklist = fn<AdoptChecklist>(async (name) => {
 });
 
 const shelfFixture: NonNullable<ApplicationClient['manualShelves']> = {
+  create: async () => {
+    throw new Error('Shelf creation is unavailable in this scenario.');
+  },
   checklistSource: async () => null,
   restore: async () => false,
   archive: async () => false,

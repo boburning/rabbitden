@@ -64,6 +64,7 @@ export const commands = {
 	getRaPlayerGoal: (gameId: number, accountUlid: string, options?: InvokeOptions) => typedError<RaPlayerGoal | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_player_goal", { gameId, accountUlid }, options)),
 	getManualShelves: (after: string | null, archived: boolean, options?: InvokeOptions) => typedError<RaLibraryShelfPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_manual_shelves", { after, archived }, options)),
 	getManualShelfGames: (shelfId: string, after: string | null, options?: InvokeOptions) => typedError<ManualShelfGamePage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_manual_shelf_games", { shelfId, after }, options)),
+	createManualShelf: (name: string, options?: InvokeOptions) => typedError<RaLibraryShelf, CommandError_Serialize>(__TAURI_INVOKE("create_manual_shelf", { name }, options)),
 	restoreManualShelf: (shelfId: string, options?: InvokeOptions) => typedError<boolean, CommandError_Serialize>(__TAURI_INVOKE("restore_manual_shelf", { shelfId }, options)),
 	archiveManualShelf: (shelfId: string, options?: InvokeOptions) => typedError<boolean, CommandError_Serialize>(__TAURI_INVOKE("archive_manual_shelf", { shelfId }, options)),
 	getRaPlayerGoalPage: (accountUlid: string, afterGameId: number | null, pageSize: number, options?: InvokeOptions) => typedError<RaPlayerGoalPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_player_goal_page", { accountUlid, afterGameId, pageSize }, options)),
