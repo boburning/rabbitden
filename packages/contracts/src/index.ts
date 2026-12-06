@@ -33,6 +33,7 @@ export type Capabilities = {
 	verifiedAtariCopy: boolean,
 	verifiedPocketAndWonderswanCopy: boolean,
 	verifiedVirtualBoyAndPokemonMiniCopy: boolean,
+	verifiedNintendoDsCopy: boolean,
 	verifiedFamicomDiskCopy: boolean,
 	creatorStudio: boolean,
 	offlineProxy: boolean,

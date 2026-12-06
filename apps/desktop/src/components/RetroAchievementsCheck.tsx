@@ -236,12 +236,12 @@ export function RetroAchievementsCheck(
       [NINTENDO_DS_SYSTEM_ID]: {
         extension: 'nds',
         systemName: 'Nintendo DS',
-        copyService: false,
+        copyService: capabilities.data?.verifiedNintendoDsCopy && client.verifiedNintendoDsCopy,
       },
       [NINTENDO_DSI_SYSTEM_ID]: {
-        extension: 'nds',
+        extension: 'dsi',
         systemName: 'Nintendo DSi',
-        copyService: false,
+        copyService: capabilities.data?.verifiedNintendoDsCopy && client.verifiedNintendoDsiCopy,
       },
       [NES_FAMICOM_SYSTEM_ID]: {
         extension: 'nes',

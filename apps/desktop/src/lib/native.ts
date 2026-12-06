@@ -462,6 +462,8 @@ async function openPreparedCartridgeCopy(copy: RaPreparedCopy) {
 }
 
 const cartridgeCopyFormats = {
+  nds: 'Nintendo DS cartridge',
+  dsi: 'Nintendo DSi cartridge',
   nes: 'NES cartridge',
   gb: 'Game Boy cartridge',
   gbc: 'Game Boy Color cartridge',
@@ -598,6 +600,12 @@ export const verifiedVirtualBoyCopy = verifiedCopyService('vb', (...args) =>
 );
 export const verifiedPokemonMiniCopy = verifiedCopyService('min', (...args) =>
   commands.saveVerifiedVirtualBoyOrPokemonMiniCopy('min', ...args),
+);
+export const verifiedNintendoDsCopy = verifiedCopyService('nds', (...args) =>
+  commands.saveVerifiedNintendoDsCopy(false, ...args),
+);
+export const verifiedNintendoDsiCopy = verifiedCopyService('dsi', (...args) =>
+  commands.saveVerifiedNintendoDsCopy(true, ...args),
 );
 export const verifiedFamicomDiskCopy = verifiedCopyService(
   'fds',
