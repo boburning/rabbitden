@@ -8,7 +8,7 @@ const TEMPORARY_PLAY_NOTICE: &str =
     "Temporary play discards progress. Close the RetroArch window to end the session.";
 
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-use super::RawRetroArchFiles;
+use super::RetroArchPathArguments;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use std::path::Path;
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
@@ -25,7 +25,7 @@ pub(super) enum LinuxSetup {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(super) async fn linux_setup(
     channel: Option<Channel>,
-    files: &RawRetroArchFiles,
+    files: &RetroArchPathArguments,
     profile: LinuxSetup,
     json: bool,
 ) -> Result<u8, Error> {
@@ -92,7 +92,7 @@ pub(super) async fn linux_setup(
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(super) async fn linux_game_boy_play_paths(
     channel: Option<Channel>,
-    files: &RawRetroArchFiles,
+    files: &RetroArchPathArguments,
     managed_save: bool,
 ) -> Result<(PathBuf, PathBuf), Error> {
     if let Some((executable, core)) = files.executable.as_ref().zip(files.core.as_ref()) {
@@ -117,7 +117,7 @@ pub(super) async fn linux_game_boy_play_paths(
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub(super) async fn raw_play_paths(
     channel: Option<Channel>,
-    files: &RawRetroArchFiles,
+    files: &RetroArchPathArguments,
     system: RawPlay,
 ) -> Result<(PathBuf, PathBuf), Error> {
     if let Some((executable, core)) = files.executable.as_ref().zip(files.core.as_ref()) {

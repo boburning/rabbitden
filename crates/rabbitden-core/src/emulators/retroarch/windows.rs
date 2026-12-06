@@ -119,6 +119,36 @@ fn game_boy_color_save_requires_the_qualified_gambatte_context() {
     ));
 }
 
+#[cfg(all(test, target_arch = "x86_64"))]
+#[test]
+fn super_nintendo_play_requires_the_pinned_snes9x_core() {
+    let observed = |core: &str| RetroArchBinaryFingerprints {
+        executable_sha256: RETROARCH_SHA256.into(),
+        core_sha256: core.into(),
+    };
+    assert!(
+        observed(SNES9X_SHA256)
+            .require_windowed_play_profile(CartridgeProfile::SuperNintendo)
+            .is_ok()
+    );
+    for other in [GAMBATTE_SHA256, FCEUMM_SHA256] {
+        assert!(
+            observed(other)
+                .require_windowed_play_profile(CartridgeProfile::SuperNintendo)
+                .is_err()
+        );
+    }
+    assert!(
+        observed(SNES9X_SHA256)
+            .require_windowed_play_profile(CartridgeProfile::Standard(RetroArchSystem::GameBoy))
+            .is_err()
+    );
+    assert_eq!(
+        CartridgeProfile::SuperNintendo.as_cartridge().2,
+        SNES_CORE_NAME
+    );
+}
+
 fn qualified_core_sha256(profile: CartridgeProfile) -> &'static str {
     match profile {
         CartridgeProfile::Standard(RetroArchSystem::NesFamicom) => FCEUMM_SHA256,

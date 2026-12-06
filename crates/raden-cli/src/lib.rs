@@ -90,7 +90,7 @@ impl RetroArchArguments {
 
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 #[derive(Args)]
-struct RawRetroArchFiles {
+struct RetroArchPathArguments {
     /// Path to the local RetroArch executable.
     #[arg(long, requires = "core")]
     executable: Option<PathBuf>,
@@ -683,7 +683,7 @@ enum Command {
         copy: RetroArchCopyArguments,
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
         #[command(flatten)]
-        files: RawRetroArchFiles,
+        files: RetroArchPathArguments,
         /// Download and apply a catalog BPS archive. Give the target RA hash if several targets match.
         #[arg(long, value_name = "TARGET_MD5")]
         catalog_patch: Option<Option<String>>,
@@ -745,7 +745,7 @@ enum Command {
         #[command(flatten)]
         copy: RetroArchCopyArguments,
         #[command(flatten)]
-        files: RawRetroArchFiles,
+        files: RetroArchPathArguments,
     },
     /// Play a verified raw Game Boy Advance cartridge temporarily on Linux x64 X11.
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -753,25 +753,25 @@ enum Command {
         #[command(flatten)]
         copy: RetroArchCopyArguments,
         #[command(flatten)]
-        files: RawRetroArchFiles,
+        files: RetroArchPathArguments,
     },
     /// Show or save the Linux x64 RetroArch and mGBA setup.
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     RetroarchGameBoyAdvanceSetup {
         #[command(flatten)]
-        files: RawRetroArchFiles,
+        files: RetroArchPathArguments,
     },
     /// Show or save the Linux x64 RetroArch and Snes9x setup.
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     RetroarchSuperNintendoSetup {
         #[command(flatten)]
-        files: RawRetroArchFiles,
+        files: RetroArchPathArguments,
     },
     /// Show or save the Linux x64 Debian RetroArch and Gambatte setup for managed Game Boy play.
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     RetroarchGameBoySetup {
         #[command(flatten)]
-        files: RawRetroArchFiles,
+        files: RetroArchPathArguments,
     },
     /// Show the last verified RetroArch play for a copy's saved fingerprint.
     LastRetroarchPlay {

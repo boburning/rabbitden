@@ -3393,6 +3393,8 @@ fn source_budgets_and_nested_archives_have_explicit_results() {
     );
 }
 
+// The official Windows Snes9x 1.22.2 core crashes while loading this 32 KiB
+// image. Windows emulator sessions need a SNES fixture of 128 KiB or more.
 fn snes_lorom() -> Vec<u8> {
     let mut image = vec![0; 0x8000];
     image[..3].copy_from_slice(&[0x78, 0x80, 0xfe]);

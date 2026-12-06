@@ -497,7 +497,7 @@ async fn run_retroarch_content(
         RetroArchContent::Raw(_, capture) => (false, *capture),
     };
     #[cfg(all(windows, not(target_arch = "x86_64")))]
-    let (game_boy_color, raw_cartridge) = (false, false);
+    let raw_cartridge = false;
     let (profile, patch) = match content {
         RetroArchContent::Standard(Some(probe)) => {
             (CartridgeProfile::Standard(probe.system), probe.patch)
@@ -552,6 +552,12 @@ async fn run_retroarch_content(
     {
         return Err(Error::InvalidSaveSnapshot(
             "Prepare and scan the patched cartridge before keeping a save or checkpoint",
+        ));
+    }
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    if raw_profile && !matches!(session, RetroArchSession::TemporaryPlay) {
+        return Err(Error::InvalidEmulatorInstallation(
+            "Super Nintendo play on Windows supports temporary play only",
         ));
     }
     #[cfg(windows)]
