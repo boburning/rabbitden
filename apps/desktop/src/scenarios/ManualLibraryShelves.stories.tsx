@@ -20,6 +20,9 @@ const rejectAdd: Shelves['addGame'] = async () => {
 const rejectRemove: Shelves['removeGame'] = async () => {
   throw new Error('Removing games is unavailable in this scenario.');
 };
+const rejectMove: Shelves['moveGame'] = async () => {
+  throw new Error('Moving games is unavailable in this scenario.');
+};
 const rejectRename: Shelves['rename'] = async () => {
   throw new Error('Renaming shelves is unavailable in this scenario.');
 };
@@ -60,6 +63,7 @@ const client: ApplicationClient = {
     notes: null,
     addGame: rejectAdd,
     removeGame: rejectRemove,
+    moveGame: rejectMove,
     create: rejectCreate,
     list,
     games,
@@ -149,6 +153,7 @@ export const KeepInventoryAndShelfPagingIndependent: Story = {
         notes: null,
         addGame: rejectAdd,
         removeGame: rejectRemove,
+        moveGame: rejectMove,
         create: rejectCreate,
         list,
         games,
@@ -201,6 +206,7 @@ const archiveClient: ApplicationClient = {
     notes: null,
     addGame: rejectAdd,
     removeGame: rejectRemove,
+    moveGame: rejectMove,
     create: rejectCreate,
     list: async (_after, browseArchived) => {
       if (browseArchived && !shelfArchived && delayArchiveRefresh) {
@@ -293,6 +299,7 @@ const activeShelfService: Shelves = {
   notes: null,
   addGame: rejectAdd,
   removeGame: rejectRemove,
+  moveGame: rejectMove,
   create: rejectCreate,
   list: async (_after, archivedView) => ({
     shelves: archivedView === activeShelfMovedToArchive ? [featured] : [],
@@ -569,6 +576,7 @@ export const BrowseThePinnedChecklistSourceFromAShelf: Story = {
         notes: null,
         addGame: rejectAdd,
         removeGame: rejectRemove,
+        moveGame: rejectMove,
         create: rejectCreate,
         list,
         games,
@@ -1070,5 +1078,116 @@ export const KeepsThePrivateNoteDraftThroughAnUnavailableShelfRead: Story = {
     await expect(field).toHaveValue('Draft during restoration');
     await userEvent.click(note.getByRole('button', { name: 'Discard draft and close' }));
     await expect(canvas.getByRole('button', { name: 'Edit private note' })).toHaveFocus();
+  },
+};
+
+let orderForMove = shelfGames;
+let interruptOrderRefresh = false;
+const moveManualShelfGame = fn<Shelves['moveGame']>(async (_shelfId, _gameId, direction) => {
+  orderForMove = [...orderForMove].reverse();
+  interruptOrderRefresh = direction === 'later';
+  return 'moved';
+});
+const orderedShelf: Shelves = {
+  ...activeShelfService,
+  games: async (_shelfId, after) => {
+    if (interruptOrderRefresh) {
+      interruptOrderRefresh = false;
+      throw new Error('Order refresh interrupted.');
+    }
+    return {
+      shelf: featured,
+      games: after === '1' ? orderForMove.slice(1) : orderForMove.slice(0, 1),
+      nextAfterPosition: after === '1' ? null : '1',
+    };
+  },
+  moveGame: moveManualShelfGame,
+};
+
+export const MovesOneGameAcrossAPageBoundary: Story = {
+  args: {
+    initialEntry: `/library?manualShelf="${featured.shelfId}"`,
+    client: { ...client, manualShelves: orderedShelf },
+  },
+  beforeEach: () => {
+    orderForMove = shelfGames;
+    interruptOrderRefresh = false;
+    moveManualShelfGame.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const shelf = within(await canvas.findByRole('region', { name: featured.name }));
+    await userEvent.click(shelf.getByRole('button', { name: 'Edit shelf games' }));
+    await expect(
+      shelf.getByRole('button', { name: 'Move earlier: First saved game' }),
+    ).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(shelf.getByRole('button', { name: 'Move later: First saved game' }));
+    await expect(await shelf.findByText('Game moved later.')).toBeVisible();
+    await expect(moveManualShelfGame).toHaveBeenLastCalledWith(featured.shelfId, 9172, 'later');
+    await expect(await shelf.findByRole('alert')).toHaveTextContent(
+      'Showing the last loaded games.',
+    );
+    await expect(shelf.getByRole('heading')).toHaveFocus();
+    await expect(
+      shelf.getByRole('button', { name: 'Move later: First saved game' }),
+    ).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(shelf.getByRole('button', { name: 'Retry shelf' }));
+    await expect(await shelf.findByRole('link', { name: 'Second saved game' })).toBeVisible();
+    await userEvent.click(shelf.getByRole('button', { name: 'Next page' }));
+    await expect(await shelf.findByRole('link', { name: 'First saved game' })).toBeVisible();
+    await userEvent.click(shelf.getByRole('button', { name: 'Move earlier: First saved game' }));
+    await expect(await shelf.findByText('Game moved earlier.')).toBeVisible();
+    await expect(await shelf.findByRole('link', { name: 'Second saved game' })).toBeVisible();
+    await expect(moveManualShelfGame).toHaveBeenLastCalledWith(featured.shelfId, 9172, 'earlier');
+    await expect(shelf.getByRole('heading')).toHaveFocus();
+    await userEvent.click(shelf.getByRole('button', { name: 'Previous page' }));
+    await expect(await shelf.findByRole('link', { name: 'First saved game' })).toBeVisible();
+
+    moveManualShelfGame.mockImplementationOnce(async (_shelfId, gameId) => {
+      orderForMove = orderForMove.filter((game) => game.gameId !== gameId);
+      interruptOrderRefresh = true;
+      return 'game_missing';
+    });
+    await userEvent.click(shelf.getByRole('button', { name: 'Move later: First saved game' }));
+    await expect(await shelf.findByText('This game is no longer on this shelf.')).toBeVisible();
+    await expect(await shelf.findByRole('alert')).toHaveTextContent('Order refresh interrupted.');
+    await expect(shelf.queryByRole('link', { name: 'First saved game' })).not.toBeInTheDocument();
+    await expect(
+      shelf.queryByRole('button', { name: 'Remove from shelf: First saved game' }),
+    ).not.toBeInTheDocument();
+  },
+};
+
+let finishPendingMove: (() => void) | undefined;
+
+export const HoldsRestoreWhileAShelfGameMoveIsPending: Story = {
+  args: { initialEntry: `/library?manualShelf="${featured.shelfId}"` },
+  render: (args) => {
+    const manualShelves: Shelves = {
+      ...orderedShelf,
+      games: async () => ({ shelf: featured, games: shelfGames, nextAfterPosition: null }),
+      list: async (_after, browseArchived) => ({
+        shelves: browseArchived ? [archivedShelf] : [featured],
+        nextAfterShelfId: null,
+      }),
+      moveGame: async () =>
+        new Promise((resolve) => {
+          finishPendingMove = () => resolve('moved');
+        }),
+    };
+    return <ApplicationScenario {...args} client={{ ...client, manualShelves }} />;
+  },
+  beforeEach: () => {
+    finishPendingMove = undefined;
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Edit shelf games' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Move later: First saved game' }));
+    await waitFor(() => expect(finishPendingMove).toBeDefined());
+    await userEvent.click(canvas.getByRole('button', { name: 'All shelves' }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'Archived shelves' }));
+    const restore = await canvas.findByRole('button', { name: 'Restore Archived weekend' });
+    await expect(restore).toHaveAttribute('aria-disabled', 'true');
+    finishPendingMove?.();
+    await waitFor(() => expect(restore).not.toHaveAttribute('aria-disabled', 'true'));
   },
 };

@@ -187,8 +187,8 @@ pub use store::{
 #[cfg(feature = "ra-public-html")]
 pub use store::{RaLibraryGameMembership, RaLibraryGamePage, RaLibraryGameUndo};
 pub use store::{
-    RaLibraryShelf, RaLibraryShelfGame, RaLibraryShelfGamePage, RaLibraryShelfMoveDirection,
-    RaLibraryShelfNoteSave, RaLibraryShelfPage, RaLibraryShelfRename,
+    RaLibraryShelf, RaLibraryShelfGame, RaLibraryShelfGameMove, RaLibraryShelfGamePage,
+    RaLibraryShelfMoveDirection, RaLibraryShelfNoteSave, RaLibraryShelfPage, RaLibraryShelfRename,
 };
 pub use store::{RaPlayerGoalAssessment, RaPlayerGoalEvidenceGap, RaPlayerGoalSetEvidence};
 pub use store::{

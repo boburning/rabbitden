@@ -1,7 +1,8 @@
 use super::{AppState, CommandError};
 use rabbitden_core::{
-    Error, RaLibraryShelf, RaLibraryShelfGamePage, RaLibraryShelfNoteSave, RaLibraryShelfPage,
-    RaLibraryShelfRename, capabilities,
+    Error, RaLibraryShelf, RaLibraryShelfGameMove, RaLibraryShelfGamePage,
+    RaLibraryShelfMoveDirection, RaLibraryShelfNoteSave, RaLibraryShelfPage, RaLibraryShelfRename,
+    capabilities,
 };
 use serde::Serialize;
 use specta::Type;
@@ -195,6 +196,23 @@ pub(super) async fn save_manual_shelf_notes(
         .library()
         .await?
         .save_active_ra_library_shelf_notes(&shelf_id, &expected_notes, &notes)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn move_manual_shelf_game(
+    shelf_id: String,
+    game_id: NonZeroU32,
+    direction: RaLibraryShelfMoveDirection,
+    state: State<'_, AppState>,
+) -> Result<RaLibraryShelfGameMove, CommandError> {
+    require_desktop()?;
+    state
+        .library()
+        .await?
+        .move_active_ra_library_shelf_game(&shelf_id, game_id, direction)
         .await
         .map_err(CommandError::inventory)
 }
