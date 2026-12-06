@@ -75,11 +75,28 @@ pub(super) async fn restore_manual_shelf(
     shelf_id: String,
     state: State<'_, AppState>,
 ) -> Result<bool, CommandError> {
+    set_manual_shelf_archived(&state, &shelf_id, false).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn archive_manual_shelf(
+    shelf_id: String,
+    state: State<'_, AppState>,
+) -> Result<bool, CommandError> {
+    set_manual_shelf_archived(&state, &shelf_id, true).await
+}
+
+async fn set_manual_shelf_archived(
+    state: &AppState,
+    shelf_id: &str,
+    archived: bool,
+) -> Result<bool, CommandError> {
     require_desktop()?;
     state
         .library()
         .await?
-        .set_ra_library_shelf_archived(&shelf_id, false)
+        .set_ra_library_shelf_archived(shelf_id, archived)
         .await
         .map_err(CommandError::inventory)
 }

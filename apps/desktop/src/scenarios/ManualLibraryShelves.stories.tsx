@@ -44,7 +44,13 @@ const client: ApplicationClient = {
   ...fixture,
   environment: 'fixture',
   readCapabilities: async () => ({ ...(await fixture.readCapabilities()), localInventory: true }),
-  manualShelves: { list, games, restore: async () => false, checklistSource: async () => null },
+  manualShelves: {
+    list,
+    games,
+    restore: async () => false,
+    archive: async () => false,
+    checklistSource: async () => null,
+  },
 };
 
 let history = createMemoryHistory({ initialEntries: ['/library'] });
@@ -122,7 +128,13 @@ export const KeepInventoryAndShelfPagingIndependent: Story = {
   args: {
     client: {
       ...createPagedLibraryScenario(),
-      manualShelves: { list, games, restore: async () => false, checklistSource: async () => null },
+      manualShelves: {
+        list,
+        games,
+        restore: async () => false,
+        archive: async () => false,
+        checklistSource: async () => null,
+      },
     },
   },
   play: async ({ canvas, userEvent }) => {
@@ -185,6 +197,7 @@ const archiveClient: ApplicationClient = {
       nextAfterPosition: null,
     }),
     restore: restoreArchive,
+    archive: async () => false,
     checklistSource: async () => null,
   },
 };
@@ -240,6 +253,185 @@ export const RestoreAnArchivedManualShelf: Story = {
   },
 };
 
+let activeShelfMovedToArchive = false;
+const archiveActiveShelf = fn<Shelves['archive']>(async () => {
+  activeShelfMovedToArchive = true;
+  return true;
+});
+const restoreActiveShelf = fn<Shelves['restore']>(async () => {
+  activeShelfMovedToArchive = false;
+  return true;
+});
+const activeShelfService: Shelves = {
+  list: async (_after, archivedView) => ({
+    shelves: archivedView === activeShelfMovedToArchive ? [featured] : [],
+    nextAfterShelfId: null,
+  }),
+  games: async () => ({
+    shelf: featured,
+    // Keep the previous read visible even after the change reports success.
+    games: [{ gameId: 228, title: 'Previously saved game', inLibrary: true }],
+    nextAfterPosition: null,
+  }),
+  archive: archiveActiveShelf,
+  checklistSource: async () => null,
+  restore: restoreActiveShelf,
+};
+const activeShelfClient: ApplicationClient = {
+  ...client,
+  manualShelves: activeShelfService,
+};
+
+export const ArchiveAndReopenAManualShelf: Story = {
+  args: { client: activeShelfClient },
+  beforeEach: () => {
+    activeShelfMovedToArchive = false;
+    archiveActiveShelf.mockReset();
+    restoreActiveShelf.mockClear();
+    archiveActiveShelf.mockRejectedValueOnce(new Error('Could not archive the shelf. Try again.'));
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Manual shelves' }));
+    await userEvent.click(await canvas.findByRole('button', { name: featured.name }));
+    let shelf = within(await canvas.findByRole('region', { name: featured.name }));
+    const archive = shelf.getByRole('button', { name: 'Archive shelf' });
+    await expect(archiveActiveShelf).not.toHaveBeenCalled();
+    await userEvent.click(archive);
+    await expect(await shelf.findByRole('alert')).toHaveTextContent('Could not archive the shelf.');
+    await expect(archive).toHaveFocus();
+    const game = shelf.getByRole('link', { name: 'Previously saved game' });
+    await expect(game).toBeVisible();
+    let finishArchive: (() => void) | undefined;
+    archiveActiveShelf.mockImplementationOnce(
+      async () =>
+        new Promise((resolve) => {
+          finishArchive = () => {
+            activeShelfMovedToArchive = true;
+            resolve(true);
+          };
+        }),
+    );
+    await userEvent.keyboard('{Enter}');
+    await expect(await shelf.findByRole('button', { name: 'Archiving shelf…' })).toBeVisible();
+    game.focus();
+    await expect(game).toHaveFocus();
+    finishArchive?.();
+    await expect(await shelf.findByText('Shelf archived.')).toBeVisible();
+    await expect(shelf.getByRole('heading', { name: featured.name })).toHaveFocus();
+    await expect(shelf.queryByRole('button', { name: 'Archive shelf' })).toBeNull();
+    await expect(shelf.queryByRole('link', { name: 'Previously saved game' })).toBeNull();
+    await expect(archiveActiveShelf).toHaveBeenLastCalledWith(featured.shelfId);
+
+    await userEvent.click(shelf.getByRole('button', { name: 'View archived shelves' }));
+    const archived = within(await canvas.findByRole('region', { name: 'Archived shelves' }));
+    await userEvent.click(
+      await archived.findByRole('button', { name: `Restore ${featured.name}` }),
+    );
+    await expect(await archived.findByText('Shelf restored.')).toBeVisible();
+    await expect(restoreActiveShelf).toHaveBeenLastCalledWith(featured.shelfId);
+    await userEvent.click(archived.getByRole('button', { name: 'Open restored shelf' }));
+    shelf = within(await canvas.findByRole('region', { name: featured.name }));
+    await expect(shelf.getByRole('link', { name: 'Previously saved game' })).toBeVisible();
+  },
+};
+
+let completeArchiveWhileAway: (() => void) | undefined;
+let completeUnavailableShelfRead: (() => void) | undefined;
+
+export const ClearAnArchivedShelfAfterReturningDuringItsWrite: Story = {
+  args: {
+    client: {
+      ...activeShelfClient,
+      manualShelves: {
+        ...activeShelfService,
+        archive: async () =>
+          new Promise((resolve) => {
+            completeArchiveWhileAway = () => {
+              activeShelfMovedToArchive = true;
+              resolve(true);
+            };
+          }),
+        games: async (shelfId, after) => {
+          if (!activeShelfMovedToArchive) return activeShelfService.games(shelfId, after);
+          return new Promise((_resolve, reject) => {
+            completeUnavailableShelfRead = () =>
+              reject(
+                new ApplicationError({
+                  code: 'invalid_ra_library_shelf',
+                  message: 'This active shelf is unavailable.',
+                }),
+              );
+          });
+        },
+      },
+    },
+  },
+  beforeEach: () => {
+    activeShelfMovedToArchive = false;
+    completeArchiveWhileAway = undefined;
+    completeUnavailableShelfRead = undefined;
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Manual shelves' }));
+    await userEvent.click(await canvas.findByRole('button', { name: featured.name }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'Archive shelf' }));
+    await expect(await canvas.findByRole('button', { name: 'Archiving shelf…' })).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'All shelves' }));
+    await userEvent.click(await canvas.findByRole('button', { name: featured.name }));
+    await expect(await canvas.findByRole('link', { name: 'Previously saved game' })).toBeVisible();
+    const toggle = canvas.getByRole('button', { name: 'Manual shelves' });
+    await userEvent.click(toggle);
+    await userEvent.click(toggle);
+    await userEvent.click(await canvas.findByRole('button', { name: featured.name }));
+    const currentArchive = await canvas.findByRole('button', { name: 'Archive shelf' });
+    currentArchive.focus();
+    await expect(currentArchive).toHaveFocus();
+    completeArchiveWhileAway?.();
+    await waitFor(() => expect(completeUnavailableShelfRead).toBeDefined());
+    await expect(canvas.queryByRole('button', { name: 'Archive shelf' })).toBeNull();
+    await expect(canvas.queryByRole('link', { name: 'Previously saved game' })).toBeNull();
+    await expect(canvas.getByRole('heading', { name: 'Manual shelves', level: 2 })).toHaveFocus();
+    completeUnavailableShelfRead?.();
+    await expect(await canvas.findByRole('alert')).toHaveTextContent(
+      'This active shelf is unavailable.',
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'All shelves' }));
+    await expect(await canvas.findByText('No saved manual shelves.')).toBeVisible();
+  },
+};
+
+export const KeepFocusWhenTheArchivedRowLeavesTheActiveList: Story = {
+  args: { client: activeShelfClient },
+  beforeEach: () => {
+    activeShelfMovedToArchive = false;
+    completeArchiveWhileAway = undefined;
+    archiveActiveShelf.mockReset();
+    archiveActiveShelf.mockImplementationOnce(
+      async () =>
+        new Promise((resolve) => {
+          completeArchiveWhileAway = () => {
+            activeShelfMovedToArchive = true;
+            resolve(true);
+          };
+        }),
+    );
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Manual shelves' }));
+    await userEvent.click(await canvas.findByRole('button', { name: featured.name }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'Archive shelf' }));
+    await expect(await canvas.findByRole('button', { name: 'Archiving shelf…' })).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'All shelves' }));
+    const active = within(await canvas.findByRole('region', { name: 'Manual shelves' }));
+    const row = await active.findByRole('button', { name: featured.name });
+    row.focus();
+    await expect(row).toHaveFocus();
+    completeArchiveWhileAway?.();
+    await expect(await active.findByText('No saved manual shelves.')).toBeVisible();
+    await expect(active.getByRole('heading', { name: 'Manual shelves' })).toHaveFocus();
+  },
+};
+
 let latestChecklistRevision = 2;
 let sourceShelfArchived = false;
 const readChecklistSource = fn<Shelves['checklistSource']>(async (_shelfId, revision, offset) => {
@@ -279,6 +471,7 @@ export const BrowseThePinnedChecklistSourceFromAShelf: Story = {
         list,
         games,
         restore: async () => false,
+        archive: async () => false,
         checklistSource: readChecklistSource,
       },
     },
@@ -332,5 +525,47 @@ export const BrowseThePinnedChecklistSourceFromAShelf: Story = {
       'This shelf could not be found',
     );
     await expect(checklist.queryByRole('list')).not.toBeInTheDocument();
+  },
+};
+
+export const KeepFocusWhenArchivingAnOpenChecklistSource: Story = {
+  args: {
+    client: {
+      ...activeShelfClient,
+      manualShelves: { ...activeShelfService, checklistSource: readChecklistSource },
+    },
+  },
+  beforeEach: () => {
+    activeShelfMovedToArchive = false;
+    latestChecklistRevision = 2;
+    sourceShelfArchived = false;
+    completeArchiveWhileAway = undefined;
+    readChecklistSource.mockReset();
+    archiveActiveShelf.mockReset();
+    archiveActiveShelf.mockImplementationOnce(
+      async () =>
+        new Promise((resolve) => {
+          completeArchiveWhileAway = () => {
+            activeShelfMovedToArchive = true;
+            sourceShelfArchived = true;
+            resolve(true);
+          };
+        }),
+    );
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Manual shelves' }));
+    await userEvent.click(await canvas.findByRole('button', { name: featured.name }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'View saved checklist' }));
+    const source = within(await canvas.findByRole('region', { name: 'Saved checklist source' }));
+    const next = await source.findByRole('button', { name: 'Next page' });
+    await userEvent.click(await canvas.findByRole('button', { name: 'Archive shelf' }));
+    await expect(await canvas.findByRole('button', { name: 'Archiving shelf…' })).toBeVisible();
+    next.focus();
+    await expect(next).toHaveFocus();
+    completeArchiveWhileAway?.();
+    await expect(await canvas.findByText('Shelf archived.')).toBeVisible();
+    await expect(canvas.queryByRole('region', { name: 'Saved checklist source' })).toBeNull();
+    await expect(canvas.getByRole('heading', { name: featured.name, level: 2 })).toHaveFocus();
   },
 };
