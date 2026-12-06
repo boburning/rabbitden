@@ -4,13 +4,15 @@ import { focusManager } from '@tanstack/react-query';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { expect, fireEvent, fn, waitFor, within } from 'storybook/test';
 
-import type { ApplicationClient } from '../lib/application-client';
+import { createFixtureClient, type ApplicationClient } from '../lib/application-client';
 import { ApplicationError } from '../lib/errors';
 import {
+  GAME_BOY_ADVANCE_SYSTEM_ID,
   GAME_BOY_COLOR_SYSTEM_ID,
   GAME_BOY_SYSTEM_ID,
   type RetroArchPlayTarget,
 } from '../lib/library-queries';
+import { sampleLibrary } from '../lib/samples';
 import { ApplicationScenario } from './ApplicationScenario';
 import {
   createLibraryScenario,
@@ -6111,5 +6113,111 @@ export const ReviewAnIpsPatchAgainstTheDecodedSource: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'Save prepared copy' }));
     await expect(saveNesIpsPatch).toHaveBeenCalledWith(ipsReview, ipsPath);
     await expect(await canvas.findByText(/patch or saved listing changed/)).toBeVisible();
+  },
+};
+
+let finishGameBoyAdvancePlay: ((result: { state: 'listing_unverified' }) => void) | undefined;
+
+const playGameBoyAdvance = fn<NonNullable<ApplicationClient['retroArchSetup']>['play']>(
+  () =>
+    new Promise((resolve) => {
+      finishGameBoyAdvancePlay = resolve;
+    }),
+);
+
+export const LinuxGameBoyAdvanceRequiresACurrentRawListing: Story = {
+  beforeEach: () => {
+    finishGameBoyAdvancePlay = undefined;
+    playGameBoyAdvance.mockClear();
+  },
+  render: (args) => {
+    const library = sampleLibrary();
+    const original = library.entries[0];
+    if (!original) throw new Error('The Game Boy Advance story needs a scanned file.');
+    const fileName = 'Orchard Circuit.GBA';
+    const copy = {
+      ...original,
+      id: 'synthetic-gba',
+      fileName,
+      relativePath: fileName,
+      path: `/example/Games/${fileName}`,
+      extension: 'gba',
+    };
+    const fixture = createFixtureClient('game-boy-advance-temporary-play', {
+      ...library,
+      entries: [copy],
+    });
+    const identity = {
+      ...compatible,
+      copyId: copy.id,
+      systemId: GAME_BOY_ADVANCE_SYSTEM_ID,
+      observation: { ...observation, fileSha256: copy.sha256, rawInput: true },
+    };
+    let saved: RaIdentity = {
+      copyId: copy.id,
+      systemId: GAME_BOY_ADVANCE_SYSTEM_ID,
+      state: 'unobserved',
+      observation: null,
+    };
+    const client = {
+      ...fixture,
+      readCapabilities: async () => ({
+        ...(await linuxNesTemporaryPlayClient.readCapabilities()),
+        raIdentification: true,
+        retroarchGameBoyAdvanceTemporaryPlay: true,
+      }),
+      retroAchievements: {
+        ...temporaryPlayClient.retroAchievements,
+        check: async (copyId, systemId) => {
+          saved = identity;
+          return {
+            identity,
+            probe: { copyId, systemId, result: { state: 'computed', ...identity.observation } },
+          };
+        },
+        read: async () => ({ identity: saved, ownership: { state: 'unknown' } }),
+      },
+      retroArchSetup: {
+        ...linuxNesTemporaryPlayClient.retroArchSetup,
+        readSaved: async () => ({
+          executable: '/opt/debian/usr/bin/retroarch',
+          core: '/opt/libretro/mgba_libretro.so',
+        }),
+        play: playGameBoyAdvance,
+      },
+    } satisfies ApplicationClient;
+    return <ApplicationScenario {...args} client={client} />;
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orchard Circuit.GBA' }),
+    );
+    const launch = await canvas.findByRole('button', { name: 'Play temporarily' });
+    await expect(launch).toHaveAttribute('aria-disabled', 'true');
+    const checkFile = await canvas.findByRole('button', { name: 'Check file' });
+    await userEvent.click(checkFile);
+    await waitFor(() => expect(launch).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(canvas.queryByRole('checkbox', { name: 'Keep a new cartridge save' })).toBeNull();
+    try {
+      await userEvent.click(launch);
+      await expect(
+        await canvas.findByText('Close the RetroArch window when you finish playing.'),
+      ).toBeVisible();
+      await expect(checkFile).toHaveAttribute('aria-disabled', 'true');
+    } finally {
+      finishGameBoyAdvancePlay?.({ state: 'listing_unverified' });
+    }
+    await expect(
+      await canvas.findByText(/The public listing could not be confirmed/),
+    ).toBeVisible();
+    await expect(launch).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(checkFile);
+    await waitFor(() => expect(launch).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(checkFile).toHaveFocus();
+
+    checkFile.click();
+    launch.click();
+    await waitFor(() => expect(launch).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(playGameBoyAdvance).toHaveBeenCalledTimes(1);
   },
 };

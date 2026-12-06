@@ -26,6 +26,7 @@ const systems = {
   nes_famicom: { label: 'NES and Famicom', core: 'FCEUmm' },
   game_boy: { label: 'Game Boy', core: 'Gambatte' },
   super_nintendo: { label: 'Super Nintendo', core: 'Snes9x' },
+  game_boy_advance: { label: 'Game Boy Advance', core: 'mGBA' },
 } satisfies Record<RetroArchSetupSystem, { label: string; core: string }>;
 
 export function EmulatorSetup() {
@@ -33,8 +34,10 @@ export function EmulatorSetup() {
   const capabilities = useQuery(capabilitiesQueryOptions(client));
   const { system: requestedSystem } = useSearch({ from: '/emulators' });
   const superNintendo = capabilities.data?.retroarchSuperNintendoTemporaryPlay === true;
+  const gameBoyAdvance = capabilities.data?.retroarchGameBoyAdvanceTemporaryPlay === true;
   const system =
-    requestedSystem === 'super_nintendo' && !superNintendo
+    (requestedSystem === 'super_nintendo' && !superNintendo) ||
+    (requestedSystem === 'game_boy_advance' && !gameBoyAdvance)
       ? 'nes_famicom'
       : (requestedSystem ?? 'nes_famicom');
   const profile = capabilities.data?.retroarchSetupProfile;
@@ -62,7 +65,9 @@ export function EmulatorSetup() {
                 const selected = event.currentTarget.value;
                 void navigate({
                   search:
-                    selected === 'game_boy' || selected === 'super_nintendo'
+                    selected === 'game_boy' ||
+                    selected === 'super_nintendo' ||
+                    selected === 'game_boy_advance'
                       ? { system: selected }
                       : {},
                   replace: true,
@@ -73,6 +78,9 @@ export function EmulatorSetup() {
               <option value="game_boy">{systems.game_boy.label}</option>
               {superNintendo && (
                 <option value="super_nintendo">{systems.super_nintendo.label}</option>
+              )}
+              {gameBoyAdvance && (
+                <option value="game_boy_advance">{systems.game_boy_advance.label}</option>
               )}
             </NativeSelect>
           </div>

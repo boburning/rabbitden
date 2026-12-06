@@ -1155,6 +1155,7 @@ enum RetroArchSetupSystem {
     NesFamicom,
     GameBoy,
     SuperNintendo,
+    GameBoyAdvance,
 }
 
 impl RetroArchSetupSystem {
@@ -1162,7 +1163,7 @@ impl RetroArchSetupSystem {
         match self {
             Self::NesFamicom => Some(RetroArchSystem::NesFamicom),
             Self::GameBoy => Some(RetroArchSystem::GameBoy),
-            Self::SuperNintendo => None,
+            Self::SuperNintendo | Self::GameBoyAdvance => None,
         }
     }
 }
@@ -1181,9 +1182,20 @@ async fn check_retroarch_setup(
     }
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     {
-        rabbitden_core::check_linux_super_nintendo_retroarch(executable.into(), core.into())
-            .await
-            .map_err(CommandError::inventory)
+        match system {
+            RetroArchSetupSystem::GameBoyAdvance => {
+                rabbitden_core::check_linux_game_boy_advance_retroarch(
+                    executable.into(),
+                    core.into(),
+                )
+                .await
+            }
+            _ => {
+                rabbitden_core::check_linux_super_nintendo_retroarch(executable.into(), core.into())
+                    .await
+            }
+        }
+        .map_err(CommandError::inventory)
     }
     #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
     Ok(RetroArchSetup::UnsupportedPlatform)
@@ -1263,9 +1275,13 @@ async fn get_retroarch_files(
     }
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     {
-        rabbitden_core::read_linux_super_nintendo_retroarch(channel)
-            .await
-            .map_err(CommandError::inventory)
+        match system {
+            RetroArchSetupSystem::GameBoyAdvance => {
+                rabbitden_core::read_linux_game_boy_advance_retroarch(channel).await
+            }
+            _ => rabbitden_core::read_linux_super_nintendo_retroarch(channel).await,
+        }
+        .map_err(CommandError::inventory)
     }
     #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
     Ok(None)
@@ -1288,9 +1304,13 @@ async fn save_retroarch_files(
     }
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     {
-        rabbitden_core::save_linux_super_nintendo_retroarch(channel, files)
-            .await
-            .map_err(CommandError::inventory)
+        match system {
+            RetroArchSetupSystem::GameBoyAdvance => {
+                rabbitden_core::save_linux_game_boy_advance_retroarch(channel, files).await
+            }
+            _ => rabbitden_core::save_linux_super_nintendo_retroarch(channel, files).await,
+        }
+        .map_err(CommandError::inventory)
     }
     #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
     Ok(RetroArchSetup::UnsupportedPlatform)
@@ -1541,14 +1561,22 @@ async fn play_retroarch(
             && input_snapshot_id.is_none()
             && expected_owner_game_id.is_none()
         {
-            return rabbitden_core::play_saved_retroarch_super_nintendo(
-                state.library().await?,
-                channel,
-                &state.retroarch_play,
-                &scope,
-                capture,
-            )
-            .await
+            let library = state.library().await?;
+            let active = &state.retroarch_play;
+            return match system {
+                RetroArchSetupSystem::GameBoyAdvance => {
+                    rabbitden_core::play_saved_retroarch_game_boy_advance(
+                        library, channel, active, &scope, capture,
+                    )
+                    .await
+                }
+                _ => {
+                    rabbitden_core::play_saved_retroarch_super_nintendo(
+                        library, channel, active, &scope, capture,
+                    )
+                    .await
+                }
+            }
             .map_err(CommandError::inventory);
         }
         return Ok(RetroArchPlayResult::UnsupportedPlatform);

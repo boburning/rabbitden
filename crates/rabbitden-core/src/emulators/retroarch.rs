@@ -277,7 +277,16 @@ pub async fn play_retroarch_super_nintendo(
     selection: RetroArchSelection<'_>,
     cancelled: impl Future<Output = ()>,
 ) -> Result<RetroArchSessionResult> {
-    run_super_nintendo_session(library, channel, selection, cancelled, None, None).await
+    run_linux_raw_session(
+        library,
+        channel,
+        selection,
+        cancelled,
+        None,
+        LinuxRawCartridge::SuperNintendo,
+        None,
+    )
+    .await
 }
 
 /// Play a verified raw Game Boy Advance cartridge in a private Linux x64 session.
@@ -288,25 +297,26 @@ pub async fn play_retroarch_game_boy_advance(
     selection: RetroArchSelection<'_>,
     cancelled: impl Future<Output = ()>,
 ) -> Result<RetroArchSessionResult> {
-    run_retroarch_content(
+    run_linux_raw_session(
         library,
         channel,
         selection,
-        RetroArchSession::TemporaryPlay,
         cancelled,
         None,
-        RetroArchContent::GameBoyAdvance,
+        LinuxRawCartridge::GameBoyAdvance,
+        None,
     )
     .await
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub(super) async fn run_super_nintendo_session(
+pub(super) async fn run_linux_raw_session(
     library: &Library,
     channel: Channel,
     selection: RetroArchSelection<'_>,
     cancelled: impl Future<Output = ()>,
     active: Option<&ActiveRetroArchPlay>,
+    cartridge: LinuxRawCartridge,
     listing_capture_sha256: Option<&str>,
 ) -> Result<RetroArchSessionResult> {
     run_retroarch_content(
@@ -319,7 +329,7 @@ pub(super) async fn run_super_nintendo_session(
             active,
             expected_owner_game_id: None,
         }),
-        RetroArchContent::SuperNintendo(listing_capture_sha256),
+        RetroArchContent::LinuxRaw(cartridge, listing_capture_sha256),
     )
     .await
 }
@@ -408,14 +418,19 @@ pub(super) async fn run_retroarch_session_tracked(
     .await
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[derive(Clone, Copy)]
+pub(super) enum LinuxRawCartridge {
+    SuperNintendo,
+    GameBoyAdvance,
+}
+
 enum RetroArchContent<'a> {
     Standard(Option<RetroArchProbe<'a>>),
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     GameBoyColor(Option<&'a str>),
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    SuperNintendo(Option<&'a str>),
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    GameBoyAdvance,
+    LinuxRaw(LinuxRawCartridge, Option<&'a str>),
 }
 
 async fn run_retroarch_content(
@@ -475,9 +490,7 @@ async fn run_retroarch_content(
         RetroArchContent::GameBoyColor(capture) => (true, *capture),
         RetroArchContent::Standard(_) => (false, None),
         #[cfg(target_os = "linux")]
-        RetroArchContent::SuperNintendo(capture) => (false, *capture),
-        #[cfg(target_os = "linux")]
-        RetroArchContent::GameBoyAdvance => (false, None),
+        RetroArchContent::LinuxRaw(_, capture) => (false, *capture),
     };
     #[cfg(all(windows, not(target_arch = "x86_64")))]
     let game_boy_color = false;
@@ -494,9 +507,13 @@ async fn run_retroarch_content(
             (CartridgeProfile::Standard(RetroArchSystem::GameBoy), None)
         }
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        RetroArchContent::SuperNintendo(_) => (CartridgeProfile::SuperNintendo, None),
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        RetroArchContent::GameBoyAdvance => (CartridgeProfile::GameBoyAdvance, None),
+        RetroArchContent::LinuxRaw(cartridge, _) => (
+            match cartridge {
+                LinuxRawCartridge::SuperNintendo => CartridgeProfile::SuperNintendo,
+                LinuxRawCartridge::GameBoyAdvance => CartridgeProfile::GameBoyAdvance,
+            },
+            None,
+        ),
     };
     #[cfg(windows)]
     let CartridgeProfile::Standard(system) = profile;
@@ -1068,7 +1085,8 @@ async fn run_retroarch_content(
                 );
             }
         }
-        if (!(linux_raw_profile || game_boy_color) || active.is_some())
+        if !matches!(profile, CartridgeProfile::GameBoyAdvance)
+            && (!(linux_raw_profile || game_boy_color) || active.is_some())
             && receipt.completed()
             && receipt.checkpoint_load_confirmed != Some(false)
         {

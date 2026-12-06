@@ -386,6 +386,7 @@ pub struct Capabilities {
     pub retroarch_game_boy_play: bool,
     pub retroarch_game_boy_color_temporary_play: bool,
     pub retroarch_super_nintendo_temporary_play: bool,
+    pub retroarch_game_boy_advance_temporary_play: bool,
     pub retroarch_nes_temporary_play: bool,
     pub ppsspp_homebrew_play: bool,
     pub ppsspp_package: Option<PpssppPackage>,
