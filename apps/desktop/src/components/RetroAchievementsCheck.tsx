@@ -31,6 +31,7 @@ import {
   PC_ENGINE_SYSTEM_ID,
   PC_8800_SYSTEM_ID,
   MEGA_DUCK_SYSTEM_ID,
+  MSX_SYSTEM_ID,
   NEO_GEO_CARTRIDGE_SYSTEM_ID,
   VIRTUAL_BOY_SYSTEM_ID,
   WONDERSWAN_SYSTEM_ID,
@@ -103,23 +104,29 @@ function isDiskImage(extension: string) {
   return extension === 'fds' || extension === 'd88' || extension === 'dsk';
 }
 
+function mediumName(extension: string) {
+  if (isDiskImage(extension)) return 'disk image';
+  return extension === 'cas' ? 'cassette image' : 'cartridge';
+}
+
 function probeStatus(result: RaHashStatus, system: string, extension: string) {
-  const diskImage = isDiskImage(extension);
-  const medium = diskImage ? 'disk image' : 'cartridge file';
+  const medium = mediumName(extension);
   switch (result.state) {
     case 'unsupported_system':
       return 'System unsupported';
     case 'archive_rejected':
-      return diskImage && result.reason.kind === 'resourceLimit'
-        ? 'This disk image exceeds the supported disk image size.'
-        : archiveStatus(result.reason, system, extension);
+      if (result.reason.kind === 'resourceLimit') {
+        if (isDiskImage(extension)) return 'This disk image exceeds the supported disk image size.';
+        if (medium === 'cassette image') return 'This cassette image exceeds the supported size.';
+      }
+      return archiveStatus(result.reason, system, extension);
     case 'unsupported_format':
       return extension !== 'nes'
-        ? `File format not supported. Choose a ${medium} for ${system}.`
+        ? `File format not supported. Choose a ${medium === 'cartridge' ? 'cartridge file' : medium} for ${system}.`
         : 'File format not supported. Choose a NES/Famicom cartridge image in iNES or NES 2.0 format.';
     case 'rejected_image':
       return extension !== 'nes'
-        ? `Couldn’t read a complete ${system} ${diskImage ? 'disk image' : 'cartridge'} from this file.`
+        ? `Couldn’t read a complete ${system} ${medium} from this file.`
         : 'Couldn’t read a complete NES/Famicom image in iNES or NES 2.0 format.';
     case 'engine_rejected':
       return 'The hashing engine rejected this image.';
@@ -194,6 +201,11 @@ export function RetroAchievementsCheck(
         extension: 'fds',
         systemName: 'Famicom Disk System',
         copyService: capabilities.data?.verifiedFamicomDiskCopy && client.verifiedFamicomDiskCopy,
+      },
+      [MSX_SYSTEM_ID]: {
+        extension: request.fileName.toLowerCase().endsWith('.cas') ? 'cas' : 'mx1',
+        systemName: 'MSX',
+        copyService: null,
       },
       [AMSTRAD_CPC_SYSTEM_ID]: {
         extension: 'dsk',
@@ -401,7 +413,7 @@ export function RetroAchievementsCheck(
     <div className="ra-file-check">
       <p>
         {extension !== 'nes'
-          ? `Check this ${systemName} ${isDiskImage(extension) ? 'disk image' : 'cartridge'} against saved RetroAchievements data.`
+          ? `Check this ${systemName} ${mediumName(extension)} against saved RetroAchievements data.`
           : 'Check a NES/Famicom cartridge image in iNES or NES 2.0 format against saved RetroAchievements data.'}
       </p>
       <div className="ra-check-actions">

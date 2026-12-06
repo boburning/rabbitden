@@ -120,6 +120,7 @@ export const POKEMON_MINI_SYSTEM_ID = 24;
 export const ATARI_2600_SYSTEM_ID = 25;
 export const NEO_GEO_CARTRIDGE_SYSTEM_ID = 27;
 export const VIRTUAL_BOY_SYSTEM_ID = 28;
+export const MSX_SYSTEM_ID = 29;
 export const SG_1000_SYSTEM_ID = 33;
 export const AMSTRAD_CPC_SYSTEM_ID = 37;
 export const APPLE_II_SYSTEM_ID = 38;
@@ -149,6 +150,7 @@ export interface RetroAchievementsRequest {
     | typeof PC_ENGINE_SYSTEM_ID
     | typeof MEGA_DUCK_SYSTEM_ID
     | typeof NEO_GEO_CARTRIDGE_SYSTEM_ID
+    | typeof MSX_SYSTEM_ID
     | typeof COLECOVISION_SYSTEM_ID
     | typeof VECTREX_SYSTEM_ID
     | typeof AMSTRAD_CPC_SYSTEM_ID

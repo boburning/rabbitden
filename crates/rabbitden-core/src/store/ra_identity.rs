@@ -227,6 +227,11 @@ impl CartridgeSystem {
 
     fn matches_dedicated_desktop_path(self, path: &Path) -> bool {
         path.extension().is_some_and(|extension| {
+            if matches!(self, Self::Msx) {
+                return ["mx1", "mx2", "cas"]
+                    .iter()
+                    .any(|supported| extension.eq_ignore_ascii_case(supported));
+            }
             extension.eq_ignore_ascii_case(self.extension())
                 || (matches!(self, Self::ColecoVision) && extension.eq_ignore_ascii_case("cv"))
                 || (matches!(self, Self::Apple2) && apple2_desktop_extension(path).is_some())
@@ -580,7 +585,7 @@ impl Library {
             {
                 CartridgeRead::DedicatedRaw
             }
-            APPLE_II_SYSTEM_ID => CartridgeRead::DedicatedRaw,
+            APPLE_II_SYSTEM_ID | MSX_SYSTEM_ID => CartridgeRead::DedicatedRaw,
             MASTER_SYSTEM_ID
             | GAME_GEAR_SYSTEM_ID
             | SEGA32X_SYSTEM_ID
@@ -869,6 +874,21 @@ fn apple2_desktop_extension(path: &Path) -> Option<&'static str> {
     }
 }
 
+fn matches_desktop_representation(cartridge: CartridgeSystem, path: &Path, bytes: &[u8]) -> bool {
+    match cartridge {
+        CartridgeSystem::Apple2 => apple2_desktop_extension(path).is_none_or(|expected| {
+            !apple2_disk_extension(bytes).is_ok_and(|actual| actual != expected)
+        }),
+        CartridgeSystem::Msx => {
+            let cassette = path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("cas"));
+            cassette == msx_cassette_signature(bytes)
+        }
+        _ => true,
+    }
+}
+
 fn analyze_cartridge(
     source: &ProbeSource,
     cartridge: CartridgeSystem,
@@ -907,9 +927,11 @@ fn analyze_cartridge(
                 return Ok(RaHashStatus::UnsupportedFormat.into());
             }
             if matches!(input, CartridgeRead::DedicatedRaw)
-                && matches!(cartridge, CartridgeSystem::Apple2)
-                && let Some(expected) = apple2_desktop_extension(Path::new(&source.relative_path))
-                && apple2_disk_extension(&bytes).is_ok_and(|actual| actual != expected)
+                && !matches_desktop_representation(
+                    cartridge,
+                    Path::new(&source.relative_path),
+                    &bytes,
+                )
             {
                 return Ok(RaHashStatus::UnsupportedFormat.into());
             }
