@@ -2696,6 +2696,38 @@ async fn nintendo64_archives_hash_all_cartridge_orders_and_preserve_prepared_byt
         crate::RaPreparation::InvalidOutputExtensions { allowed } if allowed == ["z64", "v64", "n64"]
     ));
     assert!(!unknown.exists());
+
+    let extracted = games.join("extracted.v64");
+    let crate::RaPreparation::Prepared { copy } = library
+        .prepare_ra_copy(&entry.id, 2, 99, &extracted)
+        .await
+        .unwrap()
+    else {
+        panic!("The explicit archive preparation should succeed");
+    };
+    assert_ne!(copy.source_sha256, copy.output_sha256);
+    let request = || crate::RaPreparedCopyOpenRequest {
+        source_copy_id: copy.copy_id.clone(),
+        source_sha256: copy.source_sha256.clone(),
+        output: copy.output.clone(),
+        output_sha256: copy.output_sha256.clone(),
+        output_bytes: u32::try_from(copy.output_bytes).unwrap(),
+        ra_hash: copy.ra_hash.clone(),
+        system_id: copy.system_id,
+        page_game_id: copy.listing.page_game_id,
+        listing_capture_sha256: copy.listing.capture_sha256.clone(),
+    };
+    assert!(matches!(
+        library
+            .open_desktop_prepared_ra_copy(request())
+            .await
+            .unwrap(),
+        crate::RaPreparedCopyOpen::OutputChanged
+    ));
+    assert!(matches!(
+        library.open_prepared_ra_copy(request()).await.unwrap(),
+        crate::RaPreparedCopyOpen::Opened { entry } if entry.sha256 == copy.output_sha256
+    ));
 }
 
 #[tokio::test]

@@ -420,7 +420,7 @@ pub(crate) async fn open_prepared_catalog_copy(
     state
         .library()
         .await?
-        .open_prepared_ra_copy(request)
+        .open_desktop_prepared_ra_copy(request)
         .await
         .map(Some)
         .map_err(CommandError::inventory)

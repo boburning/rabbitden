@@ -1760,7 +1760,10 @@ mod tests {
             }
             fs::write(&source_path, changed).unwrap();
             assert!(matches!(
-                library.open_prepared_ra_copy(open_request()).await.unwrap(),
+                library
+                    .open_desktop_prepared_ra_copy(open_request())
+                    .await
+                    .unwrap(),
                 RaPreparedCopyOpen::SourceChanged
             ));
             assert_eq!(before.revision, read_inventory().await.unwrap().revision);
@@ -1776,7 +1779,7 @@ mod tests {
                 assert_eq!(generic.sha256, source.sha256);
                 assert!(matches!(
                     library
-                        .open_prepared_ra_copy(RaPreparedCopyOpenRequest {
+                        .open_desktop_prepared_ra_copy(RaPreparedCopyOpenRequest {
                             source_copy_id: generic.id.clone(),
                             ..open_request()
                         })
@@ -1789,7 +1792,10 @@ mod tests {
             fs::remove_file(&output).unwrap();
             fs::hard_link(&source_path, &output).unwrap();
             assert!(matches!(
-                library.open_prepared_ra_copy(open_request()).await.unwrap(),
+                library
+                    .open_desktop_prepared_ra_copy(open_request())
+                    .await
+                    .unwrap(),
                 RaPreparedCopyOpen::OutputChanged
             ));
             let after = read_inventory().await.unwrap();
@@ -1805,8 +1811,10 @@ mod tests {
             assert_eq!(fs::read(&source_path).unwrap(), image);
             fs::remove_file(&output).unwrap();
             fs::write(&output, &image).unwrap();
-            let RaPreparedCopyOpen::Opened { entry } =
-                library.open_prepared_ra_copy(open_request()).await.unwrap()
+            let RaPreparedCopyOpen::Opened { entry } = library
+                .open_desktop_prepared_ra_copy(open_request())
+                .await
+                .unwrap()
             else {
                 panic!("The verified output should open as a separate copy");
             };
