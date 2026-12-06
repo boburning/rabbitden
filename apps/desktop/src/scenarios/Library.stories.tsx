@@ -210,9 +210,11 @@ const locatedSuffixes = [
   ['Trail.SV', 'sv'],
   ['Disc Set.PBP', 'pbp'],
 ] as const;
-const unsupportedRelinkFiles = ['Cartridges.ZIP', 'Generic.BIN', 'Generic.ROM', 'Generic.NPC'];
+const homebrewZipFile = 'Homebrew.ZIP';
+const unsupportedRelinkFiles = ['Generic.BIN', 'Generic.ROM', 'Generic.NPC'];
 const fileRelinkCases = [
   ...locatedSuffixes.map(([fileName]) => fileName),
+  homebrewZipFile,
   ...unsupportedRelinkFiles,
 ].map((fileName) => ({
   ...exampleCartridge,
@@ -266,11 +268,30 @@ export const LocatesMissingFilesByTheirSavedSuffix: Story = {
       await expect(locate).toHaveFocus();
       await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
     }
+    await userEvent.click(
+      await canvas.findByRole('button', { name: `View details for ${homebrewZipFile}` }),
+    );
+    await expect(canvas.queryByRole('button', { name: 'Locate file' })).not.toBeInTheDocument();
+    const locateZip = canvas.getByRole('button', { name: 'Locate PSP homebrew ZIP' });
+    await expect(locateZip).toHaveAccessibleDescription(
+      'Choose the matching ZIP containing one PSP homebrew PBP inside its Library folder.',
+    );
+    locateZip.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(locateAdditionalCartridge).toHaveBeenLastCalledWith(
+      homebrewZipFile,
+      exampleCartridge.sha256,
+      'zip',
+    );
+    await waitFor(() => expect(locateZip).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(locateZip).toHaveFocus();
+    await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
+
     for (const fileName of unsupportedRelinkFiles) {
       await userEvent.click(
         await canvas.findByRole('button', { name: `View details for ${fileName}` }),
       );
-      await expect(canvas.queryByRole('button', { name: 'Locate file' })).not.toBeInTheDocument();
+      await expect(canvas.queryByRole('button', { name: /^Locate / })).not.toBeInTheDocument();
       await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
     }
   },

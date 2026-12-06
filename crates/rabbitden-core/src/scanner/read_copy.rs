@@ -45,7 +45,20 @@ pub(crate) fn snapshot_verified_copy(
     expected_bytes: u64,
     expected_sha256: &str,
 ) -> Result<Option<File>> {
-    observe_copy(root, relative, expected_bytes, |file| {
+    Ok(
+        observe_verified_snapshot(root, relative, expected_bytes, expected_sha256)?
+            .map(|(snapshot, _)| snapshot),
+    )
+}
+
+/// Keep the registered source open alongside its exact, seekable snapshot.
+pub(crate) fn observe_verified_snapshot(
+    root: &Path,
+    relative: &Path,
+    expected_bytes: u64,
+    expected_sha256: &str,
+) -> Result<Option<(File, CopyObservation)>> {
+    observe_open_copy(root, relative, expected_bytes, |file| {
         snapshot_open_copy(file, expected_bytes, expected_sha256)
     })
     .map_err(classify_scratch_error)

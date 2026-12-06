@@ -261,7 +261,10 @@ export function FileDetails({
         canUseDesktopActions &&
         entry.availability === 'missing' &&
         extension &&
-        (desktopFileCheck?.locate || cartridgeSystem !== undefined || extension === 'pbp') && (
+        (desktopFileCheck?.locate ||
+          cartridgeSystem !== undefined ||
+          extension === 'pbp' ||
+          extension === 'zip') && (
           <LocateCartridge
             clientId={client.id}
             locate={client.locateCartridge}
@@ -402,7 +405,14 @@ function LocateCartridge({
   onRelinked: (fileName: string, focus: boolean) => void;
 }) {
   const helpId = useId();
-  const medium = extension === 'fds' ? 'disk image' : extension === 'pbp' ? 'file' : 'cartridge';
+  const pspZip = extension === 'zip';
+  const medium = pspZip
+    ? 'PSP homebrew ZIP'
+    : extension === 'fds'
+      ? 'disk image'
+      : extension === 'pbp'
+        ? 'file'
+        : 'cartridge';
   const action = useRef<HTMLButtonElement>(null);
   const cache = useQueryClient();
   const relink = useMutation({
@@ -419,7 +429,11 @@ function LocateCartridge({
   });
   return (
     <section className="detail-section" aria-label={`Locate ${medium}`}>
-      <p id={helpId}>Choose the matching .{extension} file inside its Library folder.</p>
+      <p id={helpId}>
+        {pspZip
+          ? 'Choose the matching ZIP containing one PSP homebrew PBP inside its Library folder.'
+          : `Choose the matching .${extension} file inside its Library folder.`}
+      </p>
       <Button
         ref={action}
         type="button"
@@ -429,7 +443,7 @@ function LocateCartridge({
         focusableWhenDisabled
         onClick={() => relink.mutate()}
       >
-        Locate file
+        {pspZip ? 'Locate PSP homebrew ZIP' : 'Locate file'}
       </Button>
       {relink.isPending && <p role="status">Locating the {medium}…</p>}
       {relink.isError && <p role="alert">{errorMessage(relink.error)}</p>}

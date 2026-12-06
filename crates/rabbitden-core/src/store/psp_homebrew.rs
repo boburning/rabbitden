@@ -1,10 +1,10 @@
 use super::{
     pbp::pbp_section_offsets,
-    ra_identity::{ProbeSource, probe_source, read_zip_member},
+    ra_identity::{probe_source, read_zip_member},
 };
 use crate::{
     ArchiveReadError, ArchiveReadLimits, ArchiveResource, Error, Library, Result,
-    scanner::{read_verified_copy, snapshot_verified_copy},
+    scanner::{CopyObservation, observe_verified_snapshot, read_verified_copy},
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -70,19 +70,17 @@ impl Library {
             ));
         }
         let (source, bytes, sha256) = tokio::task::spawn_blocking(move || {
+            let root = Path::new(&source.locator);
+            let relative = Path::new(&source.relative_path);
             let bytes = if zipped {
-                read_homebrew_zip(&source, size)?
+                read_homebrew_zip(root, relative, size, &source.sha256)?.0
             } else {
-                read_verified_copy(
-                    Path::new(&source.locator),
-                    Path::new(&source.relative_path),
-                    size,
-                    &source.sha256,
-                    MAX_PBP_BYTES,
-                )?
-                .ok_or(Error::LibraryChanged)?
+                let bytes =
+                    read_verified_copy(root, relative, size, &source.sha256, MAX_PBP_BYTES)?
+                        .ok_or(Error::LibraryChanged)?;
+                validate_pbp(&bytes)?;
+                bytes
             };
-            validate_pbp(&bytes)?;
             let sha256 = if zipped {
                 hex::encode(Sha256::digest(&bytes))
             } else {
@@ -108,7 +106,12 @@ impl Library {
     }
 }
 
-fn read_homebrew_zip(source: &ProbeSource, size: u64) -> Result<Vec<u8>> {
+pub(super) fn read_homebrew_zip(
+    root: &Path,
+    relative: &Path,
+    size: u64,
+    archive_sha256: &str,
+) -> Result<(Vec<u8>, CopyObservation)> {
     let limits = ArchiveReadLimits {
         decoded_bytes: MAX_PBP_BYTES as u64,
         ..ArchiveReadLimits::default()
@@ -121,14 +124,12 @@ fn read_homebrew_zip(source: &ProbeSource, size: u64) -> Result<Vec<u8>> {
             },
         ));
     }
-    let snapshot = snapshot_verified_copy(
-        Path::new(&source.locator),
-        Path::new(&source.relative_path),
-        size,
-        &source.sha256,
-    )?
-    .ok_or(Error::LibraryChanged)?;
-    read_zip_member(snapshot, &["pbp"], limits)?.map_err(Error::InvalidPspHomebrewZip)
+    let (snapshot, observation) = observe_verified_snapshot(root, relative, size, archive_sha256)?
+        .ok_or(Error::LibraryChanged)?;
+    let bytes =
+        read_zip_member(snapshot, &["pbp"], limits)?.map_err(Error::InvalidPspHomebrewZip)?;
+    validate_pbp(&bytes)?;
+    Ok((bytes, observation))
 }
 
 fn validate_pbp(bytes: &[u8]) -> Result<()> {
@@ -262,6 +263,65 @@ mod tests {
             library.inspect_psp_homebrew(&archive.id).await,
             Err(Error::LibraryChanged)
         ));
+    }
+
+    #[tokio::test]
+    async fn relink_requires_the_exact_homebrew_archive_and_keeps_the_copy() {
+        let temp = tempfile::tempdir().unwrap();
+        let games = temp.path().join("games");
+        fs::create_dir(&games).unwrap();
+        let original = games.join("homebrew.zip");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&original).unwrap());
+        zip.start_file(
+            "PSP/GAME/EBOOT.PBP",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        let pbp = homebrew_pbp();
+        zip.write_all(&pbp).unwrap();
+        zip.finish().unwrap();
+
+        let library = Library::open(temp.path().join("workspace/library.sqlite3"))
+            .await
+            .unwrap();
+        library.scan(&games).await.unwrap();
+        let entry = library.snapshot().await.unwrap().entries.remove(0);
+        let parked = temp.path().join("homebrew.zip");
+        fs::rename(&original, &parked).unwrap();
+        library.scan(&games).await.unwrap();
+
+        let destination = games.join("moved.ZIP");
+        let mut changed = fs::read(&parked).unwrap();
+        *changed.last_mut().unwrap() ^= 1;
+        fs::write(&destination, changed).unwrap();
+        assert!(matches!(
+            library
+                .relink_cartridge(&entry.id, &entry.sha256, destination.clone())
+                .await,
+            Err(Error::InvalidCopyRelink(message)) if message.contains("saved bytes")
+        ));
+        assert_eq!(
+            library.snapshot().await.unwrap().entries[0].availability,
+            crate::Availability::Missing
+        );
+
+        fs::remove_file(&destination).unwrap();
+        fs::rename(parked, &destination).unwrap();
+        let relink = library
+            .relink_cartridge(&entry.id, &entry.sha256, destination)
+            .await
+            .unwrap();
+        assert_eq!(relink.copy_id, entry.id);
+        let (observed, bytes) = library
+            .read_psp_homebrew(&entry.id, Some(&entry.sha256))
+            .await
+            .unwrap();
+        assert_eq!(bytes, pbp);
+        assert_eq!(
+            observed.archive_sha256.as_deref(),
+            Some(entry.sha256.as_str())
+        );
+        assert!(!original.exists());
     }
 
     #[tokio::test]
