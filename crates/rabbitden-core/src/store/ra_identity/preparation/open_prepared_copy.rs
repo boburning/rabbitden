@@ -93,6 +93,7 @@ impl Library {
             | CartridgeSystem::GameBoyColor
             | CartridgeSystem::GameBoyAdvance
             | CartridgeSystem::PcEngine
+            | CartridgeSystem::Pc8800
             | CartridgeSystem::MegaDuck
             | CartridgeSystem::NeoGeoCartridge
             | CartridgeSystem::ColecoVision
@@ -101,7 +102,7 @@ impl Library {
             | CartridgeSystem::Supervision),
         ) = CartridgeSystem::for_system(request.system_id).filter(|cartridge| {
             desktop
-                || (!cartridge.is_dedicated_desktop_cartridge()
+                || (!cartridge.is_dedicated_desktop_image()
                     && !matches!(
                         cartridge,
                         CartridgeSystem::VirtualBoy
@@ -314,7 +315,7 @@ fn requires_identical_raw_source(cartridge: CartridgeSystem, desktop: bool) -> b
             | CartridgeSystem::WonderSwan
             | CartridgeSystem::FamicomDisk
     ) || (desktop
-        && (cartridge.is_dedicated_desktop_cartridge()
+        && (cartridge.is_dedicated_desktop_image()
             || matches!(
                 cartridge,
                 CartridgeSystem::MegaDrive

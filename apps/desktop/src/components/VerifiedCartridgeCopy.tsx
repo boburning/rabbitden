@@ -22,7 +22,8 @@ type SaveResult = NonNullable<Awaited<ReturnType<VerifiedCartridgeCopyClient['sa
 type SaveOutcome = { result: SaveResult | null | undefined; error: Error | null };
 
 function saveStatus(result: SaveResult, extension: string, system: string) {
-  const medium = extension === 'fds' ? 'disk image' : 'cartridge copy';
+  const diskImage = extension === 'fds' || extension === 'd88';
+  const medium = diskImage ? 'disk image' : 'cartridge copy';
   switch (result.state) {
     case 'prepared':
       return result.copy.directorySyncError
@@ -33,10 +34,10 @@ function saveStatus(result: SaveResult, extension: string, system: string) {
         return 'The source file changed. Rescan its folder and check the file again.';
       if (result.reason.state === 'copy_unavailable')
         return 'The source file is unavailable. Check its folder and scan again.';
-      if (extension === 'fds') {
+      if (diskImage) {
         if (result.reason.state === 'unsupported_format')
-          return 'Choose a raw Famicom Disk System image in .fds format.';
-        return 'Could not read a supported Famicom Disk System disk image from this file.';
+          return `Choose a raw ${system} image in .${extension} format.`;
+        return `Could not read a supported ${system} disk image from this file.`;
       }
       if (result.reason.state === 'unsupported_format' && extension === 'md')
         return 'Choose a raw Mega Drive / Genesis cartridge in .md or .gen format.';
@@ -138,6 +139,7 @@ export function VerifiedCartridgeCopy({
     | 'vb'
     | 'min'
     | 'fds'
+    | 'd88'
     | 'nds'
     | 'dsi'
     | 'col'
@@ -183,6 +185,7 @@ export function VerifiedCartridgeCopy({
     vb: 'Virtual Boy',
     min: 'Pokémon Mini',
     fds: 'Famicom Disk System',
+    d88: 'PC-8000 / PC-8800',
   }[extension];
   const actions = useRef<HTMLDivElement>(null);
   const mutationKey = ['verified-cartridge-copy', clientId, copyId] as const;
@@ -235,9 +238,9 @@ export function VerifiedCartridgeCopy({
     : result
       ? saveStatus(result, extension, system)
       : null;
-  const savingText = extension === 'fds' ? 'Saving disk image…' : 'Saving cartridge copy…';
-  const saveAction =
-    extension === 'fds' ? 'Save separate disk image' : `Save separate ${system} copy`;
+  const diskImage = extension === 'fds' || extension === 'd88';
+  const savingText = diskImage ? 'Saving disk image…' : 'Saving cartridge copy…';
+  const saveAction = diskImage ? 'Save separate disk image' : `Save separate ${system} copy`;
 
   return (
     <div className="ra-file-check">

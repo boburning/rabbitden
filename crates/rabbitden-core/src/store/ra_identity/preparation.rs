@@ -4,11 +4,11 @@ use super::{
     CartridgeSystem, FAMICOM_DISK_SYSTEM_ID, GAME_BOY_ADVANCE_SYSTEM_ID, GAME_BOY_COLOR_SYSTEM_ID,
     GAME_BOY_SYSTEM_ID, GAME_GEAR_SYSTEM_ID, MASTER_SYSTEM_ID, MEGA_DRIVE_SYSTEM_ID,
     MEGA_DUCK_SYSTEM_ID, NEO_GEO_POCKET_SYSTEM_ID, NES_SYSTEM_ID, NINTENDO_DS_SYSTEM_ID,
-    NINTENDO_DSI_SYSTEM_ID, NINTENDO64_SYSTEM_ID, PC_ENGINE_SYSTEM_ID, POKEMON_MINI_SYSTEM_ID,
-    ProbeSource, RaHashStatus, SEGA32X_SYSTEM_ID, SG1000_SYSTEM_ID, SNES_SYSTEM_ID,
-    SUPERVISION_SYSTEM_ID, VECTREX_SYSTEM_ID, VIRTUAL_BOY_SYSTEM_ID, WONDERSWAN_SYSTEM_ID, archive,
-    decode_verified_cartridge, probe_source, read_cartridge_source, selected_listing,
-    verified_seekable_cartridge,
+    NINTENDO_DSI_SYSTEM_ID, NINTENDO64_SYSTEM_ID, PC_ENGINE_SYSTEM_ID, PC8800_SYSTEM_ID,
+    POKEMON_MINI_SYSTEM_ID, ProbeSource, RaHashStatus, SEGA32X_SYSTEM_ID, SG1000_SYSTEM_ID,
+    SNES_SYSTEM_ID, SUPERVISION_SYSTEM_ID, VECTREX_SYSTEM_ID, VIRTUAL_BOY_SYSTEM_ID,
+    WONDERSWAN_SYSTEM_ID, archive, decode_verified_cartridge, probe_source, read_cartridge_source,
+    selected_listing, verified_seekable_cartridge,
 };
 use crate::{
     Error, Library, RaListingMatch, Result,
@@ -230,7 +230,7 @@ impl PreparationSourceFormat {
                 .then_some(Self::Raw);
         }
         if let Some(cartridge) = CartridgeSystem::for_system(system_id) {
-            if cartridge.is_dedicated_desktop_cartridge() {
+            if cartridge.is_dedicated_desktop_image() {
                 return cartridge
                     .matches_dedicated_desktop_path(path)
                     .then_some(Self::Raw);
@@ -650,7 +650,7 @@ impl Library {
         .await
     }
 
-    /// Prepare an independent copy of a checked raw cartridge with a dedicated desktop suffix.
+    /// Prepare an independent copy of a checked raw image with a dedicated desktop suffix.
     pub async fn prepare_reviewed_dedicated_desktop_copy(
         &self,
         extension: &str,
@@ -662,6 +662,7 @@ impl Library {
     ) -> Result<RaPreparation> {
         let system_id = match extension {
             "pce" => PC_ENGINE_SYSTEM_ID,
+            "d88" => PC8800_SYSTEM_ID,
             "duck" => MEGA_DUCK_SYSTEM_ID,
             "neo" => ARCADE_SYSTEM_ID,
             "col" => COLECOVISION_SYSTEM_ID,
@@ -1536,6 +1537,103 @@ mod tests {
         assert_ne!(entry.id, source.id);
         assert_eq!(entry.sha256, source.sha256);
         assert_eq!(fs::read(output).unwrap(), image);
+    }
+
+    #[tokio::test]
+    async fn prepares_and_reopens_both_disks_in_a_checked_d88_image() {
+        let temp = tempfile::tempdir().unwrap();
+        let games = temp.path().join("disks");
+        fs::create_dir(&games).unwrap();
+        let games = fs::canonicalize(games).unwrap();
+        let source_path = games.join("Source.D88");
+        let mut disk = vec![0; 0x2b0 + 16 + 128];
+        disk[..4].copy_from_slice(b"Test");
+        let disk_size = disk.len() as u32;
+        disk[0x1c..0x20].copy_from_slice(&disk_size.to_le_bytes());
+        disk[0x20..0x24].copy_from_slice(&0x2b0_u32.to_le_bytes());
+        disk[0x2b2] = 1;
+        disk[0x2b4] = 1;
+        disk[0x2be] = 128;
+        *disk.last_mut().unwrap() = 0xa5;
+        let mut original = disk.clone();
+        disk[0] = b'N';
+        original.extend_from_slice(&disk);
+        fs::write(&source_path, &original).unwrap();
+        let library = Library::open(temp.path().join("library.sqlite3"))
+            .await
+            .unwrap();
+        let listing = temp.path().join("listing.json");
+        let hash = "91c7032e1b5582f90cefb0ac9ded4215";
+        let page_game_id = 794747;
+        fs::write(
+            &listing,
+            serde_json::json!({
+                "formatVersion": 2, "systemId": PC8800_SYSTEM_ID, "pageGameId": page_game_id,
+                "sourceUrl": format!("https://retroachievements.org/game/{page_game_id}/hashes"),
+                "title": "Synthetic D88 volumes", "capturedAt": "2026-01-01T00:00:00Z",
+                "listedHashCount": 1, "hashes": [{"md5": hash, "labels": []}],
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let capture = library.import_ra_capture(&listing).await.unwrap();
+        library.scan(&games).await.unwrap();
+        let source = library.snapshot().await.unwrap().entries.remove(0);
+        let destination = games.join("Verified.d88");
+        let RaPreparation::Prepared { copy } = library
+            .prepare_reviewed_dedicated_desktop_copy(
+                "d88",
+                &source.id,
+                source.sha256.clone(),
+                page_game_id,
+                capture.capture_sha256,
+                &destination,
+            )
+            .await
+            .unwrap()
+        else {
+            panic!("Expected verified output for both original disks");
+        };
+        assert_eq!(copy.ra_hash, hash);
+        assert_eq!(copy.output_sha256, source.sha256);
+        assert_eq!(fs::read(&destination).unwrap(), original);
+        let request = || RaPreparedCopyOpenRequest {
+            source_copy_id: copy.copy_id.clone(),
+            source_sha256: copy.source_sha256.clone(),
+            output: copy.output.clone(),
+            output_sha256: copy.output_sha256.clone(),
+            output_bytes: u32::try_from(copy.output_bytes).unwrap(),
+            ra_hash: copy.ra_hash.clone(),
+            system_id: copy.system_id,
+            page_game_id,
+            listing_capture_sha256: copy.listing.capture_sha256.clone(),
+        };
+        assert!(matches!(
+            library.open_prepared_ra_copy(request()).await.unwrap(),
+            RaPreparedCopyOpen::OutputChanged
+        ));
+        let mut changed_output = original.clone();
+        *changed_output.last_mut().unwrap() ^= 1;
+        fs::write(&destination, changed_output).unwrap();
+        assert!(matches!(
+            library
+                .open_desktop_prepared_ra_copy(request())
+                .await
+                .unwrap(),
+            RaPreparedCopyOpen::OutputChanged
+        ));
+        assert_eq!(library.snapshot().await.unwrap().entries.len(), 1);
+        fs::write(&destination, &original).unwrap();
+        let RaPreparedCopyOpen::Opened { entry } = library
+            .open_desktop_prepared_ra_copy(request())
+            .await
+            .unwrap()
+        else {
+            panic!("Expected a distinct Library copy after verifying the complete image");
+        };
+        assert_ne!(entry.id, source.id);
+        assert_eq!(entry.sha256, source.sha256);
+        assert_eq!(fs::read(&source_path).unwrap(), original);
     }
 
     #[tokio::test]
