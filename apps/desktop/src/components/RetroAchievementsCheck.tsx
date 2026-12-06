@@ -19,6 +19,10 @@ import {
   ATARI_2600_SYSTEM_ID,
   ATARI_7800_SYSTEM_ID,
   ATARI_JAGUAR_SYSTEM_ID,
+  COLECOVISION_SYSTEM_ID,
+  VECTREX_SYSTEM_ID,
+  CHANNEL_F_SYSTEM_ID,
+  SUPERVISION_SYSTEM_ID,
   ATARI_LYNX_SYSTEM_ID,
   NEO_GEO_POCKET_SYSTEM_ID,
   POKEMON_MINI_SYSTEM_ID,
@@ -235,6 +239,26 @@ export function RetroAchievementsCheck(
         extension: 'gbc',
         systemName: 'Game Boy Color',
         copyService: gameBoyCopies && client.verifiedGameBoyColorCopy,
+      },
+      [COLECOVISION_SYSTEM_ID]: {
+        extension: 'col',
+        systemName: 'ColecoVision',
+        copyService: false,
+      },
+      [VECTREX_SYSTEM_ID]: {
+        extension: 'vec',
+        systemName: 'Vectrex',
+        copyService: false,
+      },
+      [CHANNEL_F_SYSTEM_ID]: {
+        extension: 'chf',
+        systemName: 'Fairchild Channel F',
+        copyService: false,
+      },
+      [SUPERVISION_SYSTEM_ID]: {
+        extension: 'sv',
+        systemName: 'Watara Supervision',
+        copyService: false,
       },
       [PC_ENGINE_SYSTEM_ID]: {
         extension: 'pce',

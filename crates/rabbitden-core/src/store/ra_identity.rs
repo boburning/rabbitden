@@ -547,9 +547,13 @@ impl Library {
         system_id: u32,
     ) -> Result<RaIdentification> {
         let read = match system_id {
-            PC_ENGINE_SYSTEM_ID | MEGA_DUCK_SYSTEM_ID | ARCADE_SYSTEM_ID => {
-                CartridgeRead::DedicatedRaw
-            }
+            PC_ENGINE_SYSTEM_ID
+            | MEGA_DUCK_SYSTEM_ID
+            | ARCADE_SYSTEM_ID
+            | COLECOVISION_SYSTEM_ID
+            | VECTREX_SYSTEM_ID
+            | CHANNEL_F_SYSTEM_ID
+            | SUPERVISION_SYSTEM_ID => CartridgeRead::DedicatedRaw,
             MASTER_SYSTEM_ID
             | GAME_GEAR_SYSTEM_ID
             | SEGA32X_SYSTEM_ID
@@ -663,7 +667,11 @@ impl Library {
         if matches!(input, CartridgeRead::DedicatedRaw)
             && !Path::new(&source.relative_path)
                 .extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case(cartridge.extension()))
+                .is_some_and(|extension| {
+                    extension.eq_ignore_ascii_case(cartridge.extension())
+                        || (matches!(cartridge, CartridgeSystem::ColecoVision)
+                            && extension.eq_ignore_ascii_case("cv"))
+                })
         {
             return Ok((Some(source), RaHashStatus::UnsupportedFormat.into()));
         }
