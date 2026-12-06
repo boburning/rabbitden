@@ -572,6 +572,7 @@ impl Library {
         system_id: u32,
     ) -> Result<RaIdentification> {
         let read = match system_id {
+            PC8800_SYSTEM_ID => CartridgeRead::DedicatedRaw,
             _ if CartridgeSystem::for_system(system_id)
                 .is_some_and(CartridgeSystem::is_dedicated_desktop_cartridge) =>
             {
