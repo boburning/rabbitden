@@ -471,6 +471,26 @@ pub(crate) async fn export_prepared_copy_receipt(
 
 #[tauri::command]
 #[specta::specta]
+pub(crate) async fn open_prepared_copy_receipt(
+    state: State<'_, AppState>,
+    receipt: String,
+    source_copy_id: String,
+    source_sha256: String,
+) -> Result<Option<RaPreparedCopyOpen>, CommandError> {
+    if !supported() {
+        return Ok(None);
+    }
+    state
+        .library()
+        .await?
+        .open_prepared_copy_receipt(Path::new(&receipt), &source_copy_id, &source_sha256)
+        .await
+        .map(Some)
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
 pub(crate) async fn verify_prepared_copy_receipt(
     receipt: String,
     candidate: String,

@@ -96,6 +96,7 @@ import {
   verifiedNintendoDsCopy,
   verifiedNintendoDsiCopy,
   exportPreparedCopyReceipt,
+  openPreparedCopyReceipt,
   verifyPreparedCopyReceipt,
   verifiedFamicomDiskCopy,
   verifiedPc8800DiskCopy,
@@ -186,6 +187,7 @@ export interface ApplicationClient {
   readonly verifiedNeoGeoCopy: typeof verifiedNeoGeoCopy | null;
   readonly verifiedNintendoDsiCopy: typeof verifiedNintendoDsiCopy | null;
   readonly exportPreparedCopyReceipt?: typeof exportPreparedCopyReceipt;
+  readonly openPreparedCopyReceipt?: typeof openPreparedCopyReceipt;
   readonly verifyPreparedCopyReceipt?: typeof verifyPreparedCopyReceipt;
   readonly verifiedFamicomDiskCopy: typeof verifiedFamicomDiskCopy | null;
   readonly verifiedElektorTvcCopy: typeof verifiedElektorTvcCopy | null;
@@ -283,6 +285,7 @@ const nativeClient: ApplicationClient = {
   verifiedNintendoDsCopy,
   verifiedNintendoDsiCopy,
   exportPreparedCopyReceipt,
+  openPreparedCopyReceipt,
   verifyPreparedCopyReceipt,
   verifiedFamicomDiskCopy,
   verifiedPc8800DiskCopy,

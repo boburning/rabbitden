@@ -557,13 +557,24 @@ export const retroArchSetup = {
     ),
 };
 
-export async function verifyPreparedCopyReceipt() {
-  const receipt = await open({
+function choosePreparationReceipt() {
+  return open({
     title: 'Choose a preparation receipt',
     multiple: false,
     directory: false,
     filters: [{ name: 'Preparation receipt', extensions: ['json'] }],
   });
+}
+
+export async function openPreparedCopyReceipt(copyId: string, sourceSha256: string) {
+  const receipt = await choosePreparationReceipt();
+  return typeof receipt === 'string'
+    ? unwrapCommand(await commands.openPreparedCopyReceipt(receipt, copyId, sourceSha256))
+    : null;
+}
+
+export async function verifyPreparedCopyReceipt() {
+  const receipt = await choosePreparationReceipt();
   if (typeof receipt !== 'string') return null;
   const candidate = await open({
     title: 'Choose the prepared cartridge or disk image',

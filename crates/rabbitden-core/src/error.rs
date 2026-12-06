@@ -181,6 +181,8 @@ pub enum Error {
     ProviderRead(#[source] std::io::Error),
     #[error("The local library database could not complete the operation: {0}")]
     Database(#[from] sqlx::Error),
+    #[error("The prepared file was saved, but Library could not record its receipt: {0}")]
+    PreparedReceiptCommit(#[source] sqlx::Error),
     #[error("The local library database could not apply its migrations: {0}")]
     Migration(#[from] sqlx::migrate::MigrateError),
     #[error("Cannot open the workspace schema: {0}")]
@@ -281,7 +283,7 @@ impl Error {
             Self::Io { .. } | Self::ScanSource { .. } | Self::ProviderRead(_) => {
                 ErrorCode::FilesystemError
             }
-            Self::Database(_) => ErrorCode::DatabaseError,
+            Self::Database(_) | Self::PreparedReceiptCommit(_) => ErrorCode::DatabaseError,
             Self::Migration(_) | Self::InvalidWorkspaceSchema(_) => ErrorCode::MigrationError,
             Self::Serialization(_) | Self::InvalidStoredValue(_) | Self::InvalidRaCapture(_) => {
                 ErrorCode::InvalidStoredData

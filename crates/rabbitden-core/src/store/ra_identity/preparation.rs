@@ -9,8 +9,9 @@ use super::{
     PC_ENGINE_SYSTEM_ID, PC8800_SYSTEM_ID, POKEMON_MINI_SYSTEM_ID, ProbeSource, RaHashStatus,
     SEGA32X_SYSTEM_ID, SG1000_SYSTEM_ID, SNES_SYSTEM_ID, SUPERVISION_SYSTEM_ID, UZEBOX_SYSTEM_ID,
     VECTREX_SYSTEM_ID, VIRTUAL_BOY_SYSTEM_ID, WONDERSWAN_SYSTEM_ID, apple2_desktop_extension,
-    archive, decode_verified_cartridge, probe_source, read_cartridge_source, selected_listing,
-    verified_arduboy_package, verified_seekable_cartridge,
+    archive, decode_verified_cartridge, probe_source, read_cartridge_source,
+    receipt::record_prepared_receipt, selected_listing, verified_arduboy_package,
+    verified_seekable_cartridge,
 };
 use crate::{
     Error, Library, RaListingMatch, Result,
@@ -195,6 +196,7 @@ struct ListingSelection {
     system_id: u32,
     page_game_id: u32,
     capture_sha256: Option<String>,
+    retain_receipt: bool,
 }
 
 enum PreparationSource {
@@ -320,6 +322,7 @@ impl ListingSelection {
             system_id,
             page_game_id,
             capture_sha256: None,
+            retain_receipt: false,
         }
     }
 
@@ -793,6 +796,7 @@ impl Library {
                 system_id,
                 page_game_id,
                 capture_sha256: Some(listing_capture_sha256),
+                retain_receipt: true,
             },
             output,
             None,
@@ -1289,9 +1293,29 @@ impl Library {
         {
             return Ok(RaPreparation::PatchReferenceChanged);
         }
+        // Only an explicit desktop preparation can issue a receipt for reopening.
+        let record_receipt = selection.retain_receipt && output.starts_with(&source.locator);
         let selected = source.clone();
+        let mut prepared = RaPreparedCopy {
+            copy_id,
+            system_id,
+            source_sha256: source.sha256,
+            output: output.clone(),
+            output_sha256,
+            output_bytes,
+            directory_sync_error: None,
+            ra_hash,
+            engine_version: VERSION,
+            reader_version: CartridgeSystem::reader_version_for_system(system_id),
+            validator_version: VALIDATOR_REVISION,
+            listing,
+            patch,
+        };
+        if record_receipt {
+            record_prepared_receipt(&mut guard, &prepared).await?;
+        }
         let publication = tokio::task::spawn_blocking(move || {
-            let publication = staged.publish_with_check(&output, || {
+            staged.publish_with_check(&output, || {
                 // A same-size edit can preserve the saved modification time.
                 let size = u64::try_from(selected.size_bytes)
                     .map_err(|_| Error::InvalidStoredValue("Negative cartridge size".into()))?;
@@ -1307,30 +1331,19 @@ impl Library {
                     recovery.recheck_destination()?;
                 }
                 Ok(source)
-            });
-            (output, publication)
+            })
         })
         .await?;
-        drop(guard);
-        let (output, publication) = publication;
         match publication {
-            Ok(directory_error) => Ok(RaPreparation::Prepared {
-                copy: Box::new(RaPreparedCopy {
-                    copy_id,
-                    system_id,
-                    source_sha256: source.sha256,
-                    output,
-                    output_sha256,
-                    output_bytes,
-                    directory_sync_error: directory_error.map(|error| error.to_string()),
-                    ra_hash,
-                    engine_version: VERSION,
-                    reader_version: CartridgeSystem::reader_version_for_system(system_id),
-                    validator_version: VALIDATOR_REVISION,
-                    listing,
-                    patch,
-                }),
-            }),
+            Ok(directory_error) => {
+                if record_receipt && directory_error.is_none() {
+                    guard.commit().await.map_err(Error::PreparedReceiptCommit)?;
+                }
+                prepared.directory_sync_error = directory_error.map(|error| error.to_string());
+                Ok(RaPreparation::Prepared {
+                    copy: Box::new(prepared),
+                })
+            }
             Err(Error::BackupDestinationInUse(output)) => {
                 Ok(RaPreparation::OutputExists { output })
             }

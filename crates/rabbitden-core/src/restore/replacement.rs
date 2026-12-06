@@ -30,6 +30,7 @@ const CONTENT_TABLES: &[&str] = &[
     "library_roots",
     "library_entries",
     "last_retroarch_play",
+    "prepared_copy_receipts",
     "save_snapshots",
     "scan_history",
     "scan_jobs",

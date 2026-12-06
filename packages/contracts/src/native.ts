@@ -91,6 +91,7 @@ export const commands = {
 	saveLaunchModePreference: (gameId: number | null, mode: PlayMode | null, options?: InvokeOptions) => typedError<null, CommandError_Serialize>(__TAURI_INVOKE("save_launch_mode_preference", { gameId, mode }, options)),
 	identifyRaCopy: (copyId: string, systemId: number, options?: InvokeOptions) => typedError<RaIdentification_Serialize, CommandError_Serialize>(__TAURI_INVOKE("identify_ra_copy", { copyId, systemId }, options)),
 	verifyPreparedCopyReceipt: (receipt: string, candidate: string, options?: InvokeOptions) => typedError<RaPreparedVerificationState_Serialize, CommandError_Serialize>(__TAURI_INVOKE("verify_prepared_copy_receipt", { receipt, candidate }, options)),
+	openPreparedCopyReceipt: (receipt: string, sourceCopyId: string, sourceSha256: string, options?: InvokeOptions) => typedError<RaPreparedCopyOpen_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("open_prepared_copy_receipt", { receipt, sourceCopyId, sourceSha256 }, options)),
 	reviewCatalogPatch: (copyId: string, sourceSha256: string, systemId: number, pageGameId: number, targetRaHash: string | null, options?: InvokeOptions) => typedError<RaCatalogPatchReviewResult_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_catalog_patch", { copyId, sourceSha256, systemId, pageGameId, targetRaHash }, options)),
 	saveReviewedCatalogPatch: (review: RaCatalogPatchReview, destination: string, options?: InvokeOptions) => typedError<RaPreparation_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("save_reviewed_catalog_patch", { review, destination }, options)),
 	openPreparedCatalogCopy: (request: RaPreparedCopyOpenRequest, options?: InvokeOptions) => typedError<RaPreparedCopyOpen_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("open_prepared_catalog_copy", { request }, options)),
@@ -1556,9 +1557,9 @@ export type RaPreparedCopyOpenRequest = {
 	listingCaptureSha256: string,
 };
 
-export type RaPreparedCopyOpen_Deserialize = { state: "opened"; entry: LibraryEntry_Deserialize } | { state: "outside_library_folder" } | { state: "source_changed" } | { state: "output_changed" } | { state: "listing_changed" } | { state: "location_occupied" } | { state: "read_limit_exceeded" };
+export type RaPreparedCopyOpen_Deserialize = { state: "opened"; entry: LibraryEntry_Deserialize } | { state: "outside_library_folder" } | { state: "receipt_for_another_source" } | { state: "receipt_version_changed" } | { state: "receipt_not_recorded" } | { state: "source_changed" } | { state: "output_changed" } | { state: "listing_changed" } | { state: "location_occupied" } | { state: "read_limit_exceeded" };
 
-export type RaPreparedCopyOpen_Serialize = { state: "opened"; entry: LibraryEntry_Serialize } | { state: "outside_library_folder" } | { state: "source_changed" } | { state: "output_changed" } | { state: "listing_changed" } | { state: "location_occupied" } | { state: "read_limit_exceeded" };
+export type RaPreparedCopyOpen_Serialize = { state: "opened"; entry: LibraryEntry_Serialize } | { state: "outside_library_folder" } | { state: "receipt_for_another_source" } | { state: "receipt_version_changed" } | { state: "receipt_not_recorded" } | { state: "source_changed" } | { state: "output_changed" } | { state: "listing_changed" } | { state: "location_occupied" } | { state: "read_limit_exceeded" };
 
 export type RaPreparedCopy_Deserialize = {
 	copyId: string,

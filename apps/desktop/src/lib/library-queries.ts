@@ -584,6 +584,12 @@ function openPreparedCopyMessage(result: PreparedCopyResult) {
       return null;
     case 'outside_library_folder':
       return 'This copy is outside the source’s Library folder. Add its folder to Library and check the file.';
+    case 'receipt_for_another_source':
+      return 'Choose a preparation receipt for this source file.';
+    case 'receipt_not_recorded':
+      return 'This receipt does not match a preparation saved in this workspace.';
+    case 'receipt_version_changed':
+      return 'This receipt uses an earlier cartridge check. Check the prepared file in Library.';
     case 'source_changed':
       return 'The source file changed or is unavailable. Rescan its folder and check it again.';
     case 'output_changed':
@@ -624,6 +630,10 @@ export function usePreparedCopyOpening<Copy>(
       : null;
   return { ...mutation, status };
 }
+
+export type OpenPreparationReceiptClient = NonNullable<
+  ApplicationClient['openPreparedCopyReceipt']
+>;
 
 export type VerifyPreparationReceiptClient = NonNullable<
   ApplicationClient['verifyPreparedCopyReceipt']

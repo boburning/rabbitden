@@ -2,6 +2,12 @@
 
 Original bootstrap recorded 2026-12-02. Product: **RAbbitDen**. CLI: **RADen**, invoked as **`raden`**. The earlier `rden` name is superseded; no old alias ships. F0 is the original preparatory baseline. Later slices are summarized below and in their linked issues. The original F1 production-foundation milestone requires its own integrated acceptance evidence.
 
+## Reopen a prepared copy from its receipt — 2026-12-06
+
+Desktop Library can open the recorded output from an exported preparation receipt after restart. The workspace keeps a fingerprint of the receipt at desktop preparation. Library checks that fingerprint and verifies the selected source, output bytes and saved public listing. The prepared file must still be at the recorded path inside the source’s registered folder.
+
+On Ubuntu 26.04 x64 under WSL2, the production desktop used WebKitGTK 2.52.6 and the GTK file picker. Desktop prepared a separate 16,400-byte NES cartridge with a synthetic local IPS patch. After restarting the desktop, canceling the picker kept focus on the action. A malformed receipt and a same-size output edit left the inventory unchanged. After restoring the exact bytes, Library selected and focused the verified prepared file. The source, adjacent save and receipt kept their bytes. [Delivery scope](https://github.com/boburning/rabbitden/issues/14#issuecomment-7466141277)
+
 ## Super Nintendo continuation from Home and Game — 2026-12-06
 
 Home can continue the most recent checked Super Nintendo cartridge or a checked copy for a chosen saved game. Recent play requires the owner recorded when the session started. The owning Game page can use a recent or explicitly selected copy. If several checked copies match and the game has no recent copy, choose a copy in Library.
