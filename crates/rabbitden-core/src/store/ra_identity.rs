@@ -229,6 +229,7 @@ impl CartridgeSystem {
         path.extension().is_some_and(|extension| {
             extension.eq_ignore_ascii_case(self.extension())
                 || (matches!(self, Self::ColecoVision) && extension.eq_ignore_ascii_case("cv"))
+                || (matches!(self, Self::Apple2) && apple2_desktop_extension(path).is_some())
         })
     }
 
@@ -857,6 +858,17 @@ pub(super) async fn match_ra_observation(
     })
 }
 
+fn apple2_desktop_extension(path: &Path) -> Option<&'static str> {
+    let extension = path.extension()?;
+    if extension.eq_ignore_ascii_case("po") {
+        Some("po")
+    } else if extension.eq_ignore_ascii_case("2mg") || extension.eq_ignore_ascii_case("2img") {
+        Some("2mg")
+    } else {
+        None
+    }
+}
+
 fn analyze_cartridge(
     source: &ProbeSource,
     cartridge: CartridgeSystem,
@@ -892,6 +904,13 @@ fn analyze_cartridge(
             // even when a reader must unpack a container.
             let raw_input = !archive::archive_signature(&bytes);
             if !input.supports_archive() && !raw_input {
+                return Ok(RaHashStatus::UnsupportedFormat.into());
+            }
+            if matches!(input, CartridgeRead::DedicatedRaw)
+                && matches!(cartridge, CartridgeSystem::Apple2)
+                && let Some(expected) = apple2_desktop_extension(Path::new(&source.relative_path))
+                && apple2_disk_extension(&bytes).is_ok_and(|actual| actual != expected)
+            {
                 return Ok(RaHashStatus::UnsupportedFormat.into());
             }
             return Ok(CartridgeProbe {

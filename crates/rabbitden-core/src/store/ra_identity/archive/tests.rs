@@ -1149,6 +1149,70 @@ fn apple2_two_img(disk: &[u8], format: u32) -> Vec<u8> {
     image
 }
 
+#[tokio::test]
+async fn desktop_apple2_check_requires_the_representation_for_new_suffixes() {
+    use crate::store::ra_identity::APPLE_II_SYSTEM_ID;
+
+    let temp = tempfile::tempdir().unwrap();
+    let games = library_folder(&temp);
+    let prodos = apple2_prodos_disk();
+    let disk_container = apple2_two_img(&prodos, 1);
+    let dos = apple2_dos_disk();
+    let renamed_zip = zip(&[("Original.PO", &prodos)]);
+    let cases = [
+        (
+            "ProDOS.PO",
+            &prodos,
+            Some("25912f470317f265efe951eb538cfcd6"),
+        ),
+        (
+            "Disk.2MG",
+            &disk_container,
+            Some("722ef64d6615128d04bff452a88e9924"),
+        ),
+        (
+            "Alias.2IMG",
+            &disk_container,
+            Some("722ef64d6615128d04bff452a88e9924"),
+        ),
+        ("Container.PO", &disk_container, None),
+        ("Sector.2MG", &prodos, None),
+        ("DOS.PO", &dos, None),
+        ("Archive.PO", &renamed_zip, None),
+    ];
+    for (name, bytes, _) in &cases {
+        fs::write(games.join(name), bytes).unwrap();
+    }
+    let library = Library::open(temp.path().join("workspace/library.sqlite3"))
+        .await
+        .unwrap();
+    library.scan(&games).await.unwrap();
+    let entries = library.snapshot().await.unwrap().entries;
+    for (name, _, expected) in cases {
+        let entry = entries
+            .iter()
+            .find(|entry| entry.file_name == name)
+            .unwrap();
+        let check = library
+            .identify_desktop_ra_copy(&entry.id, APPLE_II_SYSTEM_ID)
+            .await
+            .unwrap();
+        match expected {
+            Some(hash) => assert!(matches!(
+                check.probe.result,
+                RaHashStatus::Computed { ra_hash, .. } if ra_hash == hash
+            )),
+            None => {
+                assert!(matches!(
+                    check.probe.result,
+                    RaHashStatus::UnsupportedFormat
+                ));
+                assert!(check.identity.is_none());
+            }
+        }
+    }
+}
+
 #[test]
 fn apple2_800k_prodos_images_require_consistent_block_counts() {
     use crate::store::ra_identity::decode_verified_cartridge;
