@@ -927,6 +927,61 @@ async fn a_completed_rebind_invalidates_a_watch_even_after_returning_to_the_same
     );
 }
 
+#[cfg(windows)]
+#[tokio::test]
+async fn watch_preflight_refuses_a_substituted_ntfs_folder() {
+    let (temp, games, library) = setup().await;
+    let file_name = "sample.bin";
+    let game_bytes = b"same bytes in two different folders";
+    fs::write(games.join(file_name), game_bytes).unwrap();
+    let root_id = library.scan(&games).await.unwrap().root_id;
+    let mut db = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(library.database_path())
+            .read_only(true),
+    )
+    .await
+    .unwrap();
+    let has_ntfs_binding: bool = sqlx::query_scalar(
+        "SELECT windows_ntfs_identity IS NOT NULL FROM library_roots WHERE id = ?",
+    )
+    .bind(&root_id)
+    .fetch_one(&mut db)
+    .await
+    .unwrap();
+    db.close().await.unwrap();
+    if !has_ntfs_binding {
+        return;
+    }
+    let before = library.library_overview().await.unwrap();
+    let original = temp.path().join("original");
+    let substitute = temp.path().join("substitute");
+    fs::rename(&games, &original).unwrap();
+    fs::create_dir(&games).unwrap();
+    fs::write(games.join(file_name), game_bytes).unwrap();
+    assert!(
+        matches!(
+            library.review_watch_root(&root_id).await,
+            Err(Error::RootBindingChanged)
+        ),
+        "A substituted folder must be refused before a watcher can subscribe"
+    );
+    assert_eq!(
+        library.library_overview().await.unwrap().revision,
+        before.revision
+    );
+    fs::rename(&games, &substitute).unwrap();
+    fs::rename(&original, &games).unwrap();
+    let watch = library.review_watch_root(&root_id).await.unwrap();
+    #[cfg(feature = "desktop-notifications")]
+    assert!(rabbitden_core::DesktopNotifications::subscribe(watch.clone()).is_ok());
+    let refreshed = library.refresh_watched_root(&watch).await.unwrap();
+    assert_eq!(refreshed.root_id, root_id);
+    assert_eq!(refreshed.files_unchanged, 1);
+    assert_eq!(fs::read(games.join(file_name)).unwrap(), game_bytes);
+    assert_eq!(fs::read(substitute.join(file_name)).unwrap(), game_bytes);
+}
+
 #[tokio::test]
 async fn rebind_preserves_entries_and_refuses_another_registered_root() {
     let (temp, original, library) = setup().await;
