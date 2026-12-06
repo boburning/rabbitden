@@ -56,6 +56,7 @@ export function PpssppPlay({
   const result = outcome.data?.result;
   const error = outcome.data?.savedPath === savedPath ? outcome.data?.error : null;
   const receipt = result?.state === 'returned' ? result.receipt : null;
+  const session = receipt?.session;
   let status = '';
   if (ownPending)
     status = savedPath
@@ -108,6 +109,31 @@ export function PpssppPlay({
           <p>RAbbitDen could not confirm cleanup of all temporary session files.</p>
         )}
       </div>
+      {!pending && session && (
+        <details className="ra-session-receipt">
+          <summary>Session details</summary>
+          <dl className="detail-facts">
+            <div>
+              <dt>PPSSPP version</dt>
+              <dd>{session.version}</dd>
+            </div>
+            <div>
+              <dt>PPSSPP package SHA-256</dt>
+              <dd className="fingerprint">{session.packageSha256}</dd>
+            </div>
+            <div>
+              <dt>Homebrew SHA-256</dt>
+              <dd className="fingerprint">{session.homebrewSha256}</dd>
+            </div>
+            {typeof session.exitCode === 'number' && (
+              <div>
+                <dt>Process exit code</dt>
+                <dd>{session.exitCode}</dd>
+              </div>
+            )}
+          </dl>
+        </details>
+      )}
     </section>
   );
 }

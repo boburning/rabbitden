@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn } from 'storybook/test';
+import { expect, fn, within } from 'storybook/test';
 
 import { type ApplicationClient, createFixtureClient } from '../lib/application-client';
 import { ApplicationError } from '../lib/errors';
@@ -30,9 +30,15 @@ const chooseAndSavePackage = fn<Ppsspp['chooseAndSavePackage']>(async () => {
   savedArchive = portableZip;
   return savedArchive;
 });
+const sessionDetails = {
+  version: 'v1.20.4',
+  packageSha256: 'a'.repeat(64),
+  homebrewSha256: sourceSha256,
+  exitCode: 0,
+};
 const play = fn<Ppsspp['play']>(async () => ({
   state: 'returned',
-  receipt: { completed: true, cleanupPending: false },
+  receipt: { completed: true, cleanupPending: false, session: sessionDetails },
 }));
 const client: ApplicationClient = {
   ...baseClient,
@@ -88,7 +94,7 @@ export const PlayPspHomebrewAfterChoosingAnotherZip: Story = {
           returnFromPpsspp = () =>
             resolve({
               state: 'returned',
-              receipt: { completed: true, cleanupPending: true },
+              receipt: { completed: true, cleanupPending: true, session: sessionDetails },
             });
         }),
     );
@@ -164,7 +170,7 @@ export const SaveOnePpssppArchiveAndPlayFromLibrary: Story = {
           finishPlay = () =>
             resolve({
               state: 'returned',
-              receipt: { completed: true, cleanupPending: true },
+              receipt: { completed: true, cleanupPending: true, session: sessionDetails },
             });
         }),
     );
@@ -273,5 +279,44 @@ export const SaveLinuxAppImageAndPlayFromLibrary: Story = {
     await userEvent.click(await canvas.findByRole('button', { name: /^Play$/ }));
     await expect(await canvas.findByText('PPSSPP started this game and closed.')).toBeVisible();
     await expect(play).toHaveBeenCalledWith(copyId, sourceSha256, appImage, 'app_image');
+    const details = canvas.getByText('Session details', { selector: 'summary' });
+    const receipt = details.closest('details');
+    if (!receipt) throw new Error('Expected the session details disclosure');
+    const evidence = within(receipt);
+    await expect(evidence.getByText(sessionDetails.packageSha256)).not.toBeVisible();
+    await userEvent.click(details);
+    await expect(details).toHaveFocus();
+    await expect(evidence.getByText(sessionDetails.version)).toBeVisible();
+    await expect(evidence.getByText(sessionDetails.packageSha256)).toBeVisible();
+    await expect(evidence.getByText(sessionDetails.homebrewSha256)).toBeVisible();
+    await expect(evidence.getByText('Process exit code')).toBeVisible();
+    await expect(evidence.getByText('0', { selector: 'dd' })).toBeVisible();
+
+    play.mockResolvedValueOnce({
+      state: 'returned',
+      receipt: {
+        completed: false,
+        cleanupPending: false,
+        session: { ...sessionDetails, exitCode: null },
+      },
+    });
+    const start = () => canvas.getByRole('button', { name: /^Play$/ });
+    await userEvent.click(start());
+    await expect(
+      await canvas.findByText(
+        'RAbbitDen could not confirm that PPSSPP started this game and closed normally.',
+      ),
+    ).toBeVisible();
+    await expect(canvas.queryByText('Process exit code')).not.toBeInTheDocument();
+    await expect(canvas.getByText('Session details', { selector: 'summary' })).toBeInTheDocument();
+
+    play.mockResolvedValueOnce({ state: 'unavailable' });
+    await userEvent.click(start());
+    await expect(
+      await canvas.findByText('Temporary PPSSPP play is unavailable on this device.'),
+    ).toBeVisible();
+    await expect(
+      canvas.queryByText('Session details', { selector: 'summary' }),
+    ).not.toBeInTheDocument();
   },
 };
