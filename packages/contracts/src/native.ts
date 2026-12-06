@@ -57,6 +57,7 @@ export const commands = {
 	previewRaChecklistLink: (link: string, options?: InvokeOptions) => typedError<ChecklistLinkPreview_Serialize, CommandError_Serialize>(__TAURI_INVOKE("preview_ra_checklist_link", { link }, options)),
 	checkRaChecklistSavedRoutes: (link: string, offset: number, pageSize: number, options?: InvokeOptions) => typedError<RaChecklistPageSetRoute[], CommandError_Serialize>(__TAURI_INVOKE("check_ra_checklist_saved_routes", { link, offset, pageSize }, options)),
 	adoptRaGameChecklist: (name: string, link: string, options?: InvokeOptions) => typedError<ChecklistShelfAdoption, CommandError_Serialize>(__TAURI_INVOKE("adopt_ra_game_checklist", { name, link }, options)),
+	getRaShelfChecklistSource: (shelfId: string, revision: number | null, offset: number, options?: InvokeOptions) => typedError<RaChecklistSourcePage_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_shelf_checklist_source", { shelfId, revision, offset }, options)),
 	refreshRaGameSets: (gameId: number, options?: InvokeOptions) => typedError<RaGameSets_Serialize, CommandError_Serialize>(__TAURI_INVOKE("refresh_ra_game_sets", { gameId }, options)),
 	getRaSavedSetAdvisories: (gameId: number, setId: number, options?: InvokeOptions) => typedError<SavedSetAdvisories_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_set_advisories", { gameId, setId }, options)),
 	getRaSavedArtworkAdvisories: (gameId: number, options?: InvokeOptions) => typedError<RaSavedArtworkAdvisory[], CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_artwork_advisories", { gameId }, options)),
@@ -1128,6 +1129,59 @@ export type RaChecklistPageSetRoute = {
 export type RaChecklistPageSetRouteStatus = { kind: "saved"; backingGameId: number; capturedAt: string } | { kind: "no_saved_route" } | { kind: "ambiguous_group" };
 
 export type RaChecklistReference = { kind: "game"; gameId: number } | { kind: "game_set"; gameId: number; setId: number } | { kind: "achievement"; achievementId: number };
+
+export type RaChecklistSourceBacking = {
+	gameId: number,
+	capturedAt: string,
+};
+
+export type RaChecklistSourceEntry = RaChecklistSourceEntry_Serialize | RaChecklistSourceEntry_Deserialize;
+
+export type RaChecklistSourceEntry_Deserialize = {
+	reference: RaChecklistReference,
+	backing?: RaChecklistSourceBacking | null,
+	includedWhenSaved: boolean,
+};
+
+export type RaChecklistSourceEntry_Serialize = {
+	reference: RaChecklistReference,
+	backing: RaChecklistSourceBacking | null,
+	includedWhenSaved: boolean,
+};
+
+export type RaChecklistSourceGroup = RaChecklistSourceGroup_Serialize | RaChecklistSourceGroup_Deserialize;
+
+export type RaChecklistSourceGroup_Deserialize = {
+	heading?: string | null,
+	firstPosition: number,
+	entries: RaChecklistSourceEntry_Deserialize[],
+};
+
+export type RaChecklistSourceGroup_Serialize = {
+	heading: string | null,
+	firstPosition: number,
+	entries: RaChecklistSourceEntry_Serialize[],
+};
+
+export type RaChecklistSourcePage = RaChecklistSourcePage_Serialize | RaChecklistSourcePage_Deserialize;
+
+export type RaChecklistSourcePage_Deserialize = {
+	revision: number,
+	targetAccount: string,
+	savedAt: string,
+	referenceCount: number,
+	groups: RaChecklistSourceGroup_Deserialize[],
+	nextOffset?: number | null,
+};
+
+export type RaChecklistSourcePage_Serialize = {
+	revision: number,
+	targetAccount: string,
+	savedAt: string,
+	referenceCount: number,
+	groups: RaChecklistSourceGroup_Serialize[],
+	nextOffset: number | null,
+};
 
 /**  The local credential slot can hold a key before any server request uses it. */
 export type RaCredentialStatus = "absent" | "stored";

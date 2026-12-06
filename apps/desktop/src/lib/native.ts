@@ -218,6 +218,8 @@ export const manualShelves = {
     unwrapCommand(await commands.getManualShelves(after, archived)),
   games: async (shelfId: string, after: string | null) =>
     unwrapCommand(await commands.getManualShelfGames(shelfId, after)),
+  checklistSource: async (shelfId: string, revision: number | null, offset: number) =>
+    unwrapCommand(await commands.getRaShelfChecklistSource(shelfId, revision, offset)),
   restore: async (shelfId: string) => unwrapCommand(await commands.restoreManualShelf(shelfId)),
   archive: async (shelfId: string) => unwrapCommand(await commands.archiveManualShelf(shelfId)),
 };

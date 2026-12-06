@@ -8,6 +8,7 @@ import { ApplicationError, errorMessage } from '../lib/errors';
 import { applicationKeys, type ManualShelvesClient } from '../lib/library-queries';
 import { validateLibrarySearch } from '../lib/library-search';
 import { LibraryPageNavigation } from './LibraryPageNavigation';
+import { ManualShelfChecklistSource } from './ManualShelfChecklistSource';
 
 const library = getRouteApi('/library');
 
@@ -279,6 +280,16 @@ function ShelfBrowser({ clientId, service, shelf }: Props & { shelf: string }) {
           >
             Open restored shelf
           </Button>
+        </div>
+      )}
+      {games && (
+        <div data-shelf-detail-control>
+          <ManualShelfChecklistSource
+            key={shelf}
+            clientId={clientId}
+            shelfId={shelf}
+            read={service.checklistSource}
+          />
         </div>
       )}
       {!archivedHere && result.isPending && (
