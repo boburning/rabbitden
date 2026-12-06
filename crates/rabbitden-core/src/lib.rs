@@ -185,6 +185,7 @@ pub use store::{
     RaLibraryShelf, RaLibraryShelfGame, RaLibraryShelfGamePage, RaLibraryShelfMoveDirection,
     RaLibraryShelfPage,
 };
+pub use store::{RaPlayerGoalAssessment, RaPlayerGoalEvidenceGap, RaPlayerGoalSetEvidence};
 pub use store::{
     RaPreparationBatchItemVerification, RaPreparationBatchResume, RaPreparationBatchVerification,
     RaPreparationBatchVerificationOutcome, verify_ra_preparation_batch,

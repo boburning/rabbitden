@@ -55,10 +55,24 @@ pub(in crate::store) async fn read_exact_published_ids(
     game_id: NonZeroU32,
     set_id: NonZeroU32,
 ) -> Result<Option<Vec<NonZeroU32>>> {
+    Ok(read_exact_published_route(read, game_id, set_id)
+        .await?
+        .and_then(|saved| saved.published_achievement_ids))
+}
+
+pub(in crate::store) async fn read_exact_published_route(
+    read: &mut SqliteConnection,
+    game_id: NonZeroU32,
+    set_id: NonZeroU32,
+) -> Result<Option<RaSavedPublicSetAchievements>> {
     let Some(route) = read_route(read, game_id.get(), set_id.get()).await? else {
         return Ok(None);
     };
-    read_published_ids(read, &route).await
+    let published_achievement_ids = read_published_ids(read, &route).await?;
+    Ok(Some(RaSavedPublicSetAchievements {
+        route,
+        published_achievement_ids,
+    }))
 }
 
 pub(super) async fn read_published_ids(

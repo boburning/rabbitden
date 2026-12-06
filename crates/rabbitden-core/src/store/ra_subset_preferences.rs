@@ -230,6 +230,30 @@ pub(super) async fn require_saved_account(
     }
 }
 
+pub(super) async fn saved_account(
+    connection: &mut SqliteConnection,
+    account: Option<&str>,
+) -> Result<String> {
+    let account = match account {
+        Some(account) => validate_account(account)?,
+        None => {
+            sqlx::query_scalar!("SELECT account_ulid FROM ra_account_selection WHERE singleton = 1")
+                .fetch_optional(&mut *connection)
+                .await?
+                .ok_or(Error::InvalidRaAccountIdentifier(
+                    "Choose a saved RetroAchievements profile or provide its account ULID.",
+                ))?
+        }
+    };
+    if normalize_ulid(&account).as_deref() != Some(account.as_str()) {
+        return Err(Error::InvalidStoredValue(
+            "Invalid saved RetroAchievements profile identifier".into(),
+        ));
+    }
+    require_saved_account(connection, &account).await?;
+    Ok(account)
+}
+
 fn saved_choice(value: Option<i64>) -> Result<Option<RaSubsetChoice>> {
     match value {
         None => Ok(None),

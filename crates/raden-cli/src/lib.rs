@@ -6,14 +6,15 @@ use rabbitden_core::{
     RaAchievementProgressFilter, RaAchievementProgressPageState, RaAchievementProgressState,
     RaAchievementType, RaCatalogSourceKind, RaGameIndexImport, RaGameOwnership, RaGameSets,
     RaHashStatus, RaIdentity, RaIdentityState, RaOfficialAwardKind, RaOwnerState, RaPatchReference,
-    RaPlayerGoal, RaPlayerGoalKind, RaPlayerGoalSave, RaRankTracking, RaSetKind,
-    RaSupportedFileImport, RaWebApi, ReconciliationProblem, ReconciliationReport,
-    ScanIssuePageRequest, ScanJob, ScanJobPageRequest, ScanReport, WorkspaceBackup,
-    WorkspaceInventoryComparison, WorkspaceReplacementReceipt, WorkspaceReplacementReview,
-    WorkspaceRestorePlan, WorkspaceRestoreStatus, WorkspaceRestoreTarget, capabilities,
-    inspect_portable_copies, inspect_portable_library, inspect_workspace_backup,
-    preview_workspace_replacement, preview_workspace_replacement_undo, preview_workspace_restore,
-    replace_workspace, restore_workspace_backup, undo_workspace_replacement,
+    RaPlayerGoal, RaPlayerGoalAssessment, RaPlayerGoalEvidenceGap, RaPlayerGoalKind,
+    RaPlayerGoalSave, RaRankTracking, RaSetKind, RaSupportedFileImport, RaWebApi,
+    ReconciliationProblem, ReconciliationReport, ScanIssuePageRequest, ScanJob, ScanJobPageRequest,
+    ScanReport, WorkspaceBackup, WorkspaceInventoryComparison, WorkspaceReplacementReceipt,
+    WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreStatus,
+    WorkspaceRestoreTarget, capabilities, inspect_portable_copies, inspect_portable_library,
+    inspect_workspace_backup, preview_workspace_replacement, preview_workspace_replacement_undo,
+    preview_workspace_restore, replace_workspace, restore_workspace_backup,
+    undo_workspace_replacement,
 };
 use rabbitden_core::{
     DiscMemberVerification, DiscPlaylistTrackReview, DiscReference, RaPatchDownload, RaPreparation,
@@ -244,6 +245,8 @@ enum RaGoalCommand {
     Complete { set_id: NonZeroU32 },
     /// Save a Master goal for the selected set.
     Master { set_id: NonZeroU32 },
+    /// Assess what remains against this profile’s saved achievement progress.
+    Remaining,
     /// Clear this account's saved goal for the game.
     Clear,
 }
@@ -1955,6 +1958,22 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     if let Command::RaWorkingOn(request) = &args.command {
         return ra_working_on::run(&location, request, args.json).await;
     }
+    if let Command::RaGoal {
+        game_id,
+        account,
+        change: Some(RaGoalCommand::Remaining),
+    } = &args.command
+    {
+        let assessment = location
+            .ra_player_goal_assessment(account.as_deref(), *game_id)
+            .await?;
+        if args.json {
+            emit_json(&assessment)?;
+        } else {
+            print_ra_player_goal_assessment(&assessment);
+        }
+        return Ok(0);
+    }
     if let Command::RaGoals {
         account,
         limit,
@@ -2593,6 +2612,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                         println!("No local goal saved for this game.");
                     }
                     return Ok(0);
+                }
+                Some(RaGoalCommand::Remaining) => {
+                    unreachable!("assessment reads an existing workspace")
                 }
                 Some(RaGoalCommand::Clear) => {
                     let cleared = library.clear_ra_player_goal(&account, game_id).await?;
@@ -3923,6 +3945,85 @@ fn print_ra_player_goal(goal: &RaPlayerGoal) {
     println!("{kind} · {mode} · Achievement set {}", goal.set_id);
     if !goal.target_available {
         println!("The saved set is unavailable. You can keep this goal or choose another set.");
+    }
+}
+
+fn print_ra_player_goal_assessment(assessment: &RaPlayerGoalAssessment) {
+    use RaPlayerGoalAssessment::{Assessed, NoGoal, Unavailable};
+    use RaPlayerGoalEvidenceGap as Gap;
+    let (set_evidence, progress_source) = match assessment {
+        NoGoal => {
+            println!("No local goal saved for this game.");
+            return;
+        }
+        Unavailable {
+            goal,
+            reason,
+            set_evidence,
+            progress_source,
+        } => {
+            print_ra_player_goal(goal);
+            println!(
+                "{}",
+                match reason {
+                    Gap::TargetUnavailable =>
+                        "The saved goal needs an available published set for assessment.",
+                    Gap::PublishedMembershipUnavailable =>
+                        "The exact saved set needs a complete published achievement list.",
+                    Gap::BackingGameUnavailable =>
+                        "The saved set capture does not verify its backing game.",
+                    Gap::ProgressDetailsUnavailable =>
+                        "Saved achievement progress details are unavailable for this profile and set.",
+                    Gap::PublishedMembershipMismatch =>
+                        "The saved progress and published set list have different achievement coverage.",
+                    Gap::PublishedCatalogMismatch =>
+                        "The saved catalog has a different published count. Refresh the exact set capture before assessing this goal.",
+                    Gap::UnlockCountsMismatch =>
+                        "The saved unlock dates and progress totals disagree.",
+                    Gap::AchievementTypesUnavailable =>
+                        "The saved progress lacks achievement types needed to assess Beat.",
+                    Gap::NoBeatRequirements =>
+                        "The saved progress contains no Progression or Win Condition achievements.",
+                }
+            );
+            (set_evidence.as_ref(), progress_source.as_ref())
+        }
+        Assessed {
+            goal,
+            set_evidence,
+            progress_source,
+            remaining_required,
+            win_condition_remaining,
+            requirements_met,
+        } => {
+            print_ra_player_goal(goal);
+            if *requirements_met {
+                println!("This goal’s requirements are met in saved progress.");
+            } else {
+                if *remaining_required > 0 {
+                    println!(
+                        "Required achievements remaining in saved progress: {remaining_required}"
+                    );
+                }
+                if *win_condition_remaining {
+                    println!("Earn any one Win Condition in the goal’s mode.");
+                }
+            }
+            (Some(set_evidence), Some(progress_source))
+        }
+    };
+    if let Some(evidence) = set_evidence {
+        println!(
+            "Set captured {} from {}",
+            evidence.captured_at,
+            terminal_label(&evidence.source_url)
+        );
+    }
+    if let Some(source) = progress_source {
+        println!(
+            "Progress captured {} from {}",
+            source.fetched_at, source.source_url
+        );
     }
 }
 

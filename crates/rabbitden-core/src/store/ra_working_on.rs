@@ -1,11 +1,9 @@
 use super::{
-    ra_account_profile::normalize_ulid,
     ra_public_set_routes::{read_exact_published_ids, route_database_path},
-    ra_subset_preferences::{require_saved_account, validate_account},
+    ra_subset_preferences::saved_account,
 };
 use crate::{Error, Library, LibraryLocation, Result, schema};
 use serde::{Deserialize, Serialize};
-use sqlx::SqliteConnection;
 use std::{collections::HashSet, num::NonZeroU32};
 
 mod notes;
@@ -275,25 +273,4 @@ impl Library {
         write.commit().await?;
         Ok(removed)
     }
-}
-
-async fn saved_account(connection: &mut SqliteConnection, account: Option<&str>) -> Result<String> {
-    let account = match account {
-        Some(account) => validate_account(account)?,
-        None => {
-            sqlx::query_scalar!("SELECT account_ulid FROM ra_account_selection WHERE singleton = 1")
-                .fetch_optional(&mut *connection)
-                .await?
-                .ok_or(Error::InvalidRaAccountIdentifier(
-                    "Choose a saved RetroAchievements profile or provide its account ULID.",
-                ))?
-        }
-    };
-    if normalize_ulid(&account).as_deref() != Some(account.as_str()) {
-        return Err(Error::InvalidStoredValue(
-            "Invalid saved RetroAchievements profile identifier".into(),
-        ));
-    }
-    require_saved_account(connection, &account).await?;
-    Ok(account)
 }
