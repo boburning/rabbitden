@@ -532,6 +532,8 @@ impl Library {
             | ATARI_JAGUAR_SYSTEM_ID
             | NEO_GEO_POCKET_SYSTEM_ID
             | WONDERSWAN_SYSTEM_ID
+            | VIRTUAL_BOY_SYSTEM_ID
+            | POKEMON_MINI_SYSTEM_ID
             | FAMICOM_DISK_SYSTEM_ID => CartridgeRead::RawOnly,
             _ => CartridgeRead::RawOrArchive,
         };
@@ -1043,6 +1045,12 @@ mod tests {
         footer[..5].copy_from_slice(&[0xea, 0, 0, 0, 0xfc]);
         footer[7] = 1;
         footer[15] = 0x37;
+        let mut virtual_boy = vec![0; 256];
+        virtual_boy[0] = 0x53;
+        virtual_boy[255] = 0x37;
+        let mut pokemon_mini = vec![0; 0x21d0 + 17];
+        pokemon_mini[0x2100..0x2102].copy_from_slice(b"MN");
+        pokemon_mini[0x21a4..0x21ac].copy_from_slice(b"NINTENDO");
         let cases = [
             ("Game.SMS", MASTER_SYSTEM_ID, sega_8bit(0x4c)),
             ("Game.GG", GAME_GEAR_SYSTEM_ID, sega_8bit(0x6c)),
@@ -1054,6 +1062,8 @@ mod tests {
             ("Game.JAG", ATARI_JAGUAR_SYSTEM_ID, jaguar),
             ("Game.NGPC", NEO_GEO_POCKET_SYSTEM_ID, pocket),
             ("Game.WSC", WONDERSWAN_SYSTEM_ID, wonderswan),
+            ("Game.VBOY", VIRTUAL_BOY_SYSTEM_ID, virtual_boy),
+            ("Game.MIN", POKEMON_MINI_SYSTEM_ID, pokemon_mini),
         ];
         for (name, _, bytes) in &cases {
             let mut package = ZipWriter::new(fs::File::create(sources.join(name)).unwrap());

@@ -5,6 +5,8 @@ import { createFixtureClient, type ApplicationClient } from '../lib/application-
 import {
   NEO_GEO_POCKET_SYSTEM_ID,
   NES_FAMICOM_SYSTEM_ID,
+  POKEMON_MINI_SYSTEM_ID,
+  VIRTUAL_BOY_SYSTEM_ID,
   WONDERSWAN_SYSTEM_ID,
 } from '../lib/library-queries';
 import { sampleLibrary } from '../lib/samples';
@@ -40,6 +42,14 @@ const cartridges = [
   },
   { name: 'Harbor.WS', extension: 'WS', systemId: WONDERSWAN_SYSTEM_ID, system: 'WonderSwan' },
   { name: 'Trail.WSC', extension: 'WSC', systemId: WONDERSWAN_SYSTEM_ID, system: 'WonderSwan' },
+  { name: 'Horizon.VB', extension: 'VB', systemId: VIRTUAL_BOY_SYSTEM_ID, system: 'Virtual Boy' },
+  {
+    name: 'Summit.VBOY',
+    extension: 'VBOY',
+    systemId: VIRTUAL_BOY_SYSTEM_ID,
+    system: 'Virtual Boy',
+  },
+  { name: 'Ocean.MIN', extension: 'MIN', systemId: POKEMON_MINI_SYSTEM_ID, system: 'Pokémon Mini' },
 ] as const;
 const files = [
   ...cartridges,
@@ -87,7 +97,7 @@ const client: ApplicationClient = {
   retroAchievements: achievements,
 };
 
-export const SelectsTheHandheldSystemFromItsDedicatedSuffix: Story = {
+export const SelectsTheCartridgeSystemFromItsDedicatedSuffix: Story = {
   args: { client },
   beforeEach: () => {
     check.mockClear();

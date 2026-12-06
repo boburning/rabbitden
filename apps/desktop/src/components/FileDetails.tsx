@@ -26,9 +26,11 @@ import {
   NEO_GEO_POCKET_SYSTEM_ID,
   NES_FAMICOM_SYSTEM_ID,
   NINTENDO_64_SYSTEM_ID,
+  POKEMON_MINI_SYSTEM_ID,
   SEGA_32X_SYSTEM_ID,
   SG_1000_SYSTEM_ID,
   SUPER_NINTENDO_SYSTEM_ID,
+  VIRTUAL_BOY_SYSTEM_ID,
   WONDERSWAN_SYSTEM_ID,
   refreshCopyEvidence,
 } from '../lib/library-queries';
@@ -80,6 +82,8 @@ const desktopCheckSystems = [
     locate: true,
   },
   { id: WONDERSWAN_SYSTEM_ID, name: 'WonderSwan', extensions: ['ws', 'wsc'], locate: true },
+  { id: VIRTUAL_BOY_SYSTEM_ID, name: 'Virtual Boy', extensions: ['vb', 'vboy'], locate: false },
+  { id: POKEMON_MINI_SYSTEM_ID, name: 'Pokémon Mini', extensions: ['min'], locate: false },
 ] as const;
 
 export function FileDetails({
