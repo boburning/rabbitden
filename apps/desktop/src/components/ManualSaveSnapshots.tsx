@@ -9,7 +9,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 
 import { ApplicationError, errorMessage } from '../lib/errors';
-import { formatBytes, formatDate } from '../lib/format';
+import { displayPath, formatBytes, formatDate } from '../lib/format';
 import { applicationKeys, type ManualSaveClient } from '../lib/library-queries';
 
 export function ManualSaveSnapshots({
@@ -84,7 +84,7 @@ export function ManualSaveSnapshots({
           {exportCopy.isPending && <p role="status">Exporting a save copy…</p>}
           {exportCopy.data && (
             <p className="path-text" role="status">
-              Exported to {exportCopy.data.output}.
+              Exported to {displayPath(exportCopy.data.output)}.
               {exportCopy.data.directorySyncError && ' The folder could not be synced.'}
             </p>
           )}
