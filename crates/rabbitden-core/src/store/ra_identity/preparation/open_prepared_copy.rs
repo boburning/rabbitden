@@ -75,9 +75,7 @@ impl Library {
         };
         let verify_original = requires_current_raw_source(cartridge);
         // These raw operations preserve the complete image, including any optional header.
-        if (verify_original || matches!(cartridge, CartridgeSystem::FamicomDisk))
-            && request.output_sha256 != request.source_sha256
-        {
+        if verify_original && request.output_sha256 != request.source_sha256 {
             return Ok(Outcome::OutputChanged);
         }
         let limits = self
@@ -262,6 +260,7 @@ fn requires_current_raw_source(cartridge: CartridgeSystem) -> bool {
             | CartridgeSystem::Atari7800
             | CartridgeSystem::AtariLynx
             | CartridgeSystem::AtariJaguar
+            | CartridgeSystem::FamicomDisk
     )
 }
 
