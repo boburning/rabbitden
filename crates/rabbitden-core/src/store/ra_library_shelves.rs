@@ -40,6 +40,14 @@ pub struct RaLibraryShelfGamePage {
     pub next_after_position: Option<i64>,
 }
 
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum RaLibraryShelfRename {
+    Renamed { shelf: RaLibraryShelf },
+    NameChanged { shelf: RaLibraryShelf },
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum RaLibraryShelfMoveDirection {
     Earlier,
@@ -66,15 +74,30 @@ impl Library {
     ) -> Result<RaLibraryShelf> {
         let shelf_id = normalize_shelf_id(shelf_id)?;
         let name = validated_shelf_name(name)?;
-        sqlx::query_as!(
-            RaLibraryShelf,
-            "UPDATE ra_library_shelves SET name = ? WHERE shelf_id = ? RETURNING shelf_id, name",
-            name,
-            shelf_id
-        )
-        .fetch_optional(&self.pool)
-        .await?
-        .ok_or_else(shelf_missing)
+        write_shelf_name(&mut *self.pool.acquire().await?, &shelf_id, name).await
+    }
+
+    /// Rename an active shelf only while its last shown name still matches.
+    pub async fn rename_active_ra_library_shelf(
+        &self,
+        shelf_id: &str,
+        expected_name: &str,
+        name: &str,
+    ) -> Result<RaLibraryShelfRename> {
+        let shelf_id = normalize_shelf_id(shelf_id)?;
+        let name = validated_shelf_name(name)?;
+        let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let current = read_active_shelf(&mut write, &shelf_id).await?;
+        if current.name != expected_name {
+            return Ok(RaLibraryShelfRename::NameChanged { shelf: current });
+        }
+        let shelf = if current.name == name {
+            current
+        } else {
+            write_shelf_name(&mut write, &shelf_id, name).await?
+        };
+        write.commit().await?;
+        Ok(RaLibraryShelfRename::Renamed { shelf })
     }
 
     /// Read private notes for one shelf on explicit request.
@@ -507,6 +530,22 @@ pub(super) async fn read_shelf(
     sqlx::query_as!(
         RaLibraryShelf,
         "SELECT shelf_id, name FROM ra_library_shelves WHERE shelf_id = ?",
+        shelf_id
+    )
+    .fetch_optional(connection)
+    .await?
+    .ok_or_else(shelf_missing)
+}
+
+async fn write_shelf_name(
+    connection: &mut SqliteConnection,
+    shelf_id: &str,
+    name: &str,
+) -> Result<RaLibraryShelf> {
+    sqlx::query_as!(
+        RaLibraryShelf,
+        "UPDATE ra_library_shelves SET name = ? WHERE shelf_id = ? RETURNING shelf_id, name",
+        name,
         shelf_id
     )
     .fetch_optional(connection)

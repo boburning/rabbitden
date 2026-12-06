@@ -2174,16 +2174,16 @@ input[type='search']::-webkit-search-cancel-button {
 .game-manual-shelf-receipt {
   overflow-wrap: anywhere;
 }
-.manual-shelf-create,
-.manual-shelf-create form {
+:is(.manual-shelf-create, .manual-shelf-rename),
+:is(.manual-shelf-create, .manual-shelf-rename) form {
   display: grid;
   justify-items: start;
   gap: 0.5rem;
 }
-.manual-shelf-create form {
+:is(.manual-shelf-create, .manual-shelf-rename) form {
   inline-size: min(100%, 24rem);
 }
-.manual-shelf-create-actions {
+:is(.manual-shelf-create-actions, .manual-shelf-rename-actions) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

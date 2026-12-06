@@ -225,6 +225,8 @@ export const manualShelves = {
     unwrapCommand(await commands.getRaShelfChecklistSource(shelfId, revision, offset)),
   restore: async (shelfId: string) => unwrapCommand(await commands.restoreManualShelf(shelfId)),
   archive: async (shelfId: string) => unwrapCommand(await commands.archiveManualShelf(shelfId)),
+  rename: async (shelfId: string, expectedName: string, name: string) =>
+    unwrapCommand(await commands.renameManualShelf(shelfId, expectedName, name)),
 };
 
 export const savedGameMembership = {

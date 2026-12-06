@@ -17,6 +17,9 @@ const exactCursor = '9007199254740993';
 const rejectAdd: Shelves['addGame'] = async () => {
   throw new Error('Adding games is unavailable in this scenario.');
 };
+const rejectRename: Shelves['rename'] = async () => {
+  throw new Error('Renaming shelves is unavailable in this scenario.');
+};
 const rejectCreate: Shelves['create'] = async () => {
   throw new Error('Shelf creation is unavailable in this scenario.');
 };
@@ -57,6 +60,7 @@ const client: ApplicationClient = {
     games,
     restore: async () => false,
     archive: async () => false,
+    rename: rejectRename,
     checklistSource: async () => null,
   },
 };
@@ -143,6 +147,7 @@ export const KeepInventoryAndShelfPagingIndependent: Story = {
         games,
         restore: async () => false,
         archive: async () => false,
+        rename: rejectRename,
         checklistSource: async () => null,
       },
     },
@@ -210,6 +215,7 @@ const archiveClient: ApplicationClient = {
     }),
     restore: restoreArchive,
     archive: async () => false,
+    rename: rejectRename,
     checklistSource: async () => null,
   },
 };
@@ -288,6 +294,7 @@ const activeShelfService: Shelves = {
     nextAfterPosition: null,
   }),
   archive: archiveActiveShelf,
+  rename: rejectRename,
   checklistSource: async () => null,
   restore: restoreActiveShelf,
 };
@@ -488,6 +495,7 @@ export const BrowseThePinnedChecklistSourceFromAShelf: Story = {
         games,
         restore: async () => false,
         archive: async () => false,
+        rename: rejectRename,
         checklistSource: readChecklistSource,
       },
     },
@@ -665,5 +673,83 @@ export const CreateAnEmptyManualShelfFromAnotherPage: Story = {
     const shelf = within(await canvas.findByRole('region', { name: createdShelf.name }));
     await expect(shelf.getByText('This shelf has no games.')).toBeVisible();
     await expect(shelf.getByRole('heading', { name: createdShelf.name })).toHaveFocus();
+  },
+};
+
+let savedShelfName = featured.name;
+const renameShelf = fn<Shelves['rename']>(async (shelfId, expected, name) => {
+  if (expected !== savedShelfName) {
+    return { state: 'name_changed', shelf: { shelfId, name: savedShelfName } };
+  }
+  savedShelfName = name.trim();
+  return { state: 'renamed', shelf: { shelfId, name: savedShelfName } };
+});
+
+export const RenamesAnActiveShelfWithoutOverwritingANewerName: Story = {
+  args: {
+    initialEntry: `/library?manualShelf="${featured.shelfId}"`,
+    client: {
+      ...activeShelfClient,
+      manualShelves: {
+        ...activeShelfService,
+        rename: renameShelf,
+        list: async () => ({
+          shelves: [{ ...featured, name: savedShelfName }],
+          nextAfterShelfId: null,
+        }),
+        games: async () => ({
+          shelf: { ...featured, name: savedShelfName },
+          games: [{ gameId: 228, title: 'Previously saved game', inLibrary: true }],
+          nextAfterPosition: null,
+        }),
+      },
+    },
+  },
+  beforeEach: () => {
+    savedShelfName = featured.name;
+    renameShelf.mockReset();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const shelf = within(await canvas.findByRole('region', { name: featured.name }));
+    await userEvent.click(shelf.getByRole('button', { name: 'Rename shelf' }));
+    let name = shelf.getByRole('textbox', { name: 'Shelf name' });
+    await expect(name).toHaveFocus();
+    await expect(name).toHaveValue(featured.name);
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Discard this draft');
+    await userEvent.click(shelf.getByRole('button', { name: 'Cancel' }));
+    await expect(shelf.getByRole('button', { name: 'Rename shelf' })).toHaveFocus();
+    await expect(renameShelf).not.toHaveBeenCalled();
+    await userEvent.keyboard('{Enter}');
+    name = shelf.getByRole('textbox', { name: 'Shelf name' });
+    await userEvent.clear(name);
+    await userEvent.type(name, 'My edited name');
+    savedShelfName = 'Renamed elsewhere';
+    await userEvent.click(shelf.getByRole('button', { name: 'Save name' }));
+    await expect(await shelf.findByRole('alert')).toHaveTextContent(
+      'The saved shelf name changed. Your draft is still here.',
+    );
+    await expect(name).toHaveValue('My edited name');
+    await expect(shelf.getByRole('heading', { name: 'Renamed elsewhere' })).toBeVisible();
+    await userEvent.click(shelf.getByRole('button', { name: 'Load saved name' }));
+    await expect(name).toHaveFocus();
+    await expect(name).toHaveValue('Renamed elsewhere');
+    await userEvent.clear(name);
+    await userEvent.type(name, ' My final name ');
+    await userEvent.click(shelf.getByRole('button', { name: 'Save name' }));
+    await expect(await shelf.findByText('Shelf renamed.')).toBeVisible();
+    await expect(shelf.getByRole('button', { name: 'Rename shelf' })).toHaveFocus();
+    await expect(renameShelf.mock.lastCall?.slice(0, 3)).toEqual([
+      featured.shelfId,
+      'Renamed elsewhere',
+      ' My final name ',
+    ]);
+    await expect(shelf.getByRole('heading', { name: 'My final name' })).toBeVisible();
+    await expect(shelf.getByRole('link', { name: 'Previously saved game' })).toHaveAttribute(
+      'href',
+      '/game/228',
+    );
+    await userEvent.click(shelf.getByRole('button', { name: 'All shelves' }));
+    await expect(await canvas.findByRole('button', { name: 'My final name' })).toBeVisible();
   },
 };

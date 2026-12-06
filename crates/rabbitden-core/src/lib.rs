@@ -188,7 +188,7 @@ pub use store::{
 pub use store::{RaLibraryGameMembership, RaLibraryGamePage, RaLibraryGameUndo};
 pub use store::{
     RaLibraryShelf, RaLibraryShelfGame, RaLibraryShelfGamePage, RaLibraryShelfMoveDirection,
-    RaLibraryShelfPage,
+    RaLibraryShelfPage, RaLibraryShelfRename,
 };
 pub use store::{RaPlayerGoalAssessment, RaPlayerGoalEvidenceGap, RaPlayerGoalSetEvidence};
 pub use store::{

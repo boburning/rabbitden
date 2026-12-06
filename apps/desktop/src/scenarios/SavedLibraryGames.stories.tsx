@@ -646,6 +646,9 @@ export const AddsASavedGameToAManualShelf: Story = {
       manualShelves: {
         create: async () => earlierShelf,
         addGame: addSavedGameToShelf,
+        rename: async () => {
+          throw new Error('Renaming shelves is unavailable in this scenario.');
+        },
         list: async (after, archived) => {
           if (rejectShelfRefresh) {
             rejectShelfRefresh = false;

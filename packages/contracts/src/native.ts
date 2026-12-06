@@ -68,6 +68,7 @@ export const commands = {
 	addManualShelfGame: (shelfId: string, gameId: number, options?: InvokeOptions) => typedError<boolean, CommandError_Serialize>(__TAURI_INVOKE("add_manual_shelf_game", { shelfId, gameId }, options)),
 	restoreManualShelf: (shelfId: string, options?: InvokeOptions) => typedError<boolean, CommandError_Serialize>(__TAURI_INVOKE("restore_manual_shelf", { shelfId }, options)),
 	archiveManualShelf: (shelfId: string, options?: InvokeOptions) => typedError<boolean, CommandError_Serialize>(__TAURI_INVOKE("archive_manual_shelf", { shelfId }, options)),
+	renameManualShelf: (shelfId: string, expectedName: string, name: string, options?: InvokeOptions) => typedError<RaLibraryShelfRename, CommandError_Serialize>(__TAURI_INVOKE("rename_manual_shelf", { shelfId, expectedName, name }, options)),
 	getRaPlayerGoalPage: (accountUlid: string, afterGameId: number | null, pageSize: number, options?: InvokeOptions) => typedError<RaPlayerGoalPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_player_goal_page", { accountUlid, afterGameId, pageSize }, options)),
 	getRaPlayerGoalAssessment: (gameId: number, accountUlid: string, options?: InvokeOptions) => typedError<RaPlayerGoalAssessment_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_player_goal_assessment", { gameId, accountUlid }, options)),
 	saveRaPlayerGoal: (gameId: number, accountUlid: string, setId: number, kind: RaPlayerGoalKind, mode: PlayMode, options?: InvokeOptions) => typedError<RaPlayerGoalSave, CommandError_Serialize>(__TAURI_INVOKE("save_ra_player_goal", { gameId, accountUlid, setId, kind, mode }, options)),
@@ -1379,6 +1380,8 @@ export type RaLibraryShelfPage_Serialize = {
 	shelves: RaLibraryShelf[],
 	nextAfterShelfId: string | null,
 };
+
+export type RaLibraryShelfRename = { state: "renamed"; shelf: RaLibraryShelf } | { state: "name_changed"; shelf: RaLibraryShelf };
 
 export type RaListingMatch = {
 	pageGameId: number,
