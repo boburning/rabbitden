@@ -6,6 +6,7 @@ mod provenance_tests;
 mod receipt;
 
 pub(super) use archive::READER_REVISION as READER_VERSION;
+pub(super) use archive::read_zip_member;
 pub use archive::{
     ArchiveReadError, ArchiveReadLimitOverrides, ArchiveReadLimits, ArchiveResource,
 };

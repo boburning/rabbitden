@@ -28,6 +28,9 @@ impl PpssppInspection {
             "PSP homebrew copy {} ({} bytes, SHA-256 {})",
             self.content.copy_id, self.content.size_bytes, self.content.sha256
         );
+        if let Some(archive_sha256) = &self.content.archive_sha256 {
+            println!("Input ZIP SHA-256 {archive_sha256}");
+        }
         if self.windows_launch_qualification.is_some() {
             println!(
                 "This release supports temporary Windows x64 play with an isolated memory stick."

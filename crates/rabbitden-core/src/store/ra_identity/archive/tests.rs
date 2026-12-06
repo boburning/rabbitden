@@ -32,6 +32,19 @@ fn zip_with_method(entries: &[(&str, &[u8])], method: CompressionMethod) -> Vec<
     writer.finish().unwrap().into_inner()
 }
 
+#[test]
+fn zip_member_reports_unreadable_scratch_storage_separately_from_zip_errors() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("write-only-snapshot");
+    let mut source = fs::File::create(path).unwrap();
+    source.write_all(&zip(&[("game.pbp", b"payload")])).unwrap();
+
+    assert!(matches!(
+        read_zip_member(source, &["pbp"], ArchiveReadLimits::default()),
+        Err(crate::Error::Io { path, .. }) if path == std::env::temp_dir()
+    ));
+}
+
 fn seven_zip(entries: &[(&str, &[u8])], method: EncoderMethod, solid: bool) -> Vec<u8> {
     seven_zip_with_configuration(entries, EncoderConfiguration::new(method), solid)
 }
