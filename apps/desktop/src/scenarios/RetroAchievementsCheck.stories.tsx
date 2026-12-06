@@ -3661,6 +3661,19 @@ const catalogPatchReady = {
   outputExtensions: ['nes'],
 } satisfies Awaited<ReturnType<CatalogPatch['review']>>;
 const findCatalogPatch = fn<CatalogPatch['review']>(async () => catalogPatchReady);
+const unavailableCatalogTarget = '1'.repeat(32);
+const catalogPatchTargets = {
+  state: 'patch_selection_required',
+  targetRaHashes: [unavailableCatalogTarget, catalogReview.targetRaHash],
+} satisfies Awaited<ReturnType<CatalogPatch['review']>>;
+
+const chooseCatalogPatch = fn<CatalogPatch['review']>(
+  async (_copyId, _sourceSha256, _systemId, _pageGameId, targetRaHash) => {
+    if (targetRaHash === catalogReview.targetRaHash) return catalogPatchReady;
+    if (targetRaHash !== undefined) return { state: 'patch_target_unavailable' };
+    return catalogPatchTargets;
+  },
+);
 
 const preparedCopyResult = {
   state: 'prepared',
@@ -3810,6 +3823,116 @@ export const SaveASeparateVerifiedNesCopy: Story = {
     await expect(
       await canvas.findByRole('heading', { name: preparedEntry.fileName }),
     ).toHaveFocus();
+  },
+};
+
+export const ChooseOneOfSeveralListedPatchTargets: Story = {
+  args: {
+    client: {
+      ...temporaryPlayClient,
+      readCapabilities: async () => ({
+        ...(await temporaryPlayClient.readCapabilities()),
+        patching: true,
+      }),
+      retroAchievements: {
+        ...temporaryPlayClient.retroAchievements,
+        read: async () => ({ identity: compatible, ownership: { state: 'hash_unavailable' } }),
+      },
+      catalogPatchPreparation: {
+        review: chooseCatalogPatch,
+        save: publishCatalogCopy,
+        open: openCatalogCopy,
+      },
+    },
+  },
+  beforeEach: () => {
+    chooseCatalogPatch.mockClear();
+    publishCatalogCopy.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    await userEvent.click(
+      await canvas.findByText('Prepare a listed patch', { selector: 'summary' }),
+    );
+    const find = canvas.getByRole('button', { name: 'Find listed patch' });
+    const saveName = 'Download patch and save copy';
+    const close = canvas.getByRole('button', { name: 'Close file details' });
+    let finishLookup: (() => void) | undefined;
+    chooseCatalogPatch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishLookup = () => resolve(catalogPatchTargets);
+        }),
+    );
+    await userEvent.click(find);
+    try {
+      close.focus();
+      await expect(find).toHaveAttribute('aria-disabled', 'true');
+    } finally {
+      finishLookup?.();
+    }
+    await canvas.findByRole('combobox', { name: 'Patch target hash' });
+    await expect(close).toHaveFocus();
+
+    await userEvent.click(find);
+    const targets = await canvas.findByRole('combobox', { name: 'Patch target hash' });
+    await expect(targets).toHaveFocus();
+    const choose = canvas.getByRole('button', { name: 'Review selected target' });
+    await expect(choose).toHaveAttribute('aria-disabled', 'true');
+    await expect(canvas.queryByRole('button', { name: saveName })).not.toBeInTheDocument();
+
+    await userEvent.selectOptions(targets, unavailableCatalogTarget);
+    choose.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText(/This patch target is unavailable/)).toBeVisible();
+    await expect(find).toHaveFocus();
+    await expect(canvas.queryByRole('button', { name: saveName })).not.toBeInTheDocument();
+
+    await userEvent.click(find);
+    const refreshed = await canvas.findByRole('combobox', { name: 'Patch target hash' });
+    await expect(refreshed).toHaveValue('');
+    await userEvent.selectOptions(refreshed, catalogReview.targetRaHash);
+    let finishReview: (() => void) | undefined;
+    chooseCatalogPatch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishReview = () => resolve(catalogPatchReady);
+        }),
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Review selected target' }));
+    try {
+      close.focus();
+      await expect(find).toHaveAttribute('aria-disabled', 'true');
+    } finally {
+      finishReview?.();
+    }
+    await canvas.findByRole('heading', { name: 'Review listed patch' });
+    await expect(close).toHaveFocus();
+
+    await userEvent.click(find);
+    await userEvent.selectOptions(
+      await canvas.findByRole('combobox', { name: 'Patch target hash' }),
+      catalogReview.targetRaHash,
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Review selected target' }));
+    const heading = await canvas.findByRole('heading', { name: 'Review listed patch' });
+    await expect(heading).toHaveFocus();
+    await expect(
+      within(heading.parentElement!).getByText(catalogReview.targetRaHash, { exact: true }),
+    ).toBeVisible();
+    await expect(chooseCatalogPatch).toHaveBeenLastCalledWith(
+      copyId,
+      catalogReview.sourceSha256,
+      7,
+      catalogReview.pageGameId,
+      catalogReview.targetRaHash,
+    );
+    await expect(publishCatalogCopy).not.toHaveBeenCalled();
+    await userEvent.click(canvas.getByRole('button', { name: saveName }));
+    await expect(publishCatalogCopy).toHaveBeenCalledWith(catalogReview, ['nes']);
+    await expect(await canvas.findByRole('heading', { name: 'Verified copy saved' })).toBeVisible();
   },
 };
 

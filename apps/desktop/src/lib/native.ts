@@ -731,8 +731,22 @@ export const nesPatchPreparation = {
 
 export const catalogPatchPreparation = {
   open: openPreparedCartridgeCopy,
-  review: async (copyId: string, sourceSha256: string, systemId: number, pageGameId: number) =>
-    unwrapCommand(await commands.reviewCatalogPatch(copyId, sourceSha256, systemId, pageGameId)),
+  review: async (
+    copyId: string,
+    sourceSha256: string,
+    systemId: number,
+    pageGameId: number,
+    targetRaHash?: string,
+  ) =>
+    unwrapCommand(
+      await commands.reviewCatalogPatch(
+        copyId,
+        sourceSha256,
+        systemId,
+        pageGameId,
+        targetRaHash ?? null,
+      ),
+    ),
   save: async (review: RaCatalogPatchReview, extensions: string[]) => {
     const destination = await save({
       title: 'Save prepared cartridge',

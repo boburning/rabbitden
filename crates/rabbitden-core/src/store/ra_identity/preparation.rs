@@ -2200,7 +2200,7 @@ mod tests {
             patch_listing: crate::RaPatchListing::SupportedGameHashes,
             ..
         } = library
-            .review_catalog_patch(&copy_id, &source_sha256, 7, 99)
+            .review_catalog_patch(&copy_id, &source_sha256, 7, 99, None)
             .await
             .unwrap()
         else {
@@ -2300,7 +2300,7 @@ mod tests {
             .await
             .unwrap();
         assert!(matches!(
-            library.review_catalog_patch(&copy_id, &source_sha256, 7, 99).await.unwrap(),
+            library.review_catalog_patch(&copy_id, &source_sha256, 7, 99, None).await.unwrap(),
             RaCatalogPatchReviewResult::Ready {
                 patch_listing: crate::RaPatchListing::SupportedGameFiles,
                 patch_source,
@@ -2482,11 +2482,44 @@ mod tests {
         expected_targets.sort();
         assert!(matches!(
             library
-                .review_catalog_patch(&copy_id, &source_sha256, 7, 99)
+                .review_catalog_patch(&copy_id, &source_sha256, 7, 99, None)
                 .await
                 .unwrap(),
-            RaCatalogPatchReviewResult::PatchSelectionRequired
+            RaCatalogPatchReviewResult::PatchSelectionRequired { target_ra_hashes }
+                if target_ra_hashes == expected_targets
         ));
+        let RaCatalogPatchReviewResult::Ready { review, .. } = library
+            .review_catalog_patch(
+                &copy_id,
+                &source_sha256,
+                7,
+                99,
+                Some(&target_hash.to_ascii_uppercase()),
+            )
+            .await
+            .unwrap()
+        else {
+            panic!("Expected the selected current target to review without downloading");
+        };
+        assert_eq!(review.target_ra_hash, target_hash);
+        assert_eq!(review.download_url, url);
+        assert!(matches!(
+            library
+                .review_catalog_patch(&copy_id, &source_sha256, 7, 99, Some(&"0".repeat(32)))
+                .await
+                .unwrap(),
+            RaCatalogPatchReviewResult::PatchTargetUnavailable
+        ));
+        assert!(matches!(
+            library
+                .review_catalog_patch(&copy_id, &"0".repeat(64), 7, 99, Some(&target_hash))
+                .await
+                .unwrap(),
+            RaCatalogPatchReviewResult::CopyRejected {
+                reason: RaHashStatus::CopyChanged
+            }
+        ));
+        assert!(!changed_output.exists());
         assert!(matches!(
             library.prepare_catalog_patch_with(&copy_id, 7, 99, &changed_output, None, |_| async {
                 panic!("An ambiguous patch started a request")

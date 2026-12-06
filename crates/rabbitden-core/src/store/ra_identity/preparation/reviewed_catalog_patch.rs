@@ -10,7 +10,7 @@ use {
         RaPreparation, Result, invalid_requested_output, probe_source, rejected,
         require_serializable_path, selected_listing,
     },
-    crate::store::ra_supported_files::discover_catalog_patch_in,
+    crate::store::ra_supported_files::{discover_catalog_patch_in, preparation_patch_reference_in},
     std::path::Path,
 };
 
@@ -40,7 +40,10 @@ pub enum RaCatalogPatchReviewResult {
         reason: RaHashStatus,
     },
     PatchNotListed,
-    PatchSelectionRequired,
+    PatchSelectionRequired {
+        target_ra_hashes: Vec<String>,
+    },
+    PatchTargetUnavailable,
     ListingUnverified,
     Ready {
         review: Box<RaCatalogPatchReview>,
@@ -60,6 +63,7 @@ impl Library {
         source_sha256: &str,
         system_id: u32,
         page_game_id: u32,
+        target_ra_hash: Option<&str>,
     ) -> Result<RaCatalogPatchReviewResult> {
         use RaCatalogPatchReviewResult as Review;
 
@@ -69,25 +73,42 @@ impl Library {
             });
         };
         let mut read = self.pool.begin().await?;
-        let reference = match discover_catalog_patch_in(&mut read, system_id, page_game_id).await? {
+        let selection = if let Some(target) = target_ra_hash {
+            let Some(reference) =
+                preparation_patch_reference_in(&mut read, system_id, page_game_id, target).await?
+            else {
+                return Ok(Review::PatchTargetUnavailable);
+            };
+            CatalogPatchSelection::Single(reference)
+        } else {
+            discover_catalog_patch_in(&mut read, system_id, page_game_id).await?
+        };
+        if matches!(
+            &selection,
+            CatalogPatchSelection::Single(_) | CatalogPatchSelection::Multiple(_)
+        ) {
+            let Some(source) = probe_source(&mut read, copy_id)
+                .await?
+                .filter(|source| source.availability == "present")
+            else {
+                return Ok(Review::CopyRejected {
+                    reason: RaHashStatus::CopyUnavailable,
+                });
+            };
+            if source.sha256 != source_sha256 {
+                return Ok(Review::CopyRejected {
+                    reason: RaHashStatus::CopyChanged,
+                });
+            }
+        }
+        let reference = match selection {
             CatalogPatchSelection::None => return Ok(Review::PatchNotListed),
-            CatalogPatchSelection::Multiple(_) => return Ok(Review::PatchSelectionRequired),
+            CatalogPatchSelection::Multiple(target_ra_hashes) => {
+                return Ok(Review::PatchSelectionRequired { target_ra_hashes });
+            }
             CatalogPatchSelection::Unverified(_) => return Ok(Review::ListingUnverified),
             CatalogPatchSelection::Single(reference) => reference,
         };
-        let Some(source) = probe_source(&mut read, copy_id)
-            .await?
-            .filter(|source| source.availability == "present")
-        else {
-            return Ok(Review::CopyRejected {
-                reason: RaHashStatus::CopyUnavailable,
-            });
-        };
-        if source.sha256 != source_sha256 {
-            return Ok(Review::CopyRejected {
-                reason: RaHashStatus::CopyChanged,
-            });
-        }
         let Some(listing) = selected_listing(
             &mut read,
             system_id,
@@ -102,7 +123,7 @@ impl Library {
         Ok(Review::Ready {
             review: Box::new(RaCatalogPatchReview {
                 copy_id: copy_id.to_owned(),
-                source_sha256: source.sha256,
+                source_sha256: source_sha256.to_owned(),
                 system_id,
                 page_game_id,
                 target_ra_hash: reference.target_ra_hash,

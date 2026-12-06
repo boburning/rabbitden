@@ -500,20 +500,34 @@ pub(crate) async fn review_catalog_patch(
     source_sha256: String,
     system_id: u32,
     page_game_id: u32,
+    target_ra_hash: Option<String>,
 ) -> Result<Option<RaCatalogPatchReviewResult>, CommandError> {
     #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
     {
         state
             .library()
             .await?
-            .review_catalog_patch(&copy_id, &source_sha256, system_id, page_game_id)
+            .review_catalog_patch(
+                &copy_id,
+                &source_sha256,
+                system_id,
+                page_game_id,
+                target_ra_hash.as_deref(),
+            )
             .await
             .map(Some)
             .map_err(CommandError::inventory)
     }
     #[cfg(not(all(any(target_os = "linux", windows), target_arch = "x86_64")))]
     {
-        let _ = (state, copy_id, source_sha256, system_id, page_game_id);
+        let _ = (
+            state,
+            copy_id,
+            source_sha256,
+            system_id,
+            page_game_id,
+            target_ra_hash,
+        );
         Ok(None)
     }
 }
