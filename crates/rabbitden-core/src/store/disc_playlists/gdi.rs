@@ -18,29 +18,6 @@ pub struct DiscGdiReview {
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct DiscGdiInventory {
-    pub copy_id: String,
-    pub sha256: String,
-    pub tracks: Vec<DiscGdiInventoryTrack>,
-}
-
-impl From<DiscGdiReview> for DiscGdiInventory {
-    fn from(review: DiscGdiReview) -> Self {
-        Self {
-            copy_id: review.copy_id,
-            sha256: review.sha256,
-            tracks: review
-                .tracks
-                .into_iter()
-                .map(|track| track.inventory)
-                .collect(),
-        }
-    }
-}
-
-#[cfg_attr(feature = "bindings", derive(specta::Type))]
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct DiscGdiInventoryTrack {
     #[cfg_attr(feature = "bindings", specta(type = u32))]
     pub track_number: usize,
@@ -137,14 +114,12 @@ impl Library {
         copy_id: &str,
         source_sha256: &str,
         verify_files: bool,
-    ) -> Result<DiscGdiInventory> {
+    ) -> Result<DiscGdiReview> {
         let (manifest, bytes) = self
             .read_selected_disc_manifest(copy_id, DiscManifestKind::Gdi, Some(source_sha256))
             .await?;
-        let review = self
-            .review_disc_gdi(copy_id, &manifest, &bytes, verify_files)
-            .await?;
-        Ok(review.into())
+        self.review_disc_gdi(copy_id, &manifest, &bytes, verify_files)
+            .await
     }
 
     pub(super) async fn review_disc_gdi(
@@ -265,7 +240,7 @@ fn take_field(line: &str) -> Option<(&str, &str)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{DiscMemberVerification, DiscReference, Library};
+    use super::{DiscGdiTrackExtent, DiscMemberVerification, DiscReference, Library};
     use crate::Error;
     use std::fs;
 
@@ -311,9 +286,9 @@ mod tests {
             review
                 .tracks
                 .iter()
-                .all(|track| track.verification.is_none())
+                .all(|track| track.inventory.verification.is_none() && track.file_extent.is_none())
         );
-        let data = &review.tracks[0];
+        let data = &review.tracks[0].inventory;
         assert_eq!(
             (data.track_number, data.line_number, data.track_type),
             (1, 2, 4)
@@ -327,7 +302,7 @@ mod tests {
             data.reference,
             DiscReference::RecordedPresent { .. }
         ));
-        let music = &review.tracks[1];
+        let music = &review.tracks[1].inventory;
         assert_eq!(
             (music.track_number, music.start_sector, music.sector_size),
             (2, 450, 2352)
@@ -337,7 +312,7 @@ mod tests {
             DiscReference::RecordedPresent { .. }
         ));
         assert!(matches!(
-            review.tracks[3].reference,
+            review.tracks[3].inventory.reference,
             DiscReference::UnsupportedFormat
         ));
 
@@ -347,23 +322,31 @@ mod tests {
             .unwrap();
         assert_eq!(verified.sha256, entry.sha256);
         assert!(matches!(
-            verified.tracks[0].verification,
+            verified.tracks[0].inventory.verification,
             Some(DiscMemberVerification::Verified)
         ));
         assert!(matches!(
-            verified.tracks[1].verification,
+            verified.tracks[1].inventory.verification,
             Some(DiscMemberVerification::Unavailable)
         ));
         assert!(matches!(
-            verified.tracks[2].verification,
+            verified.tracks[2].inventory.verification,
             Some(DiscMemberVerification::Changed)
         ));
-        assert!(verified.tracks[3].verification.is_none());
+        assert!(verified.tracks[3].inventory.verification.is_none());
+        assert!(matches!(
+            verified.tracks[0].file_extent,
+            Some(DiscGdiTrackExtent::NoCompleteSector { .. })
+        ));
         assert!(
-            verified.tracks[..3]
+            verified.tracks[1..]
                 .iter()
-                .all(|track| matches!(track.reference, DiscReference::RecordedPresent { .. }))
+                .all(|track| track.file_extent.is_none())
         );
+        assert!(verified.tracks[..3].iter().all(|track| matches!(
+            track.inventory.reference,
+            DiscReference::RecordedPresent { .. }
+        )));
         let cli_review = library.inspect_disc_gdi(&entry.id, true).await.unwrap();
         let track = &serde_json::to_value(cli_review).unwrap()["tracks"][0];
         assert_eq!(track["verification"], "verified");
@@ -394,15 +377,15 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            refreshed.tracks[0].relative_path.as_deref(),
+            refreshed.tracks[0].inventory.relative_path.as_deref(),
             Some("next.bin")
         );
         assert!(matches!(
-            refreshed.tracks[0].reference,
+            refreshed.tracks[0].inventory.reference,
             DiscReference::Unindexed
         ));
         assert!(matches!(
-            refreshed.tracks[1].reference,
+            refreshed.tracks[1].inventory.reference,
             DiscReference::RecordedMissing { .. }
         ));
         let invalid = snapshot

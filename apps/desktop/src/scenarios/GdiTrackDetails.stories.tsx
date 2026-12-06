@@ -122,20 +122,29 @@ export const VerifyCurrentGdiTrackBytes: Story = {
       .mockResolvedValueOnce({
         copyId: descriptor.id,
         sha256: descriptor.sha256,
-        tracks: (['verified', 'changed', 'unavailable'] as const).map((verification, index) => ({
+        tracks: (
+          [
+            ['verified', 8, { state: 'sectors', completeSectors: '2', trailingBytes: '13' }],
+            ['changed', 0],
+            ['unavailable', 0],
+            ['verified', 0, { state: 'no_complete_sector', remainingBytes: '1' }],
+            ['verified', 900, { state: 'offset_beyond_end', fileBytes: '1' }],
+          ] as const
+        ).map(([verification, fileOffset, fileExtent], index) => ({
           trackNumber: index + 1,
           lineNumber: index + 2,
           relativePath: `Track ${index + 1}.bin`,
           startSector: index * 450,
           trackType: 4,
           sectorSize: 2048,
-          fileOffset: 0,
+          fileOffset,
           reference: {
             state: 'recorded_present',
             copyId: `track-${index + 1}`,
             sha256: String(index + 1).repeat(64),
           },
           verification,
+          ...(fileExtent && { fileExtent }),
         })),
       })
       .mockRejectedValueOnce(new Error(changed));
@@ -157,7 +166,20 @@ export const VerifyCurrentGdiTrackBytes: Story = {
       ['Present at last scan.', 'Track bytes match the last scan.'],
       ['Present at last scan.', 'Track bytes changed since the last scan.'],
       ['Present at last scan.', 'Track bytes could not be read.'],
+      ['Present at last scan.', 'Track bytes match the last scan.'],
+      ['Present at last scan.', 'Track bytes match the last scan.'],
     ]);
+    const rows = [...order.children];
+    await expect(rows[0]).toHaveTextContent('2 complete sectors · 13 trailing bytes');
+    await expect(rows[3]).toHaveTextContent(
+      'No complete sectors. 1 byte remains after the offset.',
+    );
+    await expect(rows[4]).toHaveTextContent(
+      'File offset is past the end of the file. Verified length is 1 byte.',
+    );
+    for (const row of rows.slice(1, 3)) {
+      await expect(row).not.toHaveTextContent(/complete sectors|trailing bytes|past the end/);
+    }
     await expect(review).toHaveBeenCalledWith(descriptor.id, descriptor.sha256, true);
     await expect(verify).toHaveFocus();
     await userEvent.keyboard('{Enter}');

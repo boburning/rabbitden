@@ -2,21 +2,22 @@
 use rabbitden_core::RaWebApi;
 use rabbitden_core::{
     ActiveRetroArchPlay, Capabilities, Channel, CopyRelink, DiscCcdReview, DiscChdHeader,
-    DiscChdParentMatch, DiscCueReview, DiscGdiInventory, DiscMdsReview, DiscMemberVerification,
-    DiscPlaylistInventory, DiscPlaylistMember, DiscPlaylistTrackReview, DiscReference,
-    DiscTocReview, DiscUsbExtremeReview, DiscWbfsExtent, ErrorCode, Library, LibraryLocation,
-    LibraryOverview, LibraryPage, LibraryPageRequest, PortableBinding, PortableCopyPage,
-    PortableLibrary, RaAchievementProgressFilter, RaAchievementProgressPage, RaGameOwnership,
-    RaIdentification, RaSavedGame, RaSelectedGameProgress, ReconciliationReport, RetroArchFiles,
-    RetroArchPlayResult, RetroArchPlayScope, RetroArchPlayTarget, RetroArchRecoveryFiles,
-    RetroArchRecoveryKind, RetroArchSession, RetroArchSetup, RetroArchSystem,
-    RetroArchWindowReturn, RootRebindReview, SaveComparison, SaveFileExport, SaveRestore,
-    SaveSnapshotPage, ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage,
-    ScanJobPageRequest, ScanReport, ScanUpdate, WorkspaceBackup, WorkspaceReplacementReceipt,
-    WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreTarget,
-    backup_restore_destination, capabilities, inspect_portable_copies, inspect_portable_library,
-    preview_workspace_replacement, preview_workspace_replacement_undo, preview_workspace_restore,
-    replace_workspace, restore_workspace_backup, undo_workspace_replacement,
+    DiscChdParentMatch, DiscCueReview, DiscGdiInventoryTrack, DiscGdiReview, DiscGdiTrackExtent,
+    DiscMdsReview, DiscMemberVerification, DiscPlaylistInventory, DiscPlaylistMember,
+    DiscPlaylistTrackReview, DiscReference, DiscTocReview, DiscUsbExtremeReview, DiscWbfsExtent,
+    ErrorCode, Library, LibraryLocation, LibraryOverview, LibraryPage, LibraryPageRequest,
+    PortableBinding, PortableCopyPage, PortableLibrary, RaAchievementProgressFilter,
+    RaAchievementProgressPage, RaGameOwnership, RaIdentification, RaSavedGame,
+    RaSelectedGameProgress, ReconciliationReport, RetroArchFiles, RetroArchPlayResult,
+    RetroArchPlayScope, RetroArchPlayTarget, RetroArchRecoveryFiles, RetroArchRecoveryKind,
+    RetroArchSession, RetroArchSetup, RetroArchSystem, RetroArchWindowReturn, RootRebindReview,
+    SaveComparison, SaveFileExport, SaveRestore, SaveSnapshotPage, ScanActivity, ScanIssuePage,
+    ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest, ScanReport, ScanUpdate,
+    WorkspaceBackup, WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
+    WorkspaceRestoreTarget, backup_restore_destination, capabilities, inspect_portable_copies,
+    inspect_portable_library, preview_workspace_replacement, preview_workspace_replacement_undo,
+    preview_workspace_restore, replace_workspace, restore_workspace_backup,
+    undo_workspace_replacement,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -233,7 +234,7 @@ struct DiscPlaylistTrackDetails {
 enum PlaylistMemberTrackDetails {
     Ccd { review: DiscCcdReview },
     Cue { review: DiscCueReview },
-    Gdi { review: DiscGdiInventory },
+    Gdi { review: GdiReviewDetails },
     Mds { review: DiscMdsReview },
     Toc { review: DiscTocReview },
     Chd { review: ChdHeaderDetails },
@@ -307,6 +308,79 @@ async fn review_library_cue_sheet(
         .map_err(CommandError::inventory)
 }
 
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+struct GdiReviewDetails {
+    copy_id: String,
+    sha256: String,
+    tracks: Vec<GdiTrackDetails>,
+}
+
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+struct GdiTrackDetails {
+    #[serde(flatten)]
+    inventory: DiscGdiInventoryTrack,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    file_extent: Option<GdiTrackExtentDetails>,
+}
+
+#[derive(Serialize, Type)]
+#[serde(
+    tag = "state",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+enum GdiTrackExtentDetails {
+    OffsetBeyondEnd {
+        file_bytes: String,
+    },
+    NoCompleteSector {
+        remaining_bytes: String,
+    },
+    Sectors {
+        complete_sectors: String,
+        trailing_bytes: String,
+    },
+}
+
+impl From<DiscGdiTrackExtent> for GdiTrackExtentDetails {
+    fn from(extent: DiscGdiTrackExtent) -> Self {
+        match extent {
+            DiscGdiTrackExtent::OffsetBeyondEnd { file_bytes } => Self::OffsetBeyondEnd {
+                file_bytes: file_bytes.to_string(),
+            },
+            DiscGdiTrackExtent::NoCompleteSector { remaining_bytes } => Self::NoCompleteSector {
+                remaining_bytes: remaining_bytes.to_string(),
+            },
+            DiscGdiTrackExtent::Sectors {
+                complete_sectors,
+                trailing_bytes,
+            } => Self::Sectors {
+                complete_sectors: complete_sectors.to_string(),
+                trailing_bytes: trailing_bytes.to_string(),
+            },
+        }
+    }
+}
+
+impl From<DiscGdiReview> for GdiReviewDetails {
+    fn from(review: DiscGdiReview) -> Self {
+        Self {
+            copy_id: review.copy_id,
+            sha256: review.sha256,
+            tracks: review
+                .tracks
+                .into_iter()
+                .map(|track| GdiTrackDetails {
+                    inventory: track.inventory,
+                    file_extent: track.file_extent.map(Into::into),
+                })
+                .collect(),
+        }
+    }
+}
+
 #[tauri::command]
 #[specta::specta]
 async fn review_library_disc_gdi(
@@ -314,7 +388,7 @@ async fn review_library_disc_gdi(
     source_sha256: String,
     verify_files: bool,
     state: State<'_, AppState>,
-) -> Result<Option<DiscGdiInventory>, CommandError> {
+) -> Result<Option<GdiReviewDetails>, CommandError> {
     if !cfg!(any(target_os = "linux", target_os = "macos", windows)) {
         return Ok(None);
     }
@@ -323,7 +397,7 @@ async fn review_library_disc_gdi(
         .await?
         .inspect_selected_disc_gdi(&copy_id, &source_sha256, verify_files)
         .await
-        .map(Some)
+        .map(|review| Some(review.into()))
         .map_err(CommandError::inventory)
 }
 
