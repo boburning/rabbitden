@@ -324,7 +324,7 @@ async fn reviewed_game_boy_color_copy_reopens_as_its_own_library_entry() {
                 .unwrap();
             assert!(matches!(
                 library
-                    .prepare_raw_game_boy_color_play(&wrapped.id, 99, None, &launch_path)
+                    .prepare_raw_retroarch_play(&wrapped.id, 6, 99, None, &launch_path)
                     .await
                     .unwrap(),
                 RaPreparation::CopyRejected {
@@ -337,7 +337,7 @@ async fn reviewed_game_boy_color_copy_reopens_as_its_own_library_entry() {
         let stale_capture = "0".repeat(64);
         assert!(matches!(
             library
-                .prepare_raw_game_boy_color_play(&raw.id, 99, Some(&stale_capture), &launch_path)
+                .prepare_raw_retroarch_play(&raw.id, 6, 99, Some(&stale_capture), &launch_path)
                 .await
                 .unwrap(),
             RaPreparation::ListingUnverified { .. }
@@ -345,7 +345,7 @@ async fn reviewed_game_boy_color_copy_reopens_as_its_own_library_entry() {
         assert!(!launch_path.exists());
 
         let RaPreparation::Prepared { copy } = library
-            .prepare_raw_game_boy_color_play(&raw.id, 99, Some(&capture_sha), &launch_path)
+            .prepare_raw_retroarch_play(&raw.id, 6, 99, Some(&capture_sha), &launch_path)
             .await
             .unwrap()
         else {
@@ -355,7 +355,7 @@ async fn reviewed_game_boy_color_copy_reopens_as_its_own_library_entry() {
         assert_eq!(copy.source_sha256, copy.output_sha256);
         assert_eq!(fs::read(&launch_path).unwrap(), color);
         let mut guard = library.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-        Library::observe_current_game_boy_color_play(&mut guard, &copy)
+        Library::observe_current_raw_retroarch_play(&mut guard, &copy)
             .await
             .unwrap();
         guard.rollback().await.unwrap();
@@ -366,7 +366,7 @@ async fn reviewed_game_boy_color_copy_reopens_as_its_own_library_entry() {
         fs::write(&original, changed).unwrap();
         let mut guard = library.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
         assert!(matches!(
-            Library::observe_current_game_boy_color_play(&mut guard, &copy).await,
+            Library::observe_current_raw_retroarch_play(&mut guard, &copy).await,
             Err(crate::Error::LibraryChanged)
         ));
         guard.rollback().await.unwrap();
@@ -377,7 +377,7 @@ async fn reviewed_game_boy_color_copy_reopens_as_its_own_library_entry() {
         library.import_ra_capture(&capture).await.unwrap();
         let mut guard = library.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
         assert!(matches!(
-            Library::observe_current_game_boy_color_play(&mut guard, &copy).await,
+            Library::observe_current_raw_retroarch_play(&mut guard, &copy).await,
             Err(crate::Error::LibraryChanged)
         ));
     }
@@ -2764,7 +2764,46 @@ async fn reviewed_super_nintendo_copy_preserves_the_copier_header_and_opens_sepa
     };
     assert_ne!(entry.id, selected.id);
     assert_eq!(entry.sha256, selected.sha256);
-    assert_eq!(fs::read(source).unwrap(), cartridge);
+    assert_eq!(fs::read(&source).unwrap(), cartridge);
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        let launch_path = temp.path().join("cartridge.sfc");
+        assert!(matches!(
+            library
+                .prepare_raw_retroarch_play(&disguised.id, 3, 99, None, &launch_path)
+                .await
+                .unwrap(),
+            RaPreparation::CopyRejected {
+                reason: RaHashStatus::UnsupportedFormat
+            }
+        ));
+        let RaPreparation::Prepared { copy } = library
+            .prepare_raw_retroarch_play(&selected.id, 3, 99, None, &launch_path)
+            .await
+            .unwrap()
+        else {
+            panic!("Expected raw Super Nintendo play preparation");
+        };
+        assert_eq!(fs::read(&launch_path).unwrap(), cartridge);
+        {
+            let mut current = library.pool.acquire().await.unwrap();
+            Library::observe_current_raw_retroarch_play(&mut current, &copy)
+                .await
+                .unwrap();
+        }
+        fs::write(
+            &capture,
+            listing.replace("2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z"),
+        )
+        .unwrap();
+        library.import_ra_capture(&capture).await.unwrap();
+        let mut current = library.pool.acquire().await.unwrap();
+        assert!(matches!(
+            Library::observe_current_raw_retroarch_play(&mut current, &copy).await,
+            Err(crate::Error::LibraryChanged)
+        ));
+    }
 }
 
 fn mega_drive() -> Vec<u8> {

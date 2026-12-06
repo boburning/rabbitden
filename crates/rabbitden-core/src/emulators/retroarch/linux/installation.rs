@@ -1,4 +1,4 @@
-use super::super::file_error;
+use super::super::{CartridgeProfile, file_error};
 use crate::{
     Error, Result, RetroArchSystem, emulators::retroarch_session::RetroArchBinaryFingerprints,
     fingerprint::fingerprint_copy, paths::open_no_follow,
@@ -44,19 +44,29 @@ const NES: Core = Core {
     unqualified_message: "This Linux NES setup requires the verified Debian RetroArch and Libretro FCEUmm builds",
 };
 
-fn profile(system: RetroArchSystem) -> Core {
-    match system {
-        RetroArchSystem::GameBoy => GAME_BOY,
-        RetroArchSystem::NesFamicom => NES,
+// Snes9x from the official Linux x64 RetroArch 1.20.0 cores archive.
+pub(in crate::emulators::retroarch) const SNES_CORE_NAME: &str = "snes9x_libretro.so";
+const SNES: Core = Core {
+    file_name: SNES_CORE_NAME,
+    size: 2_157_312,
+    sha256: "da0bbdf1f01f9dd1d1bc07808dbce2e2c4d3eeb59aec02c827403928a47ef970",
+    unqualified_message: "This Linux Super Nintendo setup requires the verified Debian RetroArch and Libretro Snes9x builds",
+};
+
+fn profile_for(cartridge: CartridgeProfile) -> Core {
+    match cartridge {
+        CartridgeProfile::Standard(RetroArchSystem::GameBoy) => GAME_BOY,
+        CartridgeProfile::Standard(RetroArchSystem::NesFamicom) => NES,
+        CartridgeProfile::SuperNintendo => SNES,
     }
 }
 
 pub(in crate::emulators::retroarch) fn fingerprints(
-    system: RetroArchSystem,
+    cartridge: CartridgeProfile,
 ) -> RetroArchBinaryFingerprints {
     RetroArchBinaryFingerprints {
         executable_sha256: EXECUTABLE_SHA256.into(),
-        core_sha256: profile(system).sha256.into(),
+        core_sha256: profile_for(cartridge).sha256.into(),
     }
 }
 
@@ -69,9 +79,9 @@ pub(in crate::emulators::retroarch) async fn stage(
     directory: &Path,
     executable: &str,
     core: &str,
-    system: RetroArchSystem,
+    cartridge: CartridgeProfile,
 ) -> Result<StagedInstallation> {
-    let profile = profile(system);
+    let profile = profile_for(cartridge);
     let executable = PathBuf::from(executable);
     let core = PathBuf::from(core);
     let staged = StagedInstallation {
@@ -105,7 +115,7 @@ pub(in crate::emulators::retroarch) fn check_setup(
     core: &Path,
     system: RetroArchSystem,
 ) -> Result<()> {
-    let profile = profile(system);
+    let profile = profile_for(CartridgeProfile::Standard(system));
     verify_binary(
         executable,
         io::sink(),

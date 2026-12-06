@@ -145,22 +145,50 @@ pub(super) async fn run_game_boy_color(
         library, channel, selection, session, cancelled,
     )
     .await?;
+    emit_raw_play(&result, 6, session, json)
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(super) async fn run_super_nintendo(
+    library: &Library,
+    channel: Channel,
+    selection: RetroArchSelection<'_>,
+    json: bool,
+) -> Result<u8, Error> {
+    let cancelled = interruptions().map_err(|source| Error::Io {
+        path: selection.executable.to_owned(),
+        source,
+    })?;
+    let session = RetroArchSession::TemporaryPlay;
+    if !json {
+        print_play_notice(session, None);
+    }
+    let result =
+        rabbitden_core::play_retroarch_super_nintendo(library, channel, selection, cancelled)
+            .await?;
+    emit_raw_play(&result, 3, session, json)
+}
+
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+fn emit_raw_play(
+    result: &RetroArchSessionResult,
+    system_id: u32,
+    session: RetroArchSession,
+    json: bool,
+) -> Result<u8, Error> {
     if json {
         #[derive(serde::Serialize)]
         #[serde(rename_all = "camelCase")]
-        struct GameBoyColorResult<'a> {
+        struct RawPlayResult<'a> {
             system_id: u32,
             #[serde(flatten)]
             result: &'a RetroArchSessionResult,
         }
-        super::emit_json(&GameBoyColorResult {
-            system_id: 6,
-            result: &result,
-        })?;
+        super::emit_json(&RawPlayResult { system_id, result })?;
     } else {
-        print(&result);
+        print(result);
     }
-    Ok(exit_code(&result, session))
+    Ok(exit_code(result, session))
 }
 
 fn print_play_notice(session: RetroArchSession, input_snapshot_id: Option<&str>) {

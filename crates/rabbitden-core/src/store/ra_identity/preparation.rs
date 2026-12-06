@@ -197,7 +197,17 @@ enum PreparationSource {
     Current,
     Reviewed(String),
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-    RawGameBoyColor,
+    RawRetroArch,
+}
+
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+fn raw_retroarch_extension(system_id: u32, path: &Path) -> bool {
+    match system_id {
+        GAME_BOY_COLOR_SYSTEM_ID => matches_extension(path, "gbc"),
+        #[cfg(target_os = "linux")]
+        super::SNES_SYSTEM_ID => matches_extension(path, "sfc") || matches_extension(path, "smc"),
+        _ => false,
+    }
 }
 
 enum PreparationSourceFormat {
@@ -332,9 +342,10 @@ impl Library {
     }
 
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-    pub(crate) async fn prepare_raw_game_boy_color_play(
+    pub(crate) async fn prepare_raw_retroarch_play(
         &self,
         copy_id: &str,
+        system_id: u32,
         page_game_id: u32,
         listing_capture_sha256: Option<&str>,
         output: &Path,
@@ -343,17 +354,17 @@ impl Library {
             copy_id,
             ListingSelection {
                 capture_sha256: listing_capture_sha256.map(str::to_owned),
-                ..ListingSelection::current(GAME_BOY_COLOR_SYSTEM_ID, page_game_id)
+                ..ListingSelection::current(system_id, page_game_id)
             },
             output,
             None,
-            PreparationSource::RawGameBoyColor,
+            PreparationSource::RawRetroArch,
         )
         .await
     }
 
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-    pub(crate) async fn observe_current_game_boy_color_play(
+    pub(crate) async fn observe_current_raw_retroarch_play(
         read: &mut sqlx::SqliteConnection,
         copy: &RaPreparedCopy,
     ) -> Result<crate::scanner::CopyObservation> {
@@ -364,12 +375,12 @@ impl Library {
                 source.availability == "present"
                     && source.sha256 == copy.source_sha256
                     && u64::try_from(source.size_bytes) == Ok(expected_bytes)
-                    && matches_extension(Path::new(&source.relative_path), "gbc")
+                    && raw_retroarch_extension(copy.system_id, Path::new(&source.relative_path))
             })
             .ok_or(Error::LibraryChanged)?;
         let listing = selected_listing(
             read,
-            GAME_BOY_COLOR_SYSTEM_ID,
+            copy.system_id,
             copy.listing.page_game_id,
             &copy.ra_hash,
         )
@@ -1047,8 +1058,8 @@ impl Library {
                 format
             }
             #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-            PreparationSource::RawGameBoyColor => {
-                if !matches_extension(path, "gbc") {
+            PreparationSource::RawRetroArch => {
+                if !raw_retroarch_extension(system_id, path) {
                     return Ok(rejected(RaHashStatus::UnsupportedFormat));
                 }
                 PreparationSourceFormat::Raw

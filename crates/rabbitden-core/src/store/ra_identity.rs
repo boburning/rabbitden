@@ -64,7 +64,7 @@ use std::{
 
 const MEGA_DRIVE_SYSTEM_ID: u32 = 1;
 const NINTENDO64_SYSTEM_ID: u32 = 2;
-const SNES_SYSTEM_ID: u32 = 3;
+pub(crate) const SNES_SYSTEM_ID: u32 = 3;
 const GAME_BOY_SYSTEM_ID: u32 = 4;
 const GAME_BOY_ADVANCE_SYSTEM_ID: u32 = 5;
 pub(crate) const GAME_BOY_COLOR_SYSTEM_ID: u32 = 6;
