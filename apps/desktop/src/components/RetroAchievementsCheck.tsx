@@ -613,7 +613,7 @@ export function RetroAchievementsCheck(
               : undefined
           }
           isFileCheckPending={rawGameBoyAdvance ? isChecking : undefined}
-          expectedOwnerGameId={rawGameBoyAdvance ? game?.gameId : undefined}
+          expectedOwnerGameId={rawSuperNintendo ? undefined : game?.gameId}
           gameBoyColorRaw={rawGameBoyColor && result?.observation?.rawInput === true}
           raHash={result?.observation?.raHash}
           profile={playProfile}

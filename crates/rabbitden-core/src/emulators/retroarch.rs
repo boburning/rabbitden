@@ -745,9 +745,6 @@ pub(super) async fn run_retroarch_content(
         page_game_id: copy.listing.page_game_id,
     };
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-    let game_boy_advance_checkpoint =
-        save_checkpoint && matches!(profile, CartridgeProfile::GameBoyAdvance);
-    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     let launch_owner = if expected_owner_game_id.is_none()
         && !matches!(session, RetroArchSession::HeadlessProbe)
     {
@@ -760,13 +757,10 @@ pub(super) async fn run_retroarch_content(
     #[cfg(all(windows, not(target_arch = "x86_64")))]
     let launch_owner = None;
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-    let checkpoint_owner = launch_owner.filter(|_| game_boy_advance_checkpoint);
+    let checkpoint_owner = launch_owner.filter(|_| save_checkpoint);
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-    let expected_owner = if game_boy_advance_checkpoint {
-        Some((copy.system_id, checkpoint_owner))
-    } else {
-        launch_owner.map(|game_id| (copy.system_id, Some(game_id)))
-    };
+    let expected_owner =
+        (save_checkpoint || launch_owner.is_some()).then_some((copy.system_id, launch_owner));
     let config = directory.join(CONFIG);
     #[cfg(windows)]
     if !matches!(session, RetroArchSession::HeadlessProbe) {

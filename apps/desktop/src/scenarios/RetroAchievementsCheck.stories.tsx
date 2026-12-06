@@ -3773,6 +3773,20 @@ const checkpoint = {
   id: 'c'.repeat(32),
   fileName: 'cartridge.state.auto',
   sizeBytes: 21952,
+  context: {
+    systemId,
+    pageGameId: compatible.listing.pageGameId,
+    ownerGameId: owningGameId,
+    raHash: observation.raHash,
+    listingCaptureSha256: compatible.listing.captureSha256,
+    contentSha256: observation.fileSha256,
+    retroarchVersion: '1.22.2',
+    executableSha256: '1'.repeat(64),
+    coreSha256: '2'.repeat(64),
+    format: 'retroarch_state_auto',
+    accountObserved: null,
+    modeObserved: null,
+  },
 };
 const checkpointRead = fn<NonNullable<ApplicationClient['retroArchSetup']>['readCheckpoint']>(
   async () => checkpoint,
@@ -3902,9 +3916,18 @@ export const ReviewADamagedCheckpointBeforeStartingFresh: Story = {
   },
   beforeEach: () => {
     checkpointRead.mockReset();
+    checkpointRead.mockResolvedValueOnce({
+      ...checkpoint,
+      context: { ...checkpoint.context, ownerGameId: owningGameId + 1 },
+    });
     checkpointPlay.mockReset();
   },
   play: async ({ canvas, userEvent }) => {
+    const start = await canvas.findByRole('button', { name: 'Play' });
+    await expect(start).toBeEnabled();
+    await expect(canvas.queryByRole('button', { name: 'Continue playing' })).toBeNull();
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
     const action = await canvas.findByRole('button', { name: 'Continue playing' });
     await waitFor(() => expect(action).not.toHaveAttribute('aria-disabled', 'true'));
     action.focus();
@@ -5072,6 +5095,20 @@ const gameBoyOwner = {
   captureSha256: 'b'.repeat(64),
   sourceKind: 'offline_capture',
 } as const;
+const gameBoyCheckpoint = {
+  ...checkpoint,
+  copyId: gameBoyCopyId,
+  copySha256: gameBoyObservation.fileSha256,
+  context: {
+    ...checkpoint.context,
+    systemId: GAME_BOY_SYSTEM_ID,
+    pageGameId: gameBoyListing.listing.pageGameId,
+    ownerGameId: gameBoyOwner.gameId,
+    listingCaptureSha256: gameBoyListing.listing.captureSha256,
+    raHash: gameBoyObservation.raHash,
+    contentSha256: gameBoyObservation.fileSha256,
+  },
+};
 let gameBoyChecked = false;
 const readGameBoy = fn<RetroAchievementsClient['read']>(async (copyId, systemId) =>
   gameBoyChecked && copyId === gameBoyCopyId && systemId === GAME_BOY_SYSTEM_ID
@@ -5184,7 +5221,7 @@ export const CheckTheGameBoyCartridge: Story = {
         'temporary_play',
         null,
         'game_boy',
-        null,
+        gameBoyOwner.gameId,
       );
       await expect(play).toHaveFocus();
       await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
@@ -5514,7 +5551,7 @@ export const LinuxGameBoyPlaysAndContinuesFromCheckpoint: Story = {
         'temporary_play',
         null,
         'game_boy',
-        null,
+        gameBoyOwner.gameId,
       );
       await expect(
         await canvas.findByText('Close the RetroArch window when you finish playing.'),
@@ -5530,11 +5567,6 @@ export const LinuxGameBoyPlaysAndContinuesFromCheckpoint: Story = {
       canvas.getByRole('checkbox', { name: 'Keep a checkpoint to continue later' }),
     );
     const checkpointPlay = canvas.getByRole('button', { name: 'Play and keep a checkpoint' });
-    const gameBoyCheckpoint = {
-      ...checkpoint,
-      copyId: gameBoyCopyId,
-      copySha256: gameBoyObservation.fileSha256,
-    };
     temporaryPlay.mockImplementationOnce(async () => {
       readLinuxGameBoyCheckpoint.mockResolvedValue(gameBoyCheckpoint);
       return {
@@ -5555,7 +5587,7 @@ export const LinuxGameBoyPlaysAndContinuesFromCheckpoint: Story = {
       'record_checkpoint',
       null,
       'game_boy',
-      null,
+      gameBoyOwner.gameId,
     );
     await expect(await canvas.findByText('Saved a checkpoint for this game.')).toBeVisible();
     const resume = await canvas.findByRole('button', { name: 'Continue playing' });
@@ -5575,7 +5607,7 @@ export const LinuxGameBoyPlaysAndContinuesFromCheckpoint: Story = {
       'record_checkpoint',
       gameBoyCheckpoint.id,
       'game_boy',
-      null,
+      gameBoyOwner.gameId,
     );
     const startFresh = canvas.getByRole('button', { name: 'Play from start' });
     await waitFor(() => expect(startFresh).not.toHaveAttribute('aria-disabled', 'true'));
@@ -5587,7 +5619,7 @@ export const LinuxGameBoyPlaysAndContinuesFromCheckpoint: Story = {
       'temporary_play',
       null,
       'game_boy',
-      null,
+      gameBoyOwner.gameId,
     );
     await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
     await userEvent.click(
@@ -5698,7 +5730,7 @@ export const LinuxGameBoyOpensAndExportsACartridgeSave: Story = {
       'record_local_save',
       linuxGameBoySave.id,
       'game_boy',
-      null,
+      gameBoyOwner.gameId,
     );
     await expect(
       await canvas.findByText(
@@ -5740,11 +5772,7 @@ export const LinuxHomeContinuesTheVerifiedGameBoyCopy: Story = {
           pageGameId: gameBoyListing.listing.pageGameId,
           raHash: gameBoyObservation.raHash,
         }),
-        readCheckpoint: async () => ({
-          ...checkpoint,
-          copyId: gameBoyCopyId,
-          copySha256: gameBoyObservation.fileSha256,
-        }),
+        readCheckpoint: async () => gameBoyCheckpoint,
       },
     },
   },
@@ -5772,7 +5800,7 @@ export const LinuxHomeContinuesTheVerifiedGameBoyCopy: Story = {
         'record_checkpoint',
         checkpoint.id,
         'game_boy',
-        null,
+        gameBoyOwner.gameId,
       );
       await expect(
         await canvas.findByText('Close the RetroArch window when you finish playing.'),
@@ -5793,6 +5821,7 @@ export const LinuxHomeContinuesTheVerifiedGameBoyCopy: Story = {
 const readGameBoyCheckpoint = fn<
   NonNullable<ApplicationClient['retroArchSetup']>['readCheckpoint']
 >(async () => null);
+let homeGameBoyOwnerId: number;
 
 export const HomeStartsAndContinuesTheRecentGameBoyCopy: Story = {
   args: {
@@ -5822,7 +5851,13 @@ export const HomeStartsAndContinuesTheRecentGameBoyCopy: Story = {
         ...progressClient.retroAchievements,
         read: async (copyId, systemId) =>
           copyId === gameBoyCopyId && systemId === GAME_BOY_SYSTEM_ID
-            ? { identity: gameBoyListing, ownership: { state: 'matched', game: gameBoyOwner } }
+            ? {
+                identity: gameBoyListing,
+                ownership: {
+                  state: 'matched',
+                  game: { ...gameBoyOwner, gameId: homeGameBoyOwnerId },
+                },
+              }
             : {
                 identity: { copyId, systemId, observation: null, state: 'unobserved' },
                 ownership: { state: 'hash_unavailable' },
@@ -5831,7 +5866,7 @@ export const HomeStartsAndContinuesTheRecentGameBoyCopy: Story = {
           ...savedProgress,
           progress: {
             ...savedProgress.progress,
-            gameId: gameBoyOwner.gameId,
+            gameId: homeGameBoyOwnerId,
             systemId: GAME_BOY_SYSTEM_ID,
             title: gameBoyOwner.title,
           },
@@ -5840,6 +5875,7 @@ export const HomeStartsAndContinuesTheRecentGameBoyCopy: Story = {
     },
   },
   beforeEach: () => {
+    homeGameBoyOwnerId = gameBoyOwner.gameId;
     temporaryPlay.mockReset();
     readGameBoyCheckpoint.mockReset();
   },
@@ -5851,9 +5887,16 @@ export const HomeStartsAndContinuesTheRecentGameBoyCopy: Story = {
     ).not.toBeInTheDocument();
     const play = await canvas.findByRole('button', { name: /^Play$/ });
     await waitFor(() => expect(play).not.toHaveAttribute('aria-disabled', 'true'));
+    const newOwnerId = gameBoyOwner.gameId + 1;
+    temporaryPlay.mockImplementationOnce(async () => {
+      homeGameBoyOwnerId = newOwnerId;
+      throw new ApplicationError({
+        code: 'library_changed',
+        message: 'The saved owner changed.',
+      });
+    });
     play.focus();
     await userEvent.keyboard('{Enter}');
-    await expect(temporaryPlay).toHaveBeenCalledTimes(1);
     await expect(temporaryPlay).toHaveBeenCalledWith(
       gameBoyCopyId,
       gameBoyObservation.fileSha256,
@@ -5861,16 +5904,37 @@ export const HomeStartsAndContinuesTheRecentGameBoyCopy: Story = {
       'temporary_play',
       null,
       'game_boy',
+      gameBoyOwner.gameId,
+    );
+    await waitFor(() =>
+      expect(canvas.getByRole('link', { name: 'View achievements' })).toHaveAttribute(
+        'href',
+        `/game/${newOwnerId}`,
+      ),
+    );
+    await waitFor(() => expect(play).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(canvas.queryByRole('link', { name: 'Check file in Library' })).toBeNull();
+    temporaryPlay.mockResolvedValueOnce({
+      state: 'process_exited',
+      completed: true,
+      receipt: { ...linuxGameBoyReceipt, session: 'temporary_play' },
+    });
+    await userEvent.keyboard('{Enter}');
+    await expect(temporaryPlay).toHaveBeenLastCalledWith(
+      gameBoyCopyId,
+      gameBoyObservation.fileSha256,
+      gameBoyListing.listing.pageGameId,
+      'temporary_play',
       null,
+      'game_boy',
+      newOwnerId,
     );
     await expect(play).toHaveFocus();
 
-    const gameBoyCheckpoint = {
-      ...checkpoint,
-      copyId: gameBoyCopyId,
-      copySha256: gameBoyObservation.fileSha256,
-    };
-    readGameBoyCheckpoint.mockResolvedValue(gameBoyCheckpoint);
+    readGameBoyCheckpoint.mockResolvedValue({
+      ...gameBoyCheckpoint,
+      context: { ...gameBoyCheckpoint.context, ownerGameId: newOwnerId },
+    });
     try {
       focusManager.setFocused(false);
       focusManager.setFocused(true);
@@ -5893,9 +5957,9 @@ export const HomeStartsAndContinuesTheRecentGameBoyCopy: Story = {
         'record_checkpoint',
         gameBoyCheckpoint.id,
         'game_boy',
-        null,
+        newOwnerId,
       );
-      await expect(temporaryPlay).toHaveBeenCalledTimes(2);
+      await expect(temporaryPlay).toHaveBeenCalledTimes(3);
     } finally {
       focusManager.setFocused(undefined);
     }

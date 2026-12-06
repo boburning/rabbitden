@@ -645,11 +645,7 @@ impl Library {
         compatible: impl FnOnce(&SaveSnapshot) -> bool,
     ) -> Result<Option<SaveSnapshot>> {
         let mut read = self.pool.begin().await?;
-        let owner = if system_id == super::GAME_BOY_ADVANCE_SYSTEM_ID {
-            checked_retroarch_owner(&mut read, scope, ra_hash, system_id).await?
-        } else {
-            None
-        };
+        let owner = checked_retroarch_owner(&mut read, scope, ra_hash, system_id).await?;
         let latest = latest_retroarch_checkpoint(&mut read, scope, ra_hash, system_id, owner)
             .await?
             .filter(compatible);
@@ -717,9 +713,7 @@ impl Library {
         {
             return Err(Error::LibraryChanged);
         }
-        let checkpoint_owner = expected_owner
-            .filter(|(system_id, _)| *system_id == super::GAME_BOY_ADVANCE_SYSTEM_ID)
-            .and_then(|(_, owner)| owner);
+        let checkpoint_owner = expected_owner.and_then(|(_, owner)| owner);
         if let Some((expected, system_id)) = expected_latest
             && latest_retroarch_checkpoint(&mut launch, scope, ra_hash, system_id, checkpoint_owner)
                 .await?

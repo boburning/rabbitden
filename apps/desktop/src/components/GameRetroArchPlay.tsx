@@ -50,13 +50,7 @@ export function GameRetroArchPlay(props: Props) {
     (capture === undefined || match.listing?.captureSha256 === capture);
   const launchPending = samePlayTarget(launch?.target, preferred);
   const startedFromGame = launchPending && launch?.ownerGameId === gameId;
-  const activeFromGame =
-    startedFromGame ||
-    (launchPending &&
-      launch?.ownerGameId === undefined &&
-      launch?.target.system !== 'game_boy_advance' &&
-      matchesGame);
-  const usePreferred = activeFromGame || (selectedCopy !== undefined && currentListing);
+  const usePreferred = startedFromGame || (selectedCopy !== undefined && currentListing);
   const lookup = useQuery({
     queryKey: [...applicationKeys.raGamePlayTargets(clientId), gameId],
     queryFn: () => service.readGamePlayTargets(gameId),

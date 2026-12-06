@@ -175,21 +175,17 @@ function HomeRetroArchPlay({
   const colorTarget = target?.system === 'game_boy' && target.listingCaptureSha256 !== undefined;
   const profile = target && retroArchPlayProfile(capabilities, target.system, colorTarget);
   const listingCaptureSha256 = target?.listingCaptureSha256;
-  const isGameBoyAdvance = target?.system === 'game_boy_advance';
-  const { match, saved } = useRetroArchGameMatch(
-    clientId,
-    client.retroAchievements,
-    isGameBoyAdvance && !launch ? target : undefined,
-  );
+  const indexedTarget = target?.system === 'super_nintendo' ? undefined : (target ?? undefined);
+  const { match, saved } = useRetroArchGameMatch(clientId, client.retroAchievements, indexedTarget);
   const ownerGameId = launch
     ? launch.ownerGameId
     : match?.listing?.pageGameId === target?.pageGameId &&
-        match?.listing?.captureSha256 === listingCaptureSha256
+        (listingCaptureSha256 === undefined ||
+          match?.listing?.captureSha256 === listingCaptureSha256)
       ? match?.game.gameId
       : undefined;
   const refreshingRecent = !launch && recent.isFetching;
-  const readingOwner =
-    isGameBoyAdvance && !launch && client.retroAchievements !== null && saved.isFetching;
+  const readingOwner = !launch && saved.isFetching;
 
   return (
     <>
@@ -239,20 +235,21 @@ function HomeRetroArchPlay({
               target.system === 'game_boy_advance' ? setRecoveryTarget : undefined
             }
             allowStart={!refreshingRecent && !readingOwner}
-            expectedOwnerGameId={isGameBoyAdvance ? ownerGameId : undefined}
+            expectedOwnerGameId={ownerGameId}
             system={target.system}
             profile={profile}
             listingCaptureSha256={listingCaptureSha256}
             gameBoyColorRaw={colorTarget}
           />
           {client.retroAchievements &&
+            match &&
             target.system !== 'super_nintendo' &&
             target.system !== 'game_boy_advance' && (
               <HomeGameProgress
                 key={[target.copyId, target.sourceSha256, target.raHash].join(':')}
                 clientId={clientId}
                 service={client.retroAchievements}
-                target={target}
+                gameId={match.game.gameId}
                 canManageKey={data.raWebApiCredentials}
               />
             )}
@@ -294,17 +291,13 @@ function HomeFeaturedCopy({
 function HomeGameProgress({
   clientId,
   service,
-  target,
+  gameId,
   canManageKey,
 }: Pick<RetroAchievementsRequest, 'clientId' | 'service'> & {
-  target: RetroArchPlayTarget;
+  gameId: number;
   canManageKey: boolean;
 }) {
   const label = useId();
-  const { match } = useRetroArchGameMatch(clientId, service, target);
-  if (!match) return null;
-  const { gameId } = match.game;
-
   return (
     <div key={gameId}>
       <Link className="text-button" to="/game/$gameId" params={{ gameId: String(gameId) }}>
