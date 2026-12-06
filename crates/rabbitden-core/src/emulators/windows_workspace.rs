@@ -154,6 +154,40 @@ impl SessionWorkspace {
     }
 
     #[cfg(target_arch = "x86_64")]
+    pub(super) fn retain_retroarch_file(mut self, name: &str) -> io::Result<Option<io::Error>> {
+        let (directory, sentinel) = self
+            .stage_guard
+            .take()
+            .ok_or_else(|| io::Error::other("The private session is no longer open"))?;
+        let retained = open_no_follow(&self.stage.join(name))?;
+        if !retained.metadata()?.is_file() {
+            return Err(io::Error::other("The retained save must be a regular file"));
+        }
+
+        let lease_warning = if let Some(lease) = self.lease.take() {
+            // Disable abandoned-session reclaim while the lease is still locked.
+            // A later launch ignores an empty lease even if unlinking fails.
+            let invalidated = lease.owner.set_len(0).and_then(|()| lease.owner.sync_all());
+            drop(lease.owner);
+            match remove_lease(&lease.path) {
+                Ok(()) => None,
+                Err(error) => {
+                    invalidated?;
+                    Some(error)
+                }
+            }
+        } else {
+            None
+        };
+
+        let contents_warning = remove_stage_contents(&self.stage, Some(name)).err();
+        drop(sentinel);
+        let sentinel_warning = fs::remove_file(self.stage.join(STAGE_GUARD_FILE)).err();
+        drop((retained, directory));
+        Ok(lease_warning.or(contents_warning).or(sentinel_warning))
+    }
+
+    #[cfg(target_arch = "x86_64")]
     pub(super) fn initialize_ppsspp_profile(&mut self) -> io::Result<()> {
         let (directory, _) = self
             .stage_guard
@@ -335,9 +369,19 @@ fn is_lease(path: &Path) -> bool {
 fn remove_stage(path: &Path, directory: File, sentinel: File) -> io::Result<()> {
     // Keep the identified stage pinned while removing its contents. Once the
     // handle is closed, only remove an empty directory at its former path.
+    remove_stage_contents(path, None)?;
+    // Keep the stage nonempty until the last removal; Windows requires an
+    // empty directory before replacing it with a reparse point.
+    drop(sentinel);
+    fs::remove_file(path.join(STAGE_GUARD_FILE))?;
+    remove_empty_stage(path, directory)
+}
+
+fn remove_stage_contents(path: &Path, retained: Option<&str>) -> io::Result<()> {
     for entry in fs::read_dir(path)? {
         let entry = entry?;
-        if entry.file_name() == STAGE_GUARD_FILE {
+        let name = entry.file_name();
+        if name == STAGE_GUARD_FILE || retained.is_some_and(|retained| name == retained) {
             continue;
         }
         let kind = entry.file_type()?;
@@ -347,11 +391,7 @@ fn remove_stage(path: &Path, directory: File, sentinel: File) -> io::Result<()> 
             fs::remove_file(entry.path())?;
         }
     }
-    // Keep the stage nonempty until the last removal; Windows requires an
-    // empty directory before replacing it with a reparse point.
-    drop(sentinel);
-    fs::remove_file(path.join(STAGE_GUARD_FILE))?;
-    remove_empty_stage(path, directory)
+    Ok(())
 }
 
 fn remove_empty_stage(path: &Path, directory: File) -> io::Result<()> {
@@ -421,6 +461,36 @@ fn remove_lease(path: &Path) -> io::Result<()> {
 mod tests {
     use super::*;
     use std::fs::OpenOptions;
+
+    #[test]
+    fn retained_retroarch_file_survives_the_next_session_cleanup() {
+        let workspace = tempfile::tempdir().unwrap();
+        let database = fs::canonicalize(workspace.path())
+            .unwrap()
+            .join("library.sqlite3");
+        let cache = || crate::channel::hold_retroarch_cache(None, &database).unwrap();
+        let stage_cache = cache();
+        let cache_path = stage_cache.path.clone();
+        let previous = SessionWorkspace::new(stage_cache, WorkspaceKind::RetroArch).unwrap();
+        let stage = previous.path().to_owned();
+        let name = "cartridge.state.auto";
+        let file = stage.join(name);
+        fs::write(&file, b"verified checkpoint").unwrap();
+        fs::write(stage.join("retroarch.cfg"), b"private configuration").unwrap();
+        assert!(previous.retain_retroarch_file(name).unwrap().is_none());
+
+        let next = SessionWorkspace::new(cache(), WorkspaceKind::RetroArch).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"verified checkpoint");
+        assert_eq!(
+            fs::read_dir(&stage)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .collect::<Vec<_>>(),
+            [OsString::from(name)]
+        );
+        next.close().unwrap();
+        fs::remove_dir_all(cache_path).unwrap();
+    }
 
     #[test]
     fn recovers_only_a_proven_profile_and_its_owned_stage() {

@@ -1218,25 +1218,40 @@ async fn run_retroarch_content(
         };
         receipt.play_record_warning = record.err().map(|error| error.to_string());
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     let cleanup = {
+        #[cfg(target_os = "linux")]
+        let save_name = linux::battery_save::FILE_NAME;
+        #[cfg(windows)]
+        let save_name = windows::CARTRIDGE_SAVE;
         let retained = if save_checkpoint {
             checkpoint::FILE_NAME
         } else {
-            linux::battery_save::FILE_NAME
+            save_name
         };
         let fallback = directory.join(retained);
-        if matches!(
-            receipt.checkpoint_capture.as_ref().or(receipt.save_capture.as_ref()),
-            Some(crate::RetroArchSaveCapture::Failed { retained_file: Some(path), .. })
-                if path.as_str() == fallback.to_string_lossy()
-        ) {
-            linux::retain_session_file(workspace, retained)
+        if let Some(crate::RetroArchSaveCapture::Failed { retained_file, .. }) = receipt
+            .checkpoint_capture
+            .as_mut()
+            .or(receipt.save_capture.as_mut())
+            && retained_file.as_deref() == Some(fallback.to_string_lossy().as_ref())
+        {
+            #[cfg(target_os = "linux")]
+            let result = linux::retain_session_file(workspace, retained);
+            #[cfg(windows)]
+            let result = match workspace.retain_retroarch_file(retained) {
+                Ok(warning) => warning.map_or(Ok(()), Err),
+                Err(error) => {
+                    *retained_file = None;
+                    Err(error)
+                }
+            };
+            result
         } else {
             workspace.close()
         }
     };
-    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     let cleanup = workspace.close();
     if let Err(error) = cleanup {
         let error = file_error(&directory, error);
