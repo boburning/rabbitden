@@ -9,12 +9,15 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet},
+    num::NonZeroU32,
     path::Path,
 };
 
 mod credits;
 use credits::PageCredits;
+mod set_achievements;
 pub use credits::{RaPublicGameCredit, RaPublicGameCreditRole};
+use set_achievements::LoadedGameSets;
 
 const EPILEPSY_WARNING_HUB_ID: u64 = 25577;
 
@@ -63,6 +66,8 @@ pub struct RaPublicGameSetOverview {
     pub game: RaPublicGameOverview,
     pub backing_game_id: u32,
     pub selected_set_id: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub published_achievement_ids: Option<Vec<NonZeroU32>>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -112,6 +117,7 @@ pub async fn inspect_ra_public_game_set_page(
         game,
         backing_game_id: target.backing_game_id,
         selected_set_id: target.set_id,
+        published_achievement_ids: target.published_achievement_ids,
     })
 }
 
@@ -123,6 +129,7 @@ enum PageScope {
 struct SelectedSet {
     backing_game_id: u32,
     set_id: u32,
+    published_achievement_ids: Option<Vec<NonZeroU32>>,
 }
 
 async fn read_game_page(
@@ -182,7 +189,7 @@ async fn read_game_page(
             "The saved RetroAchievements game page has invalid game data",
         ));
     }
-    let (source_url, selected) = match (scope, target_achievement_set_id) {
+    let (source_url, mut selected) = match (scope, target_achievement_set_id) {
         (PageScope::Default, None)
             if page.url == route
                 && fields.matches_default_canonical(&canonical)
@@ -209,6 +216,7 @@ async fn read_game_page(
                 Some(SelectedSet {
                     backing_game_id: backing.id,
                     set_id,
+                    published_achievement_ids: None,
                 }),
             )
         }
@@ -283,14 +291,18 @@ async fn read_game_page(
         });
     }
 
-    if let Some(target) = &selected
-        && !selectable_sets
+    if let Some(target) = &mut selected {
+        if !selectable_sets
             .iter()
             .any(|membership| membership.set_id == target.set_id)
-    {
-        return Err(invalid(
-            "The selected set is missing from the saved game page",
-        ));
+        {
+            return Err(invalid(
+                "The selected set is missing from the saved game page",
+            ));
+        }
+        target.published_achievement_ids = game
+            .game_achievement_sets
+            .and_then(|sets| sets.published_ids(target.set_id, &selectable_sets));
     }
 
     Ok((
@@ -402,6 +414,7 @@ struct Game {
     genre: Option<String>,
     achievements_published: u32,
     releases: Vec<Object<RaPublicGameRelease>>,
+    game_achievement_sets: Option<LoadedGameSets>,
 }
 
 #[derive(Deserialize)]
