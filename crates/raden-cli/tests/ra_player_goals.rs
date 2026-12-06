@@ -1,4 +1,6 @@
-use rabbitden_core::{Error, LibraryLocation, PlayMode, RaPlayerGoalKind, RaPlayerGoalSave};
+use rabbitden_core::{
+    Error, LibraryLocation, PlayMode, RaPlayerGoalClear, RaPlayerGoalKind, RaPlayerGoalSave,
+};
 use serde_json::{Value, json};
 use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 use std::{fs, num::NonZeroU32, process::Command};
@@ -291,6 +293,70 @@ async fn retains_exact_goals_and_unavailable_targets_across_workspace_recovery()
         0,
     );
     assert_eq!(run(&goal, 0), withdrawn);
+    let withdrawn_subset = run(&subset, 0);
+    let library = location.open().await.unwrap();
+    let base_set = NonZeroU32::new(101).unwrap();
+    assert!(matches!(
+        library
+            .clear_selected_ra_player_goal(
+                PLAYER,
+                game_id,
+                base_set,
+                RaPlayerGoalKind::Beat,
+                PlayMode::Casual,
+            )
+            .await
+            .unwrap(),
+        RaPlayerGoalClear::GoalChanged
+    ));
+    run(&["ra-account", "select", OTHER], 0);
+    assert!(matches!(
+        library
+            .clear_selected_ra_player_goal(
+                PLAYER,
+                game_id,
+                challenge,
+                RaPlayerGoalKind::Complete,
+                PlayMode::Casual,
+            )
+            .await,
+        Err(Error::InvalidRaAccountIdentifier(_))
+    ));
+    run(&["ra-account", "select", PLAYER], 0);
+    assert_eq!(run(&goal, 0), withdrawn);
+    assert!(matches!(
+        library
+            .clear_selected_ra_player_goal(
+                PLAYER,
+                game_id,
+                challenge,
+                RaPlayerGoalKind::Complete,
+                PlayMode::Casual,
+            )
+            .await
+            .unwrap(),
+        RaPlayerGoalClear::Cleared
+    ));
+    assert!(matches!(
+        library
+            .clear_selected_ra_player_goal(
+                PLAYER,
+                game_id,
+                challenge,
+                RaPlayerGoalKind::Complete,
+                PlayMode::Casual,
+            )
+            .await
+            .unwrap(),
+        RaPlayerGoalClear::AlreadyClear
+    ));
+    drop(library);
+    assert!(run(&goal, 0).is_null());
+    assert_eq!(run(&["ra-goals"], 0)["goals"], json!([ambiguous]));
+    assert_eq!(run(&launch_mode, 0), before_mode);
+    assert_eq!(run(&subset, 0), withdrawn_subset);
+
+    run(&["ra-goal", "42", "beat", "101", "--mode", "casual"], 0);
     assert_eq!(run(&["ra-goal", "42", "clear"], 0), true);
     assert!(run(&goal, 0).is_null());
     assert_eq!(run(&["ra-goal", "42", "clear"], 0), false);

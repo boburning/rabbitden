@@ -71,6 +71,15 @@ pub enum RaPlayerGoalSave {
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RaPlayerGoalClear {
+    Cleared,
+    AlreadyClear,
+    GoalChanged,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RaPlayerGoalPage {
     pub account_ulid: String,
@@ -366,21 +375,61 @@ impl Library {
         game_id: NonZeroU32,
     ) -> Result<bool> {
         let account_ulid = validate_account(account_ulid)?;
-        let stored_game_id = i64::from(game_id.get());
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         require_saved_account(&mut write, &account_ulid).await?;
-        let removed = sqlx::query!(
-            "DELETE FROM ra_player_goals WHERE account_ulid = ? AND game_id = ?",
-            account_ulid,
-            stored_game_id,
-        )
-        .execute(&mut *write)
-        .await?
-        .rows_affected()
-            != 0;
+        let removed = delete_goal(&mut write, &account_ulid, game_id).await?;
         write.commit().await?;
         Ok(removed)
     }
+
+    /// Clear only the same goal for the profile still selected in the workspace.
+    pub async fn clear_selected_ra_player_goal(
+        &self,
+        account_ulid: &str,
+        game_id: NonZeroU32,
+        expected_set: NonZeroU32,
+        expected_kind: RaPlayerGoalKind,
+        expected_mode: PlayMode,
+    ) -> Result<RaPlayerGoalClear> {
+        let account_ulid = validate_account(account_ulid)?;
+        let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        require_goal_selection(&mut write, &account_ulid).await?;
+        require_saved_account(&mut write, &account_ulid).await?;
+        let removed = match read_stored_goal(&mut write, &account_ulid, game_id).await? {
+            None => RaPlayerGoalClear::AlreadyClear,
+            Some(goal)
+                if goal.set_id == i64::from(expected_set.get())
+                    && goal.kind == expected_kind.stored_name()
+                    && goal.mode == expected_mode.stored_value() =>
+            {
+                if delete_goal(&mut write, &account_ulid, game_id).await? {
+                    RaPlayerGoalClear::Cleared
+                } else {
+                    RaPlayerGoalClear::AlreadyClear
+                }
+            }
+            Some(_) => RaPlayerGoalClear::GoalChanged,
+        };
+        write.commit().await?;
+        Ok(removed)
+    }
+}
+
+async fn delete_goal(
+    write: &mut SqliteConnection,
+    account_ulid: &str,
+    game_id: NonZeroU32,
+) -> Result<bool> {
+    let stored_game_id = i64::from(game_id.get());
+    Ok(sqlx::query!(
+        "DELETE FROM ra_player_goals WHERE account_ulid = ? AND game_id = ?",
+        account_ulid,
+        stored_game_id,
+    )
+    .execute(write)
+    .await?
+    .rows_affected()
+        != 0)
 }
 
 async fn require_goal_selection(read: &mut SqliteConnection, account_ulid: &str) -> Result<()> {
@@ -401,21 +450,29 @@ async fn read_goal(
     account_ulid: &str,
     game_id: NonZeroU32,
 ) -> Result<Option<RaPlayerGoal>> {
-    let stored_game_id = i64::from(game_id.get());
-    let row = sqlx::query_as!(
-        StoredGoal,
-        "SELECT set_id, kind, mode FROM ra_player_goals WHERE account_ulid = ? AND game_id = ?",
-        account_ulid,
-        stored_game_id,
-    )
-    .fetch_optional(&mut *read)
-    .await?;
+    let row = read_stored_goal(read, account_ulid, game_id).await?;
     let Some(row) = row else {
         return Ok(None);
     };
     let set_id = stored_goal_id(row.set_id)?;
     let target_available = target_available(read, game_id, set_id).await?;
     Ok(Some(row.decode(account_ulid, game_id, target_available)?))
+}
+
+async fn read_stored_goal(
+    read: &mut SqliteConnection,
+    account_ulid: &str,
+    game_id: NonZeroU32,
+) -> Result<Option<StoredGoal>> {
+    let stored_game_id = i64::from(game_id.get());
+    Ok(sqlx::query_as!(
+        StoredGoal,
+        "SELECT set_id, kind, mode FROM ra_player_goals WHERE account_ulid = ? AND game_id = ?",
+        account_ulid,
+        stored_game_id,
+    )
+    .fetch_optional(read)
+    .await?)
 }
 
 async fn target_available(

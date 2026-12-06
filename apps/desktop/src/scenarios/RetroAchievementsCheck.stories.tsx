@@ -2247,6 +2247,17 @@ const writeGoal = fn<GoalClient['save']>(async (gameId, account, setId, kind, mo
   return { state: 'saved', goal };
 });
 
+const clearGoal = fn<GoalClient['clear']>(async (gameId, account, setId, kind, mode) => {
+  if (!storedGoal || storedGoal.accountUlid !== account || storedGoal.gameId !== gameId) {
+    return 'already_clear';
+  }
+  if (storedGoal.setId !== setId || storedGoal.kind !== kind || storedGoal.mode !== mode) {
+    return 'goal_changed';
+  }
+  storedGoal = null;
+  return 'cleared';
+});
+
 const goalSetEvidence = {
   backingGameId: owningGameId,
   sourceUrl: `https://retroachievements.org/game/${owningGameId}?set=70`,
@@ -2284,7 +2295,12 @@ export const GameSavesAFinishGoalForAnExactSet: Story = {
         find: async () => goalProfile,
         select: async () => goalProfile,
       },
-      raPlayerGoal: { assess: readGoalAssessment, read: readGoal, save: writeGoal },
+      raPlayerGoal: {
+        assess: readGoalAssessment,
+        read: readGoal,
+        save: writeGoal,
+        clear: clearGoal,
+      },
     },
   },
   beforeEach: () => {
@@ -2393,7 +2409,12 @@ export const GameAssessesTheSavedGoalWithoutChangingTheViewedSet: Story = {
         find: async () => goalProfile,
         select: async () => goalProfile,
       },
-      raPlayerGoal: { assess: readGoalAssessment, read: readGoal, save: writeGoal },
+      raPlayerGoal: {
+        assess: readGoalAssessment,
+        read: readGoal,
+        save: writeGoal,
+        clear: clearGoal,
+      },
     },
   },
   beforeEach: () => {
@@ -7744,5 +7765,147 @@ export const WindowsGameBoyAdvanceKeepsAndResumesACheckpoint: Story = {
     } finally {
       focusManager.setFocused(undefined);
     }
+  },
+};
+
+let notifyClearGoalRefresh: (() => void) | undefined;
+
+export const GameClearsOnlyTheShownFinishGoal: Story = {
+  args: {
+    initialEntry: `/game/${owningGameId}`,
+    client: {
+      ...gamePageClient,
+      retroAchievementsSets: { read: async (gameId) => setCapture(gameId), refresh: refreshSets },
+      retroAchievementsProfiles: {
+        selected: goalProfileSelection,
+        find: async () => goalProfile,
+        select: async () => goalProfile,
+      },
+      raPlayerGoal: {
+        assess: readGoalAssessment,
+        read: readGoal,
+        save: writeGoal,
+        clear: clearGoal,
+      },
+      watchScanUpdates: async (listener) => {
+        notifyClearGoalRefresh = () => listener(null);
+        return () => {
+          notifyClearGoalRefresh = undefined;
+        };
+      },
+      savedRaGoals: {
+        page: async (profile) => ({
+          accountUlid: profile,
+          goals:
+            storedGoal?.accountUlid === profile ? [{ ...storedGoal, title: 'Owning Game' }] : [],
+          nextAfterGameId: null,
+        }),
+      },
+    },
+  },
+  beforeEach: () => {
+    readSavedGame.mockReset();
+    goalProfileSelection.mockReset();
+    readGoalAssessment.mockReset();
+    notifyClearGoalRefresh = undefined;
+    readGoal.mockReset();
+    clearGoal.mockReset();
+    storedGoal = {
+      accountUlid,
+      gameId: owningGameId,
+      setId: 999,
+      kind: 'master',
+      mode: 'hardcore',
+      targetAvailable: false,
+    };
+  },
+  play: async ({ canvas, userEvent }) => {
+    const plan = within(await canvas.findByRole('region', { name: 'Play plan' }));
+    await expect(
+      await plan.findByText('The saved goal’s achievement set is unavailable.'),
+    ).toBeVisible();
+    const open = plan.getByRole('button', { name: 'Clear finish goal' });
+    await userEvent.click(open);
+    await expect(plan.getByRole('button', { name: 'Keep goal' })).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(plan.getByRole('button', { name: 'Clear finish goal' })).toHaveFocus();
+    await expect(clearGoal).not.toHaveBeenCalled();
+
+    await userEvent.keyboard('{Enter}');
+    storedGoal = {
+      accountUlid,
+      gameId: owningGameId,
+      setId: 70,
+      kind: 'complete',
+      mode: 'casual',
+      targetAvailable: true,
+    };
+    await userEvent.click(plan.getByRole('button', { name: 'Clear goal' }));
+    await expect(await plan.findByText(/The saved finish goal changed/)).toBeVisible();
+    await expect(plan.getByRole('heading', { name: 'Play plan' })).toHaveFocus();
+    await expect(await plan.findByText(/Complete · Casual · Set 70/)).toBeVisible();
+    await expect(clearGoal.mock.lastCall?.slice(0, 5)).toEqual([
+      owningGameId,
+      accountUlid,
+      999,
+      'master',
+      'hardcore',
+    ]);
+
+    await userEvent.click(plan.getByRole('button', { name: 'Clear finish goal' }));
+    const clear = plan.getByRole('button', { name: 'Clear goal' });
+    clearGoal.mockRejectedValueOnce(new Error('The workspace could not clear this goal.'));
+    await userEvent.click(clear);
+    await expect(await plan.findByText(/The workspace could not clear this goal/)).toBeVisible();
+    await expect(clear).toHaveFocus();
+    await expect(plan.getByText(/Complete · Casual · Set 70/)).toBeVisible();
+    await userEvent.keyboard('{Enter}');
+    await expect(await plan.findByText('Finish goal cleared.')).toBeVisible();
+    await expect(plan.getByRole('heading', { name: 'Play plan' })).toHaveFocus();
+    await expect(plan.queryByRole('button', { name: 'Clear finish goal' })).toBeNull();
+    await expect(clearGoal.mock.lastCall?.slice(0, 5)).toEqual([
+      owningGameId,
+      accountUlid,
+      70,
+      'complete',
+      'casual',
+    ]);
+
+    await userEvent.selectOptions(
+      plan.getByRole('combobox', { name: 'Goal achievement set' }),
+      '70',
+    );
+    await userEvent.selectOptions(plan.getByRole('combobox', { name: 'Finish goal' }), 'complete');
+    await userEvent.click(plan.getByRole('button', { name: 'Save finish goal' }));
+    await expect(await plan.findByText('Finish goal saved.')).toBeVisible();
+    await expect(plan.queryByText('Finish goal cleared.')).toBeNull();
+    await userEvent.click(plan.getByRole('button', { name: 'Clear finish goal' }));
+    await userEvent.click(plan.getByRole('button', { name: 'Clear goal' }));
+    await expect(await plan.findByText('Finish goal cleared.')).toBeVisible();
+    await expect(plan.queryByText('Finish goal saved.')).toBeNull();
+
+    await userEvent.click(canvas.getByRole('link', { name: /^Library(?: \d+)?$/ }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'Saved finish goals' }));
+    await expect(await canvas.findByText(/No saved finish goals/)).toBeVisible();
+  },
+};
+
+export const KeepsPlanFocusWhenAClearedGoalDisappears: Story = {
+  ...GameClearsOnlyTheShownFinishGoal,
+  play: async ({ canvas, userEvent }) => {
+    const plan = within(await canvas.findByRole('region', { name: 'Play plan' }));
+    await userEvent.click(await plan.findByRole('button', { name: 'Clear finish goal' }));
+    const keep = plan.getByRole('button', { name: 'Keep goal' });
+    await expect(keep).toHaveFocus();
+    await waitFor(() => expect(notifyClearGoalRefresh).toBeDefined());
+    storedGoal = null;
+    notifyClearGoalRefresh?.();
+    await waitFor(() =>
+      expect(plan.queryByText('The saved goal’s achievement set is unavailable.')).toBeNull(),
+    );
+    await expect(keep).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(plan.getByRole('heading', { name: 'Play plan' })).toHaveFocus();
+    await expect(clearGoal).not.toHaveBeenCalled();
   },
 };

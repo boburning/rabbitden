@@ -53,6 +53,8 @@ export const applicationKeys = {
   raChecks: (clientId: string) => [...applicationKeys.all(clientId), 'retro-achievements'] as const,
   raWorkingOn: (clientId: string, gameId: number, setId: number, accountUlid: string) =>
     [...applicationKeys.raChecks(clientId), 'working-on', gameId, setId, accountUlid] as const,
+  savedRaGoals: (clientId: string, accountUlid: string) =>
+    [...applicationKeys.raChecks(clientId), 'saved-goal-page', accountUlid] as const,
   raGoalAssessments: (clientId: string) =>
     [...applicationKeys.raChecks(clientId), 'goal-assessment'] as const,
   raCopyChecks: (clientId: string) =>

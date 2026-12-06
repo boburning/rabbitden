@@ -979,6 +979,13 @@ export const raPlayerGoal = {
     kind: RaPlayerGoalKind,
     mode: PlayMode,
   ) => unwrapCommand(await commands.saveRaPlayerGoal(gameId, accountUlid, setId, kind, mode)),
+  clear: async (
+    gameId: number,
+    accountUlid: string,
+    setId: number,
+    kind: RaPlayerGoalKind,
+    mode: PlayMode,
+  ) => unwrapCommand(await commands.clearRaPlayerGoal(gameId, accountUlid, setId, kind, mode)),
 };
 
 export const raWorkingOn = {
