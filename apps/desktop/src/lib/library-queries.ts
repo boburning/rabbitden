@@ -364,12 +364,16 @@ export type RetroArchRecoveryKind = Parameters<RetroArchSetupClient['readRecover
 export type RetroArchPlayCapabilities = Pick<
   Capabilities,
   'emulatorLaunch' | 'retroarchGameBoyPlay' | 'retroarchNesTemporaryPlay'
->;
+> &
+  Partial<Pick<Capabilities, 'retroarchGameBoyColorTemporaryPlay'>>;
 
 export function retroArchPlayProfile(
   capabilities: RetroArchPlayCapabilities | undefined,
   system: RetroArchSystem,
+  gameBoyColor = false,
 ) {
+  if (gameBoyColor)
+    return capabilities?.retroarchGameBoyColorTemporaryPlay ? 'linux_game_boy_color' : null;
   if (capabilities?.emulatorLaunch) return 'windows';
   if (system === 'game_boy' && capabilities?.retroarchGameBoyPlay) return 'linux_game_boy';
   if (system === 'nes_famicom' && capabilities?.retroarchNesTemporaryPlay) return 'linux_nes';

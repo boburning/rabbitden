@@ -49,8 +49,8 @@ pub use emulators::retroarch_recovery::{
 pub use emulators::retroarch_session::{
     RetroArchPlayResult, RetroArchProbePatch, RetroArchSaveCapture, RetroArchSelection,
     RetroArchSession, RetroArchSessionReceipt, RetroArchSessionResult, SavedRetroArchPlay,
-    export_retroarch_save, play_saved_retroarch, read_retroarch_checkpoint,
-    read_retroarch_save_history,
+    export_retroarch_save, play_saved_retroarch, play_saved_retroarch_game_boy_color,
+    read_retroarch_checkpoint, read_retroarch_save_history,
 };
 pub use emulators::{ActiveRetroArchPlay, RetroArchPlayScope, RetroArchWindowReturn};
 pub use emulators::{
@@ -186,6 +186,10 @@ pub fn capabilities() -> Capabilities {
         retroarch_setup_profile,
         emulator_launch: cfg!(all(windows, target_arch = "x86_64")),
         retroarch_game_boy_play: cfg!(all(target_os = "linux", target_arch = "x86_64")),
+        retroarch_game_boy_color_temporary_play: cfg!(all(
+            target_os = "linux",
+            target_arch = "x86_64"
+        )),
         retroarch_nes_temporary_play: cfg!(all(target_os = "linux", target_arch = "x86_64")),
         ppsspp_homebrew_play: ppsspp_package.is_some(),
         ppsspp_package,

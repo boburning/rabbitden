@@ -384,6 +384,7 @@ pub struct Capabilities {
     pub retroarch_setup_profile: Option<RetroArchSetupProfile>,
     pub emulator_launch: bool,
     pub retroarch_game_boy_play: bool,
+    pub retroarch_game_boy_color_temporary_play: bool,
     pub retroarch_nes_temporary_play: bool,
     pub ppsspp_homebrew_play: bool,
     pub ppsspp_package: Option<PpssppPackage>,

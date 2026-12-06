@@ -1098,6 +1098,7 @@ struct RetroArchPlayRequest {
     input_snapshot_id: Option<String>,
     system: RetroArchSystem,
     expected_owner_game_id: Option<u32>,
+    game_boy_color_listing_sha256: Option<String>,
 }
 
 fn retroarch_play_available(system: RetroArchSystem) -> bool {
@@ -1123,22 +1124,43 @@ async fn play_retroarch(
         input_snapshot_id,
         system,
         expected_owner_game_id,
+        game_boy_color_listing_sha256,
     } = request;
-    if !retroarch_play_available(system) {
-        return Ok(RetroArchPlayResult::UnsupportedPlatform);
-    }
     let LibraryLocation::Channel(channel) = state.location else {
         return Ok(RetroArchPlayResult::UnsupportedPlatform);
     };
+    let scope = RetroArchPlayScope {
+        copy_id,
+        source_sha256,
+        page_game_id,
+    };
+    if let Some(capture) = game_boy_color_listing_sha256 {
+        if !capabilities().retroarch_game_boy_color_temporary_play
+            || !matches!(system, RetroArchSystem::GameBoy)
+            || !matches!(session, RetroArchSession::TemporaryPlay)
+            || input_snapshot_id.is_some()
+            || expected_owner_game_id.is_some()
+        {
+            return Ok(RetroArchPlayResult::UnsupportedPlatform);
+        }
+        return rabbitden_core::play_saved_retroarch_game_boy_color(
+            state.library().await?,
+            channel,
+            &state.retroarch_play,
+            &scope,
+            &capture,
+        )
+        .await
+        .map_err(CommandError::inventory);
+    }
+    if !retroarch_play_available(system) {
+        return Ok(RetroArchPlayResult::UnsupportedPlatform);
+    }
     rabbitden_core::play_saved_retroarch(
         state.library().await?,
         channel,
         &state.retroarch_play,
-        &RetroArchPlayScope {
-            copy_id,
-            source_sha256,
-            page_game_id,
-        },
+        &scope,
         rabbitden_core::SavedRetroArchPlay {
             system,
             session,

@@ -329,11 +329,15 @@ impl Library {
         &self,
         copy_id: &str,
         page_game_id: u32,
+        listing_capture_sha256: Option<&str>,
         output: &Path,
     ) -> Result<RaPreparation> {
         self.start_cartridge_preparation(
             copy_id,
-            ListingSelection::current(GAME_BOY_COLOR_SYSTEM_ID, page_game_id),
+            ListingSelection {
+                capture_sha256: listing_capture_sha256.map(str::to_owned),
+                ..ListingSelection::current(GAME_BOY_COLOR_SYSTEM_ID, page_game_id)
+            },
             output,
             None,
             PreparationSource::RawGameBoyColor,

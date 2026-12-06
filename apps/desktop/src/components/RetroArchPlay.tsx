@@ -50,6 +50,7 @@ export function RetroArchPlay({
   surface = 'library',
   allowStart = true,
   expectedOwnerGameId,
+  gameBoyColorListingSha256,
   system = 'nes_famicom',
   profile = 'windows',
 }: {
@@ -63,6 +64,7 @@ export function RetroArchPlay({
   surface?: 'game' | 'home' | 'library';
   allowStart?: boolean;
   expectedOwnerGameId?: number;
+  gameBoyColorListingSha256?: string | undefined;
   system?: RetroArchSystem;
   profile?: NonNullable<ReturnType<typeof retroArchPlayProfile>>;
 }) {
@@ -74,14 +76,22 @@ export function RetroArchPlay({
   const inputId = useId();
   const snapshotSelect = useRef<HTMLSelectElement>(null);
   const checkpointDetails = useRef<HTMLDetailsElement>(null);
-  const gameBoy = system === 'game_boy';
+  const gameBoyColor = profile === 'linux_game_boy_color';
+  const gameBoy = system === 'game_boy' && !gameBoyColor;
   const windows = profile === 'windows';
-  const hasSaveScope = pageGameId !== undefined && raHash !== undefined;
+  const hasSaveScope = !gameBoyColor && pageGameId !== undefined && raHash !== undefined;
   const queryClient = useQueryClient();
   const savedOptions = savedRetroArchQueryOptions(clientId, service, system);
   const saved = useQuery(savedOptions);
   const playKey = retroArchPlayKey(clientId);
-  const mutationKey = [...playKey, copyId, sourceSha256, system, pageGameId] as const;
+  const mutationKey = [
+    ...playKey,
+    copyId,
+    sourceSha256,
+    system,
+    pageGameId,
+    ...(gameBoyColor ? [profile, gameBoyColorListingSha256] : []),
+  ] as const;
   const outcomeKey = [...mutationKey, 'outcome'] as const;
   const recoveryScope = ['retroarch-recovery-files', clientId, copyId, sourceSha256] as const;
   const recoveryKey = [...recoveryScope, 'cartridge_save'] as const;
@@ -167,6 +177,7 @@ export function RetroArchPlay({
         request.inputSnapshotId,
         request.system,
         expectedOwnerGameId ?? null,
+        ...(gameBoyColorListingSha256 ? ([gameBoyColorListingSha256] as const) : ([] as const)),
       ),
     networkMode: 'always',
     onSuccess: async (result) => {
@@ -220,7 +231,7 @@ export function RetroArchPlay({
         await queryClient.cancelQueries(savedCheckpoint);
         await queryClient.invalidateQueries(savedCheckpoint);
       }
-      if (result?.state === 'process_exited') {
+      if (!gameBoyColor && result?.state === 'process_exited') {
         await refreshRecentRetroArchPlay(queryClient, clientId);
       }
     },
@@ -234,11 +245,12 @@ export function RetroArchPlay({
   const checkpointCapture = receipt?.checkpointCapture;
   const reportedCheckpoint =
     checkpointCapture?.state === 'failed' ? checkpointCapture.retainedFile : null;
-  const canExportCheckpoint = surface !== 'home';
+  const canExportCheckpoint = surface !== 'home' && !gameBoyColor;
   const setupRequired = saved.data === null;
   const needsCopyCheck =
     expectedOwnerGameId !== undefined && gameCopyRefused(launch.data, launch.error);
-  const canStart = allowStart && !needsCopyCheck;
+  const canStart =
+    allowStart && !needsCopyCheck && (!gameBoyColor || gameBoyColorListingSha256 !== undefined);
   const snapshots = history.data?.pages.flatMap((page) => page.snapshots) ?? [];
   const selectedSave = snapshots.find((snapshot) => snapshot.id === snapshotId);
   const hasSelection = keepLocalSave && snapshotId !== '';
@@ -308,7 +320,7 @@ export function RetroArchPlay({
       session,
       inputSnapshotId: id ?? (hasSelection ? snapshotId : null),
       playTarget:
-        raHash === undefined
+        gameBoyColor || raHash === undefined
           ? null
           : {
               copyId,
@@ -328,23 +340,25 @@ export function RetroArchPlay({
         {!windows && !keepLocalSave && 'Cartridge saves from this session are temporary. '}
         RetroAchievements tracking is turned off for this session.
       </p>
-      <label className="ra-save-choice">
-        <input
-          type="checkbox"
-          checked={keepLocalSave}
-          disabled={pending}
-          onChange={(event) => {
-            const keep = event.currentTarget.checked;
-            setKeepLocalSave(keep);
-            setSnapshotId('');
-            if (keep) {
-              setSaveHistoryOpen(true);
-              setCheckpointOpen(false);
-            }
-          }}
-        />
-        Keep a new cartridge save
-      </label>
+      {!gameBoyColor && (
+        <label className="ra-save-choice">
+          <input
+            type="checkbox"
+            checked={keepLocalSave}
+            disabled={pending}
+            onChange={(event) => {
+              const keep = event.currentTarget.checked;
+              setKeepLocalSave(keep);
+              setSnapshotId('');
+              if (keep) {
+                setSaveHistoryOpen(true);
+                setCheckpointOpen(false);
+              }
+            }}
+          />
+          Keep a new cartridge save
+        </label>
+      )}
       <Button
         type="button"
         size="sm"
@@ -704,7 +718,7 @@ export function RetroArchPlay({
           </dl>
         </details>
       )}
-      {(windows || surface === 'library') && (
+      {!gameBoyColor && (windows || surface === 'library') && (
         <RetroArchRecoveryFiles
           service={service}
           copyId={copyId}

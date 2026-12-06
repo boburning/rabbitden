@@ -214,6 +214,7 @@ export type Capabilities_Deserialize = {
 	retroarchSetupProfile?: RetroArchSetupProfile | null,
 	emulatorLaunch: boolean,
 	retroarchGameBoyPlay: boolean,
+	retroarchGameBoyColorTemporaryPlay: boolean,
 	retroarchNesTemporaryPlay: boolean,
 	ppssppHomebrewPlay: boolean,
 	ppssppPackage?: PpssppPackage | null,
@@ -244,6 +245,7 @@ export type Capabilities_Serialize = {
 	retroarchSetupProfile: RetroArchSetupProfile | null,
 	emulatorLaunch: boolean,
 	retroarchGameBoyPlay: boolean,
+	retroarchGameBoyColorTemporaryPlay: boolean,
 	retroarchNesTemporaryPlay: boolean,
 	ppssppHomebrewPlay: boolean,
 	ppssppPackage: PpssppPackage | null,
@@ -1323,6 +1325,7 @@ export type RetroArchPlayRequest_Deserialize = {
 	inputSnapshotId?: string | null,
 	system: RetroArchSystem,
 	expectedOwnerGameId?: number | null,
+	gameBoyColorListingSha256?: string | null,
 };
 
 export type RetroArchPlayRequest_Serialize = {
@@ -1333,6 +1336,7 @@ export type RetroArchPlayRequest_Serialize = {
 	inputSnapshotId: string | null,
 	system: RetroArchSystem,
 	expectedOwnerGameId: number | null,
+	gameBoyColorListingSha256: string | null,
 };
 
 export type RetroArchPlayResult = RetroArchPlayResult_Serialize | RetroArchPlayResult_Deserialize;
