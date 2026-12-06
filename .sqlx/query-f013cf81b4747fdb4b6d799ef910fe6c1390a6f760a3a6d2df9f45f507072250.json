@@ -1,0 +1,98 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT has_achievement_details, published_achievements, unlocked_achievements,\n                hardcore_unlocks, source_url, fetched_at, response_sha256\n         FROM ra_account_game_progress WHERE account_ulid = ? AND game_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "has_achievement_details",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_account_game_progress",
+            "name": "has_achievement_details"
+          }
+        }
+      },
+      {
+        "name": "published_achievements",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_account_game_progress",
+            "name": "published_achievements"
+          }
+        }
+      },
+      {
+        "name": "unlocked_achievements",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_account_game_progress",
+            "name": "unlocked_achievements"
+          }
+        }
+      },
+      {
+        "name": "hardcore_unlocks",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_account_game_progress",
+            "name": "hardcore_unlocks"
+          }
+        }
+      },
+      {
+        "name": "source_url",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_account_game_progress",
+            "name": "source_url"
+          }
+        }
+      },
+      {
+        "name": "fetched_at",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_account_game_progress",
+            "name": "fetched_at"
+          }
+        }
+      },
+      {
+        "name": "response_sha256",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_account_game_progress",
+            "name": "response_sha256"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "f013cf81b4747fdb4b6d799ef910fe6c1390a6f760a3a6d2df9f45f507072250"
+}

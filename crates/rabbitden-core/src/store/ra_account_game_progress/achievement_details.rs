@@ -63,7 +63,7 @@ impl RaAchievementType {
         }
     }
 
-    fn from_stored(value: Option<&str>) -> Result<Option<Self>> {
+    pub(super) fn from_stored(value: Option<&str>) -> Result<Option<Self>> {
         match value {
             None => Ok(None),
             Some("no_type") => Ok(Some(Self::NoType)),
@@ -342,7 +342,7 @@ fn capture_token(source: &RaAchievementProgressSource, casual_to_hardcore: bool)
     hex::encode(hash.finalize())
 }
 
-fn checked_source(
+pub(super) fn checked_source(
     account_ulid: &str,
     game_id: u32,
     stored_url: String,
@@ -366,11 +366,11 @@ fn valid_sha256(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-fn invalid_stored_progress() -> Error {
+pub(super) fn invalid_stored_progress() -> Error {
     Error::InvalidStoredValue("Invalid RetroAchievements achievement progress".into())
 }
 
-fn valid_dates(earned_at: Option<&str>, hardcore_earned_at: Option<&str>) -> bool {
+pub(super) fn valid_dates(earned_at: Option<&str>, hardcore_earned_at: Option<&str>) -> bool {
     let valid = |date: &str| {
         const FORMAT: &str = "%Y-%m-%d %H:%M:%S";
         date.len() == 19

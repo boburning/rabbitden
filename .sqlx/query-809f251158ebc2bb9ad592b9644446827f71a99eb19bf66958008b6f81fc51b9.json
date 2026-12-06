@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT achievement_id, earned_at, hardcore_earned_at, source_type\n         FROM ra_account_achievement_progress WHERE account_ulid = ? AND game_id = ?\n         ORDER BY achievement_id LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "achievement_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_account_achievement_progress",
+            "name": "achievement_id"
+          }
+        }
+      },
+      {
+        "name": "earned_at",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_account_achievement_progress",
+            "name": "earned_at"
+          }
+        }
+      },
+      {
+        "name": "hardcore_earned_at",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_account_achievement_progress",
+            "name": "hardcore_earned_at"
+          }
+        }
+      },
+      {
+        "name": "source_type",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_account_achievement_progress",
+            "name": "source_type"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "809f251158ebc2bb9ad592b9644446827f71a99eb19bf66958008b6f81fc51b9"
+}

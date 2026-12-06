@@ -18,7 +18,7 @@ pub use achievement_groups::{
     RaPublicAchievementGroup, RaPublicAchievementGroups, RaSavedPublicSetGroups,
 };
 pub use published_achievements::RaSavedPublicSetAchievements;
-pub(super) use published_achievements::read_exact_published_ids;
+pub(super) use published_achievements::{read_exact_published_ids, read_exact_published_route};
 
 const MAX_PAGE_SIZE: u16 = 100;
 
@@ -44,6 +44,17 @@ pub struct RaSavedPublicSetRoute {
     pub captured_at: String,
     pub page_sha256: String,
     pub memberships: Vec<RaPublicGameSetMembership>,
+}
+
+impl RaSavedPublicSetRoute {
+    pub(super) fn has_observed_backing_game(&self) -> bool {
+        // A selected page can fall back to its parent when the backing game is unavailable.
+        self.backing_game_id != self.game_id
+            || self
+                .memberships
+                .iter()
+                .any(|member| member.source_type == "core")
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -136,17 +147,11 @@ pub(super) async fn checklist_route_evidence(
     Ok(read_route(connection, game_id, set_id)
         .await?
         .filter(|route| {
-            // A selected page can fall back to its parent when the backing game is unavailable.
             let has_non_core = route
                 .memberships
                 .iter()
                 .any(|member| member.source_type != "core");
-            let backing_observed = route.backing_game_id != route.game_id
-                || route
-                    .memberships
-                    .iter()
-                    .any(|member| member.source_type == "core");
-            has_non_core && backing_observed
+            has_non_core && route.has_observed_backing_game()
         }))
 }
 

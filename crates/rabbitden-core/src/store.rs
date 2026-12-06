@@ -134,7 +134,8 @@ pub use ra_library_shelves::{
     RaLibraryShelfPage,
 };
 pub use ra_player_goals::{
-    RaPlayerGoal, RaPlayerGoalKind, RaPlayerGoalPage, RaPlayerGoalPageEntry, RaPlayerGoalSave,
+    RaPlayerGoal, RaPlayerGoalAssessment, RaPlayerGoalEvidenceGap, RaPlayerGoalKind,
+    RaPlayerGoalPage, RaPlayerGoalPageEntry, RaPlayerGoalSave, RaPlayerGoalSetEvidence,
 };
 pub use ra_provider::{
     AndroidNesCheck, AndroidPreparedCartridge, AndroidRaPreparation, PreparedAndroidNesCheck,

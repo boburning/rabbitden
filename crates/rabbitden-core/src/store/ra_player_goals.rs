@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 use sqlx::SqliteConnection;
 use std::num::NonZeroU32;
 
+mod assessment;
+pub use assessment::{RaPlayerGoalAssessment, RaPlayerGoalEvidenceGap, RaPlayerGoalSetEvidence};
+
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -226,26 +229,9 @@ impl Library {
         let account_ulid = validate_account(account_ulid)?;
         let mut read = self.pool.begin().await?;
         require_saved_account(&mut read, &account_ulid).await?;
-        let stored_game_id = i64::from(game_id.get());
-        let row = sqlx::query_as!(
-            StoredGoal,
-            "SELECT set_id, kind, mode FROM ra_player_goals WHERE account_ulid = ? AND game_id = ?",
-            account_ulid,
-            stored_game_id,
-        )
-        .fetch_optional(&mut *read)
-        .await?;
-        let Some(row) = row else {
-            return Ok(None);
-        };
-        let set_id = stored_goal_id(row.set_id)?;
-        let target_available = target_available(&mut read, game_id, set_id).await?;
+        let goal = read_goal(&mut read, &account_ulid, game_id).await?;
         read.commit().await?;
-        Ok(Some(row.decode(
-            &account_ulid,
-            game_id,
-            target_available,
-        )?))
+        Ok(goal)
     }
 
     /// Choose an exact published set. Keep an earlier goal if this target is unavailable.
@@ -354,6 +340,28 @@ impl Library {
         write.commit().await?;
         Ok(removed)
     }
+}
+
+async fn read_goal(
+    read: &mut SqliteConnection,
+    account_ulid: &str,
+    game_id: NonZeroU32,
+) -> Result<Option<RaPlayerGoal>> {
+    let stored_game_id = i64::from(game_id.get());
+    let row = sqlx::query_as!(
+        StoredGoal,
+        "SELECT set_id, kind, mode FROM ra_player_goals WHERE account_ulid = ? AND game_id = ?",
+        account_ulid,
+        stored_game_id,
+    )
+    .fetch_optional(&mut *read)
+    .await?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let set_id = stored_goal_id(row.set_id)?;
+    let target_available = target_available(read, game_id, set_id).await?;
+    Ok(Some(row.decode(account_ulid, game_id, target_available)?))
 }
 
 async fn target_available(

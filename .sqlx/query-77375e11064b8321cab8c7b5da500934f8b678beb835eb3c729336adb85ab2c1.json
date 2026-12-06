@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT sets.published_achievements, captures.captured_at\n         FROM ra_game_sets AS sets\n         JOIN ra_game_set_captures AS captures ON captures.game_id = sets.game_id\n         WHERE sets.game_id = ? AND sets.set_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "published_achievements",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_game_sets",
+            "name": "published_achievements"
+          }
+        }
+      },
+      {
+        "name": "captured_at",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_game_set_captures",
+            "name": "captured_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "77375e11064b8321cab8c7b5da500934f8b678beb835eb3c729336adb85ab2c1"
+}

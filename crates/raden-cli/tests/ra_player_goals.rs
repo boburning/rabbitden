@@ -283,3 +283,234 @@ async fn retains_exact_goals_and_unavailable_targets_across_workspace_recovery()
     assert_eq!(run(&["ra-goal", "42", "clear"], 0), false);
     assert_eq!(run(&other_lookup, 0)["setId"], 102);
 }
+
+#[tokio::test]
+async fn assesses_remaining_against_exact_set_and_profile_progress() {
+    const PLAYER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+    const OTHER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
+    const STAMP: &str = "2026-01-01T00:00:00Z";
+    const EARNED: &str = "2026-01-01 00:00:00";
+    let temp = TempDir::new().unwrap();
+    let run = |args: &[&str], expected| {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .args(["--data-dir", "workspace", "--json"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(expected), "{args:?} {output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let assess = || run(&["ra-goal", "42", "remaining"], 0);
+    assert_eq!(
+        run(&["ra-goal", "42", "remaining"], 1)["error"]["code"],
+        "filesystem_error"
+    );
+    assert!(!temp.path().join("workspace").exists());
+    run(&["set-launch-mode", "hardcore", "--game-id", "42"], 0);
+    let mut db = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new().filename(temp.path().join("workspace/library.sqlite3")),
+    )
+    .await
+    .unwrap();
+    for account in [PLAYER, OTHER] {
+        sqlx::query("INSERT INTO ra_account_profiles VALUES (?, 'Player', 1, 2, 0, ?, ?, ?)")
+            .bind(account)
+            .bind(format!(
+                "https://retroachievements.org/API/API_GetUserProfile.php?u={account}"
+            ))
+            .bind(STAMP)
+            .bind("a".repeat(64))
+            .execute(&mut db)
+            .await
+            .unwrap();
+    }
+    run(&["ra-account", "select", PLAYER], 0);
+    assert_eq!(assess(), json!({"state": "no_goal"}));
+    sqlx::query("INSERT INTO ra_game_set_captures (game_id, captured_at, capture_sha256, set_count) VALUES (42, ?, ?, 1)")
+        .bind(STAMP)
+        .bind("b".repeat(64))
+        .execute(&mut db)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO ra_game_sets VALUES (42, 101, 'bonus', NULL, 4, NULL)")
+        .execute(&mut db)
+        .await
+        .unwrap();
+    run(&["ra-goal", "42", "beat", "101", "--mode", "casual"], 0);
+    assert_eq!(assess()["reason"], "published_membership_unavailable");
+
+    let memberships = json!([{
+        "relationshipId": 1, "setId": 101, "sourceType": "bonus",
+        "title": null, "publishedAchievements": 4
+    }]);
+    sqlx::query(
+        "INSERT INTO ra_public_set_routes
+         (game_id, set_id, backing_game_id, system_id, game_title, source_url, captured_at,
+          page_sha256, memberships, published_achievement_ids)
+         VALUES (42, 101, 43, 4, 'Synthetic game', ?, ?, ?, ?, '[1,2,3,4]')",
+    )
+    .bind("https://retroachievements.org/game/42?set=101")
+    .bind(STAMP)
+    .bind("c".repeat(64))
+    .bind(memberships.to_string())
+    .execute(&mut db)
+    .await
+    .unwrap();
+    // The parent game has a full matching capture. Only the linked backing game qualifies.
+    for game_id in [42, 43] {
+        sqlx::query(
+            "INSERT INTO ra_account_game_progress
+             (account_ulid, game_id, system_id, title, published_achievements, unlocked_achievements,
+              hardcore_unlocks, source_url, fetched_at, response_sha256, has_achievement_details)
+             VALUES (?, ?, 4, 'Synthetic game', 4, 3, 1, ?, ?, ?, 1)",
+        )
+        .bind(PLAYER)
+        .bind(game_id)
+        .bind(format!(
+            "https://retroachievements.org/API/API_GetGameInfoAndUserProgress.php?g={game_id}&u={PLAYER}&a=1"
+        ))
+        .bind(STAMP)
+        .bind("d".repeat(64))
+        .execute(&mut db)
+        .await
+        .unwrap();
+        for (id, kind, earned, hardcore) in [
+            (1, "progression", Some(EARNED), Some(EARNED)),
+            (2, "win_condition", Some(EARNED), None),
+            (3, "win_condition", None, None),
+            (
+                if game_id == 42 { 4 } else { 5 },
+                "no_type",
+                Some(EARNED),
+                None,
+            ),
+        ] {
+            sqlx::query(
+                "INSERT INTO ra_account_achievement_progress
+                 (account_ulid, game_id, achievement_id, earned_at, hardcore_earned_at, source_title, source_type)
+                 VALUES (?, ?, ?, ?, ?, 'Synthetic achievement', ?)",
+            )
+            .bind(PLAYER)
+            .bind(game_id)
+            .bind(id)
+            .bind(earned)
+            .bind(hardcore)
+            .bind(kind)
+            .execute(&mut db)
+            .await
+            .unwrap();
+        }
+        if game_id == 42 {
+            assert_eq!(assess()["reason"], "progress_details_unavailable");
+        }
+    }
+    sqlx::query("UPDATE ra_public_set_routes SET backing_game_id = 42 WHERE game_id = 42")
+        .execute(&mut db)
+        .await
+        .unwrap();
+    let fallback = assess();
+    assert_eq!(fallback["reason"], "backing_game_unavailable");
+    assert!(fallback["setEvidence"]["backingGameId"].is_null());
+    assert_eq!(fallback["setEvidence"]["capturedAt"], STAMP);
+    sqlx::query("UPDATE ra_public_set_routes SET backing_game_id = 43 WHERE game_id = 42")
+        .execute(&mut db)
+        .await
+        .unwrap();
+
+    sqlx::query(
+        "UPDATE ra_account_game_progress SET has_achievement_details = 0 WHERE game_id = 43",
+    )
+    .execute(&mut db)
+    .await
+    .unwrap();
+    let summary = assess();
+    assert_eq!(summary["reason"], "progress_details_unavailable");
+    assert_eq!(summary["progressSource"]["fetchedAt"], STAMP);
+    sqlx::query(
+        "UPDATE ra_account_game_progress SET has_achievement_details = 1 WHERE game_id = 43",
+    )
+    .execute(&mut db)
+    .await
+    .unwrap();
+    assert_eq!(assess()["reason"], "published_membership_mismatch");
+    sqlx::query("UPDATE ra_account_achievement_progress SET achievement_id = 4 WHERE game_id = 43 AND achievement_id = 5")
+        .execute(&mut db).await.unwrap();
+
+    let result = assess();
+    assert_eq!(result["state"], "assessed");
+    assert_eq!(result["goal"]["mode"], "casual");
+    assert_eq!(result["remainingRequired"], 0);
+    assert_eq!(result["requirementsMet"], true);
+    assert_eq!(result["setEvidence"]["backingGameId"], 43);
+    assert_eq!(result["setEvidence"]["capturedAt"], STAMP);
+    assert_eq!(result["progressSource"]["fetchedAt"], STAMP);
+    assert!(
+        result["progressSource"]["sourceUrl"]
+            .as_str()
+            .unwrap()
+            .contains("g=43&")
+    );
+    assert_eq!(
+        run(&["ra-goal", "42", "--account", OTHER, "remaining"], 0),
+        json!({"state": "no_goal"})
+    );
+
+    sqlx::query("UPDATE ra_game_sets SET published_achievements = 5 WHERE game_id = 42")
+        .execute(&mut db)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE ra_game_set_captures SET captured_at = '2025-12-31T23:59:59Z' WHERE game_id = 42",
+    )
+    .execute(&mut db)
+    .await
+    .unwrap();
+    assert_eq!(assess()["state"], "assessed");
+    sqlx::query(
+        "UPDATE ra_game_set_captures SET captured_at = '2026-01-02T00:00:00Z' WHERE game_id = 42",
+    )
+    .execute(&mut db)
+    .await
+    .unwrap();
+    assert_eq!(assess()["reason"], "published_catalog_mismatch");
+    sqlx::query("UPDATE ra_game_sets SET published_achievements = 4 WHERE game_id = 42")
+        .execute(&mut db)
+        .await
+        .unwrap();
+
+    run(&["ra-goal", "42", "beat", "101", "--mode", "hardcore"], 0);
+    let result = assess();
+    assert_eq!(result["remainingRequired"], 0);
+    assert_eq!(result["winConditionRemaining"], true);
+    assert_eq!(result["requirementsMet"], false);
+    run(&["ra-goal", "42", "complete", "101"], 0);
+    assert_eq!(assess()["remainingRequired"], 1);
+    run(&["ra-goal", "42", "master", "101"], 0);
+    assert_eq!(assess()["remainingRequired"], 3);
+    sqlx::query("UPDATE ra_account_game_progress SET hardcore_unlocks = 2 WHERE game_id = 43")
+        .execute(&mut db)
+        .await
+        .unwrap();
+    assert_eq!(assess()["reason"], "unlock_counts_mismatch");
+    sqlx::query("UPDATE ra_account_game_progress SET hardcore_unlocks = 1 WHERE game_id = 43")
+        .execute(&mut db)
+        .await
+        .unwrap();
+    run(&["ra-goal", "42", "beat", "101", "--mode", "casual"], 0);
+    sqlx::query("UPDATE ra_account_achievement_progress SET source_type = NULL WHERE game_id = 43 AND achievement_id = 4")
+        .execute(&mut db).await.unwrap();
+    assert_eq!(assess()["reason"], "achievement_types_unavailable");
+    sqlx::query(
+        "UPDATE ra_account_achievement_progress SET source_type = 'no_type' WHERE game_id = 43",
+    )
+    .execute(&mut db)
+    .await
+    .unwrap();
+    assert_eq!(assess()["reason"], "no_beat_requirements");
+    sqlx::query("UPDATE ra_game_sets SET published_achievements = 0 WHERE game_id = 42")
+        .execute(&mut db)
+        .await
+        .unwrap();
+    assert_eq!(assess()["reason"], "target_unavailable");
+}
