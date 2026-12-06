@@ -273,7 +273,9 @@ function DiscSidecarFiles({
     <ul aria-label={label} className="grid list-disc gap-2 pl-4">
       {files.map((file) => (
         <li key={file.relativePath ?? file.reference.state}>
-          {file.relativePath !== null && <p className="path-text">{file.relativePath}</p>}
+          {file.relativePath !== null && (
+            <p className="path-text whitespace-pre-wrap">{file.relativePath}</p>
+          )}
           <p>{referenceStatus[file.reference.state]}</p>
           {file.verification && <p>File {verificationStatus[file.verification]}</p>}
         </li>
@@ -314,7 +316,7 @@ function MdsFiles({ result }: { result: MdsReview }) {
       <div>
         <dt>Declared filename</dt>
         <dd>
-          <p className="path-text">{result.declaredName}</p>
+          <p className="path-text whitespace-pre-wrap">{result.declaredName}</p>
         </dd>
       </div>
       <div>

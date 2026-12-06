@@ -30,14 +30,16 @@ const fixture = createFixtureClient(
 type MdsClient = NonNullable<ApplicationClient['reviewDiscMds']>;
 const review = fn<MdsClient>();
 const changed = 'The MDS file changed. Rescan its folder and review the file again.';
+const declaredName = 'Media\\Étoile  Disc.mdf';
+const relativePath = 'Media/Étoile  Disc.mdf';
 const saved = {
   copyId: descriptor.id,
   sha256: descriptor.sha256,
   version: [1, 5],
-  declaredName: 'Media\\Étoile.mdf',
+  declaredName,
   files: [
     {
-      relativePath: 'Media/Étoile.mdf',
+      relativePath,
       reference: { state: 'recorded_present', copyId: 'disc-data', sha256: 'a'.repeat(64) },
     },
   ],
@@ -62,8 +64,11 @@ export const ReviewsTheDeclaredMdfAndRejectsAChangedDescriptor: Story = {
     await expect(review).not.toHaveBeenCalled();
     await userEvent.click(canvas.getByRole('button', { name: 'Review MDS file' }));
     await expect(await canvas.findByText('MDS version 1.5.')).toBeVisible();
-    await expect(canvas.getByText('Media\\Étoile.mdf')).toBeVisible();
-    await expect(canvas.getByText('Media/Étoile.mdf')).toBeVisible();
+    for (const path of [declaredName, relativePath]) {
+      const text = canvas.getByText((_, element) => element?.textContent === path);
+      await expect(text).toBeVisible();
+      await expect(text).toHaveStyle({ whiteSpace: 'pre-wrap' });
+    }
     await expect(canvas.getByText('Present at last scan.')).toBeVisible();
     await expect(review).toHaveBeenLastCalledWith(descriptor.id, descriptor.sha256);
 
@@ -76,7 +81,9 @@ export const ReviewsTheDeclaredMdfAndRejectsAChangedDescriptor: Story = {
     await expect(verify).toHaveFocus();
     await userEvent.keyboard('{Enter}');
     await expect(await canvas.findByText(changed)).toBeVisible();
-    await expect(canvas.queryByText('Media/Étoile.mdf')).not.toBeInTheDocument();
+    await expect(
+      canvas.queryByText((_, element) => element?.textContent === relativePath),
+    ).not.toBeInTheDocument();
     await expect(verify).toHaveFocus();
   },
 };
