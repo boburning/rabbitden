@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE ra_library_shelves SET name = ? WHERE shelf_id = ? RETURNING shelf_id, name",
+  "describe": {
+    "columns": [
+      {
+        "name": "shelf_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_library_shelves",
+            "name": "shelf_id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_library_shelves",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "ec96a8ba602bb1f65c69ff0dac4b993b23d47ce7cbba89ee2cbafb39744df43a"
+}

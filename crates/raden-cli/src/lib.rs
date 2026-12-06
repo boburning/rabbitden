@@ -1216,7 +1216,13 @@ pub fn main_entry() -> ExitCode {
                 // stdout stays a parseable JSON result even for application errors.
                 let _ = write_json(&result, streaming);
             } else {
-                eprintln!("{}: {error}", error.code());
+                let message = error.to_string();
+                let message = if matches!(error, Error::Io { .. }) {
+                    terminal_label(&message)
+                } else {
+                    message
+                };
+                eprintln!("{}: {message}", error.code());
             }
             ExitCode::FAILURE
         }

@@ -342,3 +342,85 @@ fn preserves_manual_shelf_order_across_library_and_shelf_removals() {
             .is_empty()
     );
 }
+
+#[test]
+fn edits_private_shelf_details_without_changing_the_adopted_source() {
+    let temp = TempDir::new().unwrap();
+    let run = |args: &[&str], expected| raden_json(&temp, args, expected).unwrap();
+    let shelf =
+        |args: &[&str], expected| run(&[&["ra-library-shelf"][..], args].concat(), expected);
+    write_game_fixture(&temp, "game.html", 81, "Saved game").unwrap();
+    run(
+        &[
+            "ra-library-game",
+            "81",
+            "save",
+            "game.html",
+            "--captured-at",
+            "2026-01-01T00:00:00Z",
+        ],
+        0,
+    );
+    let link = "https://retroachievements.org/user/Player/game-checklist?list=Start:81,82";
+    let adopted = shelf(&["adopt-checklist", "Weekend games", link], 0);
+    let id = adopted["shelf"]["shelfId"].as_str().unwrap();
+    let original_games = shelf(&["show", id], 0)["games"].clone();
+    assert_eq!(original_games[0]["gameId"], 81);
+    assert_eq!(shelf(&["notes", id], 0), json!({"notes":""}));
+
+    let file = temp.path().join("notes.txt");
+    let private = "Private reminder\r\nRésumé after the weekend.\n";
+    fs::write(&file, private).unwrap();
+    assert_eq!(
+        shelf(&["notes", id, "set", "notes.txt"], 0),
+        json!({"saved":true})
+    );
+    assert_eq!(shelf(&["notes", id], 0), json!({"notes":private}));
+    assert_eq!(fs::read_to_string(&file).unwrap(), private);
+    assert_eq!(
+        shelf(&["rename", id, " Weekend favorites "], 0),
+        json!({"shelfId":id,"name":"Weekend favorites"})
+    );
+    let current = shelf(&["checklist-source", id], 0);
+    assert_eq!(current["shelf"]["shelfId"], id);
+    assert_eq!(current["shelf"]["name"], "Weekend favorites");
+    for field in ["sourceUrl", "adoptedAt", "contents"] {
+        assert_eq!(current[field], adopted[field]);
+    }
+    assert!(!current.to_string().contains("Private reminder"));
+    assert_eq!(
+        shelf(&["adopt-checklist", "Weekend games", link], 0),
+        current
+    );
+    assert_eq!(shelf(&["show", id], 0)["games"], original_games);
+    assert_eq!(shelf(&["notes", id], 0), json!({"notes":private}));
+
+    for invalid in [vec![0xff], vec![b'a'; 65537]] {
+        fs::write(&file, &invalid).unwrap();
+        let error = shelf(&["notes", id, "set", "notes.txt"], 1);
+        assert_eq!(error["error"]["code"], "invalid_ra_library_shelf");
+        assert_eq!(shelf(&["notes", id], 0), json!({"notes":private}));
+        assert_eq!(fs::read(&file).unwrap(), invalid);
+    }
+    let missing = "missing-\u{1b}[2J\u{202e}.txt";
+    let plain = Command::new(env!("CARGO_BIN_EXE_raden"))
+        .current_dir(temp.path())
+        .args([
+            "--data-dir",
+            "isolated workspace",
+            "ra-library-shelf",
+            "notes",
+            id,
+            "set",
+            missing,
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(plain.status.code(), Some(1));
+    let diagnostic = String::from_utf8(plain.stderr).unwrap();
+    assert!(diagnostic.contains(r"missing-\u{1b}[2J\u{202e}.txt"));
+    assert!(!diagnostic.contains(['\u{1b}', '\u{202e}']));
+    assert_eq!(shelf(&["notes", id, "clear"], 0), json!({"saved":true}));
+    assert_eq!(shelf(&["notes", id], 0), json!({"notes":""}));
+    assert_eq!(shelf(&["checklist-source", id], 0), current);
+}

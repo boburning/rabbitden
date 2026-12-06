@@ -4,7 +4,7 @@ use rabbitden_core::{
     Library, RaAdoptedGameChecklist, RaChecklistReference, RaLibraryShelf, Result,
 };
 use serde::Serialize;
-use std::num::NonZeroU32;
+use std::{num::NonZeroU32, path::PathBuf};
 
 #[derive(Subcommand)]
 pub(crate) enum Command {
@@ -41,6 +41,22 @@ pub(crate) enum Command {
     AdoptChecklist { name: String, link: String },
     /// Show the pinned checklist source and its initial matches.
     ChecklistSource { shelf_id: String },
+    /// Rename a saved shelf.
+    Rename { shelf_id: String, name: String },
+    /// Read or change one shelf's private notes.
+    Notes {
+        shelf_id: String,
+        #[command(subcommand)]
+        change: Option<NotesChange>,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum NotesChange {
+    /// Replace the notes with text from a local UTF-8 file.
+    Set { file: PathBuf },
+    /// Clear the saved notes.
+    Clear,
 }
 
 #[derive(Serialize)]
@@ -144,12 +160,62 @@ pub(crate) async fn run(library: &Library, command: Command, json: bool) -> Resu
                 println!("This shelf has no adopted checklist source.");
             }
         }
+        Command::Rename { shelf_id, name } => {
+            let shelf = library.rename_ra_library_shelf(&shelf_id, &name).await?;
+            if json {
+                emit_json(&shelf)?;
+            } else {
+                print_shelf(&shelf);
+            }
+        }
+        Command::Notes { shelf_id, change } => {
+            shelf_notes(library, &shelf_id, change, json).await?;
+        }
     }
     Ok(0)
 }
 
 fn print_shelf(shelf: &RaLibraryShelf) {
     println!("{} (shelf {})", terminal_label(&shelf.name), shelf.shelf_id);
+}
+
+async fn shelf_notes(
+    library: &Library,
+    shelf_id: &str,
+    change: Option<NotesChange>,
+    json: bool,
+) -> Result<()> {
+    let message = match change {
+        Some(NotesChange::Set { file }) => {
+            library
+                .set_ra_library_shelf_notes_from_file(shelf_id, file)
+                .await?;
+            "Shelf notes saved."
+        }
+        Some(NotesChange::Clear) => {
+            library.set_ra_library_shelf_notes(shelf_id, "").await?;
+            "Shelf notes cleared."
+        }
+        None => {
+            let notes = library.ra_library_shelf_notes(shelf_id).await?;
+            if json {
+                emit_json(&serde_json::json!({ "notes": notes }))?;
+            } else if notes.is_empty() {
+                println!("This shelf has no notes.");
+            } else {
+                for line in notes.lines() {
+                    println!("{}", terminal_label(line));
+                }
+            }
+            return Ok(());
+        }
+    };
+    if json {
+        emit_json(&serde_json::json!({ "saved": true }))?;
+    } else {
+        println!("{message}");
+    }
+    Ok(())
 }
 
 fn print_checklist_source(adoption: &RaAdoptedGameChecklist) {

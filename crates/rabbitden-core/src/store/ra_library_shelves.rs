@@ -1,8 +1,10 @@
-use crate::{Error, Library, Result};
+use crate::{Error, Library, Result, backup::file_error, paths::open_no_follow};
 use jiff::Timestamp;
 use serde::Serialize;
 use sqlx::SqliteConnection;
-use std::num::NonZeroU32;
+use std::{io::Read, num::NonZeroU32, path::Path};
+
+const MAX_NOTES_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -40,6 +42,69 @@ impl Library {
     pub async fn create_ra_library_shelf(&self, name: &str) -> Result<RaLibraryShelf> {
         let name = validated_shelf_name(name)?;
         insert_shelf(&mut *self.pool.acquire().await?, name).await
+    }
+
+    /// Change the name of an existing shelf while keeping its identity.
+    pub async fn rename_ra_library_shelf(
+        &self,
+        shelf_id: &str,
+        name: &str,
+    ) -> Result<RaLibraryShelf> {
+        let shelf_id = normalize_shelf_id(shelf_id)?;
+        let name = validated_shelf_name(name)?;
+        sqlx::query_as!(
+            RaLibraryShelf,
+            "UPDATE ra_library_shelves SET name = ? WHERE shelf_id = ? RETURNING shelf_id, name",
+            name,
+            shelf_id
+        )
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or_else(shelf_missing)
+    }
+
+    /// Read private notes for one shelf on explicit request.
+    pub async fn ra_library_shelf_notes(&self, shelf_id: &str) -> Result<String> {
+        let shelf_id = normalize_shelf_id(shelf_id)?;
+        sqlx::query_scalar!(
+            "SELECT notes FROM ra_library_shelves WHERE shelf_id = ?",
+            shelf_id
+        )
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or_else(shelf_missing)
+    }
+
+    /// Replace private notes. An empty string clears the notes.
+    pub async fn set_ra_library_shelf_notes(&self, shelf_id: &str, notes: &str) -> Result<()> {
+        let shelf_id = normalize_shelf_id(shelf_id)?;
+        if notes.len() > MAX_NOTES_BYTES {
+            return Err(Error::InvalidRaLibraryShelf(
+                "Shelf notes can be at most 64 KiB",
+            ));
+        }
+        let change = sqlx::query!(
+            "UPDATE ra_library_shelves SET notes = ? WHERE shelf_id = ?",
+            notes,
+            shelf_id
+        )
+        .execute(&self.pool)
+        .await?;
+        if change.rows_affected() == 0 {
+            return Err(shelf_missing());
+        }
+        Ok(())
+    }
+
+    /// Replace private notes with the exact UTF-8 text in a chosen local file.
+    pub async fn set_ra_library_shelf_notes_from_file(
+        &self,
+        shelf_id: &str,
+        path: impl AsRef<Path>,
+    ) -> Result<()> {
+        let path = path.as_ref().to_owned();
+        let notes = tokio::task::spawn_blocking(move || read_notes_file(&path)).await??;
+        self.set_ra_library_shelf_notes(shelf_id, &notes).await
     }
 
     /// Browse manual shelves using stable shelf IDs as continuation points.
@@ -200,9 +265,36 @@ pub(super) async fn read_shelf(
     )
     .fetch_optional(connection)
     .await?
-    .ok_or(Error::InvalidRaLibraryShelf(
-        "This shelf could not be found in the selected workspace",
-    ))
+    .ok_or_else(shelf_missing)
+}
+
+fn shelf_missing() -> Error {
+    Error::InvalidRaLibraryShelf("This shelf could not be found in the selected workspace")
+}
+
+fn read_notes_file(path: &Path) -> Result<String> {
+    let selected = std::fs::canonicalize(path).map_err(|error| file_error(path, error))?;
+    let file = open_no_follow(&selected).map_err(|error| file_error(path, error))?;
+    if !file
+        .metadata()
+        .map_err(|error| file_error(path, error))?
+        .is_file()
+    {
+        return Err(Error::InvalidRaLibraryShelf(
+            "Choose a regular UTF-8 text file for the notes",
+        ));
+    }
+    let mut notes = Vec::new();
+    file.take(MAX_NOTES_BYTES as u64 + 1)
+        .read_to_end(&mut notes)
+        .map_err(|error| file_error(path, error))?;
+    if notes.len() > MAX_NOTES_BYTES {
+        return Err(Error::InvalidRaLibraryShelf(
+            "Shelf notes can be at most 64 KiB",
+        ));
+    }
+    String::from_utf8(notes)
+        .map_err(|_| Error::InvalidRaLibraryShelf("Choose a UTF-8 text file for the notes"))
 }
 
 pub(super) fn normalize_shelf_id(shelf_id: &str) -> Result<String> {
