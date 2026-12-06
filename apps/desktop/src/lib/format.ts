@@ -22,6 +22,9 @@ export function folderName(path: string): string {
 
 // Windows canonical paths use the verbatim `\\?\` form. Show and copy the
 // plain form only when it names the same file; otherwise keep the original.
+// RADen applies the same rules through `rabbitden_core::display_path`. Both
+// test suites check the shared cases in
+// `crates/rabbitden-core/src/paths/display-cases.json`.
 const MAX_PLAIN_PATH = 260;
 const reservedNames = new Set([
   'CON',
@@ -60,15 +63,22 @@ function plainComponent(name: string) {
     name !== '..' &&
     !hasReservedCharacter(name) &&
     !/[. ]$/.test(name) &&
-    !reservedNames.has(name.split('.')[0]!.trimEnd().toUpperCase())
+    // Trim every character either implementation treats as trailing space,
+    // so a doubtful device name keeps its verbatim form.
+    !reservedNames.has(
+      name
+        .split('.')[0]!
+        .replace(/[\s\u0085]+$/u, '')
+        .toUpperCase(),
+    )
   );
 }
 
 export function displayPath(path: string): string {
   let plain: string;
   let components: string[];
-  const drive = /^\\\\\?\\([A-Za-z]:)\\(.*)$/.exec(path);
-  const unc = /^\\\\\?\\UNC\\([^\\]+)\\([^\\]+)((?:\\.*)?)$/i.exec(path);
+  const drive = /^\\\\\?\\([A-Za-z]:)\\(.*)$/s.exec(path);
+  const unc = /^\\\\\?\\UNC\\([^\\]+)\\([^\\]+)((?:\\.*)?)$/is.exec(path);
   if (drive) {
     components = drive[2] ? drive[2].split('\\') : [];
     plain = `${drive[1]}\\${drive[2]}`;

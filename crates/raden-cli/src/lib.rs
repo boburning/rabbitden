@@ -2656,7 +2656,10 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                         eprintln!("Choose an output path ending in .{expected}.");
                     }
                     RaPatchDownload::OutputExists { output } => {
-                        eprintln!("The output already exists at {}.", output.display());
+                        eprintln!(
+                            "The output already exists at {}.",
+                            rabbitden_core::display_path(&output.to_string_lossy())
+                        );
                     }
                     RaPatchDownload::UnsupportedArchive => {
                         eprintln!(
@@ -4058,7 +4061,10 @@ fn print_ra_preparation(preparation: &RaPreparation) {
             );
         }
         RaPreparation::OutputExists { output } => {
-            eprintln!("The output already exists at {}.", output.display());
+            eprintln!(
+                "The output already exists at {}.",
+                rabbitden_core::display_path(&output.to_string_lossy())
+            );
         }
         RaPreparation::Prepared { copy } => {
             println!(
@@ -4733,7 +4739,10 @@ fn print_job(job: &ScanJob) {
     };
     println!(
         "{}\t{:?}{cancellation}\t{} files examined\t{}",
-        job.id, job.state, job.files_examined, job.root_path
+        job.id,
+        job.state,
+        job.files_examined,
+        rabbitden_core::display_path(&job.root_path)
     );
     if let Some(code) = job.error_code {
         println!("  {code}");

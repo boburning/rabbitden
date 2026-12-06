@@ -117,7 +117,7 @@ CARGO_BUILD_WARNINGS=deny cargo clippy --locked --all-targets
 vp run check:backend-boundaries
 ```
 
-Use disposable directories and synthetic files for examples/tests. Do not add game ROMs, BIOS files, account tokens, or personal saves to the repository. The first scan fingerprints bytes and inventories files; it does not establish RA compatibility. Exact argument placement and availability are defined by `--help` and the source. No account sign-in is needed for this first local slice. On Windows, RADen text output shows stored paths in the plain drive or UNC form when that form names the same file, as the desktop does. `--json` keeps the exact stored `\\?\` paths.
+Use disposable directories and synthetic files for examples/tests. Do not add game ROMs, BIOS files, account tokens, or personal saves to the repository. The first scan fingerprints bytes and inventories files; it does not establish RA compatibility. Exact argument placement and availability are defined by `--help` and the source. No account sign-in is needed for this first local slice.
 
 RADen uses Clap to build a subcommand's argument rules when you select that command. This keeps parsing within the Windows debug stack. Run `raden --help` to list commands. Run `raden <command> --help` to view its arguments. [Clap derive options](https://docs.rs/clap/4.6.10/clap/_derive/index.html)
 
@@ -174,6 +174,8 @@ Run with `--periodic-only` when the filesystem cannot deliver notifications. If 
 With `--json`, RADen writes one report or terminal error per line. Each report states whether startup, a notification, or the periodic check triggered the scan. The scan uses the ordinary progress, cancellation, and publication rules. Android provider reconciliation remains open in [#9](https://github.com/boburning/rabbitden/issues/9).
 
 In desktop **Library**, use **Refresh automatically** under **Folder activity** to watch one registered folder while the app is open. The watch refreshes at startup, groups filesystem notices and periodically checks for missed changes. If the app cannot subscribe to notices, it continues with periodic refreshes. Choose **Stop automatic refresh** to let an active scan finish and prevent later refreshes. A changed folder binding or workspace replacement stops automatic refresh and preserves the published inventory. Review its current location before turning it on again.
+
+On Windows, the library, folder, scan, job, relink, diagnostic, backup, restore and output summaries in RADen text output show stored paths in the plain drive or UNC form when that form names the same file, as the desktop does. `--json` keeps the exact stored `\\?\` paths. Error messages still show the path as stored.
 
 `raden scan-jobs --json` returns `jobs` and `nextCursor`. Use `--page-size` to request 1–200 attempts per page. The default is 50. If `nextCursor` contains a value, pass it to `--cursor` in the same workspace. The page size limits one read. The cursor lets readers reach all retained attempts. A new attempt appears on the first page without repeating a row on an older page. `raden cancel-scan <job-id>` records a request for the active worker. If publication has already started, the command waits for its transaction and reports the saved outcome. `raden retry-scan <job-id>` creates a linked attempt for a cancelled, interrupted, or failed job. It starts the saved folder from the beginning. Both commands accept `--channel` or `--data-dir` to select the same workspace as the first scan.
 

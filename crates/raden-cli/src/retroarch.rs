@@ -76,11 +76,8 @@ pub(super) async fn linux_setup(
         super::emit_json(&selected)?;
     } else if let Some(files) = selected {
         println!("Linux {system} setup for {}:", channel.name());
-        println!(
-            "RetroArch  {}",
-            rabbitden_core::display_path(&files.executable)
-        );
-        println!("{core:<11}{}", rabbitden_core::display_path(&files.core));
+        println!("RetroArch  {}", files.executable);
+        println!("{core:<11}{}", files.core);
     } else {
         println!("No Linux {system} setup is saved for {}.", channel.name());
     }

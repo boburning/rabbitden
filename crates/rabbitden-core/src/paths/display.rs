@@ -1,7 +1,8 @@
 //! Plain display form for Windows verbatim paths.
 //!
 //! The desktop applies the same rules in `apps/desktop/src/lib/format.ts`
-//! (`displayPath`). Keep the two in step.
+//! (`displayPath`). Both test suites check the shared cases in
+//! `display-cases.json`.
 
 use std::borrow::Cow;
 
@@ -42,7 +43,10 @@ pub fn display_path(path: &str) -> Cow<'_, str> {
         }
     };
     // A drive root has no components; one trailing separator names a folder.
-    let components = components.strip_suffix('\\').unwrap_or(components);
+    let components = components
+        .strip_suffix('\\')
+        .filter(|named| !named.is_empty())
+        .unwrap_or(components);
     if plain.encode_utf16().count() < MAX_PLAIN_PATH
         && (components.is_empty() || components.split('\\').all(plain_component))
     {
@@ -53,7 +57,13 @@ pub fn display_path(path: &str) -> Cow<'_, str> {
 }
 
 fn plain_component(name: &str) -> bool {
-    let stem = name.split('.').next().unwrap_or_default().trim_end();
+    // Trim every character either implementation treats as trailing space,
+    // so a doubtful device name keeps its verbatim form.
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches(|character: char| character.is_whitespace() || character == '\u{feff}');
     !name.is_empty()
         && name.encode_utf16().count() <= MAX_COMPONENT
         && name != "."
@@ -69,70 +79,27 @@ fn plain_component(name: &str) -> bool {
 mod tests {
     use super::display_path;
 
-    #[test]
-    fn shows_drive_and_unc_paths_without_the_verbatim_prefix() {
-        for (verbatim, plain) in [
-            (
-                r"\\?\C:\Games\Moonlit Color.gbc",
-                r"C:\Games\Moonlit Color.gbc",
-            ),
-            (r"\\?\d:\", r"d:\"),
-            (r"\\?\C:\Games\", r"C:\Games\"),
-            (
-                r"\\?\UNC\nas\games\GBC\Copy.gbc",
-                r"\\nas\games\GBC\Copy.gbc",
-            ),
-            (r"\\?\unc\nas\games", r"\\nas\games"),
-        ] {
-            assert_eq!(display_path(verbatim), plain);
-        }
-        // A plain path of 259 UTF-16 units fits MAX_PATH with its terminator.
-        let longest = format!(r"C:\{}\game.gbc", "a".repeat(247));
-        assert_eq!(longest.len(), 259);
-        assert_eq!(display_path(&format!(r"\\?\{longest}")), longest);
-        // Limits count UTF-16 units: 254 units here, but 508 bytes.
-        let wide = format!(r"C:\{}", "\u{1F3AE}".repeat(127));
-        assert_eq!(display_path(&format!(r"\\?\{wide}")), wide);
+    #[derive(serde::Deserialize)]
+    struct Cases {
+        plain: Vec<Plain>,
+        kept: Vec<String>,
+        unchanged: Vec<String>,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Plain {
+        path: String,
+        display: String,
     }
 
     #[test]
-    fn keeps_the_verbatim_form_when_the_plain_path_could_name_a_different_file() {
-        let too_long = format!(r"\\?\C:\{}\game.gbc", "a".repeat(248));
-        // 256 UTF-16 units in one name, though only 128 characters.
-        let wide = format!(r"\\?\C:\{}", "\u{1F3AE}".repeat(128));
-        for path in [
-            too_long.as_str(),
-            wide.as_str(),
-            r"\\?\C:\Games\CON",
-            r"\\?\C:\Games\nul.gbc",
-            r"\\?\C:\Games\com1 .sav",
-            "\\\\?\\C:\\Games\\COM\u{b9}.sav",
-            "\\\\?\\C:\\Games\\lpt\u{b3}",
-            r"\\?\C:\Games\CONOUT$",
-            r"\\?\UNC\.\pipe\game",
-            r"\\?\UNC\?\C:\game",
-            r"\\?\UNC\nas",
-            r"\\?\UNC\\games",
-            r"\\?\C:\Games\trailing.",
-            r"\\?\C:\Games\trailing \game.gbc",
-            r"\\?\C:\Games\..\game.gbc",
-            r"\\?\C:\Games\\game.gbc",
-            r"\\?\C:",
-            r"\\?\Volume{01234567-89ab-cdef-0123-456789abcdef}\game.gbc",
-            r"\\?\GLOBALROOT\Device\HarddiskVolume1\game.gbc",
-        ] {
-            assert_eq!(display_path(path), path, "{path}");
+    fn matches_the_shared_display_cases() {
+        let cases: Cases = serde_json::from_str(include_str!("display-cases.json")).unwrap();
+        for case in cases.plain {
+            assert_eq!(display_path(&case.path), case.display, "{}", case.path);
         }
-    }
-
-    #[test]
-    fn leaves_plain_windows_and_posix_paths_unchanged() {
-        for path in [
-            r"C:\Games\game.gbc",
-            r"\\nas\games\game.gbc",
-            "/home/player/game.gbc",
-        ] {
-            assert_eq!(display_path(path), path);
+        for path in cases.kept.iter().chain(&cases.unchanged) {
+            assert_eq!(display_path(path), path.as_str(), "{path}");
         }
     }
 }
