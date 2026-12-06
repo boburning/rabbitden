@@ -74,7 +74,7 @@ struct ScanRun {
     root_to_rebind: Option<String>,
     root_to_refresh: Option<String>,
     started_at: String,
-    selected_root: Option<ScanRoot>,
+    selected_root: Option<io::Result<ScanRoot>>,
 }
 
 pub(crate) async fn registered_desktop_path(pool: &SqlitePool, root_id: &str) -> Result<String> {
@@ -205,33 +205,36 @@ impl Operation {
         } else {
             None
         };
-        let selected_root =
-            (root_to_rebind.is_some() || root_to_refresh.is_some() || saved_ntfs_key.is_some())
-                .then(|| scanner::open_root_directory(&root))
-                .transpose()
-                .map_err(|error| {
-                    if root_to_rebind.is_none() {
-                        Error::ScanSource {
-                            path: root.clone(),
-                            source: error,
-                        }
-                    } else {
-                        Error::RebindIncomplete {
-                            path: root.clone(),
-                            issue: error.to_string(),
-                        }
-                    }
-                })?;
-        let selected_ntfs_key = selected_root.as_ref().and_then(ScanRoot::ntfs_key);
-        if let Some(saved) = saved_ntfs_key.as_deref()
-            && selected_ntfs_key != Some(saved)
+        let retry_ntfs_key = match retry_of.as_deref() {
+            Some(prior) if cfg!(windows) => jobs::target_ntfs_identity(&self.pool, prior).await?,
+            _ => None,
+        };
+        let require_open_root = root_to_rebind.is_some()
+            || root_to_refresh.is_some()
+            || saved_ntfs_key.is_some()
+            || retry_ntfs_key.is_some();
+        // Keep the first open result so an ordinary unreadable root still
+        // records its diagnostic without reopening the path.
+        let selected_root = match (cfg!(windows) || require_open_root)
+            .then(|| scanner::open_root_directory(&root))
         {
-            return Err(Error::RootBindingChanged);
-        }
-        if root_to_rebind.is_some()
-            && let Some(prior) = retry_of.as_deref()
-            && let Some(reviewed) = jobs::rebind_ntfs_identity(&self.pool, prior).await?
-            && selected_ntfs_key != Some(reviewed.as_slice())
+            Some(Err(error)) if root_to_rebind.is_some() => {
+                return Err(Error::RebindIncomplete {
+                    path: root,
+                    issue: error.to_string(),
+                });
+            }
+            Some(Err(source)) if require_open_root => {
+                return Err(Error::ScanSource { path: root, source });
+            }
+            result => result,
+        };
+        let opened_root = selected_root.as_ref().and_then(|root| root.as_ref().ok());
+        let selected_ntfs_key = opened_root.and_then(ScanRoot::ntfs_key);
+        if [saved_ntfs_key.as_deref(), retry_ntfs_key.as_deref()]
+            .into_iter()
+            .flatten()
+            .any(|expected| selected_ntfs_key != Some(expected))
         {
             return Err(Error::RootBindingChanged);
         }
@@ -239,9 +242,7 @@ impl Operation {
             verify_saved_root_path(&root)?;
         }
         if let Some(anchor) = watch_anchor
-            && !selected_root
-                .as_ref()
-                .is_some_and(|selected| selected.matches_watch(&anchor))
+            && !opened_root.is_some_and(|selected| selected.matches_watch(&anchor))
         {
             return Err(Error::RootBindingChanged);
         }
@@ -251,7 +252,7 @@ impl Operation {
             &self.pool,
             &root_path,
             root_to_rebind.as_deref(),
-            root_to_rebind.as_ref().and(selected_ntfs_key),
+            selected_ntfs_key,
             root_to_refresh.as_deref(),
             retry_of.as_deref(),
             &started_at,
@@ -504,6 +505,7 @@ impl Operation {
         let selected = run
             .selected_root
             .as_ref()
+            .and_then(|root| root.as_ref().ok())
             .or(collected.opened_root.as_ref());
         let ntfs_key = selected.and_then(ScanRoot::ntfs_key);
         let rebound = run.root_to_rebind.is_some();

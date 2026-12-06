@@ -1,16 +1,16 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT rebind_ntfs_identity FROM scan_jobs WHERE id = ?",
+  "query": "SELECT target_ntfs_identity FROM scan_jobs WHERE id = ?",
   "describe": {
     "columns": [
       {
-        "name": "rebind_ntfs_identity",
+        "name": "target_ntfs_identity",
         "ordinal": 0,
         "type_info": "Blob",
         "origin": {
           "Table": {
             "table": "scan_jobs",
-            "name": "rebind_ntfs_identity"
+            "name": "target_ntfs_identity"
           }
         }
       }
@@ -22,5 +22,5 @@
       true
     ]
   },
-  "hash": "c5a4d0011a46eeac781acd725cc0ea7621cd80d77e25c680c8bcf459e5bdbc17"
+  "hash": "c39adf920e6ca1fc6cf3f6596c4ef3f133e7ff13882892605bb8ef0c9bbe12aa"
 }

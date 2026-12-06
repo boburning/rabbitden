@@ -1275,6 +1275,42 @@ fn saved_root_retries_refuse_a_superseded_binding() {
 
 #[test]
 #[cfg(windows)]
+fn ntfs_first_import_keeps_the_unreadable_folder_diagnostic() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    let temp = TempDir::new().unwrap();
+    let data = temp.path().join("workspace");
+    let root = temp.path().join("files");
+    fs::create_dir(&root).unwrap();
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .share_mode(0)
+        .open(&root)
+        .unwrap();
+    let run = |args: &[&str], expected| {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .arg("--data-dir")
+            .arg(&data)
+            .arg("--json")
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(expected), "{args:?} {output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let report = run(&["scan", root.to_str().unwrap()], 3);
+    drop(held);
+    assert_eq!(report["complete"], false);
+    assert_eq!(report["filesScanned"], 0);
+    let issues = run(&["scan-issues", report["jobId"].as_str().unwrap()], 0);
+    assert_eq!(issues["issues"].as_array().unwrap().len(), 1);
+    assert_eq!(issues["issues"][0]["code"], "entry_unreadable");
+}
+
+#[test]
+#[cfg(windows)]
 fn ntfs_relocation_retry_requires_the_original_destination() {
     use std::os::windows::fs::OpenOptionsExt;
 
@@ -2549,6 +2585,21 @@ fn concurrent_first_open_migrates_one_workspace() {
 
 #[test]
 fn abrupt_scan_process_death_preserves_publication_and_recovers_for_retry() {
+    verify_abrupt_scan_retry(false);
+}
+
+#[cfg(windows)]
+#[test]
+fn interrupted_ntfs_first_import_cannot_retry_against_a_substitute() {
+    verify_abrupt_scan_retry(true);
+}
+
+#[expect(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "This helper is shared by process-death tests and must fail on fixture errors"
+)]
+fn verify_abrupt_scan_retry(first_import: bool) {
     use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
     use std::time::{Duration, Instant};
 
@@ -2598,7 +2649,7 @@ fn abrupt_scan_process_death_preserves_publication_and_recovers_for_retry() {
     fs::create_dir(&root).unwrap();
     let original = root.join("original.bin");
     fs::write(&original, b"original source bytes").unwrap();
-    let run = |args: &[&str]| {
+    let run_with_status = |args: &[&str], expected| {
         let output = Command::new(env!("CARGO_BIN_EXE_raden"))
             .arg("--data-dir")
             .arg(&workspace)
@@ -2606,10 +2657,13 @@ fn abrupt_scan_process_death_preserves_publication_and_recovers_for_retry() {
             .args(args)
             .output()
             .unwrap();
-        assert!(output.status.success(), "{output:?}");
+        assert_eq!(output.status.code(), Some(expected), "{args:?} {output:?}");
         serde_json::from_slice::<Value>(&output.stdout).unwrap()
     };
-    run(&["scan", root.to_str().unwrap()]);
+    let run = |args: &[&str]| run_with_status(args, 0);
+    if !first_import {
+        run(&["scan", root.to_str().unwrap()]);
+    }
     let published = run(&["library"]);
     let overview = run(&["library-overview"]);
 
@@ -2706,10 +2760,28 @@ fn abrupt_scan_process_death_preserves_publication_and_recovers_for_retry() {
     });
     assert_eq!(staged, 0, "abandoned staged rows are removed on recovery");
     assert_eq!(run(&["library"]), published);
+    if first_import {
+        let moved = temp.path().join("original");
+        let substitute = temp.path().join("substitute");
+        fs::rename(&root, &moved).unwrap();
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("unrelated.bin"), b"substitute source").unwrap();
+        let refusal = run_with_status(&["retry-scan", &abandoned], 1);
+        assert_eq!(refusal["error"]["code"], "root_binding_changed");
+        assert_eq!(run(&["library-overview"]), overview);
+        assert_eq!(run(&["library"]), published);
+        assert_eq!(run(&["scan-jobs"]), recovered);
+        fs::rename(&root, &substitute).unwrap();
+        fs::rename(&moved, &root).unwrap();
+        assert_eq!(
+            fs::read(substitute.join("unrelated.bin")).unwrap(),
+            b"substitute source"
+        );
+    }
     let retried = run(&["retry-scan", &abandoned]);
     assert_eq!(retried["complete"], true);
-    assert_eq!(retried["filesAdded"], NEW_FILES);
-    assert_eq!(retried["filesUnchanged"], 1);
+    assert_eq!(retried["filesAdded"], NEW_FILES + u64::from(first_import));
+    assert_eq!(retried["filesUnchanged"], u64::from(!first_import));
     let attempts = run(&["scan-jobs"]);
     assert_eq!(attempts["jobs"][0]["retryOf"], abandoned);
     assert_eq!(attempts["jobs"][0]["state"], "completed");
