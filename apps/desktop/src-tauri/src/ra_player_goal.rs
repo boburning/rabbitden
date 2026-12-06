@@ -1,12 +1,12 @@
 use super::{AppState, CommandError};
 use rabbitden_core::{
     ErrorCode, Library, PlayMode, RaPlayerGoal, RaPlayerGoalAssessment, RaPlayerGoalKind,
-    RaPlayerGoalSave, capabilities,
+    RaPlayerGoalPage, RaPlayerGoalSave, capabilities,
 };
 use std::num::NonZeroU32;
 use tauri::State;
 
-async fn desktop_library(state: &AppState) -> Result<&Library, CommandError> {
+fn require_desktop() -> Result<(), CommandError> {
     if !capabilities().local_inventory {
         return Err(CommandError::Application {
             code: ErrorCode::FilesystemError,
@@ -14,7 +14,28 @@ async fn desktop_library(state: &AppState) -> Result<&Library, CommandError> {
             recording_code: None,
         });
     }
+    Ok(())
+}
+
+async fn desktop_library(state: &AppState) -> Result<&Library, CommandError> {
+    require_desktop()?;
     state.library().await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn get_ra_player_goal_page(
+    account_ulid: String,
+    after_game_id: Option<NonZeroU32>,
+    page_size: u16,
+    state: State<'_, AppState>,
+) -> Result<RaPlayerGoalPage, CommandError> {
+    require_desktop()?;
+    state
+        .location
+        .ra_selected_player_goal_page(&account_ulid, after_game_id, page_size)
+        .await
+        .map_err(CommandError::inventory)
 }
 
 #[tauri::command]

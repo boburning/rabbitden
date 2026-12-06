@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
 
 import { ApplicationError, errorMessage } from '../lib/errors';
+import { finishGoalLabels as goalLabels, playModeLabels as modeLabels } from '../lib/format';
 import {
   applicationKeys,
   raSelectedProfileQueryOptions,
@@ -18,12 +19,6 @@ import { GameFinishGoalProgress } from './GameFinishGoalProgress';
 type Kind = Parameters<RaPlayerGoalClient['save']>[3];
 type Mode = Parameters<RaPlayerGoalClient['save']>[4];
 type GoalDraft = { setId: number | null; kind: Kind | ''; mode: Mode };
-
-const goalLabels = { beat: 'Beat', complete: 'Complete', master: 'Master' } satisfies Record<
-  Kind,
-  string
->;
-const modeLabels = { casual: 'Casual', hardcore: 'Hardcore' } satisfies Record<Mode, string>;
 
 function profileChanged(error: unknown) {
   return error instanceof ApplicationError && error.code === 'invalid_ra_account_identifier';

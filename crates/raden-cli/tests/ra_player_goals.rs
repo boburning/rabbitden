@@ -214,6 +214,19 @@ async fn retains_exact_goals_and_unavailable_targets_across_workspace_recovery()
         run(&["ra-goals", "--account", OTHER], 0),
         json!({"accountUlid": OTHER, "goals": [other_entry], "nextAfterGameId": null})
     );
+    let location = LibraryLocation::Explicit(temp.path().join("workspace/library.sqlite3"));
+    let selected_page = location
+        .ra_selected_player_goal_page(PLAYER, None, 1)
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(selected_page).unwrap(),
+        run(&["ra-goals", "--limit", "1"], 0)
+    );
+    assert!(matches!(
+        location.ra_selected_player_goal_page(OTHER, None, 1).await,
+        Err(Error::InvalidRaAccountIdentifier(_))
+    ));
 
     for unavailable in ["103", "104", "201"] {
         assert_eq!(

@@ -11,6 +11,9 @@ export const raSetKindLabels = {
   planned_specialty: 'Planned Specialty',
 } satisfies Record<RaSetKind, string>;
 
+export const finishGoalLabels = { beat: 'Beat', complete: 'Complete', master: 'Master' };
+export const playModeLabels = { casual: 'Casual', hardcore: 'Hardcore' };
+
 export function folderName(path: string): string {
   return (
     path

@@ -2096,6 +2096,25 @@ input[type='search']::-webkit-search-cancel-button {
   border-block-start: 1px solid var(--line);
 }
 
+.library-finish-goals {
+  margin-block: 0 1rem;
+  overflow-wrap: anywhere;
+}
+.library-goal-page {
+  display: grid;
+  gap: 0.5rem;
+  margin-block: 0.5rem;
+}
+.library-goal-page :is(h2, p, ul) {
+  margin-block: 0;
+}
+.library-goal-page h2 {
+  font-size: 1rem;
+}
+.library-goal-page ul {
+  display: grid;
+  gap: 0.55rem;
+}
 .saved-library-games {
   display: grid;
   gap: 0.75rem;
