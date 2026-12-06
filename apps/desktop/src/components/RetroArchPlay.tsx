@@ -500,7 +500,8 @@ export function RetroArchPlay({
                     ? 'Play and keep a checkpoint'
                     : hasCheckpointScope && checkpoint.isPending
                       ? 'Opening saved checkpoint…'
-                      : (!gameBoyColor && surface !== 'library' && windows) || gameBoy
+                      : (!gameBoyColor && !rawTemporary && surface !== 'library' && windows) ||
+                          gameBoy
                         ? 'Play'
                         : 'Play temporarily'}
       </Button>

@@ -2,7 +2,6 @@ use super::RetroArchFiles;
 #[cfg(target_os = "linux")]
 use super::RetroArchSetup;
 use super::RetroArchSystem;
-#[cfg(any(windows, target_os = "linux"))]
 use super::retroarch::CartridgeProfile;
 #[cfg(target_os = "linux")]
 mod linux;
@@ -25,7 +24,6 @@ fn retroarch_filename(profile: CartridgeProfile) -> &'static str {
     match profile {
         CartridgeProfile::Standard(RetroArchSystem::NesFamicom) => "retroarch.json",
         CartridgeProfile::Standard(RetroArchSystem::GameBoy) => "retroarch-game-boy.json",
-        #[cfg(target_arch = "x86_64")]
         CartridgeProfile::SuperNintendo => "retroarch-super-nintendo.json",
     }
 }

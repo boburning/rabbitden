@@ -168,26 +168,7 @@ pub async fn save_retroarch_files(
 ) -> Result<RetroArchSetup> {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
-        device_preferences::validate_retroarch_paths(&files).map_err(|_| {
-            Error::InvalidEmulatorInstallation("Choose full paths to the RetroArch files")
-        })?;
-        let result = check_retroarch_setup(
-            files.executable.as_str().into(),
-            files.core.as_str().into(),
-            system,
-        )
-        .await?;
-        if matches!(result, RetroArchSetup::Qualified { .. }) {
-            tokio::task::spawn_blocking(move || {
-                device_preferences::save_retroarch(
-                    channel,
-                    CartridgeProfile::Standard(system),
-                    &files,
-                )
-            })
-            .await??;
-        }
-        Ok(result)
+        save_windows_retroarch(channel, files, CartridgeProfile::Standard(system)).await
     }
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     {
@@ -205,6 +186,31 @@ pub async fn save_retroarch_files(
         let _ = (channel, files, system);
         Ok(RetroArchSetup::UnsupportedPlatform)
     }
+}
+
+/// Replace a saved Windows setup only after the selected files qualify.
+#[cfg(all(windows, target_arch = "x86_64"))]
+async fn save_windows_retroarch(
+    channel: Channel,
+    files: RetroArchFiles,
+    profile: CartridgeProfile,
+) -> Result<RetroArchSetup> {
+    device_preferences::validate_retroarch_paths(&files).map_err(|_| {
+        Error::InvalidEmulatorInstallation("Choose full paths to the RetroArch files")
+    })?;
+    let result = retroarch::check_setup(
+        files.executable.as_str().into(),
+        files.core.as_str().into(),
+        profile,
+    )
+    .await?;
+    if matches!(result, RetroArchSetup::Qualified { .. }) {
+        tokio::task::spawn_blocking(move || {
+            device_preferences::save_retroarch(channel, profile, &files)
+        })
+        .await??;
+    }
+    Ok(result)
 }
 
 /// Read the channel's saved Windows PPSSPP archive path without creating configuration.
@@ -270,21 +276,7 @@ pub async fn save_super_nintendo_retroarch(
 ) -> Result<RetroArchSetup> {
     #[cfg(windows)]
     {
-        device_preferences::validate_retroarch_paths(&files).map_err(|_| {
-            Error::InvalidEmulatorInstallation("Choose full paths to the RetroArch files")
-        })?;
-        let result = check_super_nintendo_retroarch(
-            files.executable.as_str().into(),
-            files.core.as_str().into(),
-        )
-        .await?;
-        if matches!(result, RetroArchSetup::Qualified { .. }) {
-            tokio::task::spawn_blocking(move || {
-                device_preferences::save_retroarch(channel, CartridgeProfile::SuperNintendo, &files)
-            })
-            .await??;
-        }
-        Ok(result)
+        save_windows_retroarch(channel, files, CartridgeProfile::SuperNintendo).await
     }
     #[cfg(target_os = "linux")]
     {

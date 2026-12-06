@@ -449,6 +449,36 @@ export const HomeReplaysTheCheckedSuperNintendoCartridge: Story = {
   },
 };
 
+export const WindowsHomeKeepsTemporaryWording: Story = {
+  args: {
+    initialEntry: '/home',
+    client: {
+      ...client,
+      id: 'windows-super-nintendo-recent-play',
+      readCapabilities: async () => ({
+        ...(await client.readCapabilities()),
+        retroarchSetup: true,
+        retroarchSetupProfile: 'windows_portable',
+        emulatorLaunch: true,
+        retroarchSuperNintendoTemporaryPlay: true,
+      }),
+      retroArchSetup: { ...setup, readRecentPlay },
+    },
+  },
+  beforeEach: () => {
+    readRecentPlay.mockReset();
+    readRecentPlay.mockResolvedValue(recentTarget);
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole('heading', { name: recentTarget.fileName })).toBeVisible();
+    await expect(await canvas.findByRole('button', { name: 'Play temporarily' })).toBeVisible();
+    await expect(canvas.queryByRole('button', { name: 'Play' })).toBeNull();
+    await expect(
+      canvas.getByText(/Cartridge saves from this session are temporary\./),
+    ).toBeVisible();
+  },
+};
+
 export const HomeRecoversAfterCheckingTheSameSuperNintendoCopy: Story = {
   ...HomeReplaysTheCheckedSuperNintendoCartridge,
   beforeEach: () => {
