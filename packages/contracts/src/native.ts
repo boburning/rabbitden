@@ -54,6 +54,7 @@ export const commands = {
 	getRaSavedAchievementDates: (gameId: number, accountUlid: string, cursor: string | null, filter: RaAchievementProgressFilter, options?: InvokeOptions) => typedError<RaAchievementProgressPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_achievement_dates", { gameId, accountUlid, cursor, filter }, options)),
 	refreshRaGameProgress: (gameId: number, accountUlid: string, options?: InvokeOptions) => typedError<null, CommandError_Serialize>(__TAURI_INVOKE("refresh_ra_game_progress", { gameId, accountUlid }, options)),
 	getRaGameSets: (gameId: number, options?: InvokeOptions) => typedError<RaGameSets_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_game_sets", { gameId }, options)),
+	previewRaChecklistLink: (link: string, options?: InvokeOptions) => typedError<ChecklistLinkPreview_Serialize, CommandError_Serialize>(__TAURI_INVOKE("preview_ra_checklist_link", { link }, options)),
 	refreshRaGameSets: (gameId: number, options?: InvokeOptions) => typedError<RaGameSets_Serialize, CommandError_Serialize>(__TAURI_INVOKE("refresh_ra_game_sets", { gameId }, options)),
 	getRaSavedSetAdvisories: (gameId: number, setId: number, options?: InvokeOptions) => typedError<SavedSetAdvisories_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_set_advisories", { gameId, setId }, options)),
 	getRaSavedArtworkAdvisories: (gameId: number, options?: InvokeOptions) => typedError<RaSavedArtworkAdvisory[], CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_artwork_advisories", { gameId }, options)),
@@ -336,6 +337,20 @@ export type ChdParentDetails_Serialize = {
 	candidateFileName: string,
 	candidateSha1: string | null,
 	parentMatch: DiscChdParentMatch,
+};
+
+export type ChecklistLinkPreview = ChecklistLinkPreview_Serialize | ChecklistLinkPreview_Deserialize;
+
+export type ChecklistLinkPreview_Deserialize = {
+	kind: RaChecklistKind,
+	targetAccount: string,
+	groups: RaChecklistGroup_Deserialize[],
+};
+
+export type ChecklistLinkPreview_Serialize = {
+	kind: RaChecklistKind,
+	targetAccount: string,
+	groups: RaChecklistGroup_Serialize[],
 };
 
 export type CommandError = CommandError_Serialize | CommandError_Deserialize;
@@ -1059,6 +1074,22 @@ export type RaCatalogPatchReviewResult_Deserialize = { state: "copy_rejected"; r
 export type RaCatalogPatchReviewResult_Serialize = { state: "copy_rejected"; reason: RaHashStatus_Serialize } | { state: "patch_not_listed" } | { state: "patch_selection_required"; targetRaHashes: string[] } | { state: "patch_target_unavailable" } | { state: "listing_unverified" } | { state: "ready"; review: RaCatalogPatchReview; listing: RaListingMatch; patchSource: RaSupportedFileSource; patchListing: RaPatchListing; outputExtensions: string[] };
 
 export type RaCatalogSourceKind = "offline_capture" | "web_api";
+
+export type RaChecklistGroup = RaChecklistGroup_Serialize | RaChecklistGroup_Deserialize;
+
+export type RaChecklistGroup_Deserialize = {
+	heading?: string | null,
+	references: RaChecklistReference[],
+};
+
+export type RaChecklistGroup_Serialize = {
+	heading: string | null,
+	references: RaChecklistReference[],
+};
+
+export type RaChecklistKind = "game" | "achievement";
+
+export type RaChecklistReference = { kind: "game"; gameId: number } | { kind: "game_set"; gameId: number; setId: number } | { kind: "achievement"; achievementId: number };
 
 /**  The local credential slot can hold a key before any server request uses it. */
 export type RaCredentialStatus = "absent" | "stored";

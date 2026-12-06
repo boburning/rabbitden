@@ -927,6 +927,10 @@ export const retroAchievementsSets = {
   refresh: async (gameId: number) => unwrapCommand(await commands.refreshRaGameSets(gameId)),
 };
 
+export async function previewRaChecklistLink(link: string) {
+  return unwrapCommand(await commands.previewRaChecklistLink(link));
+}
+
 export const raContentAdvisories = {
   read: async (gameId: number, setId: number) =>
     unwrapCommand(await commands.getRaSavedSetAdvisories(gameId, setId)),

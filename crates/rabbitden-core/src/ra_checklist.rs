@@ -26,6 +26,7 @@ const CHOOSE_LIST: &str =
     "Choose a checklist link with one list parameter containing at least one item";
 const INVALID_REFERENCE: &str = "The checklist contains an invalid game, set or achievement ID";
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RaChecklistKind {
@@ -33,6 +34,7 @@ pub enum RaChecklistKind {
     Achievement,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Hash, Serialize)]
 #[serde(
     deny_unknown_fields,
@@ -46,6 +48,7 @@ pub enum RaChecklistReference {
     Achievement { achievement_id: u32 },
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RaChecklistGroup {

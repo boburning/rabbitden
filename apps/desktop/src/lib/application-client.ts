@@ -38,6 +38,7 @@ import {
   nesPatchPreparation,
   portableFolders,
   ppssppPlay,
+  previewRaChecklistLink,
   publicCatalog,
   raContentAdvisories,
   raPlayerGoal,
@@ -137,6 +138,7 @@ export interface ApplicationClient {
   readonly launchModePreference: typeof launchModePreference | null;
   readonly retroAchievementsProfiles: typeof retroAchievementsProfiles | null;
   readonly retroAchievementsSets: typeof retroAchievementsSets | null;
+  readonly previewRaChecklistLink: typeof previewRaChecklistLink | null;
   readonly raContentAdvisories: typeof raContentAdvisories | null;
   readonly raPlayerGoal: typeof raPlayerGoal | null;
   readonly savedRaGoals: typeof savedRaGoals | null;
@@ -238,6 +240,7 @@ const nativeClient: ApplicationClient = {
   launchModePreference,
   retroAchievementsProfiles,
   retroAchievementsSets,
+  previewRaChecklistLink,
   raContentAdvisories,
   raPlayerGoal,
   savedRaGoals,
@@ -376,6 +379,7 @@ export function createFixtureClient(
     launchModePreference: null,
     retroAchievementsProfiles: null,
     retroAchievementsSets: null,
+    previewRaChecklistLink: null,
     raContentAdvisories: null,
     raPlayerGoal: null,
     savedRaGoals: null,

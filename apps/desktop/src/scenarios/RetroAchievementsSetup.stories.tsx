@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn } from 'storybook/test';
+import { expect, fn, within } from 'storybook/test';
 
 import { createFixtureClient, type ApplicationClient } from '../lib/application-client';
 import { ApplicationError } from '../lib/errors';
@@ -26,6 +26,126 @@ const saveMode = fn<LaunchModePreference['save']>(async (_gameId, mode) => {
   savedMode = mode;
 });
 const desktopFixture = createFixtureClient('default-launch-mode', emptyLibrary);
+
+const gameChecklistLink =
+  'https://retroachievements.org/user/Example/game-checklist?' +
+  new URLSearchParams({ list: `First: group:${Array(29).fill('42').join(',')}|Second:7-105,7,7` });
+const achievementChecklistLink =
+  'https://retroachievements.org/user/Example/achievement-checklist?list=Practice:31,31,433';
+const previewChecklist = fn<NonNullable<ApplicationClient['previewRaChecklistLink']>>(
+  async (link) => {
+    if (link === achievementChecklistLink) {
+      return {
+        kind: 'achievement',
+        targetAccount: 'Example',
+        groups: [
+          {
+            heading: 'Practice',
+            references: [31, 31, 433].map((achievementId) => ({
+              kind: 'achievement',
+              achievementId,
+            })),
+          },
+        ],
+      };
+    }
+    if (link === gameChecklistLink) {
+      return {
+        kind: 'game',
+        targetAccount: 'Example',
+        groups: [
+          {
+            heading: 'First: group',
+            references: Array.from({ length: 29 }, () => ({ kind: 'game', gameId: 42 })),
+          },
+          {
+            heading: 'Second',
+            references: [
+              { kind: 'game_set', gameId: 7, setId: 105 },
+              { kind: 'game', gameId: 7 },
+              { kind: 'game', gameId: 7 },
+            ],
+          },
+        ],
+      };
+    }
+    throw new ApplicationError({
+      code: 'invalid_ra_checklist_link',
+      message: 'Choose a RetroAchievements game or achievement checklist link',
+    });
+  },
+);
+
+export const PreviewChecklistLinksWithoutAProgressProfile: Story = {
+  args: {
+    client: {
+      ...desktopFixture,
+      readCapabilities: async () => ({
+        ...(await desktopFixture.readCapabilities()),
+        localInventory: true,
+      }),
+      previewRaChecklistLink: previewChecklist,
+    },
+  },
+  beforeEach: () => {
+    previewChecklist.mockReset();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const panel = within(await canvas.findByRole('region', { name: 'Preview a checklist link' }));
+    const input = panel.getByRole('textbox', { name: 'RetroAchievements checklist link' });
+    input.focus();
+    await userEvent.paste('https://example.invalid/user/Example/game-checklist?list=42');
+    await userEvent.keyboard('{Enter}');
+    await expect(await panel.findByRole('alert')).toHaveTextContent(
+      'Choose a RetroAchievements game or achievement checklist link',
+    );
+    await expect(input).toHaveAttribute('aria-invalid', 'true');
+    await expect(input).toHaveFocus();
+    await expect(input).toHaveValue('https://example.invalid/user/Example/game-checklist?list=42');
+    await userEvent.clear(input);
+    await userEvent.paste(gameChecklistLink);
+    previewChecklist.mockRejectedValueOnce(new Error('Could not read the link. Try again.'));
+    await userEvent.keyboard('{Enter}');
+    await expect(await panel.findByRole('alert')).toHaveTextContent(
+      'Could not read the link. Try again.',
+    );
+    await expect(input).not.toHaveAttribute('aria-invalid');
+    await expect(input).toHaveValue(gameChecklistLink);
+    await userEvent.keyboard('{Enter}');
+    await expect(await panel.findByRole('heading', { name: 'First: group' })).toBeVisible();
+    await expect(panel.getByRole('status')).toHaveTextContent(
+      'Game checklist for Example · 1–30 of 32',
+    );
+    const items = panel.getAllByRole('listitem');
+    await expect(items).toHaveLength(30);
+    await expect(items.slice(0, 29).every((item) => item.textContent === 'Game 42')).toBe(true);
+    await expect(items[29]).toHaveTextContent('Game 7 · Set 105');
+    const next = panel.getByRole('button', { name: 'Next page' });
+    next.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(next).toHaveFocus();
+    await expect(panel.getByRole('status')).toHaveTextContent(
+      'Game checklist for Example · 31–32 of 32',
+    );
+    await expect(panel.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Game 7',
+      'Game 7',
+    ]);
+    await expect(panel.getByRole('list')).toHaveAttribute('start', '2');
+
+    await userEvent.clear(input);
+    await expect(panel.queryByRole('list')).not.toBeInTheDocument();
+    await userEvent.paste(achievementChecklistLink);
+    await userEvent.keyboard('{Enter}');
+    await expect(await panel.findByRole('heading', { name: 'Practice' })).toBeVisible();
+    await expect(panel.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Achievement 31',
+      'Achievement 31',
+      'Achievement 433',
+    ]);
+    await expect(previewChecklist).toHaveBeenLastCalledWith(achievementChecklistLink);
+  },
+};
 
 export const ChangePreferredLaunchModeWhileSignedOut: Story = {
   args: {
