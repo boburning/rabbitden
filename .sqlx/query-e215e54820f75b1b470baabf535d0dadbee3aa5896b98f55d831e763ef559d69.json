@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE library_entries SET availability = 'present', scanned_at = ?\n         WHERE id = ? AND availability = 'missing'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "e215e54820f75b1b470baabf535d0dadbee3aa5896b98f55d831e763ef559d69"
+}

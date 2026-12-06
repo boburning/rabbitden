@@ -183,7 +183,7 @@ impl Library {
             entry.id == request.source_copy_id
                 || entry.sha256 != request.output_sha256
                 || entry.size_bytes != u64::from(request.output_bytes)
-                || entry.availability != Availability::Present
+                || (entry.availability == Availability::Missing && receipt_fingerprint.is_none())
         }) {
             return Ok(Outcome::LocationOccupied);
         }
@@ -298,6 +298,10 @@ impl Library {
             return Ok(Outcome::ListingChanged);
         }
         let entry = match existing {
+            Some(entry) if entry.availability == Availability::Missing => {
+                inventory::restore_prepared_copy(&mut write, entry, verified.entry.scanned_at)
+                    .await?
+            }
             Some(entry) => entry,
             None => inventory::insert_prepared_copy(&mut write, verified.entry).await?,
         };
