@@ -49,6 +49,8 @@ export const applicationKeys = {
   publicCatalog: (clientId: string) =>
     [...applicationKeys.all(clientId), 'public-catalog'] as const,
   raChecks: (clientId: string) => [...applicationKeys.all(clientId), 'retro-achievements'] as const,
+  raWorkingOn: (clientId: string, gameId: number, setId: number, accountUlid: string) =>
+    [...applicationKeys.raChecks(clientId), 'working-on', gameId, setId, accountUlid] as const,
   raGoalAssessments: (clientId: string) =>
     [...applicationKeys.raChecks(clientId), 'goal-assessment'] as const,
   raCopyChecks: (clientId: string) =>
@@ -437,11 +439,7 @@ export const raWorkingOnPageQueryOptions = (
 ) =>
   queryOptions({
     queryKey: [
-      ...applicationKeys.raChecks(clientId),
-      'working-on',
-      gameId,
-      setId,
-      accountUlid,
+      ...applicationKeys.raWorkingOn(clientId, gameId, setId, accountUlid),
       cursor,
     ] as const,
     queryFn: () => service.read(gameId, setId, accountUlid, cursor),

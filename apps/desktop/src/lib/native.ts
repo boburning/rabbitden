@@ -942,6 +942,8 @@ export const raPlayerGoal = {
 };
 
 export const raWorkingOn = {
+  remove: async (gameId: number, setId: number, accountUlid: string, achievementId: number) =>
+    unwrapCommand(await commands.removeRaWorkingOn(gameId, setId, accountUlid, achievementId)),
   read: async (gameId: number, setId: number, accountUlid: string, cursor: string | null) =>
     unwrapCommand(await commands.getRaWorkingOnPage(gameId, setId, accountUlid, 20, cursor)),
 };

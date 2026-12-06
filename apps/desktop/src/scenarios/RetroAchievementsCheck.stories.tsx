@@ -2724,7 +2724,7 @@ export const GameReadsWorkingOnForTheViewedSetAndProfile: Story = {
         find: async () => goalProfile,
         select: async () => goalProfile,
       },
-      raWorkingOn: { read: readWorkingOn },
+      raWorkingOn: { read: readWorkingOn, remove: async () => false },
     },
   },
   beforeEach: () => {
@@ -2784,6 +2784,140 @@ export const GameReadsWorkingOnForTheViewedSetAndProfile: Story = {
     await expect(readWorkingOn).toHaveBeenLastCalledWith(owningGameId, 71, other, null);
     await expect(selector).toHaveValue('71');
     await expect(refreshSets).not.toHaveBeenCalled();
+  },
+};
+
+const removeWorkingOnObjective = fn<WorkingOnClient['remove']>(async () => true);
+let removedSecondObjective = false;
+const readWorkingOnRemoval = fn<WorkingOnClient['read']>(
+  async (gameId, setId, account, cursor) => ({
+    gameId,
+    setId,
+    accountUlid: account,
+    entries:
+      account !== accountUlid || (cursor && removedSecondObjective)
+        ? []
+        : [
+            {
+              achievementId: setId === 71 ? 7112 : cursor ? 7002 : 7001,
+              publishedInSavedSet: true,
+            },
+          ],
+    nextCursor:
+      account === accountUlid && setId === 70 && !cursor && !removedSecondObjective
+        ? nextWorkingOnPage
+        : null,
+  }),
+);
+
+export const GameRemovesAnObjectiveFromTheExactWorkingOnPage: Story = {
+  args: {
+    initialEntry: `/game/${owningGameId}`,
+    client: {
+      ...gamePageClient,
+      retroAchievementsSets: { read: async (gameId) => setCapture(gameId), refresh: refreshSets },
+      retroAchievementsProfiles: {
+        selected: workingOnProfile,
+        find: async () => goalProfile,
+        select: async () => goalProfile,
+      },
+      raWorkingOn: { read: readWorkingOnRemoval, remove: removeWorkingOnObjective },
+    },
+  },
+  beforeEach: () => {
+    removedSecondObjective = false;
+    readSavedGame.mockReset();
+    workingOnProfile.mockReset();
+    readWorkingOnRemoval.mockReset();
+    removeWorkingOnObjective.mockReset();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const plan = within(await canvas.findByRole('region', { name: 'Working on' }));
+    const heading = plan.getByRole('heading', { name: 'Working on' });
+    const firstRemoval = await plan.findByRole('button', {
+      name: 'Remove achievement 7001 from Working on',
+    });
+    let completeProfileRead = () => {};
+    workingOnProfile.mockReturnValueOnce(
+      new Promise((resolve) => {
+        completeProfileRead = () => resolve(goalProfile);
+      }),
+    );
+    try {
+      await userEvent.click(plan.getByRole('button', { name: 'Reload objectives' }));
+      await expect(await plan.findByText('Reloading saved objectives…')).toBeVisible();
+      await expect(firstRemoval).toHaveAttribute('aria-disabled', 'true');
+      firstRemoval.focus();
+      await userEvent.keyboard('{Enter}');
+      await expect(removeWorkingOnObjective).not.toHaveBeenCalled();
+    } finally {
+      completeProfileRead();
+    }
+    await waitFor(() => expect(firstRemoval).not.toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(await plan.findByRole('button', { name: 'Next page' }));
+    const remove = await plan.findByRole('button', {
+      name: 'Remove achievement 7002 from Working on',
+    });
+    removeWorkingOnObjective.mockRejectedValueOnce(
+      new Error('The workspace could not be updated.'),
+    );
+    remove.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await plan.findByText(/Couldn’t remove the objective/)).toBeVisible();
+    await expect(remove).toHaveFocus();
+    await expect(plan.getByText('Achievement 7002')).toBeVisible();
+
+    removeWorkingOnObjective.mockImplementationOnce(async () => {
+      removedSecondObjective = true;
+      return true;
+    });
+    await userEvent.keyboard('{Enter}');
+    await expect(await plan.findByText('Removed achievement 7002 from Working on.')).toBeVisible();
+    await expect(await plan.findByText('Achievement 7001')).toBeVisible();
+    await expect(plan.queryByText('Achievement 7002')).not.toBeInTheDocument();
+    await expect(
+      plan.queryByRole('navigation', { name: 'Working on pages' }),
+    ).not.toBeInTheDocument();
+    await expect(heading).toHaveFocus();
+    await expect(removeWorkingOnObjective).toHaveBeenLastCalledWith(
+      owningGameId,
+      70,
+      accountUlid,
+      7002,
+    );
+
+    await userEvent.selectOptions(canvas.getByRole('combobox', { name: 'View set' }), '71');
+    removeWorkingOnObjective.mockRejectedValueOnce(
+      new ApplicationError({
+        code: 'invalid_ra_account_identifier',
+        message: 'The selected profile changed.',
+      }),
+    );
+    const challenge = await plan.findByRole('button', {
+      name: 'Remove achievement 7112 from Working on',
+    });
+    challenge.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await plan.findByText(/The selected profile changed/)).toBeVisible();
+    await expect(plan.queryByText('Achievement 7112')).not.toBeInTheDocument();
+    await expect(heading).toHaveFocus();
+    await expect(removeWorkingOnObjective).toHaveBeenLastCalledWith(
+      owningGameId,
+      71,
+      accountUlid,
+      7112,
+    );
+
+    const other = '00000000000000000000000ABD';
+    workingOnProfile.mockResolvedValue({
+      ...goalProfile,
+      accountUlid: other,
+      displayName: 'Other synthetic profile',
+    });
+    await userEvent.click(plan.getByRole('button', { name: 'Retry objectives' }));
+    await expect(await plan.findByText('No saved objectives for this set.')).toBeVisible();
+    await expect(heading).toHaveFocus();
+    await expect(readWorkingOnRemoval).toHaveBeenLastCalledWith(owningGameId, 71, other, null);
   },
 };
 

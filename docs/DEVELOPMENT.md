@@ -935,6 +935,8 @@ Use `raden ra-working-on <game-id> <set-id> list` to read the selected saved pro
 
 A new objective needs the achievement's exact ID in that set's saved published membership. Use `raden --json ra-public-set-route achievements <game-id> <set-id>` to inspect that evidence. Import an exact selected-set page with a complete list when the IDs are unavailable. Adding an existing objective keeps its place. A newer capture can change whether an objective is listed by the source. RADen keeps the objective visible and lets you remove it while the source is unavailable.
 
+In the desktop Game **Working on** list, use **Remove** next to a saved objective to take it out of the selected profile and exact set. Its private note stays available if you add the same objective again.
+
 Working on belongs to the local plan. It does not change the saved finish goal, the next launch setup or official progress. Full workspace recovery keeps the saved objectives and their order.
 
 Run `raden ra-working-on <game-id> <set-id> notes <achievement-id>` to read one private note. Add `set <file>` to save nonempty UTF-8 text from a local file up to 64 KiB. Add the objective to Working on before its first note. You can still read or edit the note after removing the objective or losing saved set evidence. Use `clear` to delete the note. The normal objective list omits note text. A full workspace backup includes private notes.
