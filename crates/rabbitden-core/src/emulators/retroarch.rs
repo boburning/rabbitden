@@ -114,7 +114,7 @@ impl RetroArchSystem {
 #[derive(Clone, Copy)]
 pub(super) enum CartridgeProfile {
     Standard(RetroArchSystem),
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     SuperNintendo,
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     GameBoyAdvance,
@@ -124,11 +124,14 @@ impl CartridgeProfile {
     fn as_cartridge(self) -> (u32, &'static str, &'static str) {
         match self {
             Self::Standard(system) => system.as_cartridge(),
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
             Self::SuperNintendo => (
                 crate::store::SNES_SYSTEM_ID,
                 "cartridge.sfc",
+                #[cfg(target_os = "linux")]
                 linux::installation::SNES_CORE_NAME,
+                #[cfg(windows)]
+                windows::SNES_CORE_NAME,
             ),
             #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
             Self::GameBoyAdvance => (
@@ -271,21 +274,21 @@ pub async fn play_retroarch_game_boy_color(
     run_game_boy_color_session(library, channel, selection, session, cancelled, None, None).await
 }
 
-/// Play a verified raw Super Nintendo cartridge in a private Linux x64 session.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+/// Play a verified raw Super Nintendo cartridge in a private x64 session.
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub async fn play_retroarch_super_nintendo(
     library: &Library,
     channel: Channel,
     selection: RetroArchSelection<'_>,
     cancelled: impl Future<Output = ()>,
 ) -> Result<RetroArchSessionResult> {
-    run_linux_raw_session(
+    run_raw_session(
         library,
         channel,
         selection,
         cancelled,
         None,
-        LinuxRawCartridge::SuperNintendo,
+        RawCartridge::SuperNintendo,
         None,
     )
     .await
@@ -299,26 +302,26 @@ pub async fn play_retroarch_game_boy_advance(
     selection: RetroArchSelection<'_>,
     cancelled: impl Future<Output = ()>,
 ) -> Result<RetroArchSessionResult> {
-    run_linux_raw_session(
+    run_raw_session(
         library,
         channel,
         selection,
         cancelled,
         None,
-        LinuxRawCartridge::GameBoyAdvance,
+        RawCartridge::GameBoyAdvance,
         None,
     )
     .await
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub(super) async fn run_linux_raw_session(
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+pub(super) async fn run_raw_session(
     library: &Library,
     channel: Channel,
     selection: RetroArchSelection<'_>,
     cancelled: impl Future<Output = ()>,
     active: Option<&ActiveRetroArchPlay>,
-    cartridge: LinuxRawCartridge,
+    cartridge: RawCartridge,
     listing_capture_sha256: Option<&str>,
 ) -> Result<RetroArchSessionResult> {
     run_retroarch_content(
@@ -331,7 +334,7 @@ pub(super) async fn run_linux_raw_session(
             active,
             expected_owner_game_id: None,
         }),
-        RetroArchContent::LinuxRaw(cartridge, listing_capture_sha256),
+        RetroArchContent::Raw(cartridge, listing_capture_sha256),
     )
     .await
 }
@@ -419,10 +422,11 @@ pub(super) async fn run_retroarch_session_tracked(
     .await
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 #[derive(Clone, Copy)]
-pub(super) enum LinuxRawCartridge {
+pub(super) enum RawCartridge {
     SuperNintendo,
+    #[cfg(target_os = "linux")]
     GameBoyAdvance,
 }
 
@@ -430,8 +434,8 @@ enum RetroArchContent<'a> {
     Standard(Option<RetroArchProbe<'a>>),
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     GameBoyColor(Option<&'a str>),
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    LinuxRaw(LinuxRawCartridge, Option<&'a str>),
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    Raw(RawCartridge, Option<&'a str>),
 }
 
 async fn run_retroarch_content(
@@ -490,11 +494,10 @@ async fn run_retroarch_content(
     let (game_boy_color, raw_listing_capture) = match &content {
         RetroArchContent::GameBoyColor(capture) => (true, *capture),
         RetroArchContent::Standard(_) => (false, None),
-        #[cfg(target_os = "linux")]
-        RetroArchContent::LinuxRaw(_, capture) => (false, *capture),
+        RetroArchContent::Raw(_, capture) => (false, *capture),
     };
     #[cfg(all(windows, not(target_arch = "x86_64")))]
-    let game_boy_color = false;
+    let raw_cartridge = false;
     let (profile, patch) = match content {
         RetroArchContent::Standard(Some(probe)) => {
             (CartridgeProfile::Standard(probe.system), probe.patch)
@@ -507,35 +510,28 @@ async fn run_retroarch_content(
         RetroArchContent::GameBoyColor(_) => {
             (CartridgeProfile::Standard(RetroArchSystem::GameBoy), None)
         }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        RetroArchContent::LinuxRaw(cartridge, _) => (
+        #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+        RetroArchContent::Raw(cartridge, _) => (
             match cartridge {
-                LinuxRawCartridge::SuperNintendo => CartridgeProfile::SuperNintendo,
-                LinuxRawCartridge::GameBoyAdvance => CartridgeProfile::GameBoyAdvance,
+                RawCartridge::SuperNintendo => CartridgeProfile::SuperNintendo,
+                #[cfg(target_os = "linux")]
+                RawCartridge::GameBoyAdvance => CartridgeProfile::GameBoyAdvance,
             },
             None,
         ),
     };
-    #[cfg(windows)]
-    let CartridgeProfile::Standard(system) = profile;
     let game_boy = matches!(
         profile,
         CartridgeProfile::Standard(RetroArchSystem::GameBoy)
     );
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let linux_raw_profile = matches!(
-        profile,
-        CartridgeProfile::SuperNintendo | CartridgeProfile::GameBoyAdvance
-    );
-    #[cfg(any(
-        all(target_os = "linux", not(target_arch = "x86_64")),
-        all(windows, target_arch = "x86_64")
-    ))]
-    let linux_raw_profile = false;
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-    let raw_cartridge = game_boy_color || linux_raw_profile;
+    let raw_profile = !matches!(profile, CartridgeProfile::Standard(_));
+    #[cfg(all(target_os = "linux", not(target_arch = "x86_64")))]
+    let raw_profile = false;
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    let raw_cartridge = game_boy_color || raw_profile;
     #[cfg(target_os = "linux")]
-    let linux_pinned_play = linux_raw_profile
+    let linux_pinned_play = raw_profile
         || (cfg!(target_arch = "x86_64")
             && matches!(
                 profile,
@@ -556,6 +552,12 @@ async fn run_retroarch_content(
     {
         return Err(Error::InvalidSaveSnapshot(
             "Prepare and scan the patched cartridge before keeping a save or checkpoint",
+        ));
+    }
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    if raw_profile && !matches!(session, RetroArchSession::TemporaryPlay) {
+        return Err(Error::InvalidEmulatorInstallation(
+            "Super Nintendo play on Windows supports temporary play only",
         ));
     }
     #[cfg(windows)]
@@ -869,14 +871,14 @@ async fn run_retroarch_content(
     #[cfg(windows)]
     let (mut child, stderr, staged_installation, started_at, play_order) = {
         let (dll_search, staged) =
-            windows::prepare_installation(&directory, &executable, &core, system).await?;
+            windows::prepare_installation(&directory, &executable, &core, profile).await?;
         tokio::select! {
             biased;
             () = &mut cancelled => return Ok(RetroArchSessionResult::Interrupted),
             () = ready(()) => {},
         }
         if !matches!(session, RetroArchSession::HeadlessProbe) {
-            staged.require_windowed_play_profile(system)?;
+            staged.require_windowed_play_profile(profile)?;
         }
         #[cfg(target_arch = "x86_64")]
         if let Some((format, name)) = match session {
@@ -887,8 +889,7 @@ async fn run_retroarch_content(
             )),
             _ => None,
         } {
-            let expected_bytes = if matches!(system, RetroArchSystem::GameBoy)
-                && matches!(session, RetroArchSession::RecordLocalSave)
+            let expected_bytes = if game_boy && matches!(session, RetroArchSession::RecordLocalSave)
             {
                 Some(game_boy_save_size(&cartridge).await?)
             } else {
@@ -934,7 +935,7 @@ async fn run_retroarch_content(
             }
         };
         #[cfg(target_arch = "x86_64")]
-        let mut launch_guard = if save_checkpoint || expected_owner.is_some() || game_boy_color {
+        let mut launch_guard = if save_checkpoint || expected_owner.is_some() || raw_cartridge {
             let order = match play_order {
                 Some(Ok(order)) => order,
                 Some(Err(error)) => return Err(error),
@@ -962,8 +963,8 @@ async fn run_retroarch_content(
             None
         };
         #[cfg(target_arch = "x86_64")]
-        let game_boy_color_source = match launch_guard.as_mut() {
-            Some(guard) if game_boy_color => {
+        let raw_source = match launch_guard.as_mut() {
+            Some(guard) if raw_cartridge => {
                 Some(Library::observe_current_raw_retroarch_play(guard, &copy).await?)
             }
             _ => None,
@@ -975,21 +976,21 @@ async fn run_retroarch_content(
         }
         let started_at = jiff::Timestamp::now();
         #[cfg(target_arch = "x86_64")]
-        if let Some(source) = &game_boy_color_source {
+        if let Some(source) = &raw_source {
             source.recheck().map_err(|_| Error::LibraryChanged)?;
         }
         let (child, stderr) = windows::start_session(
             &directory,
             &dll_search,
             session,
-            system,
+            profile,
             cartridge_name,
             input_snapshot_id.is_some(),
         )
         .await
         .map_err(|error| file_error(Path::new(&executable), error))?;
         #[cfg(target_arch = "x86_64")]
-        drop((game_boy_color_source, launch_guard));
+        drop((raw_source, launch_guard));
         #[cfg(target_arch = "x86_64")]
         if let Some(active) = active {
             active.attach_window(child.window());
@@ -1086,7 +1087,7 @@ async fn run_retroarch_content(
             }
         }
         if !matches!(profile, CartridgeProfile::GameBoyAdvance)
-            && (!(linux_raw_profile || game_boy_color) || active.is_some())
+            && (!(raw_profile || game_boy_color) || active.is_some())
             && receipt.completed()
             && receipt.checkpoint_load_confirmed != Some(false)
         {
@@ -1144,7 +1145,7 @@ async fn run_retroarch_content(
     #[cfg(windows)]
     if let Some(play_order) = play_order
         && receipt.completed()
-        && (!game_boy_color || active.is_some())
+        && (!raw_cartridge || active.is_some())
         && receipt.checkpoint_load_confirmed != Some(false)
     {
         let record = match play_order {

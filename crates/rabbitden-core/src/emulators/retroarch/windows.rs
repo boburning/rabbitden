@@ -1,4 +1,4 @@
-use super::{RetroArchSession, RetroArchSystem, emulator_arguments, file_error};
+use super::{CartridgeProfile, RetroArchSession, RetroArchSystem, emulator_arguments, file_error};
 use crate::emulators::retroarch_session::RetroArchBinaryFingerprints;
 use crate::{
     Error, Result,
@@ -41,6 +41,10 @@ pub(super) const RETROARCH_VERSION: &str = "1.22.2";
 const RETROARCH_SHA256: &str = "81c11b6f24932bf7918f05eee8928035bff3887335fd2a081507c75e9d94d06a";
 const FCEUMM_SHA256: &str = "88daadbb6f277144b97f363d489c4a91337c674d1393e5ab0955591cc21f3750";
 const GAMBATTE_SHA256: &str = "c5ff161df48f2905140d06d3e70bd22a9dbc3b01c6cafa9df2364a7a1bd41abd";
+#[cfg(target_arch = "x86_64")]
+const SNES9X_SHA256: &str = "d0ed1140957a30d893c5eaa573f9edb2ded7515a6a8c92e08c21e02c10432793";
+#[cfg(target_arch = "x86_64")]
+pub(super) const SNES_CORE_NAME: &str = "snes9x_libretro.dll";
 
 const EXECUTABLE_NAME: &str = "retroarch.exe";
 #[cfg(target_arch = "x86_64")]
@@ -73,7 +77,7 @@ fn known_session_context(
         && context.ra_hash == ra_hash
         && context.retroarch_version == RETROARCH_VERSION
         && context.executable_sha256 == RETROARCH_SHA256
-        && context.core_sha256 == qualified_core_sha256(system)
+        && context.core_sha256 == qualified_core_sha256(CartridgeProfile::Standard(system))
         && context.account_observed.is_none()
         && context.mode_observed.is_none()
 }
@@ -115,17 +119,49 @@ fn game_boy_color_save_requires_the_qualified_gambatte_context() {
     ));
 }
 
-fn qualified_core_sha256(system: RetroArchSystem) -> &'static str {
-    match system {
-        RetroArchSystem::NesFamicom => FCEUMM_SHA256,
-        RetroArchSystem::GameBoy => GAMBATTE_SHA256,
+#[cfg(all(test, target_arch = "x86_64"))]
+#[test]
+fn super_nintendo_play_requires_the_pinned_snes9x_core() {
+    let observed = |core: &str| RetroArchBinaryFingerprints {
+        executable_sha256: RETROARCH_SHA256.into(),
+        core_sha256: core.into(),
+    };
+    assert!(
+        observed(SNES9X_SHA256)
+            .require_windowed_play_profile(CartridgeProfile::SuperNintendo)
+            .is_ok()
+    );
+    for other in [GAMBATTE_SHA256, FCEUMM_SHA256] {
+        assert!(
+            observed(other)
+                .require_windowed_play_profile(CartridgeProfile::SuperNintendo)
+                .is_err()
+        );
+    }
+    assert!(
+        observed(SNES9X_SHA256)
+            .require_windowed_play_profile(CartridgeProfile::Standard(RetroArchSystem::GameBoy))
+            .is_err()
+    );
+    assert_eq!(
+        CartridgeProfile::SuperNintendo.as_cartridge().2,
+        SNES_CORE_NAME
+    );
+}
+
+fn qualified_core_sha256(profile: CartridgeProfile) -> &'static str {
+    match profile {
+        CartridgeProfile::Standard(RetroArchSystem::NesFamicom) => FCEUMM_SHA256,
+        CartridgeProfile::Standard(RetroArchSystem::GameBoy) => GAMBATTE_SHA256,
+        #[cfg(target_arch = "x86_64")]
+        CartridgeProfile::SuperNintendo => SNES9X_SHA256,
     }
 }
 
 impl RetroArchBinaryFingerprints {
-    fn setup(&self, system: RetroArchSystem) -> RetroArchSetup {
+    fn setup(&self, profile: CartridgeProfile) -> RetroArchSetup {
         let executable_matches = self.executable_sha256 == RETROARCH_SHA256;
-        let core_matches = self.core_sha256 == qualified_core_sha256(system);
+        let core_matches = self.core_sha256 == qualified_core_sha256(profile);
         if executable_matches && core_matches {
             RetroArchSetup::Qualified {
                 retroarch_version: RETROARCH_VERSION,
@@ -139,15 +175,19 @@ impl RetroArchBinaryFingerprints {
         }
     }
 
-    pub(super) fn require_windowed_play_profile(&self, system: RetroArchSystem) -> Result<()> {
-        match self.setup(system) {
+    pub(super) fn require_windowed_play_profile(&self, profile: CartridgeProfile) -> Result<()> {
+        match self.setup(profile) {
             RetroArchSetup::Qualified { .. } => Ok(()),
-            _ => Err(Error::InvalidEmulatorInstallation(match system {
-                RetroArchSystem::NesFamicom => {
+            _ => Err(Error::InvalidEmulatorInstallation(match profile {
+                CartridgeProfile::Standard(RetroArchSystem::NesFamicom) => {
                     "Temporary play requires the verified Windows x64 RetroArch 1.22.2 and FCEUmm builds"
                 }
-                RetroArchSystem::GameBoy => {
+                CartridgeProfile::Standard(RetroArchSystem::GameBoy) => {
                     "Game Boy play requires the verified Windows x64 RetroArch 1.22.2 and Gambatte builds"
+                }
+                #[cfg(target_arch = "x86_64")]
+                CartridgeProfile::SuperNintendo => {
+                    "Super Nintendo play requires the verified Windows x64 RetroArch 1.22.2 and Snes9x builds"
                 }
             })),
         }
@@ -230,7 +270,7 @@ pub(in crate::emulators::retroarch) async fn check_setup(
         };
         executable.confirm()?;
         core.confirm()?;
-        Ok(observed.setup(system))
+        Ok(observed.setup(CartridgeProfile::Standard(system)))
     })
     .await?
 }
@@ -239,9 +279,9 @@ pub(super) async fn prepare_installation(
     directory: &Path,
     executable: &str,
     core: &str,
-    system: RetroArchSystem,
+    profile: CartridgeProfile,
 ) -> Result<(OsString, RetroArchBinaryFingerprints)> {
-    let (_, _, core_name) = system.as_cartridge();
+    let (_, _, core_name) = profile.as_cartridge();
     let original = Path::new(executable);
     let install_directory = selected_install_directory(original)?;
     let dll_search = env::join_paths([install_directory]).map_err(|error| {
@@ -272,11 +312,11 @@ pub(super) async fn start_session(
     directory: &Path,
     dll_search: &OsStr,
     session: RetroArchSession,
-    system: RetroArchSystem,
+    profile: CartridgeProfile,
     cartridge_name: &'static str,
     use_snapshot: bool,
 ) -> io::Result<(SessionChild, impl AsyncRead + Unpin + use<>)> {
-    let (_, _, core_name) = system.as_cartridge();
+    let (_, _, core_name) = profile.as_cartridge();
     let (stderr, writer) = emulator_capture_pipe().await?;
     let executable = directory.join(EXECUTABLE_NAME);
     // The session passes only fixed ASCII filenames and arguments. Windows

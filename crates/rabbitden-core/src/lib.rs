@@ -37,12 +37,14 @@ pub use desktop_notifications::{DesktopNotifications, DesktopWatchTrigger};
 pub use diagnostics::{DiagnosticPreview, DiagnosticSelection};
 #[cfg(any(target_os = "linux", all(windows, target_arch = "x86_64")))]
 pub use emulators::retroarch::play_retroarch_game_boy;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use emulators::retroarch::play_retroarch_game_boy_advance;
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub use emulators::retroarch::play_retroarch_game_boy_color;
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+pub use emulators::retroarch::play_retroarch_super_nintendo;
 #[cfg(any(target_os = "linux", windows))]
 pub use emulators::retroarch::{RetroArchProbe, run_retroarch_probe, run_retroarch_session};
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub use emulators::retroarch::{play_retroarch_game_boy_advance, play_retroarch_super_nintendo};
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub use emulators::retroarch_recovery::export_retroarch_recovery_file;
 pub use emulators::retroarch_recovery::{

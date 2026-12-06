@@ -96,8 +96,12 @@ pub use ra_game_index::{
     RaSavedGameSource,
 };
 pub use ra_game_sets::{RaGameSet, RaGameSets, RaSetKind};
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(crate) use ra_identity::GAME_BOY_ADVANCE_SYSTEM_ID;
 pub(crate) use ra_identity::GAME_BOY_COLOR_SYSTEM_ID;
 pub use ra_identity::RaBatchIpsPatch;
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+pub(crate) use ra_identity::SNES_SYSTEM_ID;
 pub use ra_identity::{
     ArchiveReadError, ArchiveReadLimitOverrides, ArchiveReadLimits, ArchiveResource,
     RaCatalogPatchReview, RaCatalogPatchReviewResult, RaHashProbe, RaHashStatus, RaIdentification,
@@ -109,8 +113,6 @@ pub use ra_identity::{
     RaPreparedVerification, RaPreparedVerificationState, verify_prepared_copy_with_limit_overrides,
     verify_ra_preparation_batch, verify_ra_preparation_batch_from,
 };
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub(crate) use ra_identity::{GAME_BOY_ADVANCE_SYSTEM_ID, SNES_SYSTEM_ID};
 #[cfg(feature = "ra-web-api")]
 pub use ra_identity::{RaBatchCatalogPatch, RaPreparedPatchCatalog};
 #[cfg(feature = "ra-public-html")]

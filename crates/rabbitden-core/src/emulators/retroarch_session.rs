@@ -349,7 +349,7 @@ pub async fn play_saved_retroarch_super_nintendo(
         channel,
         active,
         scope,
-        super::retroarch::LinuxRawCartridge::SuperNintendo,
+        super::retroarch::RawCartridge::SuperNintendo,
         listing_capture_sha256,
     )
     .await
@@ -369,7 +369,7 @@ pub async fn play_saved_retroarch_game_boy_advance(
         channel,
         active,
         scope,
-        super::retroarch::LinuxRawCartridge::GameBoyAdvance,
+        super::retroarch::RawCartridge::GameBoyAdvance,
         listing_capture_sha256,
     )
     .await
@@ -381,25 +381,23 @@ async fn play_saved_linux_raw_cartridge(
     channel: Channel,
     active: &ActiveRetroArchPlay,
     scope: &RetroArchPlayScope,
-    cartridge: super::retroarch::LinuxRawCartridge,
+    cartridge: super::retroarch::RawCartridge,
     listing_capture_sha256: &str,
 ) -> Result<RetroArchPlayResult> {
-    use super::retroarch::LinuxRawCartridge;
+    use super::retroarch::RawCartridge;
     let Some(_reservation) = active.reserve(scope) else {
         return Ok(RetroArchPlayResult::AlreadyRunning);
     };
     let files = match cartridge {
-        LinuxRawCartridge::SuperNintendo => {
-            crate::read_linux_super_nintendo_retroarch(channel).await?
-        }
-        LinuxRawCartridge::GameBoyAdvance => {
+        RawCartridge::SuperNintendo => crate::read_linux_super_nintendo_retroarch(channel).await?,
+        RawCartridge::GameBoyAdvance => {
             crate::read_linux_game_boy_advance_retroarch(channel).await?
         }
     };
     let Some(files) = files else {
         return Ok(RetroArchPlayResult::SetupRequired);
     };
-    match super::retroarch::run_linux_raw_session(
+    match super::retroarch::run_raw_session(
         library,
         channel,
         RetroArchSelection {
