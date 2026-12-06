@@ -236,19 +236,19 @@ fn retroarch_play_rejects_mixed_resume_options_before_opening_a_workspace() {
 
 #[cfg(target_arch = "x86_64")]
 #[test]
-fn game_boy_play_refuses_missing_setup_before_opening_a_workspace() {
+fn retroarch_play_refuses_missing_setup_before_opening_a_workspace() {
     let temp = tempfile::tempdir().unwrap();
     let config = temp.path().join("config");
     let data = temp.path().join("data");
     let explicit = temp.path().join("explicit");
-    let run = |global: &[&str], play: &[&str], message| {
+    let run = |command, global: &[&str], play: &[&str], message| {
         let output = Command::new(env!("CARGO_BIN_EXE_raden"))
             .current_dir(temp.path())
             .env("XDG_CONFIG_HOME", &config)
             .env("XDG_DATA_HOME", &data)
             .args(["--json"])
             .args(global)
-            .args(["play-retroarch-game-boy", "copy", "--page-game-id", "100"])
+            .args([command, "copy", "--page-game-id", "100"])
             .args(play)
             .output()
             .unwrap();
@@ -258,18 +258,33 @@ fn game_boy_play_refuses_missing_setup_before_opening_a_workspace() {
     };
 
     run(
+        "play-retroarch-game-boy",
         &["--channel", "preview"],
         &[],
         "Supply --executable and --core for temporary Linux Game Boy play",
     );
     run(
+        "play-retroarch-game-boy",
         &["--channel", "preview"],
         &["--keep-checkpoint"],
         "Run raden retroarch-game-boy-setup to save the emulator paths or supply --executable and --core",
     );
     run(
+        "play-retroarch-game-boy",
         &["--data-dir", "explicit"],
         &["--keep-local-save"],
+        "Supply --executable and --core when selecting a data directory",
+    );
+    run(
+        "play-retroarch-super-nintendo",
+        &["--channel", "preview"],
+        &[],
+        "Run raden retroarch-super-nintendo-setup to save the emulator paths or supply --executable and --core",
+    );
+    run(
+        "play-retroarch-super-nintendo",
+        &["--data-dir", "explicit"],
+        &[],
         "Supply --executable and --core when selecting a data directory",
     );
     assert!(!config.exists());

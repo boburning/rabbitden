@@ -90,11 +90,11 @@ impl RetroArchArguments {
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[derive(Args)]
-struct LinuxGameBoyFiles {
+struct LinuxRetroArchFiles {
     /// Path to the local RetroArch executable.
     #[arg(long, requires = "core")]
     executable: Option<PathBuf>,
-    /// Path to the local Gambatte core.
+    /// Path to the local libretro core for this system.
     #[arg(long, requires = "executable")]
     core: Option<PathBuf>,
 }
@@ -678,7 +678,7 @@ enum Command {
         copy: RetroArchCopyArguments,
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
         #[command(flatten)]
-        files: LinuxGameBoyFiles,
+        files: LinuxRetroArchFiles,
         /// Download and apply a catalog BPS archive. Give the target RA hash if several targets match.
         #[arg(long, value_name = "TARGET_MD5")]
         catalog_patch: Option<Option<String>>,
@@ -742,13 +742,21 @@ enum Command {
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     PlayRetroarchSuperNintendo {
         #[command(flatten)]
-        selection: RetroArchArguments,
+        copy: RetroArchCopyArguments,
+        #[command(flatten)]
+        files: LinuxRetroArchFiles,
+    },
+    /// Show or save the Linux x64 RetroArch and Snes9x setup.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    RetroarchSuperNintendoSetup {
+        #[command(flatten)]
+        files: LinuxRetroArchFiles,
     },
     /// Show or save the Linux x64 Debian RetroArch and Gambatte setup for managed Game Boy play.
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     RetroarchGameBoySetup {
         #[command(flatten)]
-        files: LinuxGameBoyFiles,
+        files: LinuxRetroArchFiles,
     },
     /// Show the last verified RetroArch play for a copy's saved fingerprint.
     LastRetroarchPlay {
@@ -1490,7 +1498,18 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     }
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     if let Command::RetroarchGameBoySetup { files } = &args.command {
-        return retroarch::linux_game_boy_setup(channel, files, args.json).await;
+        return retroarch::linux_setup(channel, files, retroarch::LinuxSetup::GameBoy, args.json)
+            .await;
+    }
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    if let Command::RetroarchSuperNintendoSetup { files } = &args.command {
+        return retroarch::linux_setup(
+            channel,
+            files,
+            retroarch::LinuxSetup::SuperNintendo,
+            args.json,
+        )
+        .await;
     }
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     let linux_game_boy_paths = if let Command::PlayRetroarchGameBoy {
@@ -1511,6 +1530,13 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     } else {
         None
     };
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let linux_super_nintendo_paths =
+        if let Command::PlayRetroarchSuperNintendo { files, .. } = &args.command {
+            Some(retroarch::linux_super_nintendo_play_paths(channel, files).await?)
+        } else {
+            None
+        };
     let directories = channel.and_then(Channel::directories);
     let data_dir = args
         .data_dir
@@ -2577,11 +2603,17 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             .await
         }
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        Command::PlayRetroarchSuperNintendo { selection } => {
+        Command::PlayRetroarchSuperNintendo { copy, .. } => {
+            let (executable, core) =
+                linux_super_nintendo_paths
+                    .as_ref()
+                    .ok_or(Error::InvalidEmulatorInstallation(
+                        "Choose RetroArch and Snes9x first",
+                    ))?;
             retroarch::run_super_nintendo(
                 &library,
                 channel.unwrap_or(Channel::Stable),
-                selection.selection(),
+                copy.selection(executable, core),
                 args.json,
             )
             .await
@@ -2651,7 +2683,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
         Command::PpssppAppimage { .. } => unreachable!("PPSSPP setup uses channel configuration"),
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        Command::RetroarchGameBoySetup { .. } => {
+        Command::RetroarchGameBoySetup { .. } | Command::RetroarchSuperNintendoSetup { .. } => {
             unreachable!("Linux Game Boy setup uses channel configuration")
         }
         Command::ExportDiscPlaylist { output, copy_ids } => {

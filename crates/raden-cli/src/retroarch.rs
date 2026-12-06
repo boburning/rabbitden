@@ -8,37 +8,67 @@ const TEMPORARY_PLAY_NOTICE: &str =
     "Temporary play discards progress. Close the RetroArch window to end the session.";
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use super::LinuxGameBoyFiles;
+use super::LinuxRetroArchFiles;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use std::path::{Path, PathBuf};
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub(super) async fn linux_game_boy_setup(
+#[derive(Clone, Copy)]
+pub(super) enum LinuxSetup {
+    GameBoy,
+    SuperNintendo,
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(super) async fn linux_setup(
     channel: Option<Channel>,
-    files: &LinuxGameBoyFiles,
+    files: &LinuxRetroArchFiles,
+    profile: LinuxSetup,
     json: bool,
 ) -> Result<u8, Error> {
-    let channel = channel.ok_or(Error::InvalidEmulatorInstallation(
-        "Choose the Stable or Preview channel to use a saved Linux Game Boy setup",
-    ))?;
-    let selected =
-        if let Some((executable, core)) = files.executable.as_deref().zip(files.core.as_deref()) {
-            let files = rabbitden_core::RetroArchFiles {
-                executable: absolute_path(executable)?,
-                core: absolute_path(core)?,
-            };
-            Some(rabbitden_core::save_linux_game_boy_retroarch(channel, files).await?)
-        } else {
-            rabbitden_core::read_linux_game_boy_retroarch(channel).await?
+    let channel = channel.ok_or(Error::InvalidEmulatorInstallation(match profile {
+        LinuxSetup::GameBoy => {
+            "Choose the Stable or Preview channel to use a saved Linux Game Boy setup"
+        }
+        LinuxSetup::SuperNintendo => {
+            "Choose the Stable or Preview channel to use a saved Linux Super Nintendo setup"
+        }
+    }))?;
+    let selected = if let Some((executable, core)) =
+        files.executable.as_deref().zip(files.core.as_deref())
+    {
+        let files = rabbitden_core::RetroArchFiles {
+            executable: absolute_path(executable)?,
+            core: absolute_path(core)?,
         };
+        Some(match profile {
+            LinuxSetup::GameBoy => {
+                rabbitden_core::save_linux_game_boy_retroarch(channel, files).await?
+            }
+            LinuxSetup::SuperNintendo => {
+                rabbitden_core::save_linux_super_nintendo_retroarch(channel, files).await?
+            }
+        })
+    } else {
+        match profile {
+            LinuxSetup::GameBoy => rabbitden_core::read_linux_game_boy_retroarch(channel).await?,
+            LinuxSetup::SuperNintendo => {
+                rabbitden_core::read_linux_super_nintendo_retroarch(channel).await?
+            }
+        }
+    };
+    let (system, core) = match profile {
+        LinuxSetup::GameBoy => ("Game Boy", "Gambatte"),
+        LinuxSetup::SuperNintendo => ("Super Nintendo", "Snes9x"),
+    };
     if json {
         super::emit_json(&selected)?;
     } else if let Some(files) = selected {
-        println!("Linux Game Boy setup for {}:", channel.name());
+        println!("Linux {system} setup for {}:", channel.name());
         println!("RetroArch  {}", files.executable);
-        println!("Gambatte   {}", files.core);
+        println!("{core:<11}{}", files.core);
     } else {
-        println!("No Linux Game Boy setup is saved for {}.", channel.name());
+        println!("No Linux {system} setup is saved for {}.", channel.name());
     }
     Ok(0)
 }
@@ -46,7 +76,7 @@ pub(super) async fn linux_game_boy_setup(
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(super) async fn linux_game_boy_play_paths(
     channel: Option<Channel>,
-    files: &LinuxGameBoyFiles,
+    files: &LinuxRetroArchFiles,
     managed_save: bool,
 ) -> Result<(PathBuf, PathBuf), Error> {
     if let Some((executable, core)) = files.executable.as_ref().zip(files.core.as_ref()) {
@@ -64,6 +94,25 @@ pub(super) async fn linux_game_boy_play_paths(
         .await?
         .ok_or(Error::InvalidEmulatorInstallation(
             "Run raden retroarch-game-boy-setup to save the emulator paths or supply --executable and --core",
+        ))?;
+    Ok((PathBuf::from(files.executable), PathBuf::from(files.core)))
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(super) async fn linux_super_nintendo_play_paths(
+    channel: Option<Channel>,
+    files: &LinuxRetroArchFiles,
+) -> Result<(PathBuf, PathBuf), Error> {
+    if let Some((executable, core)) = files.executable.as_ref().zip(files.core.as_ref()) {
+        return Ok((executable.clone(), core.clone()));
+    }
+    let channel = channel.ok_or(Error::InvalidEmulatorInstallation(
+        "Supply --executable and --core when selecting a data directory",
+    ))?;
+    let files = rabbitden_core::read_linux_super_nintendo_retroarch(channel)
+        .await?
+        .ok_or(Error::InvalidEmulatorInstallation(
+            "Run raden retroarch-super-nintendo-setup to save the emulator paths or supply --executable and --core",
         ))?;
     Ok((PathBuf::from(files.executable), PathBuf::from(files.core)))
 }

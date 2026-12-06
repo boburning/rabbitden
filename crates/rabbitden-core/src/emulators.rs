@@ -1,5 +1,7 @@
 #[cfg(any(target_os = "linux", windows))]
 pub(crate) mod retroarch;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use retroarch::CartridgeProfile;
 #[cfg(any(target_os = "linux", windows))]
 mod session_output;
 
@@ -145,7 +147,7 @@ pub async fn read_retroarch_files(
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     {
         tokio::task::spawn_blocking(move || {
-            device_preferences::read_linux_retroarch(channel, system)
+            device_preferences::read_linux_retroarch(channel, CartridgeProfile::Standard(system))
         })
         .await?
     }
@@ -184,7 +186,11 @@ pub async fn save_retroarch_files(
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     {
         tokio::task::spawn_blocking(move || {
-            device_preferences::save_linux_retroarch(channel, system, &files)
+            device_preferences::save_linux_retroarch(
+                channel,
+                CartridgeProfile::Standard(system),
+                &files,
+            )
         })
         .await?
     }
@@ -223,8 +229,42 @@ pub async fn save_linux_game_boy_retroarch(
     channel: Channel,
     files: RetroArchFiles,
 ) -> Result<RetroArchFiles> {
+    save_linux_cartridge_setup(
+        channel,
+        CartridgeProfile::Standard(RetroArchSystem::GameBoy),
+        files,
+    )
+    .await
+}
+
+/// Read the channel's saved Linux x64 RetroArch and Snes9x paths.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub async fn read_linux_super_nintendo_retroarch(
+    channel: Channel,
+) -> Result<Option<RetroArchFiles>> {
     tokio::task::spawn_blocking(move || {
-        device_preferences::save_linux_retroarch(channel, RetroArchSystem::GameBoy, &files)?;
+        device_preferences::read_linux_retroarch(channel, CartridgeProfile::SuperNintendo)
+    })
+    .await?
+}
+
+/// Verify and remember the Debian RetroArch and Snes9x pair for this channel.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub async fn save_linux_super_nintendo_retroarch(
+    channel: Channel,
+    files: RetroArchFiles,
+) -> Result<RetroArchFiles> {
+    save_linux_cartridge_setup(channel, CartridgeProfile::SuperNintendo, files).await
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+async fn save_linux_cartridge_setup(
+    channel: Channel,
+    profile: CartridgeProfile,
+    files: RetroArchFiles,
+) -> Result<RetroArchFiles> {
+    tokio::task::spawn_blocking(move || {
+        device_preferences::save_linux_retroarch(channel, profile, &files)?;
         Ok(files)
     })
     .await?
@@ -257,7 +297,7 @@ pub async fn check_retroarch_setup(
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     {
         tokio::task::spawn_blocking(move || {
-            retroarch::check_linux_setup(&executable, &core, system)
+            retroarch::check_linux_setup(&executable, &core, CartridgeProfile::Standard(system))
         })
         .await?
     }
