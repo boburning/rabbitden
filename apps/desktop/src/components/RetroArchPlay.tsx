@@ -86,11 +86,12 @@ export function RetroArchPlay({
   const gameBoy = system === 'game_boy' && !gameBoyColor;
   const windows = profile === 'windows' || profile === 'windows_game_boy_color';
   const homeColor = surface === 'home' && profile === 'linux_game_boy_color';
-  const canKeepCartridgeSave =
-    !rawTemporary && (!gameBoyColor || (profile === 'linux_game_boy_color' && gameBoyColorRaw));
+  const canKeepCartridgeSave = !rawTemporary && (!gameBoyColor || gameBoyColorRaw);
   const keepLocalSave = canKeepCartridgeSave && keepLocalSaveSelected;
   const hasSaveScope = canKeepCartridgeSave && pageGameId !== undefined && raHash !== undefined;
-  const hasCheckpointScope = hasSaveScope && (!gameBoyColor || listingCaptureSha256 !== undefined);
+  const hasCheckpointScope =
+    hasSaveScope &&
+    (!gameBoyColor || (profile === 'linux_game_boy_color' && listingCaptureSha256 !== undefined));
   const keepCheckpoint = hasCheckpointScope && keepCheckpointSelected;
   const queryClient = useQueryClient();
   const savedOptions = savedRetroArchQueryOptions(clientId, service, system);
@@ -927,7 +928,9 @@ export function RetroArchPlay({
       )}
       {!rawTemporary &&
         (windows || surface === 'library') &&
-        (!gameBoyColor || (canKeepCartridgeSave && (keepLocalSave || reportedPath))) && (
+        (!gameBoyColor ||
+          (windows && surface === 'library') ||
+          (canKeepCartridgeSave && (keepLocalSave || reportedPath))) && (
           <RetroArchRecoveryFiles
             service={service}
             copyId={copyId}
