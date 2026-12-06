@@ -287,6 +287,18 @@ fn retroarch_play_refuses_missing_setup_before_opening_a_workspace() {
         &[],
         "Supply --executable and --core when selecting a data directory",
     );
+    run(
+        "play-retroarch-game-boy-advance",
+        &["--channel", "preview"],
+        &[],
+        "Run raden retroarch-game-boy-advance-setup to save the emulator paths or supply --executable and --core",
+    );
+    run(
+        "play-retroarch-game-boy-advance",
+        &["--data-dir", "explicit"],
+        &[],
+        "Supply --executable and --core when selecting a data directory",
+    );
     assert!(!config.exists());
     assert!(!data.exists());
     assert!(!explicit.exists());
@@ -318,6 +330,45 @@ fn game_boy_advance_requires_both_binary_paths_before_opening_a_workspace() {
         assert!(String::from_utf8(output.stderr).unwrap().contains(missing));
         assert!(!workspace.exists());
     }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn game_boy_advance_setup_reads_only_its_own_channel_configuration() {
+    let temp = tempfile::tempdir().unwrap();
+    let config = temp.path().join("config");
+    let data = temp.path().join("data");
+    let read = |channel: &str, command: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .env("XDG_CONFIG_HOME", &config)
+            .env("XDG_DATA_HOME", &data)
+            .args(["--json", "--channel", channel, command])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+
+    assert!(read("stable", "retroarch-game-boy-advance-setup").is_null());
+    assert!(!config.exists());
+    let saved = json!({
+        "executable": "/example/retroarch",
+        "core": "/example/mgba_libretro.so",
+    });
+    let preview = config.join("io.github.boburning.rabbitden.preview/config");
+    fs::create_dir_all(&preview).unwrap();
+    fs::write(
+        preview.join("retroarch-linux-game-boy-advance.json"),
+        saved.to_string(),
+    )
+    .unwrap();
+
+    assert_eq!(read("preview", "retroarch-game-boy-advance-setup"), saved);
+    assert!(read("stable", "retroarch-game-boy-advance-setup").is_null());
+    assert!(read("preview", "retroarch-super-nintendo-setup").is_null());
+    assert!(read("preview", "retroarch-game-boy-setup").is_null());
+    assert!(!data.exists());
 }
 
 #[cfg(target_arch = "x86_64")]
