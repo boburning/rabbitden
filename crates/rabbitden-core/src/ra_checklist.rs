@@ -22,7 +22,7 @@ pub enum RaChecklistKind {
     Achievement,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Hash, Serialize)]
 #[serde(
     deny_unknown_fields,
     tag = "kind",

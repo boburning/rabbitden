@@ -1,6 +1,184 @@
 use serde_json::{Value, json};
 use std::process::Command;
 
+#[tokio::test]
+async fn checklist_comparison_uses_an_existing_workspace_without_migrating_it() {
+    use sqlx::{SqlitePool, migrate::Migrator, sqlite::SqliteConnectOptions};
+    use std::path::Path;
+
+    let temp = tempfile::tempdir().unwrap();
+    let workspace = temp.path().join("workspace");
+    let shelf = "33333333333333333333333333333333";
+    let pinned = "https://retroachievements.org/user/Player/game-checklist?list=First:42";
+    let compare = |link: &str| {
+        Command::new(env!("CARGO_BIN_EXE_raden"))
+            .arg("--data-dir")
+            .arg(&workspace)
+            .args([
+                "--json",
+                "ra-library-shelf",
+                "compare-checklist",
+                shelf,
+                link,
+            ])
+            .output()
+            .unwrap()
+    };
+    let rejected = compare("not a link");
+    assert!(!rejected.status.success(), "{rejected:?}");
+    let error: Value = serde_json::from_slice(&rejected.stdout).unwrap();
+    assert_eq!(error["error"]["code"], "invalid_ra_checklist_link");
+    assert!(!compare(pinned).status.success());
+    assert!(!workspace.exists());
+
+    std::fs::create_dir(&workspace).unwrap();
+    let database = workspace.join("library.sqlite3");
+    let options = SqliteConnectOptions::new()
+        .filename(&database)
+        .create_if_missing(true);
+    let pool = SqlitePool::connect_with(options).await.unwrap();
+    let migrations = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rabbitden-core/migrations");
+    Migrator::new(migrations.as_path())
+        .await
+        .unwrap()
+        .run_to(55, &pool)
+        .await
+        .unwrap();
+    let contents = json!({
+        "targetAccount": "Player",
+        "groups": [{
+            "heading": "First",
+            "entries": [{"reference": {"kind": "game", "gameId": 42}}]
+        }]
+    });
+    sqlx::query("INSERT INTO ra_library_shelves (shelf_id, name) VALUES (?, 'Private shelf')")
+        .bind(shelf)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO ra_game_checklist_adoptions
+         (shelf_id, name_at_adoption, source_url, adopted_at, contents)
+         VALUES (?, 'Private shelf', ?, '2026-01-01T00:00:00Z', ?)",
+    )
+    .bind(shelf)
+    .bind(pinned)
+    .bind(contents.to_string())
+    .execute(&pool)
+    .await
+    .unwrap();
+    pool.close().await;
+    let before = std::fs::read(&database).unwrap();
+    let result = compare(pinned);
+    assert!(result.status.success(), "{result:?}");
+    let comparison: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(comparison["pinned"], comparison["candidate"]);
+    assert_eq!(
+        comparison["pinned"]["groups"],
+        json!([
+            {"heading":"First", "references":[{"kind":"game", "gameId":42}]}
+        ])
+    );
+    assert_eq!(std::fs::read(&database).unwrap(), before);
+}
+
+#[test]
+fn compares_pinned_game_checklist_without_applying_the_proposal() {
+    let temp = tempfile::tempdir().unwrap();
+    let workspace = temp.path().join("workspace");
+    let run = |as_json, args: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_raden"));
+        command.arg("--data-dir").arg(&workspace);
+        if as_json {
+            command.arg("--json");
+        }
+        command.arg("ra-library-shelf").args(args).output().unwrap()
+    };
+    let read = |args: &[&str]| {
+        let output = run(true, args);
+        assert!(output.status.success(), "{output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let pinned = "https://retroachievements.org/user/Player/game-checklist?list=First:42,47-81%7CNext:42,42,15";
+    let adopted = read(&["adopt-checklist", "Private shelf name", pinned]);
+    let id = adopted["shelf"]["shelfId"].as_str().unwrap();
+    let notes_file = temp.path().join("notes.txt");
+    std::fs::write(&notes_file, "A private plan").unwrap();
+    read(&["notes", id, "set", notes_file.to_str().unwrap()]);
+    let source = read(&["checklist-source", id]);
+    let shelf = read(&["show", id]);
+
+    let unchanged = read(&["compare-checklist", id, pinned]);
+    assert_eq!(unchanged["pinned"], unchanged["candidate"]);
+    assert_eq!(unchanged["targetAccountChanged"], false);
+    assert_eq!(unchanged["orderedGroupsChanged"], false);
+    assert_eq!(unchanged["addedReferences"], json!([]));
+    assert_eq!(unchanged["absentReferences"], json!([]));
+
+    let reordered = "https://retroachievements.org/user/Player/game-checklist?list=Next:42,15,42%7CFirst:47-81,42";
+    let reorder = read(&["compare-checklist", id, reordered]);
+    assert_eq!(reorder["orderedGroupsChanged"], true);
+    assert_eq!(reorder["targetAccountChanged"], false);
+    assert_eq!(reorder["addedReferences"], json!([]));
+    assert_eq!(reorder["absentReferences"], json!([]));
+
+    let proposal = "https://retroachievements.org/user/Other/game-checklist?list=%D8%B9%E2%81%A6:47-81,42%7C42,8,47-81";
+    let review = read(&["compare-checklist", id, proposal]);
+    assert_eq!(review["pinned"], unchanged["pinned"]);
+    assert_eq!(review["candidate"]["targetAccount"], "Other");
+    assert_eq!(review["candidate"]["groups"][0]["heading"], "ع\u{2066}");
+    assert_eq!(review["targetAccountChanged"], true);
+    assert_eq!(review["orderedGroupsChanged"], true);
+    assert_eq!(
+        review["addedReferences"],
+        json!([{"kind":"game","gameId":8},{"kind":"game_set","gameId":47,"setId":81}])
+    );
+    assert_eq!(
+        review["absentReferences"],
+        json!([{"kind":"game","gameId":42},{"kind":"game","gameId":15}])
+    );
+    let public = review.to_string();
+    for private in [
+        id,
+        "Private shelf name",
+        "A private plan",
+        "initialShelfGameId",
+        "verifiedSet",
+    ] {
+        assert!(!public.contains(private), "{public}");
+    }
+    let plain = run(false, &["compare-checklist", id, proposal]);
+    assert!(plain.status.success(), "{plain:?}");
+    let plain = String::from_utf8(plain.stdout).unwrap();
+    assert!(plain.contains("Pinned checklist\nGame checklist for Player"));
+    assert!(plain.contains("Proposed checklist\nGame checklist for Other"));
+    assert!(plain.contains(r"ع\u{2066}"));
+    assert!(plain.contains("Added in proposed link · Game 8"));
+    assert!(plain.contains("Absent from proposed link · Game 15"));
+    assert!(!plain.contains("A private plan"));
+
+    let ordinary = read(&["create", "Ordinary shelf"]);
+    let ordinary = ordinary["shelfId"].as_str().unwrap();
+    assert_eq!(
+        read(&["compare-checklist", ordinary, proposal]),
+        Value::Null
+    );
+    let rejected = run(
+        true,
+        &[
+            "compare-checklist",
+            id,
+            "https://retroachievements.org/user/Other/achievement-checklist?list=8",
+        ],
+    );
+    assert!(!rejected.status.success(), "{rejected:?}");
+    let error: Value = serde_json::from_slice(&rejected.stdout).unwrap();
+    assert_eq!(error["error"]["code"], "invalid_ra_checklist_link");
+    assert_eq!(read(&["checklist-source", id]), source);
+    assert_eq!(read(&["show", id]), shelf);
+    assert_eq!(read(&["notes", id]), json!({"notes": "A private plan"}));
+}
+
 #[test]
 fn previews_a_link_and_reports_errors_without_creating_a_workspace() {
     let temp = tempfile::tempdir().unwrap();

@@ -764,6 +764,8 @@ Run `raden preview-ra-checklist '<link>' --saved-set-routes` to review the link 
 
 Open that source again with `raden ra-library-shelf checklist-source <shelf-id>`. It retains the link, account, headings, references and initial matches. Use `show <shelf-id>` to see the current shelf after your edits. Repeating adoption with the same link and shelf name returns the original adoption and keeps those edits. Adoption works offline without retrieving progress or adding installed files.
 
+Run `raden ra-library-shelf compare-checklist <shelf-id> '<link>'` to review a proposed official game checklist against the pinned link. Review the target accounts and the ordered groups on both sides. Added and absent entries count each occurrence of an exact game or game/set reference across groups. Moving an entry between groups keeps its occurrence count. The comparison reads an existing workspace offline and leaves its schema, pin, personal edits and Library membership intact. Its JSON contains only the public definitions and differences. A shelf without a pinned checklist returns `null`.
+
 ### Export a RetroAchievements checklist link
 
 Put the public contents you want to share in a JSON file. Enter the target RetroAchievements username using 1 to 20 ASCII letters, digits or underscores. Each group has a heading or `null`, followed by the chosen references in order.
