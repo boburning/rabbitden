@@ -39,8 +39,8 @@ printf 'disk.dataPartition.size=6G\n' >> "$avd_config"
 sed -n 's/^disk\.dataPartition\.size=/Configured AVD data partition: /p' "$avd_config"
 emulator="$ANDROID_HOME/emulator/emulator"
 sed -n 's/^Pkg\.Revision=/Android emulator revision: /p' "$ANDROID_HOME/emulator/source.properties"
-# The API 36.1 guest graphics mapper asserts that the host does not offer
-# ReadColorBufferDma; with it, surfaceflinger aborts and system services restart.
+# With host-side rendering, the API 36.1 guest graphics mapper asserted on
+# ReadColorBufferDma and surfaceflinger restarted repeatedly. Render in the guest.
 "$emulator" -list-avds | grep -Fx rabbitden-storage
 adb start-server
 printf "Requested emulator RAM: %s MiB\n" "$memory_mib"
@@ -67,8 +67,8 @@ for boot_attempt in 1 2; do
     boot_flags=(-wipe-data)
   fi
   "$emulator" -avd rabbitden-storage -port 5554 -no-window -no-audio \
-    -no-snapshot -gpu swiftshader -accel on -memory "$memory_mib" \
-    -feature -ReadColorBufferDma "${boot_flags[@]}" > "$emulator_log" 2>&1 &
+    -no-snapshot -gpu guest -accel on -memory "$memory_mib" \
+    "${boot_flags[@]}" > "$emulator_log" 2>&1 &
   emulator_pid=$!
   boot_completed=false
   for boot_check in {1..90}; do
