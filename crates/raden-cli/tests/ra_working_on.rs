@@ -1,6 +1,7 @@
+use rabbitden_core::{Error, Library, RaWorkingOnNoteSave};
 use serde_json::{Value, json};
 use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
-use std::{fs, process::Command};
+use std::{fs, num::NonZeroU32, process::Command};
 use tempfile::TempDir;
 
 #[tokio::test]
@@ -184,6 +185,40 @@ async fn isolates_ordered_objectives_and_restores_them_when_source_membership_is
     fs::write(temp.path().join("note.txt"), "").unwrap();
     assert_eq!(run(&set_note, 1), "invalid_note_length");
     assert_eq!(run(&note, 0), json!({"notes":text}));
+
+    let game = NonZeroU32::new(42).unwrap();
+    let set = NonZeroU32::new(102).unwrap();
+    let achievement = NonZeroU32::new(13).unwrap();
+    let objectives = run(&list, 0);
+    let library = Library::open(&path).await.unwrap();
+    assert!(matches!(
+        library
+            .save_selected_ra_working_on_note(PLAYER, game, set, achievement, Some("Old note"), "")
+            .await
+            .unwrap(),
+        RaWorkingOnNoteSave::NoteChanged
+    ));
+    run(&["ra-account", "select", OTHER], 0);
+    assert!(matches!(
+        library
+            .save_selected_ra_working_on_note(PLAYER, game, set, achievement, Some(text), "")
+            .await,
+        Err(Error::InvalidRaAccountIdentifier(_))
+    ));
+    run(&["ra-account", "select", PLAYER], 0);
+    assert_eq!(run(&note, 0), json!({"notes":text}));
+    assert!(matches!(
+        library
+            .save_selected_ra_working_on_note(PLAYER, game, set, achievement, Some(text), "")
+            .await
+            .unwrap(),
+        RaWorkingOnNoteSave::Saved
+    ));
+    drop(library);
+    assert_eq!(run(&note, 0), json!({"notes":null}));
+    assert_eq!(run(&list, 0), objectives);
+    fs::write(temp.path().join("note.txt"), text).unwrap();
+    assert_eq!(run(&set_note, 0), "saved");
 
     sqlx::query(
         "UPDATE ra_public_set_routes SET published_achievement_ids = NULL WHERE set_id = 102",
