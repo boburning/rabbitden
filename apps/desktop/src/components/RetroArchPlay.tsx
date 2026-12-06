@@ -84,6 +84,7 @@ export function RetroArchPlay({
   const gameBoyColor = profile === 'linux_game_boy_color' || profile === 'windows_game_boy_color';
   const gameBoy = system === 'game_boy' && !gameBoyColor;
   const windows = profile === 'windows' || profile === 'windows_game_boy_color';
+  const homeColor = surface === 'home' && profile === 'linux_game_boy_color';
   const canKeepCartridgeSave =
     !gameBoyColor || (profile === 'linux_game_boy_color' && gameBoyColorRaw);
   const keepLocalSave = canKeepCartridgeSave && keepLocalSaveSelected;
@@ -228,10 +229,19 @@ export function RetroArchPlay({
         error,
         session: request.session,
       });
-      if (request.ownerGameId !== null && gameCopyRefused(result, error)) {
+      const copyRefused = gameCopyRefused(result, error);
+      if (request.ownerGameId !== null && copyRefused) {
         const check = { queryKey: [...applicationKeys.raCopyChecks(clientId), copyId] };
         await queryClient.cancelQueries(check);
         await queryClient.invalidateQueries(check);
+        if (homeColor) {
+          const targets = {
+            queryKey: [...applicationKeys.raGamePlayTargets(clientId), request.ownerGameId],
+            exact: true,
+          };
+          await queryClient.cancelQueries(targets);
+          await queryClient.invalidateQueries(targets);
+        }
       }
       if (result?.state === 'process_exited' && result.receipt.saveCapture?.state === 'failed') {
         const retained = { queryKey: recoveryKey, exact: true };
@@ -268,7 +278,11 @@ export function RetroArchPlay({
         await queryClient.cancelQueries(savedCheckpoint);
         await queryClient.invalidateQueries(savedCheckpoint);
       }
-      if (!gameBoyColor && result?.state === 'process_exited') {
+      if (
+        ((!gameBoyColor || profile === 'linux_game_boy_color') &&
+          result?.state === 'process_exited') ||
+        (homeColor && copyRefused)
+      ) {
         await refreshRecentRetroArchPlay(queryClient, clientId);
       }
     },
@@ -288,7 +302,7 @@ export function RetroArchPlay({
   const canExportCheckpoint = surface !== 'home' && !gameBoyColor;
   const setupRequired = saved.data === null;
   const needsCopyCheck =
-    expectedOwnerGameId !== undefined && gameCopyRefused(launch.data, launch.error);
+    (expectedOwnerGameId !== undefined || homeColor) && gameCopyRefused(launch.data, launch.error);
   const canStart =
     allowStart && !needsCopyCheck && (!gameBoyColor || gameBoyColorListingSha256 !== undefined);
   const snapshots = history.data?.pages.flatMap((page) => page.snapshots) ?? [];
@@ -377,7 +391,8 @@ export function RetroArchPlay({
       inputSnapshotId: id ?? (hasSelection ? snapshotId : null),
       ownerGameId: expectedOwnerGameId ?? null,
       playTarget:
-        raHash === undefined || (gameBoyColor && expectedOwnerGameId === undefined)
+        raHash === undefined ||
+        (profile === 'windows_game_boy_color' && expectedOwnerGameId === undefined)
           ? null
           : {
               copyId,

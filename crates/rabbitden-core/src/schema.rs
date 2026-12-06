@@ -458,6 +458,64 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn color_play_upgrade_preserves_standard_play_order_and_records() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("library.sqlite3");
+        let mut writer = SqliteConnection::connect_with(
+            &SqliteConnectOptions::new()
+                .filename(&path)
+                .create_if_missing(true),
+        )
+        .await
+        .unwrap();
+        MIGRATIONS.run_to(50, &mut writer).await.unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO library_roots (id, locator, added_at) VALUES ('root', '/games', 'seen');
+             INSERT INTO library_entries
+               (id, root_id, path, relative_path, file_name, extension, size_bytes, sha256,
+                availability, first_seen_at, scanned_at, seen_in_scan)
+             VALUES
+               ('nes', 'root', '/games/first.nes', 'first.nes', 'first.nes', 'nes',
+                1, printf('%064d', 1), 'present', 'seen', 'seen', 'scan'),
+               ('gb', 'root', '/games/second.gb', 'second.gb', 'second.gb', 'gb',
+                2, printf('%064d', 2), 'present', 'seen', 'seen', 'scan');
+             INSERT INTO last_retroarch_play
+               (copy_id, session_id, source_sha256, page_game_id, ra_hash, started_at, launch_order, system_id)
+             VALUES
+               ('nes', printf('%032d', 1), printf('%064d', 1), 7, printf('%032d', 3), 'later', 1, 7),
+               ('gb', printf('%032d', 2), printf('%064d', 2), 4, printf('%032d', 4), 'earlier', 2, 4);
+             UPDATE retroarch_play_order SET last_order = 2;",
+        )
+        .execute(&mut writer)
+        .await
+        .unwrap();
+        let records = "SELECT copy_id, session_id, source_sha256, page_game_id, ra_hash,
+                              started_at, launch_order, system_id
+                       FROM last_retroarch_play ORDER BY launch_order";
+        type PlayRecord = (String, String, String, i64, String, String, i64, i64);
+        let before: Vec<PlayRecord> = sqlx::query_as(records)
+            .fetch_all(&mut writer)
+            .await
+            .unwrap();
+        writer.close().await.unwrap();
+
+        let workspace = Library::open(&path).await.unwrap();
+        let read = open_read_only(&path).await.unwrap();
+        let after: Vec<PlayRecord> = sqlx::query_as(records).fetch_all(&read).await.unwrap();
+        assert_eq!(before, after);
+        assert_eq!(
+            workspace
+                .recent_retroarch_play(None)
+                .await
+                .unwrap()
+                .unwrap()
+                .copy_id,
+            "gb"
+        );
+        assert_eq!(workspace.reserve_retroarch_play_order().await.unwrap(), 3);
+    }
+
+    #[tokio::test]
     async fn schema_eleven_provider_observations_get_stable_copy_ids_on_upgrade() {
         use crate::fingerprint::fingerprint_reader;
 

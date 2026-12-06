@@ -508,13 +508,15 @@ On Linux x64, add `--keep-local-save` to retain a new battery save from a suppor
 
 In Linux x64 RADen, use `--keep-checkpoint` with the Game Boy Color command to capture a separate in-game checkpoint after a normal close. Find the `retroarch_state_auto` entry with `raden save-snapshots <copy-id> --json` and add `--use-checkpoint <snapshot-id>` with `--keep-checkpoint` to resume it. RADen checks the exact copy, cartridge fingerprint, listing and pinned build. The receipt reports if RetroArch loaded the checkpoint. This session keeps battery-save writes and tracking off.
 
-On Windows x64, use the temporary play command with the official RetroArch 1.22.2 portable `retroarch.exe` and `gambatte_libretro.dll` from the matching core archive. RADen checks both staged Windows fingerprints before launch. The session receipt and its limits match Linux. Game Boy Color play does not record recent play for Home. [Official Windows x64 release archives](https://buildbot.libretro.com/stable/1.22.2/windows/x86_64/)
+On Windows x64, use the temporary play command with the official RetroArch 1.22.2 portable `retroarch.exe` and `gambatte_libretro.dll` from the matching core archive. RADen checks both staged Windows fingerprints before launch. The session receipt matches Linux temporary play. Windows Game Boy Color does not record recent play for Home. [Official Windows x64 release archives](https://buildbot.libretro.com/stable/1.22.2/windows/x86_64/)
 
 In Linux x64 desktop **Library**, check a raw Game Boy Color `.gbc` against one saved Game Boy Color listing. With the verified Debian Gambatte pair saved under **Game Boy** in **Emulators**, choose **Play temporarily**. Close RetroArch normally to see the observed result and open **Session details** for the listing and prepared cartridge fingerprint. The private session discards progress and leaves RetroAchievements tracking off.
 
 In Linux x64 desktop **Game** or **Library**, select **Keep a new cartridge save** for a checked raw Game Boy Color copy. Choose a fresh game or a previous snapshot under **Cartridge saves**, and close RetroArch normally to keep a new save. The selected snapshot stays intact, and the receipt records the new cartridge snapshot.
 
 For the checked Game Boy Color copy, open **Checkpoint** and choose **Keep a checkpoint to continue later**. Close RetroArch normally. Choose **Continue playing** to load the latest verified checkpoint for that exact copy and listed Game Boy Color game, or **Play from start** to open the game without it. The session receipt records whether RetroArch loaded the checkpoint. Battery saves use their separate **Cartridge saves** controls.
+
+On Linux x64, a completed desktop Game Boy Color session can appear as recent play in **Home**. Home uses the same present cartridge and current unique listing. **Continue playing** requires a verified checkpoint. A saved Home game choice takes precedence over recent play.
 
 In Windows x64 desktop **Library**, use the temporary play steps with the verified RetroArch and Gambatte pair saved under **Game Boy** in **Emulators**. While RetroArch is open, select **Return to session** in the same copy's details to bring its window forward. If Windows declines, select RetroArch on the taskbar.
 

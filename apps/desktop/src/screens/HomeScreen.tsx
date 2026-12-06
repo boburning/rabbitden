@@ -158,8 +158,17 @@ function HomeRetroArchPlay({
   onPrimaryAction,
 }: HomePlayProps & { onPrimaryAction: (element: HTMLElement | null) => void }) {
   const { client, data } = useApplication();
-  const { recent, launch, target } = useRetroArchPlayTarget(clientId, service, capabilities);
-  const profile = target && retroArchPlayProfile(capabilities, target.system);
+  const linuxColor =
+    retroArchPlayProfile(capabilities, 'game_boy', true) === 'linux_game_boy_color';
+  const { recent, launch, target } = useRetroArchPlayTarget(
+    clientId,
+    service,
+    capabilities,
+    true,
+    linuxColor,
+  );
+  const colorTarget = target?.gameBoyColorListingSha256 !== undefined;
+  const profile = target && retroArchPlayProfile(capabilities, target.system, colorTarget);
   const refreshingRecent = !launch && recent.isError && recent.isFetching;
 
   return (
@@ -184,7 +193,13 @@ function HomeRetroArchPlay({
       )}
       {target && profile ? (
         <HomeFeaturedCopy
-          key={[target.copyId, target.sourceSha256, target.pageGameId, target.system].join(':')}
+          key={[
+            target.copyId,
+            target.sourceSha256,
+            target.pageGameId,
+            target.system,
+            target.gameBoyColorListingSha256,
+          ].join(':')}
           focusFallback={
             profile !== 'windows' || target.system === 'game_boy' ? heading : undefined
           }
@@ -203,6 +218,8 @@ function HomeRetroArchPlay({
             allowStart={!refreshingRecent}
             system={target.system}
             profile={profile}
+            gameBoyColorListingSha256={target.gameBoyColorListingSha256}
+            gameBoyColorRaw={colorTarget}
           />
           {client.retroAchievements && (
             <HomeGameProgress
