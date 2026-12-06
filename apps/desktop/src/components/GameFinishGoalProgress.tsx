@@ -1,4 +1,3 @@
-import type { RaPlayerGoal, RaPlayerGoalEvidenceGap } from '@rabbitden/contracts/native';
 import { useQuery } from '@tanstack/react-query';
 import { useId } from 'react';
 
@@ -7,6 +6,12 @@ import { Button } from '@/components/ui/button';
 import { ApplicationError, errorMessage } from '../lib/errors';
 import { formatDate, plural } from '../lib/format';
 import { applicationKeys, type RaPlayerGoalClient } from '../lib/library-queries';
+
+type SavedGoal = NonNullable<Awaited<ReturnType<RaPlayerGoalClient['read']>>>;
+type EvidenceGap = Extract<
+  Awaited<ReturnType<RaPlayerGoalClient['assess']>>,
+  { state: 'unavailable' }
+>['reason'];
 
 const evidenceGaps = {
   target_unavailable: 'The saved goal’s achievement set is unavailable.',
@@ -19,7 +24,7 @@ const evidenceGaps = {
   unlock_counts_mismatch: 'The saved unlock dates and progress totals disagree.',
   achievement_types_unavailable: 'The saved progress needs achievement types to assess Beat.',
   no_beat_requirements: 'This capture has no Progression or Win Condition achievements.',
-} satisfies Record<RaPlayerGoalEvidenceGap, string>;
+} satisfies Record<EvidenceGap, string>;
 
 export function GameFinishGoalProgress({
   clientId,
@@ -34,7 +39,7 @@ export function GameFinishGoalProgress({
 }: {
   clientId: string;
   service: RaPlayerGoalClient;
-  goal: RaPlayerGoal;
+  goal: SavedGoal;
   catalogSha: string | null;
   profileReady: boolean;
   viewSetKind: 'base' | 'additional' | null;
