@@ -10,7 +10,7 @@ export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
 export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
 mkdir -p "$ANDROID_AVD_HOME"
 sudo chmod a+rw /dev/kvm # Disposable hosted runner
-image='system-images;android-36;google_apis_ps16k;x86_64'
+image='system-images;android-36.1;google_apis_ps16k;x86_64'
 command_tools="$ANDROID_HOME/cmdline-tools/latest/bin"
 "$command_tools/sdkmanager" --install emulator "$image" 'ndk;28.2.13676358' \
   'platforms;android-36' 'build-tools;35.0.1'
@@ -25,9 +25,9 @@ revision = package.find('revision')
 if revision is None:
     raise SystemExit('Android test image has no revision')
 observed = tuple(int(revision.findtext(part, '0')) for part in ('major', 'minor', 'micro', 'preview'))
-if observed != (7, 0, 0, 0):
-    raise SystemExit(f'Unreviewed Android test image revision {observed}; expected revision 7')
-print(f'Reviewed Android test image: {sys.argv[2]}, revision 7')
+if observed != (4, 0, 0, 0):
+    raise SystemExit(f'Unreviewed Android test image revision {observed}; expected revision 4')
+print(f'Reviewed Android test image: {sys.argv[2]}, revision 4')
 PY
 "$command_tools/avdmanager" create avd --name rabbitden-storage --package "$image" \
   --device pixel_2 --path "$ANDROID_AVD_HOME/rabbitden-storage.avd"

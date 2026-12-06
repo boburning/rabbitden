@@ -72,7 +72,7 @@ jobs:
         run: |
           rustup install
           rustup target add x86_64-linux-android
-      - name: Boot the API 36 revision 7 emulator with 16 KB pages
+      - name: Boot the API 36.1 revision 4 emulator with 16 KB pages
         shell: bash
         run: |
           bash tooling/android-storage-smoke/boot.sh

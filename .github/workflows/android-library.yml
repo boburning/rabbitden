@@ -152,7 +152,7 @@ jobs:
       - name: Release the Android APK build daemons
         working-directory: apps/desktop/src-tauri/gen/android
         run: timeout --kill-after=5s 30s ./gradlew --stop
-      - name: Boot the API 36 revision 7 emulator with 16 KB pages
+      - name: Boot the API 36.1 revision 4 emulator with 16 KB pages
         if: github.event_name != 'push'
         run: bash tooling/android-storage-smoke/boot.sh 6144
       - name: Open a retained folder in the Android Library
