@@ -10,8 +10,8 @@ use super::{
     SEGA32X_SYSTEM_ID, SG1000_SYSTEM_ID, SNES_SYSTEM_ID, SUPERVISION_SYSTEM_ID, UZEBOX_SYSTEM_ID,
     VECTREX_SYSTEM_ID, VIRTUAL_BOY_SYSTEM_ID, WONDERSWAN_SYSTEM_ID, apple2_desktop_extension,
     archive, decode_verified_cartridge, probe_source, read_cartridge_source,
-    receipt::record_prepared_receipt, selected_listing, verified_arduboy_package,
-    verified_seekable_cartridge,
+    receipt::{prepared_destination_recorded, record_prepared_receipt},
+    selected_listing, verified_arduboy_package, verified_seekable_cartridge,
 };
 use crate::{
     Error, Library, RaListingMatch, Result,
@@ -101,6 +101,9 @@ pub enum RaPreparation {
         allowed: &'static [&'static str],
     },
     OutputExists {
+        output: PathBuf,
+    },
+    DestinationRecorded {
         output: PathBuf,
     },
     Prepared {
@@ -1292,6 +1295,10 @@ impl Library {
             .await?
         {
             return Ok(RaPreparation::PatchReferenceChanged);
+        }
+        // A fresh desktop preparation must leave an earlier receipt's destination available.
+        if selection.retain_receipt && prepared_destination_recorded(&mut guard, &output).await? {
+            return Ok(RaPreparation::DestinationRecorded { output });
         }
         // Only an explicit desktop preparation can issue a receipt for reopening.
         let record_receipt = selection.retain_receipt && output.starts_with(&source.locator);

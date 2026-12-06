@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO prepared_copy_receipts (source_copy_id, output_path, receipt_sha256)\n         VALUES (?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "4c64ef49372aa00f2a2feebc505972f5f20f4869c8858f6863acad0552e68424"
+}

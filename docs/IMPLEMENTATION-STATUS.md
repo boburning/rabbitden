@@ -2,6 +2,14 @@
 
 Original bootstrap recorded 2026-12-02. Product: **RAbbitDen**. CLI: **RADen**, invoked as **`raden`**. The earlier `rden` name is superseded; no old alias ships. F0 is the original preparatory baseline. Later slices are summarized below and in their linked issues. The original F1 production-foundation milestone requires its own integrated acceptance evidence.
 
+## Keep a recorded preparation available for recovery — 2026-12-06
+
+Fresh desktop preparation preserves the recorded destination of an earlier result, including when the earlier file is missing. The same review can save a new copy at a separate location. If the exact earlier file returns, Library can reopen it from its original receipt with the same copy ID and saved snapshots.
+
+The production Linux desktop and RADen used two synthetic 16,400-byte NES versions under Ubuntu 26.04 x64 and WebKitGTK 2.52.6. Saving the second version at the missing file’s recorded path left the destination empty and the inventory unchanged. Saving it at a separate path produced a different copy with no earlier saves. Returning the exact first version let Library reopen it and export its original 8,192-byte save snapshot. The source cartridge and adjacent saves kept their bytes. [Native verification](https://github.com/boburning/rabbitden/pull/627)
+
+The scoped Windows x64 MSVC receipt tests and Chromium desktop stories passed. The stories checked that the error appears beside the save action, keyboard focus stays there, and the player can retry with the same review. RADen upgraded an isolated workspace from schema 66 to 67 and retained its receipt, copy and save records. [Delivery scope](https://github.com/boburning/rabbitden/issues/14#issuecomment-7466780628)
+
 ## Reopen a prepared copy from its receipt — 2026-12-06
 
 Desktop Library can open the recorded output from an exported preparation receipt after restart. The workspace keeps a fingerprint of the receipt at desktop preparation. Library checks that fingerprint and verifies the selected source, output bytes and saved public listing. The prepared file must still be at the recorded path inside the source’s registered folder.

@@ -4580,6 +4580,16 @@ export const ReviewThenSaveANesPatch: Story = {
     await expect(save).toHaveAttribute('aria-disabled', 'true');
     await expect(save).toHaveFocus();
     await userEvent.click(review);
+    savePreparedCopy.mockResolvedValueOnce({ state: 'destination_recorded' });
+    const retrySave = await canvas.findByRole('button', { name: 'Save prepared copy' });
+    await userEvent.click(retrySave);
+    await expect(
+      await canvas.findByText(
+        'An earlier preparation uses this location. Choose a different filename or folder.',
+      ),
+    ).toBeVisible();
+    await expect(retrySave).toHaveFocus();
+    await expect(retrySave).not.toHaveAttribute('aria-disabled', 'true');
     let finishPublication: (() => void) | undefined;
     savePreparedCopy.mockImplementationOnce(
       () =>
