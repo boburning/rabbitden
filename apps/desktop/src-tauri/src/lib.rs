@@ -1796,6 +1796,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             ra_player_goal::get_ra_player_goal,
             ra_library_shelves::get_manual_shelves,
             ra_library_shelves::get_manual_shelf_games,
+            ra_library_shelves::restore_manual_shelf,
             ra_player_goal::get_ra_player_goal_page,
             ra_player_goal::get_ra_player_goal_assessment,
             ra_player_goal::save_ra_player_goal,

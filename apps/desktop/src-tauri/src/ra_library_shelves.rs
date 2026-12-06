@@ -58,12 +58,28 @@ fn require_desktop() -> Result<(), CommandError> {
 #[specta::specta]
 pub(super) async fn get_manual_shelves(
     after: Option<String>,
+    archived: bool,
     state: State<'_, AppState>,
 ) -> Result<RaLibraryShelfPage, CommandError> {
     require_desktop()?;
     state
         .location
-        .active_ra_library_shelf_page(PAGE_SIZE, after.as_deref())
+        .ra_library_shelf_page(PAGE_SIZE, after.as_deref(), archived)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn restore_manual_shelf(
+    shelf_id: String,
+    state: State<'_, AppState>,
+) -> Result<bool, CommandError> {
+    require_desktop()?;
+    state
+        .library()
+        .await?
+        .set_ra_library_shelf_archived(&shelf_id, false)
         .await
         .map_err(CommandError::inventory)
 }

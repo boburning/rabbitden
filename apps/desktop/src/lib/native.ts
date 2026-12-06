@@ -214,9 +214,11 @@ export const savedLibraryGames = {
 };
 
 export const manualShelves = {
-  list: async (after: string | null) => unwrapCommand(await commands.getManualShelves(after)),
+  list: async (after: string | null, archived: boolean) =>
+    unwrapCommand(await commands.getManualShelves(after, archived)),
   games: async (shelfId: string, after: string | null) =>
     unwrapCommand(await commands.getManualShelfGames(shelfId, after)),
+  restore: async (shelfId: string) => unwrapCommand(await commands.restoreManualShelf(shelfId)),
 };
 
 export const savedGameMembership = {

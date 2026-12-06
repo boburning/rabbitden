@@ -44,7 +44,7 @@ const client: ApplicationClient = {
   ...fixture,
   environment: 'fixture',
   readCapabilities: async () => ({ ...(await fixture.readCapabilities()), localInventory: true }),
-  manualShelves: { list, games },
+  manualShelves: { list, games, restore: async () => false },
 };
 
 let history = createMemoryHistory({ initialEntries: ['/library'] });
@@ -122,7 +122,7 @@ export const KeepInventoryAndShelfPagingIndependent: Story = {
   args: {
     client: {
       ...createPagedLibraryScenario(),
-      manualShelves: { list, games },
+      manualShelves: { list, games, restore: async () => false },
     },
   },
   play: async ({ canvas, userEvent }) => {
@@ -148,5 +148,93 @@ export const KeepInventoryAndShelfPagingIndependent: Story = {
     await expect(shelf.getByRole('link', { name: 'Earlier game ID' })).toBeVisible();
     await userEvent.click(shelf.getByRole('button', { name: 'Previous page' }));
     await expect(await shelf.findByRole('link', { name: 'Retained shelf entry' })).toBeVisible();
+  },
+};
+
+const archivedShelf = { shelfId: archived, name: 'Archived weekend' };
+const otherArchivedShelf = { shelfId: '4'.repeat(32), name: 'Another archive' };
+const restoredGame = { gameId: 228, title: 'Retained game', inLibrary: false };
+let shelfArchived = true;
+let delayArchiveRefresh = false;
+let rejectArchiveRefresh: ((error: Error) => void) | undefined;
+const restoreArchive = fn<Shelves['restore']>(async () => {
+  shelfArchived = false;
+  return true;
+});
+const archiveClient: ApplicationClient = {
+  ...client,
+  manualShelves: {
+    list: async (_after, browseArchived) => {
+      if (browseArchived && !shelfArchived && delayArchiveRefresh) {
+        delayArchiveRefresh = false;
+        return new Promise((_resolve, reject) => {
+          rejectArchiveRefresh = reject;
+        });
+      }
+      return {
+        shelves: [
+          ...(browseArchived === shelfArchived ? [archivedShelf] : []),
+          ...(browseArchived ? [otherArchivedShelf] : []),
+        ],
+        nextAfterShelfId: null,
+      };
+    },
+    games: async () => ({
+      shelf: archivedShelf,
+      games: [restoredGame],
+      nextAfterPosition: null,
+    }),
+    restore: restoreArchive,
+  },
+};
+
+export const RestoreAnArchivedManualShelf: Story = {
+  args: { client: archiveClient },
+  beforeEach: () => {
+    shelfArchived = true;
+    delayArchiveRefresh = true;
+    rejectArchiveRefresh = undefined;
+    restoreArchive.mockReset();
+    restoreArchive.mockRejectedValueOnce(
+      new Error('The workspace could not be updated. Try again.'),
+    );
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Manual shelves' }));
+    await expect(await canvas.findByText('No saved manual shelves.')).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Archived shelves' }));
+    const archive = within(await canvas.findByRole('region', { name: 'Archived shelves' }));
+    const restore = await archive.findByRole('button', { name: 'Restore Archived weekend' });
+    await expect(restoreArchive).not.toHaveBeenCalled();
+    restore.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await archive.findByRole('alert')).toHaveTextContent(
+      'The workspace could not be updated.',
+    );
+    await expect(restore).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await archive.findByText('Shelf restored.')).toBeVisible();
+    await expect(archive.getByRole('heading', { name: 'Archived shelves' })).toHaveFocus();
+    await expect(archive.queryByRole('button', { name: 'Restore Archived weekend' })).toBeNull();
+    await expect(archive.getByRole('button', { name: 'Restore Another archive' })).toBeVisible();
+    await waitFor(() => expect(rejectArchiveRefresh).toBeDefined());
+    rejectArchiveRefresh?.(new Error('The archive read was interrupted.'));
+    await expect(await archive.findByRole('alert')).toHaveTextContent(
+      'The archive read was interrupted.',
+    );
+    await expect(archive.getByRole('button', { name: 'Restore Another archive' })).toBeVisible();
+    await expect(archive.getByText('Shelf restored.')).toBeVisible();
+    await userEvent.click(archive.getByRole('button', { name: 'Retry shelves' }));
+    await waitFor(() => expect(archive.queryByRole('alert')).toBeNull());
+    await expect(restoreArchive.mock.lastCall?.[0]).toBe(archived);
+    await userEvent.click(archive.getByRole('button', { name: 'Open restored shelf' }));
+    const shelf = within(await canvas.findByRole('region', { name: archivedShelf.name }));
+    await expect(await shelf.findByRole('link', { name: restoredGame.title })).toHaveAttribute(
+      'href',
+      '/game/228',
+    );
+    await expect(shelf.getByText('Removed from Library')).toBeVisible();
+    await userEvent.click(shelf.getByRole('button', { name: 'All shelves' }));
+    await expect(await canvas.findByRole('button', { name: archivedShelf.name })).toBeVisible();
   },
 };

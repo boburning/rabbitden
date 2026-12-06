@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, Link, useLocation, useRouter } from '@tanstack/react-router';
 import { useEffect, useId, useLayoutEffect, useRef, type MouseEvent } from 'react';
 
@@ -15,6 +15,7 @@ type Props = {
   clientId: string;
   service: ManualShelvesClient;
 };
+type ShelfPage = Awaited<ReturnType<ManualShelvesClient['list']>>;
 
 export function ManualLibraryShelves(props: Props) {
   const id = useId();
@@ -61,20 +62,41 @@ function ShelfBrowser({ clientId, service, shelf }: Props & { shelf: string }) {
   const navigate = library.useNavigate();
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
+  const restoreButton = useRef<HTMLButtonElement>(null);
   const origin = useLocation({ select: (location) => location.state.manualShelfGameOrigin });
   const initialOrigin = useRef(origin);
   const pendingOrigin = useRef(origin !== undefined);
   const originLink = useRef<HTMLAnchorElement>(null);
   const { shelfListAfter, shelfGamesAfter } = library.useSearch();
-  const listOpen = shelf === 'all';
+  const archived = shelf === 'archived';
+  const listOpen = shelf === 'all' || archived;
   const historyKey = listOpen ? 'manualShelfListPages' : 'manualShelfGamePages';
   const history = useLocation({ select: (location) => location.state[historyKey] });
   const cursor = listOpen ? shelfListAfter : shelfGamesAfter;
   const previous = history?.shelf === shelf && history.after === cursor ? history.previous : [];
   const key = applicationKeys.manualShelves(clientId);
+  const queryClient = useQueryClient();
+  const restoreKey = [...key, 'restore'] as const;
+  const restoring = useIsMutating({ mutationKey: restoreKey, exact: true }) > 0;
+  const restore = useMutation({
+    mutationKey: restoreKey,
+    mutationFn: service.restore,
+    networkMode: 'always',
+    retry: false,
+    gcTime: 0,
+    onSuccess: async (_changed, shelfId) => {
+      if (document.activeElement === restoreButton.current) heading.current?.focus();
+      const reads = { queryKey: key };
+      await queryClient.cancelQueries(reads);
+      queryClient.setQueriesData<ShelfPage>({ queryKey: [...key, 'list', true] }, (page) =>
+        page ? { ...page, shelves: page.shelves.filter((item) => item.shelfId !== shelfId) } : page,
+      );
+      void queryClient.invalidateQueries(reads);
+    },
+  });
   const list = useQuery({
-    queryKey: [...key, 'list', shelfListAfter],
-    queryFn: () => service.list(shelfListAfter ?? null),
+    queryKey: [...key, 'list', archived, shelfListAfter],
+    queryFn: () => service.list(shelfListAfter ?? null, archived),
     enabled: listOpen,
     gcTime: 0,
     networkMode: 'always',
@@ -89,7 +111,7 @@ function ShelfBrowser({ clientId, service, shelf }: Props & { shelf: string }) {
     retry: false,
   });
   const result = listOpen ? list : members;
-  const shelves = listOpen && list.isSuccess ? list.data.shelves : undefined;
+  const shelves = listOpen && (archived || list.isSuccess) ? list.data?.shelves : undefined;
   const games = !listOpen && members.isSuccess ? members.data.games : undefined;
   const next = listOpen ? list.data?.nextAfterShelfId : members.data?.nextAfterPosition;
   const unavailable =
@@ -120,11 +142,25 @@ function ShelfBrowser({ clientId, service, shelf }: Props & { shelf: string }) {
 
   function openShelf(selected: string) {
     heading.current?.focus();
+    restore.reset();
+    const switchArchive = archived !== (selected === 'archived');
     void navigate({
       search: (current) =>
-        validateLibrarySearch({ ...current, manualShelf: selected, shelfGamesAfter: undefined }),
-      state: ({ manualShelfGamePages: _pages, manualShelfGameOrigin: _origin, ...current }) =>
-        current,
+        validateLibrarySearch({
+          ...current,
+          manualShelf: selected,
+          shelfGamesAfter: undefined,
+          shelfListAfter: switchArchive ? undefined : current.shelfListAfter,
+        }),
+      state: ({
+        manualShelfListPages,
+        manualShelfGamePages: _pages,
+        manualShelfGameOrigin: _origin,
+        ...current
+      }) => ({
+        ...current,
+        ...(!switchArchive && manualShelfListPages && { manualShelfListPages }),
+      }),
       resetScroll: false,
     });
   }
@@ -164,18 +200,40 @@ function ShelfBrowser({ clientId, service, shelf }: Props & { shelf: string }) {
   return (
     <section className="manual-shelf-page" aria-labelledby={headingId}>
       <h2 id={headingId} ref={heading} tabIndex={-1}>
-        {games ? members.data?.shelf.name : 'Manual shelves'}
+        {games ? members.data?.shelf.name : archived ? 'Archived shelves' : 'Manual shelves'}
       </h2>
-      {!listOpen && (
-        <Button type="button" size="sm" variant="secondary" onClick={() => openShelf('all')}>
-          All shelves
+      {shelf === 'all' ? (
+        <Button type="button" size="sm" variant="secondary" onClick={() => openShelf('archived')}>
+          Archived shelves
         </Button>
+      ) : (
+        <Button type="button" size="sm" variant="secondary" onClick={() => openShelf('all')}>
+          {archived ? 'Active shelves' : 'All shelves'}
+        </Button>
+      )}
+      {archived && restore.isError && <p role="alert">{errorMessage(restore.error)}</p>}
+      {archived && restore.isSuccess && (
+        <div className="manual-shelf-restore-result">
+          <p role="status">{restore.data ? 'Shelf restored.' : 'Shelf is already active.'}</p>
+          <Button
+            type="button"
+            size="sm"
+            variant="link"
+            onClick={() => openShelf(restore.variables)}
+          >
+            Open restored shelf
+          </Button>
+        </div>
       )}
       {result.isPending && <p role="status">Opening {listOpen ? 'shelves' : 'shelf'}…</p>}
       {result.isError && (
         <>
           <p role="alert">
-            {unavailable ? 'This active shelf is unavailable.' : errorMessage(result.error)}
+            {unavailable
+              ? 'This active shelf is unavailable.'
+              : archived && list.data
+                ? `Couldn’t refresh the archive. Showing the last loaded shelves. ${errorMessage(result.error)}`
+                : errorMessage(result.error)}
           </p>
           {!unavailable && (
             <Button
@@ -195,7 +253,13 @@ function ShelfBrowser({ clientId, service, shelf }: Props & { shelf: string }) {
         </>
       )}
       {shelves?.length === 0 && (
-        <p>{cursor ? 'No more shelves on this page.' : 'No saved manual shelves.'}</p>
+        <p>
+          {cursor
+            ? 'No more shelves on this page.'
+            : archived
+              ? 'No archived shelves.'
+              : 'No saved manual shelves.'}
+        </p>
       )}
       {games?.length === 0 && (
         <p>{cursor ? 'No more games on this page.' : 'This shelf has no games.'}</p>
@@ -204,9 +268,36 @@ function ShelfBrowser({ clientId, service, shelf }: Props & { shelf: string }) {
         <ul>
           {shelves.map((item) => (
             <li key={item.shelfId}>
-              <Button type="button" variant="link" onClick={() => openShelf(item.shelfId)}>
-                {item.name}
-              </Button>
+              {archived ? (
+                <div className="manual-shelf-archive-row">
+                  <bdi>{item.name}</bdi>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    aria-label={
+                      restore.isPending && restore.variables === item.shelfId
+                        ? `Restoring ${item.name}`
+                        : `Restore ${item.name}`
+                    }
+                    disabled={restoring}
+                    focusableWhenDisabled
+                    onClick={(event) => {
+                      if (queryClient.isMutating({ mutationKey: restoreKey, exact: true })) return;
+                      restoreButton.current = event.currentTarget;
+                      restore.mutate(item.shelfId);
+                    }}
+                  >
+                    {restore.isPending && restore.variables === item.shelfId
+                      ? 'Restoring…'
+                      : 'Restore'}
+                  </Button>
+                </div>
+              ) : (
+                <Button type="button" variant="link" onClick={() => openShelf(item.shelfId)}>
+                  {item.name}
+                </Button>
+              )}
             </li>
           ))}
         </ul>
@@ -230,7 +321,7 @@ function ShelfBrowser({ clientId, service, shelf }: Props & { shelf: string }) {
       )}
       {!unavailable && (cursor || next) && (
         <LibraryPageNavigation
-          label={listOpen ? 'Shelf pages' : 'Shelf game pages'}
+          label={archived ? 'Archived shelf pages' : listOpen ? 'Shelf pages' : 'Shelf game pages'}
           first={cursor ? () => changePage(undefined, []) : undefined}
           prev={
             previous.length > 0
