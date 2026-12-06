@@ -1,4 +1,4 @@
-use rabbitden_core::{Error, Library, RaLibraryShelfRename};
+use rabbitden_core::{Error, Library, RaLibraryShelfNoteSave, RaLibraryShelfRename};
 use serde_json::{Value, json};
 use std::{fs, num::NonZeroU32, process::Command};
 use tempfile::TempDir;
@@ -713,6 +713,39 @@ async fn edits_private_shelf_details_without_changing_the_adopted_source() {
     let library = Library::open(temp.path().join("isolated workspace/library.sqlite3"))
         .await
         .unwrap();
+    assert_eq!(
+        library.active_ra_library_shelf_notes(id).await.unwrap(),
+        private
+    );
+    assert!(matches!(
+        library
+            .save_active_ra_library_shelf_notes(id, "", "Stale note")
+            .await,
+        Ok(RaLibraryShelfNoteSave::NotesChanged)
+    ));
+    assert!(matches!(
+        library
+            .save_active_ra_library_shelf_notes(id, private, &"é".repeat(32_769))
+            .await,
+        Err(Error::InvalidRaLibraryShelf(_))
+    ));
+    assert_eq!(
+        library.active_ra_library_shelf_notes(id).await.unwrap(),
+        private
+    );
+    assert!(matches!(
+        library
+            .save_active_ra_library_shelf_notes(id, private, "")
+            .await,
+        Ok(RaLibraryShelfNoteSave::Saved)
+    ));
+    assert_eq!(shelf(&["notes", id], 0), json!({"notes":""}));
+    assert!(matches!(
+        library
+            .save_active_ra_library_shelf_notes(id, "", private)
+            .await,
+        Ok(RaLibraryShelfNoteSave::Saved)
+    ));
     let conflict = library
         .rename_active_ra_library_shelf(id, "Weekend games", "Stale editor name")
         .await
@@ -724,6 +757,18 @@ async fn edits_private_shelf_details_without_changing_the_adopted_source() {
     ));
 
     shelf(&["archive", id], 0);
+    assert!(matches!(
+        library.active_ra_library_shelf_notes(id).await,
+        Err(Error::InvalidRaLibraryShelf(_))
+    ));
+    assert!(matches!(
+        library
+            .save_active_ra_library_shelf_notes(id, private, "Archived write")
+            .await,
+        Err(Error::InvalidRaLibraryShelf(_))
+    ));
+    assert_eq!(shelf(&["notes", id], 0), json!({"notes":private}));
+
     assert!(matches!(
         library
             .rename_active_ra_library_shelf(id, "Weekend favorites", "Archived write")

@@ -130,7 +130,9 @@ export interface ApplicationClient {
   readonly cachedGamePageIconUrl?: typeof cachedGamePageIconUrl;
   readonly homeGameChoice?: typeof homeGameChoice;
   readonly savedLibraryGames: typeof savedLibraryGames | null;
-  readonly manualShelves: typeof manualShelves | null;
+  readonly manualShelves:
+    | (Omit<typeof manualShelves, 'notes'> & { notes: (typeof manualShelves)['notes'] | null })
+    | null;
   readonly savedGameMembership: typeof savedGameMembership | null;
   readonly importSavedPublicCatalog: typeof importSavedPublicCatalog | null;
   readonly importSavedPublicHashPage: typeof importSavedPublicHashPage | null;

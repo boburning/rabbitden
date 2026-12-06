@@ -48,6 +48,14 @@ pub enum RaLibraryShelfRename {
     NameChanged { shelf: RaLibraryShelf },
 }
 
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(rename_all = "snake_case")]
+pub enum RaLibraryShelfNoteSave {
+    Saved,
+    NotesChanged,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum RaLibraryShelfMoveDirection {
     Earlier,
@@ -103,34 +111,46 @@ impl Library {
     /// Read private notes for one shelf on explicit request.
     pub async fn ra_library_shelf_notes(&self, shelf_id: &str) -> Result<String> {
         let shelf_id = normalize_shelf_id(shelf_id)?;
-        sqlx::query_scalar!(
-            "SELECT notes FROM ra_library_shelves WHERE shelf_id = ?",
-            shelf_id
-        )
-        .fetch_optional(&self.pool)
-        .await?
-        .ok_or_else(shelf_missing)
+        read_shelf_notes(&mut *self.pool.acquire().await?, &shelf_id).await
+    }
+
+    /// Read the private notes of an active shelf from one snapshot.
+    pub async fn active_ra_library_shelf_notes(&self, shelf_id: &str) -> Result<String> {
+        let shelf_id = normalize_shelf_id(shelf_id)?;
+        let mut read = self.pool.begin().await?;
+        read_active_shelf(&mut read, &shelf_id).await?;
+        let notes = read_shelf_notes(&mut read, &shelf_id).await?;
+        read.commit().await?;
+        Ok(notes)
     }
 
     /// Replace private notes. An empty string clears the notes.
     pub async fn set_ra_library_shelf_notes(&self, shelf_id: &str, notes: &str) -> Result<()> {
         let shelf_id = normalize_shelf_id(shelf_id)?;
-        if notes.len() > MAX_NOTES_BYTES {
-            return Err(Error::InvalidRaLibraryShelf(
-                "Shelf notes can be at most 64 KiB",
-            ));
+        validate_shelf_notes(notes)?;
+        write_shelf_notes(&mut *self.pool.acquire().await?, &shelf_id, notes).await
+    }
+
+    /// Save notes for an active shelf only while the last read notes still match.
+    pub async fn save_active_ra_library_shelf_notes(
+        &self,
+        shelf_id: &str,
+        expected_notes: &str,
+        notes: &str,
+    ) -> Result<RaLibraryShelfNoteSave> {
+        let shelf_id = normalize_shelf_id(shelf_id)?;
+        validate_shelf_notes(notes)?;
+        let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        read_active_shelf(&mut write, &shelf_id).await?;
+        let current = read_shelf_notes(&mut write, &shelf_id).await?;
+        if current != expected_notes {
+            return Ok(RaLibraryShelfNoteSave::NotesChanged);
         }
-        let change = sqlx::query!(
-            "UPDATE ra_library_shelves SET notes = ? WHERE shelf_id = ?",
-            notes,
-            shelf_id
-        )
-        .execute(&self.pool)
-        .await?;
-        if change.rows_affected() == 0 {
-            return Err(shelf_missing());
+        if current != notes {
+            write_shelf_notes(&mut write, &shelf_id, notes).await?;
         }
-        Ok(())
+        write.commit().await?;
+        Ok(RaLibraryShelfNoteSave::Saved)
     }
 
     /// Replace private notes with the exact UTF-8 text in a chosen local file.
@@ -529,6 +549,43 @@ async fn read_shelf_games(
         games,
         next_after_position,
     })
+}
+
+async fn read_shelf_notes(connection: &mut SqliteConnection, shelf_id: &str) -> Result<String> {
+    sqlx::query_scalar!(
+        "SELECT notes FROM ra_library_shelves WHERE shelf_id = ?",
+        shelf_id
+    )
+    .fetch_optional(connection)
+    .await?
+    .ok_or_else(shelf_missing)
+}
+
+fn validate_shelf_notes(notes: &str) -> Result<()> {
+    if notes.len() > MAX_NOTES_BYTES {
+        return Err(Error::InvalidRaLibraryShelf(
+            "Shelf notes can be at most 64 KiB",
+        ));
+    }
+    Ok(())
+}
+
+async fn write_shelf_notes(
+    connection: &mut SqliteConnection,
+    shelf_id: &str,
+    notes: &str,
+) -> Result<()> {
+    let change = sqlx::query!(
+        "UPDATE ra_library_shelves SET notes = ? WHERE shelf_id = ?",
+        notes,
+        shelf_id
+    )
+    .execute(connection)
+    .await?;
+    if change.rows_affected() == 0 {
+        return Err(shelf_missing());
+    }
+    Ok(())
 }
 
 pub(super) async fn read_active_shelf(
