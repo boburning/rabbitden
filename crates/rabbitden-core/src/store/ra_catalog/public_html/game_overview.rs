@@ -12,6 +12,10 @@ use std::{
     path::Path,
 };
 
+mod credits;
+use credits::PageCredits;
+pub use credits::{RaPublicGameCredit, RaPublicGameCreditRole};
+
 const EPILEPSY_WARNING_HUB_ID: u64 = 25577;
 
 #[derive(Debug, Serialize)]
@@ -32,6 +36,9 @@ pub struct RaPublicGameOverview {
     pub selectable_sets: Vec<RaPublicGameSetMembership>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub advisories: Vec<RaPublicGameAdvisory>,
+    /// Credits published for the parent game, including on a selected set page.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub contributor_credits: Vec<RaPublicGameCredit>,
 }
 
 #[derive(Debug, Serialize)]
@@ -153,6 +160,7 @@ async fn read_game_page(
         selectable_game_achievement_sets,
         has_mature_content,
         hubs,
+        aggregate_credits,
     }) = page.props;
     if auth.is_some() {
         return Err(invalid(
@@ -301,6 +309,7 @@ async fn read_game_page(
             releases,
             selectable_sets,
             advisories: game_advisories(game.id, backing.id, &has_mature_content, hubs.as_ref()),
+            contributor_credits: aggregate_credits.map_or_else(Vec::new, PageCredits::into_credits),
         },
         selected,
     ))
@@ -360,6 +369,7 @@ struct Props {
     #[serde(default)]
     has_mature_content: Value,
     hubs: Option<PageHubs>,
+    aggregate_credits: Option<PageCredits>,
 }
 
 #[derive(Deserialize)]
