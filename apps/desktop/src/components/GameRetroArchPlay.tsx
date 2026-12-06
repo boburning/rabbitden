@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useId, useLayoutEffect, useRef, type RefObject } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
 import { Button } from '@/components/ui/button';
 
@@ -8,8 +8,8 @@ import { ApplicationError, errorMessage } from '../lib/errors';
 import {
   applicationKeys,
   retroArchPlayProfile,
+  useActiveRetroArchLaunch,
   useRetroArchGameMatch,
-  useRetroArchPlayTarget,
   type RetroAchievementsRequest,
   type RetroArchPlayCapabilities,
   type RetroArchPlayTarget,
@@ -30,22 +30,12 @@ type Props = {
 };
 
 export function GameRetroArchPlay(props: Props) {
-  const {
-    clientId,
-    service,
-    capabilities,
-    selectedCopy,
-    gameId,
-    heading,
-    surface,
-    onPrimaryAction,
-  } = props;
-  const {
-    recent,
-    launch,
-    target: recentOrActive,
-  } = useRetroArchPlayTarget(clientId, service, capabilities, !selectedCopy);
-  const preferred = selectedCopy ?? recentOrActive ?? undefined;
+  const { clientId, service, capabilities, selectedCopy, gameId, heading, onPrimaryAction } = props;
+  const [refused, setRefused] = useState<{ gameId: number; target: RetroArchPlayTarget } | null>(
+    null,
+  );
+  const launch = useActiveRetroArchLaunch(clientId, capabilities);
+  const preferred = selectedCopy ?? launch?.target;
   const preferredProfile = preferred && profileForTarget(capabilities, preferred);
   const { match, saved } = useRetroArchGameMatch(
     clientId,
@@ -60,20 +50,17 @@ export function GameRetroArchPlay(props: Props) {
     (capture === undefined || match.listing?.captureSha256 === capture);
   const launchPending = samePlayTarget(launch?.target, preferred);
   const startedFromGame = launchPending && launch?.ownerGameId === gameId;
-  const usePreferred =
+  const activeFromGame =
     startedFromGame ||
-    currentListing ||
-    (launchPending && launch?.ownerGameId === undefined && matchesGame);
-  const recentFailed = surface !== 'home' && !selectedCopy && !launch && recent.isError;
-  const findingCopy =
-    !selectedCopy &&
-    !recentFailed &&
-    !usePreferred &&
-    (preferredProfile ? !saved.isPending : !recent.isPending);
+    (launchPending &&
+      launch?.ownerGameId === undefined &&
+      launch?.target.system !== 'game_boy_advance' &&
+      matchesGame);
+  const usePreferred = activeFromGame || (selectedCopy !== undefined && currentListing);
   const lookup = useQuery({
     queryKey: [...applicationKeys.raGamePlayTargets(clientId), gameId],
     queryFn: () => service.readGamePlayTargets(gameId),
-    enabled: findingCopy,
+    enabled: !selectedCopy,
     gcTime: 0,
     networkMode: 'always',
     retry: false,
@@ -81,37 +68,23 @@ export function GameRetroArchPlay(props: Props) {
   // Keep the same controls while the lookup's copy becomes the active or recent copy.
   const found =
     !selectedCopy && lookup.isSuccess && lookup.data.length === 1 ? lookup.data[0] : undefined;
-  const target = usePreferred ? preferred : found;
+  const candidate = usePreferred ? preferred : found;
+  // Keep the exact copy's recovery visible if a refreshed lookup removes it.
+  const recoveryTarget =
+    refused?.gameId === gameId &&
+    (!selectedCopy || samePlayTarget(selectedCopy, refused.target)) &&
+    !(
+      candidate?.copyId === refused.target.copyId &&
+      candidate.listingCaptureSha256 !== refused.target.listingCaptureSha256
+    )
+      ? refused.target
+      : undefined;
+  const target = recoveryTarget ?? candidate;
   const profile = target && profileForTarget(capabilities, target);
 
-  if (recentFailed) {
-    return (
-      <div className="ra-game-recovery">
-        <p role="status">Recent play could not be loaded. {errorMessage(recent.error)}</p>
-        <Button
-          ref={onPrimaryAction}
-          type="button"
-          variant="secondary"
-          disabled={recent.isFetching}
-          focusableWhenDisabled
-          onClick={() => {
-            heading.current?.focus({ preventScroll: true });
-            void recent.refetch();
-          }}
-        >
-          Reload recent play
-        </Button>
-      </div>
-    );
-  }
   const copyChanged =
     saved.error instanceof ApplicationError && saved.error.code === 'library_changed';
-  if (
-    !startedFromGame &&
-    (selectedCopy || samePlayTarget(found, preferred)) &&
-    saved.isError &&
-    !copyChanged
-  ) {
+  if (!startedFromGame && selectedCopy && saved.isError && !copyChanged) {
     return (
       <div className="ra-game-recovery">
         <p role="status">Could not check this copy. {errorMessage(saved.error)}</p>
@@ -132,9 +105,7 @@ export function GameRetroArchPlay(props: Props) {
     );
   }
   if (target && profile) {
-    const allowStart = usePreferred
-      ? currentListing && !saved.isFetching
-      : !lookup.isFetching && (!samePlayTarget(found, preferred) || saved.isPending);
+    const allowStart = usePreferred ? currentListing && !saved.isFetching : !lookup.isFetching;
     return (
       <GamePlayControls
         key={[
@@ -151,7 +122,12 @@ export function GameRetroArchPlay(props: Props) {
         {...props}
         target={target}
         profile={profile}
-        allowStart={allowStart}
+        allowStart={allowStart && samePlayTarget(candidate, target)}
+        onCopyRecoveryChange={
+          target.system === 'game_boy_advance'
+            ? (target) => setRefused(target ? { gameId, target } : null)
+            : undefined
+        }
       />
     );
   }
@@ -229,13 +205,14 @@ function profileForTarget(capabilities: RetroArchPlayCapabilities, target: Retro
   return retroArchPlayProfile(
     capabilities,
     target.system,
-    target.listingCaptureSha256 !== undefined,
+    target.system === 'game_boy' && target.listingCaptureSha256 !== undefined,
   );
 }
 
 type VerifiedPlayProps = Omit<Props, 'capabilities'> & {
   target: RetroArchPlayTarget;
   profile: NonNullable<ReturnType<typeof retroArchPlayProfile>>;
+  onCopyRecoveryChange: ((target: RetroArchPlayTarget | null) => void) | undefined;
 };
 
 function GamePlayControls({
@@ -248,6 +225,7 @@ function GamePlayControls({
   allowStart,
   surface = 'game',
   onPrimaryAction,
+  onCopyRecoveryChange,
 }: VerifiedPlayProps & {
   allowStart: boolean;
 }) {
@@ -275,8 +253,9 @@ function GamePlayControls({
         profile={profile}
         surface={surface}
         onPrimaryAction={onPrimaryAction}
+        onCopyRecoveryChange={onCopyRecoveryChange}
         expectedOwnerGameId={gameId}
-        gameBoyColorRaw={target.listingCaptureSha256 !== undefined}
+        gameBoyColorRaw={target.system === 'game_boy' && target.listingCaptureSha256 !== undefined}
         allowStart={allowStart}
       />
     </section>

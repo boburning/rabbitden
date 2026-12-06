@@ -46,6 +46,8 @@ impl SaveSnapshot {
 pub struct RetroArchSaveContext {
     pub system_id: u32,
     pub page_game_id: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner_game_id: Option<u32>,
     pub ra_hash: String,
     pub listing_capture_sha256: String,
     pub content_sha256: String,
@@ -65,6 +67,7 @@ impl RetroArchSaveContext {
         // A refreshed listing can independently confirm the same game and hash.
         self.system_id == expected.system_id
             && self.page_game_id == expected.page_game_id
+            && self.owner_game_id == expected.owner_game_id
             && self.ra_hash == expected.ra_hash
             && self.content_sha256 == expected.content_sha256
             && self.retroarch_version == expected.retroarch_version
@@ -642,7 +645,12 @@ impl Library {
         compatible: impl FnOnce(&SaveSnapshot) -> bool,
     ) -> Result<Option<SaveSnapshot>> {
         let mut read = self.pool.begin().await?;
-        let latest = latest_retroarch_checkpoint(&mut read, scope, ra_hash, system_id)
+        let owner = if system_id == super::GAME_BOY_ADVANCE_SYSTEM_ID {
+            checked_retroarch_owner(&mut read, scope, ra_hash, system_id).await?
+        } else {
+            None
+        };
+        let latest = latest_retroarch_checkpoint(&mut read, scope, ra_hash, system_id, owner)
             .await?
             .filter(compatible);
         let stored = match latest {
@@ -663,6 +671,19 @@ impl Library {
         .await?
     }
 
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    pub(crate) async fn current_retroarch_owner(
+        &self,
+        scope: &crate::RetroArchPlayScope,
+        ra_hash: &str,
+        system_id: u32,
+    ) -> Result<Option<u32>> {
+        let mut read = self.pool.begin().await?;
+        let owner = checked_retroarch_owner(&mut read, scope, ra_hash, system_id).await?;
+        read.commit().await?;
+        Ok(owner)
+    }
+
     #[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     pub(crate) async fn guard_retroarch_launch(
         &self,
@@ -670,7 +691,7 @@ impl Library {
         scope: &crate::RetroArchPlayScope,
         ra_hash: &str,
         expected_latest: Option<(&str, u32)>,
-        expected_owner: Option<(u32, u32)>,
+        expected_owner: Option<(u32, Option<u32>)>,
     ) -> Result<sqlx::Transaction<'_, sqlx::Sqlite>> {
         // Hold the writer slot until the child opens to keep the copy, owner and
         // checkpoint evidence current through launch.
@@ -691,28 +712,16 @@ impl Library {
                 "The workspace changed while preparing the RetroArch launch",
             ));
         }
-        if let Some((system_id, game_id)) = expected_owner {
-            let current =
-                super::ra_game_index::read_game_ownership(&mut launch, &scope.copy_id, system_id)
-                    .await?;
-            let matching_owner = matches!(
-                current.ownership,
-                crate::RaOwnerState::Matched { game } if game.game_id == game_id
-            );
-            let matching_observation = current.identity.observation.is_some_and(|observation| {
-                observation.file_sha256 == scope.source_sha256 && observation.ra_hash == ra_hash
-            });
-            let matching_listing = matches!(
-                current.identity.state,
-                crate::RaIdentityState::ListedCompatible { listing }
-                    if listing.page_game_id == scope.page_game_id
-            );
-            if !(matching_owner && matching_observation && matching_listing) {
-                return Err(Error::LibraryChanged);
-            }
+        if let Some((system_id, game_id)) = expected_owner
+            && checked_retroarch_owner(&mut launch, scope, ra_hash, system_id).await? != game_id
+        {
+            return Err(Error::LibraryChanged);
         }
+        let checkpoint_owner = expected_owner
+            .filter(|(system_id, _)| *system_id == super::GAME_BOY_ADVANCE_SYSTEM_ID)
+            .and_then(|(_, owner)| owner);
         if let Some((expected, system_id)) = expected_latest
-            && latest_retroarch_checkpoint(&mut launch, scope, ra_hash, system_id)
+            && latest_retroarch_checkpoint(&mut launch, scope, ra_hash, system_id, checkpoint_owner)
                 .await?
                 .is_none_or(|latest| latest.id != expected)
         {
@@ -891,11 +900,37 @@ impl Library {
 }
 
 #[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
+async fn checked_retroarch_owner(
+    connection: &mut SqliteConnection,
+    scope: &crate::RetroArchPlayScope,
+    ra_hash: &str,
+    system_id: u32,
+) -> Result<Option<u32>> {
+    let current =
+        super::ra_game_index::read_game_ownership(connection, &scope.copy_id, system_id).await?;
+    match current.ownership {
+        crate::RaOwnerState::Matched { game }
+            if current.identity.observation.is_some_and(|observation| {
+                observation.file_sha256 == scope.source_sha256 && observation.ra_hash == ra_hash
+            }) && matches!(
+                current.identity.state,
+                crate::RaIdentityState::ListedCompatible { listing }
+                    if listing.page_game_id == scope.page_game_id
+            ) =>
+        {
+            Ok(Some(game.game_id))
+        }
+        _ => Ok(None),
+    }
+}
+
+#[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
 async fn latest_retroarch_checkpoint(
     connection: &mut SqliteConnection,
     scope: &crate::RetroArchPlayScope,
     ra_hash: &str,
     system_id: u32,
+    owner_game_id: Option<u32>,
 ) -> Result<Option<SaveSnapshot>> {
     let format = crate::emulators::retroarch_session::CHECKPOINT_FORMAT;
     Ok(sqlx::query_as!(
@@ -908,6 +943,7 @@ async fn latest_retroarch_checkpoint(
              AND json_extract(context, '$.systemId') = ?
              AND json_extract(context, '$.pageGameId') = ?
              AND json_extract(context, '$.raHash') = ?
+             AND json_extract(context, '$.ownerGameId') IS ?
            ORDER BY json_extract(context, '$.launchOrder') DESC, id DESC
            LIMIT 1"#,
         scope.copy_id,
@@ -916,6 +952,7 @@ async fn latest_retroarch_checkpoint(
         system_id,
         scope.page_game_id,
         ra_hash,
+        owner_game_id,
     )
     .fetch_optional(connection)
     .await?)
@@ -1333,6 +1370,7 @@ mod tests {
         let context = || RetroArchSaveContext {
             system_id: 7,
             page_game_id: 5,
+            owner_game_id: None,
             ra_hash: "ra hash".into(),
             listing_capture_sha256: "initial listing".into(),
             content_sha256: "content hash".into(),

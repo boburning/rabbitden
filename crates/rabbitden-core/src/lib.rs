@@ -66,7 +66,8 @@ pub use emulators::retroarch_session::{
 };
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub use emulators::retroarch_session::{
-    play_saved_retroarch_game_boy_advance, read_retroarch_game_boy_advance_checkpoint,
+    SavedRawCartridgePlay, play_saved_retroarch_game_boy_advance,
+    read_retroarch_game_boy_advance_checkpoint,
 };
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub use emulators::{ActiveLinuxPlay, play_managed_ppsspp_homebrew};

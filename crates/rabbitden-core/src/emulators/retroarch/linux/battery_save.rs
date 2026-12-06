@@ -170,6 +170,7 @@ mod tests {
         let mut context = RetroArchSaveContext {
             system_id: NES_FAMICOM_SYSTEM_ID,
             page_game_id: 7,
+            owner_game_id: None,
             ra_hash: "game".into(),
             listing_capture_sha256: "listing".into(),
             content_sha256: "cartridge".into(),

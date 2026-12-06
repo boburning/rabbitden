@@ -97,6 +97,7 @@ fn game_boy_color_save_requires_the_qualified_gambatte_context() {
     let mut context = crate::RetroArchSaveContext {
         system_id: crate::store::GAME_BOY_COLOR_SYSTEM_ID,
         page_game_id: 7,
+        owner_game_id: None,
         ra_hash: "color hash".into(),
         listing_capture_sha256: "listing fingerprint".into(),
         content_sha256: "cartridge fingerprint".into(),
