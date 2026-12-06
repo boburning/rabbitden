@@ -47,6 +47,7 @@ import {
   retroAchievements,
   retroAchievementsCredentials,
   retroAchievementsProfiles,
+  homeGameChoice,
   savedLibraryGames,
   savedGameMembership,
   retroAchievementsSets,
@@ -104,6 +105,7 @@ export interface ApplicationClient {
   readonly publicCatalog: typeof publicCatalog | null;
   readonly cachedGameIconUrl?: typeof cachedGameIconUrl;
   readonly cachedGamePageIconUrl?: typeof cachedGamePageIconUrl;
+  readonly homeGameChoice?: typeof homeGameChoice;
   readonly savedLibraryGames: typeof savedLibraryGames | null;
   readonly savedGameMembership: typeof savedGameMembership | null;
   readonly importSavedPublicCatalog: typeof importSavedPublicCatalog | null;
@@ -184,6 +186,7 @@ const nativeClient: ApplicationClient = {
   publicCatalog,
   cachedGameIconUrl,
   cachedGamePageIconUrl,
+  homeGameChoice,
   savedLibraryGames,
   savedGameMembership,
   importSavedPublicCatalog,

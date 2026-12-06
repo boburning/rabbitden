@@ -25,10 +25,21 @@ type Props = {
   capabilities: RetroArchPlayCapabilities;
   heading: RefObject<HTMLHeadingElement | null>;
   selectedCopy: RetroArchPlayTarget | undefined;
+  surface?: 'game' | 'home';
+  onPrimaryAction?: (action: HTMLElement | null) => void;
 };
 
 export function GameRetroArchPlay(props: Props) {
-  const { clientId, service, capabilities, selectedCopy, gameId, heading } = props;
+  const {
+    clientId,
+    service,
+    capabilities,
+    selectedCopy,
+    gameId,
+    heading,
+    surface,
+    onPrimaryAction,
+  } = props;
   const {
     recent,
     launch,
@@ -49,7 +60,7 @@ export function GameRetroArchPlay(props: Props) {
     startedFromGame ||
     currentListing ||
     (launchPending && launch?.ownerGameId === undefined && matchesGame);
-  const recentFailed = !selectedCopy && !launch && recent.isError;
+  const recentFailed = surface !== 'home' && !selectedCopy && !launch && recent.isError;
   const findingCopy =
     !selectedCopy &&
     !recentFailed &&
@@ -74,6 +85,7 @@ export function GameRetroArchPlay(props: Props) {
       <div className="ra-game-recovery">
         <p role="status">Recent play could not be loaded. {errorMessage(recent.error)}</p>
         <Button
+          ref={onPrimaryAction}
           type="button"
           variant="secondary"
           disabled={recent.isFetching}
@@ -100,6 +112,7 @@ export function GameRetroArchPlay(props: Props) {
       <div className="ra-game-recovery">
         <p role="status">Could not check this copy. {errorMessage(saved.error)}</p>
         <Button
+          ref={onPrimaryAction}
           type="button"
           variant="secondary"
           disabled={saved.isFetching}
@@ -142,6 +155,7 @@ export function GameRetroArchPlay(props: Props) {
       <div className="ra-game-recovery">
         <p role="status">This copy is no longer ready to play. Check it again in Library.</p>
         <Link
+          ref={onPrimaryAction}
           to="/library"
           search={{ q: selectedCopy.fileName }}
           state={{
@@ -159,6 +173,7 @@ export function GameRetroArchPlay(props: Props) {
       <div className="ra-game-recovery">
         <p role="status">Could not find checked copies. {errorMessage(lookup.error)}</p>
         <Button
+          ref={onPrimaryAction}
           type="button"
           variant="secondary"
           disabled={lookup.isFetching}
@@ -182,7 +197,7 @@ export function GameRetroArchPlay(props: Props) {
           ? 'More than one checked copy can play this game.'
           : 'No checked copy is ready to play this game.'}
       </p>
-      <Link to="/library" search={{}} className="text-button">
+      <Link ref={onPrimaryAction} to="/library" search={{}} className="text-button">
         {multiple ? 'Choose a copy in Library' : 'Check files in Library'}
       </Link>
     </div>
@@ -217,10 +232,13 @@ function GamePlayControls({
   target,
   profile,
   allowStart,
+  surface = 'game',
+  onPrimaryAction,
 }: VerifiedPlayProps & {
   allowStart: boolean;
 }) {
   const label = useId();
+  const Heading = surface === 'game' ? 'h2' : 'h3';
   const section = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const region = section.current;
@@ -234,14 +252,15 @@ function GamePlayControls({
 
   return (
     <section ref={section} aria-labelledby={label} className="ra-game-play">
-      <h2 id={label}>Play setup</h2>
+      <Heading id={label}>Play setup</Heading>
       <p>{target.fileName}</p>
       <RetroArchPlay
         clientId={clientId}
         service={service}
         {...target}
         profile={profile}
-        surface="game"
+        surface={surface}
+        onPrimaryAction={onPrimaryAction}
         expectedOwnerGameId={gameId}
         allowStart={allowStart}
       />

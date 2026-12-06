@@ -1574,6 +1574,34 @@ input[type='search']::-webkit-search-cancel-button {
   font-size: 1.25rem;
   line-height: 1.35;
 }
+.home-game-chooser {
+  inline-size: min(100%, 44rem);
+}
+.home-game-choices {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  margin-block-start: 12px;
+}
+.home-game-options {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.home-game-options .button {
+  max-inline-size: 100%;
+  block-size: auto;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.home-game-options .button[aria-pressed='true'] {
+  border-color: var(--focus);
+}
 .home-play-progress {
   border-block-start: 1px solid var(--line);
   padding-block-start: 10px;

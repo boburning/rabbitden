@@ -17,6 +17,31 @@ async fn desktop_library(state: &AppState) -> Result<&Library, CommandError> {
 
 #[tauri::command]
 #[specta::specta]
+pub(crate) async fn get_ra_home_game_choice(
+    state: State<'_, AppState>,
+) -> Result<Option<RaLibraryGameMembership>, CommandError> {
+    desktop_library(&state)
+        .await?
+        .ra_home_game_choice()
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn set_ra_home_game_choice(
+    game_id: Option<u32>,
+    state: State<'_, AppState>,
+) -> Result<Option<RaLibraryGameMembership>, CommandError> {
+    desktop_library(&state)
+        .await?
+        .set_ra_home_game_choice(game_id)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
 pub(crate) async fn get_saved_library_games(
     after: Option<u32>,
     query: Option<String>,

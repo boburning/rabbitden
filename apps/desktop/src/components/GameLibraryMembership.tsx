@@ -49,7 +49,10 @@ export function GameLibraryMembership({
   async function refresh(current: Membership | null) {
     await Promise.all(reads.map((read) => cache.cancelQueries(read)));
     if (current) cache.setQueryData(key, current);
-    await Promise.all(reads.map((read) => cache.invalidateQueries(read)));
+    await Promise.all([
+      cache.resetQueries({ queryKey: applicationKeys.homeGameChoice(clientId), exact: true }),
+      ...reads.map((read) => cache.invalidateQueries(read)),
+    ]);
   }
 
   function holdFocus() {

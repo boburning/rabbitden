@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO ra_home_game_choice (singleton, game_id) VALUES (1, ?)\n                 ON CONFLICT (singleton) DO UPDATE SET game_id = excluded.game_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "95155b203e62723a5cb74a161e80313480327a3b66779e1e9e077ae779bc5100"
+}
