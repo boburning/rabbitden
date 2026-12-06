@@ -1667,6 +1667,8 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let games = temp.path().join("disks");
         fs::create_dir(&games).unwrap();
+        // Match the scanner's canonical root, a verbatim path on Windows.
+        let games = fs::canonicalize(games).unwrap();
         let source_path = games.join("Source.FDS");
         let output = games.join("Verified.fds");
         let different_layout = games.join("Headerless.fds");
@@ -1811,6 +1813,8 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let games = temp.path().join("cartridges");
         fs::create_dir(&games).unwrap();
+        // Match the scanner's canonical root, a verbatim path on Windows.
+        let games = fs::canonicalize(games).unwrap();
         let library = Library::open(temp.path().join("workspace/library.sqlite3"))
             .await
             .unwrap();
@@ -2555,6 +2559,8 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let games = temp.path().join("games");
         fs::create_dir(&games).unwrap();
+        // Match the scanner's canonical root, a verbatim path on Windows.
+        let games = fs::canonicalize(games).unwrap();
         let mut input = vec![0_u8; 16 + 16_384];
         input[..4].copy_from_slice(b"NES\x1a");
         input[4] = 1;
