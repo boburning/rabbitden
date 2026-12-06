@@ -19,6 +19,7 @@ import {
   applicationKeys,
   refreshRecentRetroArchPlay,
   retroArchPlayKey,
+  retroArchLaunchOwner,
   type retroArchPlayProfile,
   savedRetroArchQueryOptions,
   type RetroArchPlayTarget,
@@ -115,7 +116,17 @@ export function RetroArchPlay({
     retry: false,
   });
   const localLaunchId = useMutationState({
-    filters: { mutationKey, exact: true, status: 'pending' },
+    filters: {
+      mutationKey,
+      exact: true,
+      status: 'pending',
+      predicate: (mutation) => {
+        const owner = retroArchLaunchOwner(mutation.state.variables);
+        return (
+          expectedOwnerGameId === undefined || owner === undefined || owner === expectedOwnerGameId
+        );
+      },
+    },
     select: (mutation) => mutation.mutationId,
   }).at(-1);
   const ownPending = localLaunchId !== undefined;
@@ -168,6 +179,7 @@ export function RetroArchPlay({
       session: PlaySession;
       inputSnapshotId: string | null;
       playTarget: RetroArchPlayTarget | null;
+      ownerGameId: number | null;
     }) =>
       service.play(
         copyId,
@@ -176,7 +188,7 @@ export function RetroArchPlay({
         request.session,
         request.inputSnapshotId,
         request.system,
-        expectedOwnerGameId ?? null,
+        request.ownerGameId,
         ...(gameBoyColorListingSha256 ? ([gameBoyColorListingSha256] as const) : ([] as const)),
       ),
     networkMode: 'always',
@@ -191,7 +203,7 @@ export function RetroArchPlay({
         error,
         session: request.session,
       });
-      if (expectedOwnerGameId !== undefined && gameCopyRefused(result, error)) {
+      if (request.ownerGameId !== null && gameCopyRefused(result, error)) {
         const check = { queryKey: [...applicationKeys.raCopyChecks(clientId), copyId] };
         await queryClient.cancelQueries(check);
         await queryClient.invalidateQueries(check);
@@ -319,6 +331,7 @@ export function RetroArchPlay({
       system,
       session,
       inputSnapshotId: id ?? (hasSelection ? snapshotId : null),
+      ownerGameId: expectedOwnerGameId ?? null,
       playTarget:
         gameBoyColor || raHash === undefined
           ? null

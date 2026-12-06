@@ -43,8 +43,12 @@ export function GameRetroArchPlay(props: Props) {
   );
   const matchesGame = match?.game.gameId === gameId;
   const currentListing = matchesGame && match.listing?.pageGameId === preferred?.pageGameId;
-  const launchPending = samePlayTarget(launch, preferred);
-  const usePreferred = matchesGame && (currentListing || launchPending);
+  const launchPending = samePlayTarget(launch?.target, preferred);
+  const startedFromGame = launchPending && launch?.ownerGameId === gameId;
+  const usePreferred =
+    startedFromGame ||
+    currentListing ||
+    (launchPending && launch?.ownerGameId === undefined && matchesGame);
   const recentFailed = !selectedCopy && !launch && recent.isError;
   const findingCopy =
     !selectedCopy &&
@@ -86,7 +90,12 @@ export function GameRetroArchPlay(props: Props) {
   }
   const copyChanged =
     saved.error instanceof ApplicationError && saved.error.code === 'library_changed';
-  if ((selectedCopy || samePlayTarget(found, preferred)) && saved.isError && !copyChanged) {
+  if (
+    !startedFromGame &&
+    (selectedCopy || samePlayTarget(found, preferred)) &&
+    saved.isError &&
+    !copyChanged
+  ) {
     return (
       <div className="ra-game-recovery">
         <p role="status">Could not check this copy. {errorMessage(saved.error)}</p>
@@ -107,8 +116,8 @@ export function GameRetroArchPlay(props: Props) {
   }
   if (target && profile) {
     const allowStart = usePreferred
-      ? currentListing
-      : !samePlayTarget(found, preferred) || saved.isPending;
+      ? currentListing && !saved.isFetching
+      : !lookup.isFetching && (!samePlayTarget(found, preferred) || saved.isPending);
     return (
       <GamePlayControls
         key={[
