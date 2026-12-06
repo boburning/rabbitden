@@ -366,12 +366,13 @@ export function RetroAchievementsCheck(
       [ELEKTOR_SYSTEM_ID]: {
         extension: 'tvc',
         systemName: 'Elektor TV Games Computer',
-        copyService: null,
+        copyService:
+          capabilities.data?.verifiedDedicatedCartridgeCopy && client.verifiedElektorTvcCopy,
       },
       [UZEBOX_SYSTEM_ID]: {
         extension: 'uze',
         systemName: 'Uzebox',
-        copyService: null,
+        copyService: capabilities.data?.verifiedDedicatedCartridgeCopy && client.verifiedUzeboxCopy,
       },
       [NEO_GEO_CARTRIDGE_SYSTEM_ID]: {
         extension: 'neo',
@@ -444,7 +445,7 @@ export function RetroAchievementsCheck(
     result.observation?.fileSha256 === request.sha256
       ? listing
       : undefined;
-  const requiresRawSave = ['d88', 'dsk', 'po', '2mg', 'cas'].includes(extension);
+  const requiresRawSave = ['d88', 'dsk', 'po', '2mg', 'cas', 'tvc', 'uze'].includes(extension);
   const canSaveCopy = !requiresRawSave || result?.observation?.rawInput === true;
   const status = checkError || (result ? describeSavedRaIdentity(result) : null);
   const hash = result?.observation?.raHash;

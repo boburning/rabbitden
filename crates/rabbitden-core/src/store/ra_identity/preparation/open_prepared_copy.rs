@@ -103,6 +103,8 @@ impl Library {
             | CartridgeSystem::Vectrex
             | CartridgeSystem::ChannelF
             | CartridgeSystem::Supervision
+            | CartridgeSystem::ElektorTvc
+            | CartridgeSystem::Uzebox
             | CartridgeSystem::Arduboy),
         ) = CartridgeSystem::for_system(request.system_id).filter(|cartridge| {
             desktop

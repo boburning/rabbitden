@@ -24,6 +24,8 @@ type SaveOutcome = { result: SaveResult | null | undefined; error: Error | null 
 
 function mediumName(extension: string) {
   if (extension === 'cas') return 'cassette image';
+  if (extension === 'tvc') return 'Elektor TVC program';
+  if (extension === 'uze') return 'Uzebox package';
   if (extension === 'arduboy') return 'Arduboy package';
   return ['fds', 'd88', 'dsk', 'po', '2mg'].includes(extension) ? 'disk image' : 'cartridge copy';
 }
@@ -40,6 +42,11 @@ function saveStatus(result: SaveResult, extension: string, system: string) {
         return 'The source file changed. Rescan its folder and check the file again.';
       if (result.reason.state === 'copy_unavailable')
         return 'The source file is unavailable. Check its folder and scan again.';
+      if (extension === 'tvc' || extension === 'uze') {
+        return result.reason.state === 'unsupported_format'
+          ? `Choose a raw .${extension} file.`
+          : `Could not read a supported ${medium} from this file.`;
+      }
       if (extension === 'arduboy') {
         return result.reason.state === 'unsupported_format'
           ? 'Choose a native .arduboy package.'
@@ -171,6 +178,8 @@ export function VerifiedCartridgeCopy({
     | 'pce'
     | 'duck'
     | 'neo'
+    | 'tvc'
+    | 'uze'
     | 'arduboy';
   fileName: string;
   service: VerifiedCartridgeCopyClient;
@@ -211,6 +220,8 @@ export function VerifiedCartridgeCopy({
     fds: 'Famicom Disk System',
     cas: 'MSX',
     d88: 'PC-8000 / PC-8800',
+    tvc: 'Elektor TV Games Computer',
+    uze: 'Uzebox',
     dsk: 'Amstrad CPC',
     po: 'Apple II',
     '2mg': 'Apple II',
