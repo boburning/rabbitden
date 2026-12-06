@@ -477,6 +477,8 @@ const cartridgeCopyFormats = {
   a78: 'Atari 7800 cartridge',
   lnx: 'Atari Lynx cartridge',
   jag: 'Atari Jaguar cartridge',
+  ngp: 'Neo Geo Pocket cartridge',
+  ws: 'WonderSwan cartridge',
   fds: 'Famicom Disk System disk image',
 };
 
@@ -579,6 +581,16 @@ export const verifiedAtari2600Copy = verifiedAtariCopy('a26');
 export const verifiedAtari7800Copy = verifiedAtariCopy('a78');
 export const verifiedAtariLynxCopy = verifiedAtariCopy('lnx');
 export const verifiedAtariJaguarCopy = verifiedAtariCopy('jag');
+export const verifiedNeoGeoPocketCopy = verifiedCopyService(
+  'ngp',
+  (...args) => commands.saveVerifiedPocketOrWonderswanCopy('ngp', ...args),
+  ['ngc'],
+);
+export const verifiedWonderSwanCopy = verifiedCopyService(
+  'ws',
+  (...args) => commands.saveVerifiedPocketOrWonderswanCopy('ws', ...args),
+  ['wsc'],
+);
 export const verifiedFamicomDiskCopy = verifiedCopyService(
   'fds',
   commands.saveVerifiedFamicomDiskCopy,

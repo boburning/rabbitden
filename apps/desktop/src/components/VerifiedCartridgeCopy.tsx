@@ -46,6 +46,10 @@ function saveStatus(result: SaveResult, extension: string, system: string) {
         return `Choose a raw ${system} cartridge in .${extension} format.`;
       if (result.reason.state === 'unsupported_format' && extension === 'jag')
         return 'Choose a raw Atari Jaguar cartridge in .jag or .j64 format.';
+      if (result.reason.state === 'unsupported_format' && extension === 'ngp')
+        return 'Choose a raw Neo Geo Pocket cartridge in .ngp, .ngc, or .ngpc format.';
+      if (result.reason.state === 'unsupported_format' && extension === 'ws')
+        return 'Choose a raw WonderSwan cartridge in .ws or .wsc format.';
       if (result.reason.state === 'unsupported_format' && extension === 'gba')
         return 'Choose a .gba cartridge or a ZIP containing one .gba cartridge.';
       if (result.reason.state === 'unsupported_format' && extension !== 'nes')
@@ -100,6 +104,8 @@ export function VerifiedCartridgeCopy({
     | 'a78'
     | 'lnx'
     | 'jag'
+    | 'ngp'
+    | 'ws'
     | 'fds';
   fileName: string;
   service: VerifiedCartridgeCopyClient;
@@ -122,6 +128,8 @@ export function VerifiedCartridgeCopy({
     a78: 'Atari 7800',
     lnx: 'Atari Lynx',
     jag: 'Atari Jaguar',
+    ngp: 'Neo Geo Pocket',
+    ws: 'WonderSwan',
     fds: 'Famicom Disk System',
   }[extension];
   const actions = useRef<HTMLDivElement>(null);
@@ -139,12 +147,14 @@ export function VerifiedCartridgeCopy({
   const saving = useIsMutating({ mutationKey: saveKey, exact: true }) > 0;
   const busy = useIsMutating({ mutationKey }) > 0;
   const previousResult = outcome?.result;
-  const preferredExtension =
-    extension === 'z64'
-      ? previousResult?.state === 'invalid_output_extension'
-        ? previousResult.expected
-        : fileName.split('.').at(-1)?.toLowerCase()
-      : undefined;
+  const sourceSuffix = fileName.split('.').at(-1)?.toLowerCase();
+  const suggestedSuffix = sourceSuffix === 'ngpc' ? 'ngc' : sourceSuffix;
+  const hasAlternateSuffix = extension === 'z64' || extension === 'ngp' || extension === 'ws';
+  const preferredExtension = hasAlternateSuffix
+    ? previousResult?.state === 'invalid_output_extension'
+      ? previousResult.expected
+      : suggestedSuffix
+    : undefined;
   const save = useMutation({
     mutationKey: saveKey,
     mutationFn: () =>

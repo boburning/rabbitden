@@ -74,6 +74,8 @@ import {
   verifiedAtari7800Copy,
   verifiedAtariLynxCopy,
   verifiedAtariJaguarCopy,
+  verifiedNeoGeoPocketCopy,
+  verifiedWonderSwanCopy,
   verifiedFamicomDiskCopy,
   watchScanUpdates,
   workspaceRecovery,
@@ -118,6 +120,8 @@ export interface ApplicationClient {
   readonly verifiedAtari7800Copy: typeof verifiedAtari7800Copy | null;
   readonly verifiedAtariLynxCopy: typeof verifiedAtariLynxCopy | null;
   readonly verifiedAtariJaguarCopy: typeof verifiedAtariJaguarCopy | null;
+  readonly verifiedNeoGeoPocketCopy: typeof verifiedNeoGeoPocketCopy | null;
+  readonly verifiedWonderSwanCopy: typeof verifiedWonderSwanCopy | null;
   readonly verifiedFamicomDiskCopy: typeof verifiedFamicomDiskCopy | null;
   readonly locateCartridge: typeof locateCartridge | null;
   readonly reviewDiscPlaylist: typeof reviewDiscPlaylist | null;
@@ -183,6 +187,8 @@ const nativeClient: ApplicationClient = {
   verifiedAtari7800Copy,
   verifiedAtariLynxCopy,
   verifiedAtariJaguarCopy,
+  verifiedNeoGeoPocketCopy,
+  verifiedWonderSwanCopy,
   verifiedFamicomDiskCopy,
   locateCartridge,
   reviewDiscPlaylist,
@@ -231,6 +237,7 @@ const previewCapabilities: Capabilities = {
   verifiedMasterSystemAndGameGearCopy: false,
   verifiedSega32xAndSg1000Copy: false,
   verifiedAtariCopy: false,
+  verifiedPocketAndWonderswanCopy: false,
   verifiedFamicomDiskCopy: false,
   creatorStudio: false,
   offlineProxy: false,
@@ -279,6 +286,8 @@ export function createFixtureClient(
     verifiedAtari7800Copy: null,
     verifiedAtariLynxCopy: null,
     verifiedAtariJaguarCopy: null,
+    verifiedNeoGeoPocketCopy: null,
+    verifiedWonderSwanCopy: null,
     verifiedFamicomDiskCopy: null,
     locateCartridge: null,
     reviewDiscPlaylist: null,

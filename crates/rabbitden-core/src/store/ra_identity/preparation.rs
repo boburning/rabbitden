@@ -2,9 +2,10 @@ use super::{
     ATARI_JAGUAR_SYSTEM_ID, ATARI_LYNX_SYSTEM_ID, ATARI2600_SYSTEM_ID, ATARI7800_SYSTEM_ID,
     ArchiveReadLimits, CartridgeSystem, FAMICOM_DISK_SYSTEM_ID, GAME_BOY_ADVANCE_SYSTEM_ID,
     GAME_BOY_COLOR_SYSTEM_ID, GAME_BOY_SYSTEM_ID, GAME_GEAR_SYSTEM_ID, MASTER_SYSTEM_ID,
-    MEGA_DRIVE_SYSTEM_ID, NES_SYSTEM_ID, NINTENDO64_SYSTEM_ID, ProbeSource, RaHashStatus,
-    SEGA32X_SYSTEM_ID, SG1000_SYSTEM_ID, SNES_SYSTEM_ID, archive, decode_verified_cartridge,
-    probe_source, read_cartridge_source, selected_listing, verified_seekable_cartridge,
+    MEGA_DRIVE_SYSTEM_ID, NEO_GEO_POCKET_SYSTEM_ID, NES_SYSTEM_ID, NINTENDO64_SYSTEM_ID,
+    ProbeSource, RaHashStatus, SEGA32X_SYSTEM_ID, SG1000_SYSTEM_ID, SNES_SYSTEM_ID,
+    WONDERSWAN_SYSTEM_ID, archive, decode_verified_cartridge, probe_source, read_cartridge_source,
+    selected_listing, verified_seekable_cartridge,
 };
 use crate::{
     Error, Library, RaListingMatch, Result,
@@ -212,8 +213,16 @@ impl PreparationSourceFormat {
             return (matches_extension(path, "sfc") || matches_extension(path, "smc"))
                 .then_some(Self::Raw);
         }
-        if system_id == ATARI_JAGUAR_SYSTEM_ID {
-            return (matches_extension(path, "jag") || matches_extension(path, "j64"))
+        let raw_extensions: Option<&[&str]> = match system_id {
+            ATARI_JAGUAR_SYSTEM_ID => Some(&["jag", "j64"]),
+            NEO_GEO_POCKET_SYSTEM_ID => Some(&["ngp", "ngc", "ngpc"]),
+            WONDERSWAN_SYSTEM_ID => Some(&["ws", "wsc"]),
+            _ => None,
+        };
+        if let Some(extensions) = raw_extensions {
+            return extensions
+                .iter()
+                .any(|extension| matches_extension(path, extension))
                 .then_some(Self::Raw);
         }
         if let Some(extension) = match system_id {
@@ -503,6 +512,32 @@ impl Library {
             "a78" => ATARI7800_SYSTEM_ID,
             "lnx" => ATARI_LYNX_SYSTEM_ID,
             "jag" => ATARI_JAGUAR_SYSTEM_ID,
+            _ => return Ok(rejected(RaHashStatus::UnsupportedSystem)),
+        };
+        self.prepare_reviewed_cartridge_copy(
+            copy_id,
+            system_id,
+            source_sha256,
+            page_game_id,
+            listing_capture_sha256,
+            output,
+        )
+        .await
+    }
+
+    /// Prepare a separate Neo Geo Pocket or WonderSwan cartridge using its checked bytes.
+    pub async fn prepare_reviewed_pocket_or_wonderswan_copy(
+        &self,
+        extension: &str,
+        copy_id: &str,
+        source_sha256: String,
+        page_game_id: u32,
+        listing_capture_sha256: String,
+        output: &Path,
+    ) -> Result<RaPreparation> {
+        let system_id = match extension {
+            "ngp" => NEO_GEO_POCKET_SYSTEM_ID,
+            "ws" => WONDERSWAN_SYSTEM_ID,
             _ => return Ok(rejected(RaHashStatus::UnsupportedSystem)),
         };
         self.prepare_reviewed_cartridge_copy(
@@ -845,7 +880,11 @@ impl Library {
         let Some(cartridge) = CartridgeSystem::for_system(system_id) else {
             return Ok(rejected(RaHashStatus::UnsupportedSystem));
         };
-        if let Some(refusal) = invalid_requested_output(&output, cartridge) {
+        let uses_verified_output_extension = reviewed_source_sha256.is_some()
+            && matches!(system_id, NEO_GEO_POCKET_SYSTEM_ID | WONDERSWAN_SYSTEM_ID);
+        if !uses_verified_output_extension
+            && let Some(refusal) = invalid_requested_output(&output, cartridge)
+        {
             return Ok(refusal);
         }
         require_serializable_path(&output)?;
@@ -1202,6 +1241,140 @@ mod tests {
     use flate2::{Compression, write::GzEncoder};
     use sha2::{Digest, Sha256};
     use std::{fs, io::Write as _};
+
+    #[tokio::test]
+    async fn saves_and_opens_handheld_copies_with_the_suffix_verified_from_the_bytes() {
+        let temp = tempfile::tempdir().unwrap();
+        let games = temp.path().join("cartridges");
+        fs::create_dir(&games).unwrap();
+        let library = Library::open(temp.path().join("workspace/library.sqlite3"))
+            .await
+            .unwrap();
+        let mut pocket = vec![0; 128];
+        pocket[..28].copy_from_slice(b" LICENSED BY SNK CORPORATION");
+        pocket[0x1c..0x20].copy_from_slice(&0x20_0040_u32.to_le_bytes());
+        pocket[0x23] = 0x10;
+        pocket[127] = 0x37;
+        let mut wonderswan = vec![0; 2 * 65_536];
+        wonderswan[0] = 0x50;
+        let footer = wonderswan.last_chunk_mut::<16>().unwrap();
+        footer[..5].copy_from_slice(&[0xea, 0, 0, 0, 0xfc]);
+        footer[7] = 1;
+        footer[15] = 0x37;
+
+        for (system, input, expected, bytes, page, hash) in [
+            (
+                NEO_GEO_POCKET_SYSTEM_ID,
+                "ngp",
+                "ngc",
+                pocket,
+                7782,
+                "4ffbb83e982490c518c16b849abd906a",
+            ),
+            (
+                WONDERSWAN_SYSTEM_ID,
+                "ws",
+                "wsc",
+                wonderswan,
+                7784,
+                "3af6f40e02941216cef3e5f220df4e92",
+            ),
+        ] {
+            let source_name = format!("Source.{}", input.to_ascii_uppercase());
+            let source_path = games.join(&source_name);
+            fs::write(&source_path, &bytes).unwrap();
+            let archive_name = format!("Disguised.{input}");
+            let mut zip = zip::ZipWriter::new(fs::File::create(games.join(&archive_name)).unwrap());
+            zip.start_file(&source_name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(&bytes).unwrap();
+            zip.finish().unwrap();
+
+            let listing = temp.path().join("listing.json");
+            fs::write(
+                &listing,
+                serde_json::json!({
+                    "formatVersion": 2, "systemId": system, "pageGameId": page,
+                    "sourceUrl": format!("https://retroachievements.org/game/{page}/hashes"),
+                    "title": "Synthetic cartridge", "capturedAt": "2026-01-01T00:00:00Z",
+                    "listedHashCount": 1, "hashes": [{"md5": hash, "labels": []}],
+                })
+                .to_string(),
+            )
+            .unwrap();
+            let capture = library.import_ra_capture(&listing).await.unwrap();
+            library.scan(&games).await.unwrap();
+            let entries = library.snapshot().await.unwrap().entries;
+            let source = entries
+                .iter()
+                .find(|entry| entry.file_name == source_name)
+                .unwrap();
+            let archive = entries
+                .iter()
+                .find(|entry| entry.file_name == archive_name)
+                .unwrap();
+            let prepare = |entry: &crate::LibraryEntry, destination: &Path| {
+                let id = entry.id.clone();
+                let sha256 = entry.sha256.clone();
+                let capture = capture.capture_sha256.clone();
+                let destination = destination.to_owned();
+                let library = &library;
+                async move {
+                    library
+                        .prepare_reviewed_pocket_or_wonderswan_copy(
+                            input,
+                            &id,
+                            sha256,
+                            page,
+                            capture,
+                            &destination,
+                        )
+                        .await
+                        .unwrap()
+                }
+            };
+            for wrong_suffix in [input, if input == "ngp" { "ngpc" } else { "bin" }] {
+                let wrong = games.join(format!("Wrong.{wrong_suffix}"));
+                assert!(matches!(
+                    prepare(source, &wrong).await,
+                    RaPreparation::InvalidOutputExtension { expected: suffix } if suffix == expected
+                ));
+                assert!(!wrong.exists());
+            }
+            let output = games.join(format!("Verified.{expected}"));
+            assert!(matches!(
+                prepare(archive, &output).await,
+                RaPreparation::CopyRejected {
+                    reason: RaHashStatus::UnsupportedFormat
+                }
+            ));
+            assert!(!output.exists());
+            let RaPreparation::Prepared { copy } = prepare(source, &output).await else {
+                panic!("The correct suffix should produce a separate verified copy");
+            };
+            assert_eq!(fs::read(&output).unwrap(), bytes);
+            assert_eq!(fs::read(&source_path).unwrap(), bytes);
+            let RaPreparedCopyOpen::Opened { entry } = library
+                .open_prepared_ra_copy(RaPreparedCopyOpenRequest {
+                    source_copy_id: copy.copy_id,
+                    source_sha256: copy.source_sha256,
+                    output: copy.output,
+                    output_sha256: copy.output_sha256,
+                    output_bytes: u32::try_from(copy.output_bytes).unwrap(),
+                    ra_hash: copy.ra_hash,
+                    system_id: copy.system_id,
+                    page_game_id: copy.listing.page_game_id,
+                    listing_capture_sha256: copy.listing.capture_sha256,
+                })
+                .await
+                .unwrap()
+            else {
+                panic!("The byte-identical output should reopen");
+            };
+            assert_ne!(entry.id, source.id);
+            assert_eq!(entry.sha256, source.sha256);
+        }
+    }
 
     #[tokio::test]
     async fn reopens_only_a_byte_identical_verified_famicom_disk_copy() {

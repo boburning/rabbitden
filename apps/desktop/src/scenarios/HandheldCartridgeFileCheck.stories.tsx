@@ -49,6 +49,7 @@ const files = [
 const library = sampleLibrary();
 const scanned = library.entries[0];
 if (!scanned) throw new Error('This scenario needs a scanned cartridge.');
+const sourceSha256 = scanned.sha256;
 const entries = files.map(({ name, extension }) => ({
   ...scanned,
   id: name,
@@ -124,5 +125,129 @@ export const SelectsTheHandheldSystemFromItsDedicatedSuffix: Story = {
       'aria-disabled',
       'true',
     );
+  },
+};
+
+const capturedAt = '2026-12-06T00:00:00Z';
+const captureSha256 = 'b'.repeat(64);
+type HandheldSystem = typeof NEO_GEO_POCKET_SYSTEM_ID | typeof WONDERSWAN_SYSTEM_ID;
+type VerifiedCopy = NonNullable<ApplicationClient['verifiedNeoGeoPocketCopy']>;
+
+function listedCartridge(copyId: string, systemId: HandheldSystem) {
+  const pageGameId = 910000000 + systemId;
+  return {
+    copyId,
+    systemId,
+    state: 'listed_compatible' as const,
+    observation: {
+      raHash:
+        systemId === NEO_GEO_POCKET_SYSTEM_ID
+          ? '4ffbb83e982490c518c16b849abd906a'
+          : '3af6f40e02941216cef3e5f220df4e92',
+      fileSha256: sourceSha256,
+      engineVersion: 'fixture',
+      readerVersion: 'fixture',
+      validatorVersion: 'fixture',
+      observedAt: capturedAt,
+    },
+    listing: {
+      pageGameId,
+      title: 'Synthetic Color cartridge',
+      sourceUrl: `https://retroachievements.org/game/${pageGameId}/hashes`,
+      capturedAt,
+      captureSha256,
+      labels: [],
+    },
+  };
+}
+
+function fixtureSave(systemId: HandheldSystem, suffix: 'ngc' | 'wsc') {
+  return fn<VerifiedCopy['save']>(
+    async (copyId, sourceSha256, _pageGameId, _captureSha256, preferredExtension) => {
+      if (preferredExtension !== suffix)
+        return { state: 'invalid_output_extension', expected: suffix };
+      const { observation, listing } = listedCartridge(copyId, systemId);
+      return {
+        state: 'prepared',
+        copy: {
+          copyId,
+          systemId,
+          sourceSha256,
+          output: `/example/Games/Verified.${suffix}`,
+          outputSha256: sourceSha256,
+          outputBytes: systemId === NEO_GEO_POCKET_SYSTEM_ID ? 128 : 2 * 65536,
+          directorySyncError: null,
+          raHash: observation.raHash,
+          engineVersion: observation.engineVersion,
+          readerVersion: observation.readerVersion,
+          validatorVersion: observation.validatorVersion,
+          listing,
+        },
+      };
+    },
+  );
+}
+const savePocket = fixtureSave(NEO_GEO_POCKET_SYSTEM_ID, 'ngc');
+const saveWonderSwan = fixtureSave(WONDERSWAN_SYSTEM_ID, 'wsc');
+const openCopy = fn<VerifiedCopy['open']>(async () => ({ state: 'output_changed' }));
+
+export const SuggestsTheVerifiedColorSuffixAfterAFormatRefusal: Story = {
+  args: {
+    client: {
+      ...client,
+      id: 'handheld-cartridge-verified-copy',
+      readCapabilities: async () => ({
+        ...(await client.readCapabilities()),
+        verifiedPocketAndWonderswanCopy: true,
+      }),
+      retroAchievements: {
+        ...achievements,
+        read: async (copyId, systemId) =>
+          systemId === NEO_GEO_POCKET_SYSTEM_ID || systemId === WONDERSWAN_SYSTEM_ID
+            ? { identity: listedCartridge(copyId, systemId), ownership: { state: 'unknown' } }
+            : achievements.read(copyId, systemId),
+      },
+      verifiedNeoGeoPocketCopy: { save: savePocket, open: openCopy },
+      verifiedWonderSwanCopy: { save: saveWonderSwan, open: openCopy },
+    },
+  },
+  beforeEach: () => {
+    savePocket.mockClear();
+    saveWonderSwan.mockClear();
+    openCopy.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    for (const [fileName, systemId, system, initialSuffix, expectedSuffix, save] of [
+      ['Orbit.NGP', NEO_GEO_POCKET_SYSTEM_ID, 'Neo Geo Pocket', 'ngp', 'ngc', savePocket],
+      ['Harbor.WS', WONDERSWAN_SYSTEM_ID, 'WonderSwan', 'ws', 'wsc', saveWonderSwan],
+      ['Alternate.NGPC', NEO_GEO_POCKET_SYSTEM_ID, 'Neo Geo Pocket', 'ngc', 'ngc', savePocket],
+    ] as const) {
+      await userEvent.click(
+        await canvas.findByRole('button', { name: `View details for ${fileName}` }),
+      );
+      const action = await canvas.findByRole('button', { name: `Save separate ${system} copy` });
+      const { listing } = listedCartridge(fileName, systemId);
+      const selection = [fileName, sourceSha256, listing.pageGameId, listing.captureSha256];
+      await userEvent.click(action);
+      await expect(save).toHaveBeenLastCalledWith(...selection, initialSuffix);
+      if (initialSuffix !== expectedSuffix) {
+        await expect(
+          await canvas.findByText(`Choose a filename ending in .${expectedSuffix}.`),
+        ).toBeVisible();
+        await expect(
+          canvas.queryByRole('button', { name: 'Open prepared copy' }),
+        ).not.toBeInTheDocument();
+        await userEvent.click(action);
+      }
+      const output = `/example/Games/Verified.${expectedSuffix}`;
+      await expect(await canvas.findByText(output)).toBeVisible();
+      await expect(save).toHaveBeenLastCalledWith(...selection, expectedSuffix);
+      await userEvent.click(canvas.getByRole('button', { name: 'Open prepared copy' }));
+      await expect(openCopy).toHaveBeenLastCalledWith(
+        expect.objectContaining({ systemId, output, outputSha256: sourceSha256 }),
+      );
+      await expect(canvas.queryByRole('button', { name: /^Play/ })).not.toBeInTheDocument();
+      await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
+    }
   },
 };
