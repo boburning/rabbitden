@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE ra_library_shelf_games SET position = ?\n                 WHERE shelf_id = ? AND game_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "11df0aa3ec9c6297763be8e985b4882b6a35b6d003c1dddf5a51fb6289e81f73"
+}

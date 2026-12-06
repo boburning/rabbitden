@@ -128,7 +128,8 @@ pub use ra_library_game_membership::{
     RaLibraryGameMembership, RaLibraryGamePage, RaLibraryGameUndo,
 };
 pub use ra_library_shelves::{
-    RaLibraryShelf, RaLibraryShelfGame, RaLibraryShelfGamePage, RaLibraryShelfPage,
+    RaLibraryShelf, RaLibraryShelfGame, RaLibraryShelfGamePage, RaLibraryShelfMoveDirection,
+    RaLibraryShelfPage,
 };
 pub use ra_player_goals::{RaPlayerGoal, RaPlayerGoalKind, RaPlayerGoalSave};
 pub use ra_provider::{
