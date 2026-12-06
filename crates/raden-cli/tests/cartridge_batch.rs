@@ -814,8 +814,11 @@ fn batches_and_resumes_local_ips_with_the_expected_source() {
         "sourceUrl": "https://retroachievements.org/game/111/hashes",
         "title": "Synthetic cartridge",
         "capturedAt": "2026-01-01T00:00:00Z",
-        "listedHashCount": 1,
-        "hashes": [{"md5": "1fa1a68d91c777b236f25a4f5f5b6f8a", "labels": ["synthetic"]}]
+        "listedHashCount": 2,
+        "hashes": [
+            {"md5": "1fa1a68d91c777b236f25a4f5f5b6f8a", "labels": ["synthetic"]},
+            {"md5": "a35f999ea2bf186f2591c0010cc02d78", "labels": []}
+        ]
     });
     fs::write(root.join("listing.json"), listing.to_string()).unwrap();
     run(&["import-ra-capture", "listing.json"], 0);
@@ -867,6 +870,57 @@ fn batches_and_resumes_local_ips_with_the_expected_source() {
         resumed["items"][1]["preparation"]["state"],
         "patch_rejected"
     );
+
+    // Both patched images are listed, so a valid new preparation cannot stand in for recovery.
+    fs::remove_file(root.join("prepared.nes")).unwrap();
+    fs::write(root.join("local.ips"), b"PATCH\x00\x00\x10\x00\x01\x2bEOF").unwrap();
+    fs::write(root.join("report.json"), report.to_string()).unwrap();
+    for (option, saved) in [
+        ("--retry-from", "report.json"),
+        ("--resume-checkpoint", "batch.jsonl"),
+    ] {
+        let refused = run(&["prepare-ra-batch", "request.json", option, saved], 1);
+        assert_eq!(
+            refused["items"][0]["preparation"]["state"],
+            "patch_rejected"
+        );
+        assert_eq!(
+            refused["items"][0]["priorPreparation"],
+            report["items"][0]["preparation"]
+        );
+        assert!(!root.join("prepared.nes").exists());
+    }
+
+    fs::write(root.join("local.ips"), patch).unwrap();
+    let mut wrong_version = report.clone();
+    wrong_version["items"][0]["preparation"]["copy"]["outputSha256"] = "0".repeat(64).into();
+    fs::write(root.join("wrong-version.json"), wrong_version.to_string()).unwrap();
+    let refused = run(
+        &[
+            "prepare-ra-batch",
+            "request.json",
+            "--retry-from",
+            "wrong-version.json",
+        ],
+        1,
+    );
+    assert_eq!(refused["items"][0]["state"], "failed");
+    assert_eq!(refused["items"][0]["code"], "invalid_stored_data");
+    assert!(!root.join("prepared.nes").exists());
+
+    let rebuilt = run(
+        &[
+            "prepare-ra-batch",
+            "request.json",
+            "--retry-from",
+            "report.json",
+        ],
+        1,
+    );
+    assert_eq!(rebuilt["items"][0]["preparation"]["state"], "prepared");
+    assert_eq!(rebuilt["items"][0]["preparation"]["copy"], *prepared);
+    assert_eq!(fs::read(root.join("prepared.nes")).unwrap(), expected);
+    assert_eq!(fs::read(&source_path).unwrap(), source);
 
     let mut altered = report.clone();
     altered["items"][0]["preparation"]["copy"]["patch"]["inputSha256"] = "0".repeat(64).into();

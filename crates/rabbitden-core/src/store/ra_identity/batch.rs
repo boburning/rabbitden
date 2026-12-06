@@ -1,6 +1,7 @@
 use super::{
     ArchiveReadLimitOverrides, NES_SYSTEM_ID, RaPreparation, RaPreparedVerification,
-    RaPreparedVerificationState, preparation::valid_ips_source_sha256,
+    RaPreparedVerificationState,
+    preparation::{BatchRecovery, valid_ips_source_sha256},
     receipt::verify_batch_receipt,
 };
 use crate::{
@@ -315,25 +316,36 @@ impl Library {
     ) -> RaPreparationBatchOutcome {
         let output = request.output.clone();
         let checked = tokio::task::spawn_blocking(move || {
-            let result =
-                check_prior_output(&preparation, &output, ArchiveReadLimitOverrides::default());
+            let result = (|| {
+                let (destination, verification) = check_prior_output(
+                    &preparation,
+                    &output,
+                    ArchiveReadLimitOverrides::default(),
+                )?;
+                let recovery = if matches!(
+                    verification.state,
+                    RaPreparedVerificationState::OutputMissing
+                ) {
+                    Some(BatchRecovery::from_receipt(&preparation, &destination)?)
+                } else {
+                    None
+                };
+                Ok((destination, verification, recovery))
+            })();
             (preparation, result)
         })
         .await;
         match checked {
-            Ok((preparation, Ok((destination, verification))))
-                if matches!(
-                    verification.state,
-                    RaPreparedVerificationState::OutputMissing
-                ) =>
-            {
-                self.prepare_batch_outcome(request, &destination, Some(Box::new(preparation)))
+            Ok((preparation, Ok((destination, _, Some(recovery))))) => {
+                self.prepare_batch_outcome(request, &destination, Some((preparation, recovery)))
                     .await
             }
-            Ok((preparation, Ok((_, verification)))) => RaPreparationBatchOutcome::PriorOutput {
-                preparation: Box::new(preparation),
-                verification: Box::new(verification),
-            },
+            Ok((preparation, Ok((_, verification, None)))) => {
+                RaPreparationBatchOutcome::PriorOutput {
+                    preparation: Box::new(preparation),
+                    verification: Box::new(verification),
+                }
+            }
             Ok((preparation, Err(error))) => failed(error, Some(Box::new(preparation))),
             Err(error) => failed(error.into(), None),
         }
@@ -343,9 +355,13 @@ impl Library {
         &self,
         request: &RaPreparationBatchRequest,
         output: &Path,
-        prior_preparation: Option<Box<Value>>,
+        prior: Option<(Value, BatchRecovery)>,
     ) -> RaPreparationBatchOutcome {
-        match self.prepare_batch_item(request, output).await {
+        let (prior_preparation, recovery) = match prior {
+            Some((receipt, recovery)) => (Some(Box::new(receipt)), Some(recovery)),
+            None => (None, None),
+        };
+        match self.prepare_batch_item(request, output, recovery).await {
             Ok(preparation) => {
                 let prior_preparation = if matches!(preparation, RaPreparation::Prepared { .. }) {
                     None
@@ -358,60 +374,6 @@ impl Library {
                 }
             }
             Err(error) => failed(error, prior_preparation),
-        }
-    }
-
-    async fn prepare_batch_item(
-        &self,
-        request: &RaPreparationBatchRequest,
-        output: &Path,
-    ) -> Result<RaPreparation> {
-        let system = request.system_id.get();
-        let page = request.page_game_id.get();
-        match request {
-            #[cfg(feature = "ra-web-api")]
-            RaPreparationBatchRequest {
-                catalog_patch: Some(patch),
-                ..
-            } => {
-                let target = match patch {
-                    RaBatchCatalogPatch::Unique => None,
-                    RaBatchCatalogPatch::TargetRaHash(hash) => Some(hash.as_str()),
-                };
-                self.prepare_ra_copy_with_catalog_patch(
-                    &request.copy_id,
-                    system,
-                    page,
-                    output,
-                    target,
-                )
-                .await
-            }
-            RaPreparationBatchRequest {
-                bps_patch: Some(patch),
-                ..
-            } => {
-                self.prepare_ra_copy_with_bps(&request.copy_id, system, page, output, patch)
-                    .await
-            }
-            RaPreparationBatchRequest {
-                ips_patch: Some(patch),
-                ..
-            } => {
-                self.prepare_ra_copy_with_ips(
-                    &request.copy_id,
-                    system,
-                    page,
-                    output,
-                    &patch.path,
-                    &patch.source_sha256,
-                )
-                .await
-            }
-            _ => {
-                self.prepare_ra_copy(&request.copy_id, system, page, output)
-                    .await
-            }
         }
     }
 }

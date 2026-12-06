@@ -26,6 +26,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod batch_recovery;
 mod bps;
 mod ips;
 mod open_prepared_copy;
@@ -37,6 +38,7 @@ pub(super) fn valid_ips_source_sha256(digest: &str) -> bool {
     digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
+pub(super) use batch_recovery::BatchRecovery;
 pub use open_prepared_copy::{RaPreparedCopyOpen, RaPreparedCopyOpenRequest};
 pub use reviewed_catalog_patch::{RaCatalogPatchReview, RaCatalogPatchReviewResult};
 pub use reviewed_nes_patch::{RaNesPatchResult, RaNesPatchReview};
@@ -198,6 +200,7 @@ struct ListingSelection {
 enum PreparationSource {
     Current,
     Reviewed(String),
+    Recovery(Box<BatchRecovery>),
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     RawRetroArch,
 }
@@ -333,6 +336,7 @@ struct CatalogPreparation<'a> {
     source_sha256: Option<&'a str>,
     cartridge: CartridgeSystem,
     listing: ListingSelection,
+    recovery: Option<BatchRecovery>,
 }
 
 impl Library {
@@ -826,12 +830,6 @@ impl Library {
         patch: &Path,
         source_sha256: &str,
     ) -> Result<RaPreparation> {
-        if !matches!(
-            CartridgeSystem::for_system(system_id),
-            Some(CartridgeSystem::Nes)
-        ) {
-            return Ok(rejected(RaHashStatus::UnsupportedSystem));
-        }
         self.start_cartridge_preparation(
             copy_id,
             ListingSelection::current(system_id, page_game_id),
@@ -916,6 +914,7 @@ impl Library {
                 source_sha256: None,
                 cartridge,
                 listing: ListingSelection::current(system_id, page_game_id),
+                recovery: None,
             },
             reference,
             output,
@@ -940,6 +939,7 @@ impl Library {
             source_sha256,
             cartridge,
             listing,
+            recovery,
         } = selection;
         let mut read = self.pool.acquire().await?;
         let Some(source) = probe_source(&mut read, copy_id)
@@ -948,7 +948,8 @@ impl Library {
         else {
             return Ok(rejected(RaHashStatus::CopyUnavailable));
         };
-        if source_sha256.is_some_and(|expected| expected != source.sha256) {
+        let expected_source = source_sha256.or(recovery.as_ref().map(|item| item.source_sha256()));
+        if expected_source.is_some_and(|expected| expected != source.sha256) {
             return Ok(rejected(RaHashStatus::CopyChanged));
         }
         if selected_listing(
@@ -1023,6 +1024,7 @@ impl Library {
                     output,
                     source,
                     patched.map_bytes(PreparedBytes::Buffered),
+                    recovery,
                 )
                 .await
         })
@@ -1037,6 +1039,10 @@ impl Library {
         patch: Option<PatchInput>,
         selection: PreparationSource,
     ) -> Result<RaPreparation> {
+        if matches!(patch, Some(PatchInput::LocalIps { .. })) && listing.system_id != NES_SYSTEM_ID
+        {
+            return Ok(rejected(RaHashStatus::UnsupportedSystem));
+        }
         let library = self.clone();
         let copy_id = copy_id.to_owned();
         let output = output.to_owned();
@@ -1068,6 +1074,12 @@ impl Library {
         let path = Path::new(&source.relative_path);
         let format = match &selection {
             PreparationSource::Current => PreparationSourceFormat::Auto,
+            PreparationSource::Recovery(recovery) => {
+                if recovery.source_sha256() != source.sha256 {
+                    return Ok(rejected(RaHashStatus::CopyChanged));
+                }
+                PreparationSourceFormat::Auto
+            }
             PreparationSource::Reviewed(expected_sha256) => {
                 if *expected_sha256 != source.sha256 {
                     return Ok(rejected(RaHashStatus::CopyChanged));
@@ -1174,7 +1186,11 @@ impl Library {
         {
             return Ok(rejected(RaHashStatus::UnsupportedFormat));
         }
-        self.publish_prepared_image(copy_id, listing, output, source, verified)
+        let recovery = match selection {
+            PreparationSource::Recovery(recovery) => Some(*recovery),
+            _ => None,
+        };
+        self.publish_prepared_image(copy_id, listing, output, source, verified, recovery)
             .await
     }
 
@@ -1185,6 +1201,7 @@ impl Library {
         output: PathBuf,
         source: ProbeSource,
         verified: VerifiedImage<PreparedBytes>,
+        recovery: Option<BatchRecovery>,
     ) -> Result<RaPreparation> {
         let VerifiedImage {
             bytes,
@@ -1196,6 +1213,20 @@ impl Library {
             return Ok(RaPreparation::InvalidOutputExtension {
                 expected: extension,
             });
+        }
+
+        if let Some(recovery) = &recovery {
+            if !recovery.check_patch(patch.as_ref())? {
+                return Ok(RaPreparation::PatchRejected {
+                    reason: "The patch differs from the saved preparation receipt".into(),
+                });
+            }
+            if recovery.ra_hash() != ra_hash {
+                return Err(Error::InvalidStoredValue(
+                    "The rebuilt RetroAchievements hash differs from the preparation receipt"
+                        .into(),
+                ));
+            }
         }
 
         let ListingSelection {
@@ -1226,6 +1257,14 @@ impl Library {
             }
             Err(error) => return Err(error),
         };
+        if recovery
+            .as_ref()
+            .is_some_and(|item| !item.matches_output(&output, &output_sha256, output_bytes))
+        {
+            return Err(Error::InvalidStoredValue(
+                "The rebuilt cartridge or destination differs from the preparation receipt".into(),
+            ));
+        }
         let mut guard = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         if probe_source(&mut guard, &copy_id).await?.as_ref() != Some(&source) {
             return Ok(rejected(RaHashStatus::CopyChanged));
@@ -1256,14 +1295,18 @@ impl Library {
                 // A same-size edit can preserve the saved modification time.
                 let size = u64::try_from(selected.size_bytes)
                     .map_err(|_| Error::InvalidStoredValue("Negative cartridge size".into()))?;
-                observe_verified_copy(
+                let source = observe_verified_copy(
                     Path::new(&selected.locator),
                     Path::new(&selected.relative_path),
                     size,
                     &selected.sha256,
                     selected.windows_ntfs_identity.as_deref(),
                 )?
-                .ok_or(Error::LibraryChanged)
+                .ok_or(Error::LibraryChanged)?;
+                if let Some(recovery) = &recovery {
+                    recovery.recheck_destination()?;
+                }
+                Ok(source)
             });
             (output, publication)
         })
@@ -2485,24 +2528,24 @@ mod tests {
         assert_eq!(review.target_ra_hash, target_hash);
         assert_eq!(review.patch_capture_sha256, public_capture.capture_sha256);
 
-        let archive_for = |target: &[u8]| {
+        let archive_for_name = |target: &[u8], name| {
             let mut writer = zip::ZipWriter::new_stream(Vec::new());
             writer
-                .start_file(
-                    "nested/fixture.bps",
-                    zip::write::SimpleFileOptions::default(),
-                )
+                .start_file(name, zip::write::SimpleFileOptions::default())
                 .unwrap();
             writer.write_all(&literal_bps(&input, target)).unwrap();
             writer.finish().unwrap().into_inner()
         };
+        let archive_for = |target: &[u8]| archive_for_name(target, "nested/fixture.bps");
         let mut invalid_listing = listing.clone();
         invalid_listing["hashes"][0]["patchUrl"] = "https://example.invalid/patch.zip".into();
         invalid_listing["capturedAt"] = "2026-01-02T00:00:00Z".into();
         fs::write(&listing_path, serde_json::to_vec(&invalid_listing).unwrap()).unwrap();
         assert!(library.import_ra_capture(&listing_path).await.is_err());
 
-        let public_output = work.path().join("public.nes");
+        let public_parent = work.path().join("public-output");
+        fs::create_dir(&public_parent).unwrap();
+        let public_output = public_parent.join("public.nes");
         let public_archive = archive_for(&target);
         let prepared = library
             .prepare_catalog_patch_with(&copy_id, 7, 99, &public_output, None, |selected_url| {
@@ -2511,6 +2554,9 @@ mod tests {
             })
             .await
             .unwrap();
+        let mut recovery_receipt = serde_json::to_value(&prepared).unwrap();
+        recovery_receipt["copy"]["patch"]["catalog"]["source"]["capturedAt"] =
+            "2025-12-31T00:00:00Z".into();
         let RaPreparation::Prepared { copy } = prepared else {
             panic!("Expected a cartridge from the public listing");
         };
@@ -2521,6 +2567,62 @@ mod tests {
             public_route.source.capture_sha256,
             public_capture.capture_sha256
         );
+        assert_eq!(fs::read(&public_output).unwrap(), target);
+        assert_eq!(fs::read(&source).unwrap(), source_bytes);
+        fs::remove_file(&public_output).unwrap();
+        let recovery = || {
+            BatchRecovery::from_receipt(
+                &recovery_receipt,
+                Path::new(recovery_receipt["copy"]["output"].as_str().unwrap()),
+            )
+            .unwrap()
+        };
+        let recover = |archive, recovery| async {
+            let reference = library
+                .preparation_patch_reference(7, 99, &target_hash)
+                .await
+                .unwrap()
+                .unwrap();
+            library
+                .prepare_resolved_catalog_patch(
+                    CatalogPreparation {
+                        copy_id: &copy_id,
+                        source_sha256: None,
+                        cartridge: CartridgeSystem::Nes,
+                        listing: ListingSelection::current(7, 99),
+                        recovery: Some(recovery),
+                    },
+                    reference,
+                    &public_output,
+                    |_| async { Ok(Zeroizing::new(archive)) },
+                )
+                .await
+        };
+        let repacked_archive = archive_for_name(&target, "repacked/fixture.bps");
+        assert!(matches!(
+            recover(repacked_archive, recovery()).await.unwrap(),
+            RaPreparation::PatchRejected { .. }
+        ));
+        assert!(!public_output.exists());
+        #[cfg(unix)]
+        {
+            let bound_destination = recovery();
+            let moved = work.path().join("previous-parent");
+            fs::rename(&public_parent, &moved).unwrap();
+            fs::create_dir(&public_parent).unwrap();
+            assert!(matches!(
+                recover(public_archive.clone(), bound_destination).await,
+                Err(Error::RootBindingChanged)
+            ));
+            assert!(fs::read_dir(&public_parent).unwrap().next().is_none());
+            assert!(fs::read_dir(&moved).unwrap().next().is_none());
+            fs::remove_dir(&public_parent).unwrap();
+            fs::rename(&moved, &public_parent).unwrap();
+        }
+        assert!(matches!(
+            recover(public_archive.clone(), recovery()).await.unwrap(),
+            RaPreparation::Prepared { .. }
+        ));
         assert_eq!(fs::read(&public_output).unwrap(), target);
         assert_eq!(fs::read(&source).unwrap(), source_bytes);
 
