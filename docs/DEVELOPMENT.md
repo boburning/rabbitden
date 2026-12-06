@@ -670,7 +670,7 @@ RADen checks the Windows ZIP and fingerprints its executable in memory. It verif
 
 #### Play PSP homebrew in a temporary Windows session
 
-On Windows x64, run `raden play-ppsspp <copy-id> --portable <path-to-zip>` with the inspected release and a scanned PSP homebrew PBP. If you scanned the copy with `--channel preview`, use the same flag for play. This command uses the selected channel's temporary cache.
+On Windows x64, run `raden play-ppsspp <copy-id> --portable <path-to-zip>` with the inspected release and a scanned PSP homebrew PBP. If you scanned the copy with `--channel preview`, use the same flag for play. This command uses the selected channel's temporary cache. If you scanned with `--data-dir <directory>`, use the same workspace and pass the portable ZIP for play. RADen uses that workspace's private cache and AppContainer.
 
 RADen checks both inputs again and stages the release and a separate game copy. Windows gives PPSSPP access to a private memory stick through an AppContainer with no added capabilities. A Windows job owns the process, and Windows blocks replacement processes when an emulator setting asks for a restart. PPSSPP uses its software renderer for this session. The session keeps RetroAchievements tracking off and discards changes to the private memory stick. [Windows AppContainer](https://learn.microsoft.com/en-us/windows/win32/secauthz/implementing-an-appcontainer) · [PPSSPP memory stick startup](https://github.com/hrydgard/ppsspp/blob/v1.20.4/Windows/main.cpp) · [PPSSPP restart path](https://github.com/hrydgard/ppsspp/blob/v1.20.4/Windows/W32Util/Misc.cpp)
 

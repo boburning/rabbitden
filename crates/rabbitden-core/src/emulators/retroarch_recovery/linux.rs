@@ -97,7 +97,7 @@ fn scope_path(
     source_sha256: &str,
     kind: RetroArchRecoveryKind,
 ) -> Result<(PathBuf, [String; 3])> {
-    use crate::channel::{RETROARCH_WORKSPACE_NAMESPACE, explicit_retroarch_cache};
+    use crate::channel::{RETROARCH_WORKSPACE_NAMESPACE, explicit_workspace_cache};
 
     let scope = recovery_scope(copy_id, source_sha256, kind);
     match location {
@@ -116,7 +116,7 @@ fn scope_path(
             ))
         }
         LibraryLocation::Explicit(database) => {
-            let (root, workspace) = explicit_retroarch_cache(database)?;
+            let (root, workspace) = explicit_workspace_cache(database)?;
             Ok((
                 root,
                 [RETROARCH_WORKSPACE_NAMESPACE.into(), workspace, scope],
@@ -473,7 +473,7 @@ mod tests {
 
     #[tokio::test]
     async fn explicit_recovery_uses_the_opened_path_after_workspace_replacement() {
-        use crate::channel::{RETROARCH_WORKSPACE_NAMESPACE, explicit_retroarch_cache};
+        use crate::channel::{RETROARCH_WORKSPACE_NAMESPACE, explicit_workspace_cache};
 
         let root = tempfile::tempdir().unwrap();
         let selected = root.path().join("selected");
@@ -482,7 +482,7 @@ mod tests {
         fs::create_dir(&other).unwrap();
         let database = fs::canonicalize(&selected).unwrap().join("library.sqlite3");
         fs::write(&database, b"original workspace").unwrap();
-        let (base, key) = explicit_retroarch_cache(&database).unwrap();
+        let (base, key) = explicit_workspace_cache(&database).unwrap();
         let cache = base.join(RETROARCH_WORKSPACE_NAMESPACE).join(key);
 
         fs::rename(&selected, root.path().join("moved")).unwrap();

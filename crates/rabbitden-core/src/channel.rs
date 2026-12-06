@@ -174,7 +174,7 @@ pub(crate) const RETROARCH_WORKSPACE_NAMESPACE: &str = "RAbbitDen-RetroArch";
 
 /// The user-local cache base and the stable key for an already opened database.
 #[cfg(any(windows, all(target_os = "linux", target_arch = "x86_64")))]
-pub(crate) fn explicit_retroarch_cache(database: &Path) -> Result<(PathBuf, String)> {
+pub(crate) fn explicit_workspace_cache(database: &Path) -> Result<(PathBuf, String)> {
     let base = BaseDirs::new().ok_or(Error::DataDirectoryUnavailable)?;
     Ok((
         base.cache_dir().to_owned(),
@@ -211,9 +211,9 @@ pub(crate) fn workspace_scope_digest(path: &Path) -> String {
 }
 
 #[cfg(windows)]
-fn explicit_retroarch_cache_directory(database: &Path) -> Result<PathBuf> {
-    let (base, workspace) = explicit_retroarch_cache(database)?;
-    Ok(base.join(RETROARCH_WORKSPACE_NAMESPACE).join(workspace))
+fn explicit_cache_directory(database: &Path, namespace: &str) -> Result<PathBuf> {
+    let (base, workspace) = explicit_workspace_cache(database)?;
+    Ok(base.join(namespace).join(workspace))
 }
 
 #[cfg(windows)]
@@ -221,9 +221,21 @@ pub(crate) fn hold_retroarch_cache(
     channel: Option<Channel>,
     database: &Path,
 ) -> Result<WindowsChannelDirectory> {
+    hold_emulator_cache(channel, database, RETROARCH_WORKSPACE_NAMESPACE)
+}
+
+#[cfg(windows)]
+pub(crate) fn hold_emulator_cache(
+    channel: Option<Channel>,
+    database: &Path,
+    explicit_namespace: &str,
+) -> Result<WindowsChannelDirectory> {
     match channel {
         Some(channel) => channel.hold_local_cache(),
-        None => hold_channel_directory(&explicit_retroarch_cache_directory(database)?, true),
+        None => hold_channel_directory(
+            &explicit_cache_directory(database, explicit_namespace)?,
+            true,
+        ),
     }
 }
 
@@ -234,7 +246,10 @@ pub(crate) fn open_retroarch_cache(
     match location {
         LibraryLocation::Channel(channel) => channel.open_local_cache(),
         LibraryLocation::Explicit(database) => {
-            match hold_channel_directory(&explicit_retroarch_cache_directory(database)?, false) {
+            match hold_channel_directory(
+                &explicit_cache_directory(database, RETROARCH_WORKSPACE_NAMESPACE)?,
+                false,
+            ) {
                 Err(Error::Io { source, .. }) if path_missing(&source) => Ok(None),
                 result => result.map(Some),
             }

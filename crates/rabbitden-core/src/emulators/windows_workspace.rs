@@ -37,7 +37,7 @@ type LeaseRecord = [u8; LEASE_HEADER.len() + 24];
 pub(super) enum WorkspaceKind {
     RetroArch,
     #[cfg(target_arch = "x86_64")]
-    Ppsspp(Channel),
+    Ppsspp(Option<Channel>),
 }
 
 impl WorkspaceKind {
@@ -410,7 +410,7 @@ fn component(path: &Path) -> io::Result<&OsStr> {
 
 #[cfg(target_arch = "x86_64")]
 fn ppsspp_profile_name(
-    channel: Channel,
+    channel: Option<Channel>,
     stage: &Path,
     record: &LeaseRecord,
 ) -> io::Result<OsString> {
@@ -426,7 +426,8 @@ fn ppsspp_profile_name(
     fingerprint.update(record);
     fingerprint.update(nonce.as_bytes());
     let suffix = hex::encode(&fingerprint.finalize()[..20]);
-    Ok(format!("raden.ppsspp.{}.{suffix}", channel.name()).into())
+    let scope = channel.map_or("explicit", Channel::name);
+    Ok(format!("raden.ppsspp.{scope}.{suffix}").into())
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -515,7 +516,7 @@ mod tests {
         let copied_cache = tempfile::tempdir().unwrap();
         let root = hold_existing_directory(cache.path()).unwrap();
         let copied_root = hold_existing_directory(copied_cache.path()).unwrap();
-        let kind = WorkspaceKind::Ppsspp(Channel::Preview);
+        let kind = WorkspaceKind::Ppsspp(Some(Channel::Preview));
         let staged = tempfile::Builder::new()
             .prefix(PREFIX)
             .suffix(".stage")

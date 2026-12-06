@@ -131,7 +131,7 @@ pub(super) async fn play_psp_homebrew(
             &copy_id,
             Some(&source_sha256),
             package,
-            _channel,
+            Some(_channel),
             std::future::pending(),
         )
         .await
