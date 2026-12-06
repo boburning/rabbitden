@@ -1,9 +1,8 @@
 use super::{
-    super::{CartridgeRead, computed_cartridge_hash, write_ra_observation},
-    ArchiveReadLimits, CartridgeSystem, Library, PreparationSourceFormat, ProbeSource,
-    RaHashStatus, Result, desktop_nintendo_ds_extension, is_dedicated_desktop_cartridge,
-    matches_extension, probe_source, read_cartridge_source, selected_listing,
-    verified_seekable_cartridge,
+    super::{CartridgeProbe, CartridgeRead, computed_cartridge_hash, write_ra_observation},
+    ArchiveReadLimits, CartridgeSystem, Library, PreparationSourceFormat, ProbeSource, Result,
+    desktop_nintendo_ds_extension, is_dedicated_desktop_cartridge, matches_extension, probe_source,
+    read_cartridge_source, selected_listing, verified_seekable_cartridge,
 };
 use crate::{
     Availability, Compatibility, Error, LibraryEntry, inventory, jobs,
@@ -256,7 +255,7 @@ impl Library {
             Some(entry) => entry,
             None => inventory::insert_prepared_copy(&mut write, verified.entry).await?,
         };
-        write_ra_observation(&mut write, &entry.id, request.system_id, &verified.hash).await?;
+        write_ra_observation(&mut write, &entry.id, request.system_id, &verified.probe).await?;
         inventory::advance_revision(&mut write).await?;
         let entry_path = entry.path.clone();
         let checked = tokio::task::spawn_blocking(move || {
@@ -287,7 +286,7 @@ impl Library {
 
 struct VerifiedOutput {
     entry: LibraryEntry,
-    hash: RaHashStatus,
+    probe: CartridgeProbe,
     observation: CopyObservation,
     location: Arc<FileLocation>,
 }
@@ -337,7 +336,7 @@ fn verify_output(
     if !output_has_receipt_path(&output) {
         return Ok(None);
     }
-    let (extension, ra_hash) = if let (Some(dsi), Some(extension)) = (
+    let (extension, ra_hash, raw_input) = if let (Some(dsi), Some(extension)) = (
         cartridge.nintendo_ds_mode(),
         desktop_nintendo_ds_extension(cartridge),
     ) {
@@ -346,12 +345,13 @@ fn verify_output(
         else {
             return Ok(None);
         };
-        (extension, hash)
+        (extension, hash, true)
     } else {
         let Ok(bytes) = read_cartridge_source(&target, limits)? else {
             return Ok(None);
         };
-        if require_raw && !PreparationSourceFormat::Raw.accepts(&bytes) {
+        let raw_input = PreparationSourceFormat::Raw.accepts(&bytes);
+        if require_raw && !raw_input {
             return Ok(None);
         }
         let extension = cartridge.prepared_extension(&bytes);
@@ -361,12 +361,15 @@ fn verify_output(
         let Ok(hash) = cartridge.hash(&bytes) else {
             return Ok(None);
         };
-        (extension, hash)
+        (extension, hash, raw_input)
     };
     if ra_hash != expected_ra_hash {
         return Ok(None);
     }
-    let hash = computed_cartridge_hash(cartridge, ra_hash, &target.sha256);
+    let probe = CartridgeProbe {
+        result: computed_cartridge_hash(cartridge, ra_hash, &target.sha256),
+        raw_input,
+    };
     let root = Path::new(&target.locator);
     let relative = Path::new(&target.relative_path);
     let size_bytes = target.size_bytes as u64;
@@ -398,7 +401,7 @@ fn verify_output(
             first_seen_at: time.clone(),
             scanned_at: time,
         },
-        hash,
+        probe,
         observation,
         location,
     }))

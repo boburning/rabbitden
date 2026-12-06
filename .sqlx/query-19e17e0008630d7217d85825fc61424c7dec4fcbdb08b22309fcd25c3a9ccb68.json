@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO ra_copy_hash_observations\n             (copy_id, system_id, file_sha256, ra_hash, engine_version, reader_version, validator_version, observed_at, raw_input)\n             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)\n             ON CONFLICT (copy_id, system_id) DO UPDATE SET\n               file_sha256 = excluded.file_sha256, ra_hash = excluded.ra_hash,\n               engine_version = excluded.engine_version,\n               reader_version = excluded.reader_version, validator_version = excluded.validator_version,\n               observed_at = excluded.observed_at, raw_input = excluded.raw_input",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "19e17e0008630d7217d85825fc61424c7dec4fcbdb08b22309fcd25c3a9ccb68"
+}

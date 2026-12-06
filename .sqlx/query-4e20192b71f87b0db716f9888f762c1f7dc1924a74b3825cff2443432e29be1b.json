@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT e.id AS copy_id, e.file_name, o.file_sha256, o.ra_hash, l.page_game_id\n         FROM ra_game_index_hashes AS h\n         CROSS JOIN ra_copy_hash_observations AS o\n           ON o.system_id = h.system_id AND o.ra_hash = h.ra_hash\n         CROSS JOIN library_entries AS e ON e.id = o.copy_id AND e.sha256 = o.file_sha256\n         CROSS JOIN library_roots AS r ON r.id = e.root_id\n         CROSS JOIN ra_catalog_hashes AS l ON l.system_id = h.system_id AND l.ra_hash = h.ra_hash\n         WHERE h.system_id = ? AND h.game_id = ? AND o.raw_input = 1\n           AND o.engine_version = ? AND o.reader_version = ? AND o.validator_version = ?\n           AND e.extension = ? AND e.availability = 'present' AND r.storage_kind = 'desktop_directory'\n           AND NOT EXISTS (\n               SELECT 1 FROM ra_game_index_hashes AS other\n               WHERE other.system_id = h.system_id AND other.ra_hash = h.ra_hash\n                 AND other.game_id <> h.game_id\n           )\n           AND NOT EXISTS (\n               SELECT 1 FROM ra_catalog_hashes AS other\n               WHERE other.system_id = l.system_id AND other.ra_hash = l.ra_hash\n                 AND other.page_game_id <> l.page_game_id\n           )\n         LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "copy_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_entries",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "file_name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_entries",
+            "name": "file_name"
+          }
+        }
+      },
+      {
+        "name": "file_sha256",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_copy_hash_observations",
+            "name": "file_sha256"
+          }
+        }
+      },
+      {
+        "name": "ra_hash",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_copy_hash_observations",
+            "name": "ra_hash"
+          }
+        }
+      },
+      {
+        "name": "page_game_id",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_catalog_hashes",
+            "name": "page_game_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "4e20192b71f87b0db716f9888f762c1f7dc1924a74b3825cff2443432e29be1b"
+}

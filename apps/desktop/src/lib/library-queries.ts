@@ -45,6 +45,8 @@ export const applicationKeys = {
   raChecks: (clientId: string) => [...applicationKeys.all(clientId), 'retro-achievements'] as const,
   raSavedGame: (clientId: string, gameId: number | null) =>
     [...applicationKeys.raChecks(clientId), 'saved-game', gameId] as const,
+  raGamePlayTargets: (clientId: string) =>
+    [...applicationKeys.raChecks(clientId), 'game-play-targets'] as const,
   raSelectedProgress: (clientId: string) =>
     [...applicationKeys.raChecks(clientId), 'selected-account-progress'] as const,
   raSelectedProfile: (clientId: string) =>
@@ -174,7 +176,11 @@ export function retroAchievementsCheckMutationOptions(
     retry: false,
     onSuccess: async (checked) => {
       if (!checked.identity) return;
-      await cache.cancelQueries({ queryKey, exact: true });
+      const playTargets = { queryKey: applicationKeys.raGamePlayTargets(request.clientId) };
+      await Promise.all([
+        cache.cancelQueries({ queryKey, exact: true }),
+        cache.cancelQueries(playTargets),
+      ]);
       const sameObservation = checked.identity.observation?.fileSha256 === request.sha256;
       // Retain the confirmed result when the follow-up read fails.
       if (sameObservation && cache.getQueryState(queryKey)) {
@@ -187,6 +193,7 @@ export function retroAchievementsCheckMutationOptions(
           queryKey: applicationKeys.overview(request.clientId),
           exact: true,
         }),
+        cache.invalidateQueries(playTargets),
         sameObservation
           ? cache.invalidateQueries({ queryKey, exact: true })
           : cache.resetQueries({ queryKey, exact: true }),
@@ -279,23 +286,26 @@ export function useRefreshRetroAchievementsProgress(
   };
 }
 
-function useSavedRetroAchievementsCheck(request: RetroAchievementsRequest) {
-  const { service, copyId, systemId, sha256, available } = request;
+function useSavedRetroAchievementsCheck(request: RetroAchievementsRequest | null) {
   return useQuery({
-    queryKey: retroAchievementsCheckKey(request),
-    queryFn: async (): Promise<SavedRaCheck> => {
-      const result = await service.read(copyId, systemId);
-      if (
-        result.ownership.state !== 'hash_unavailable' &&
-        (!available || result.identity.observation?.fileSha256 !== sha256)
-      ) {
-        throw new ApplicationError({
-          code: 'library_changed',
-          message: 'The saved check and file details refer to different inventory observations.',
-        });
-      }
-      return result;
-    },
+    queryKey: request ? retroAchievementsCheckKey(request) : ['no-retro-achievements-copy'],
+    queryFn: request
+      ? async (): Promise<SavedRaCheck> => {
+          const { service, copyId, systemId, sha256, available } = request;
+          const result = await service.read(copyId, systemId);
+          if (
+            result.ownership.state !== 'hash_unavailable' &&
+            (!available || result.identity.observation?.fileSha256 !== sha256)
+          ) {
+            throw new ApplicationError({
+              code: 'library_changed',
+              message:
+                'The saved check and file details refer to different inventory observations.',
+            });
+          }
+          return result;
+        }
+      : skipToken,
     gcTime: 0,
     networkMode: 'always',
     retry: false,
@@ -515,20 +525,25 @@ export function useRetroArchPlayTarget(
 export function useRetroArchGameMatch(
   clientId: string,
   service: RetroAchievementsRequest['service'],
-  target: RetroArchPlayTarget,
+  target: RetroArchPlayTarget | undefined,
 ) {
-  const systemId = target.system === 'game_boy' ? GAME_BOY_SYSTEM_ID : NES_FAMICOM_SYSTEM_ID;
-  const saved = useSavedRetroAchievementsCheck({
-    clientId,
-    service,
-    copyId: target.copyId,
-    systemId,
-    sha256: target.sourceSha256,
-    available: true,
-  });
+  const systemId = target?.system === 'game_boy' ? GAME_BOY_SYSTEM_ID : NES_FAMICOM_SYSTEM_ID;
+  const saved = useSavedRetroAchievementsCheck(
+    target
+      ? {
+          clientId,
+          service,
+          copyId: target.copyId,
+          systemId,
+          sha256: target.sourceSha256,
+          available: true,
+        }
+      : null,
+  );
   const ownership = saved.data?.ownership;
   const identity = saved.data?.identity;
   const matches =
+    target &&
     saved.isSuccess &&
     ownership?.state === 'matched' &&
     identity?.copyId === target.copyId &&
@@ -608,7 +623,6 @@ export const scanMutationOptions = (client: ApplicationClient, queryClient: Quer
 const scanMutationKey = (client: ApplicationClient) => [...applicationKeys.all(client.id), 'scan'];
 
 const relatedScanEvidenceKeys = (clientId: string) => [
-  applicationKeys.raChecks(clientId),
   applicationKeys.scanActivity(clientId),
   applicationKeys.scanHistory(clientId),
 ];
@@ -623,13 +637,16 @@ function refreshScannedInventory(queryClient: QueryClient, clientId: string) {
 export function refreshCopyEvidence(queryClient: QueryClient, clientId: string) {
   return Promise.all([
     refreshScannedInventory(queryClient, clientId),
-    queryClient.invalidateQueries({ queryKey: applicationKeys.raChecks(clientId) }),
+    // A pending first lookup can still be reading the previous inventory snapshot.
+    queryClient
+      .cancelQueries({ queryKey: applicationKeys.raGamePlayTargets(clientId) })
+      .then(() => queryClient.invalidateQueries({ queryKey: applicationKeys.raChecks(clientId) })),
   ]);
 }
 
 async function refreshScanEvidence(queryClient: QueryClient, client: ApplicationClient) {
   await Promise.all([
-    refreshScannedInventory(queryClient, client.id),
+    refreshCopyEvidence(queryClient, client.id),
     ...relatedScanEvidenceKeys(client.id).map((queryKey) =>
       queryClient.invalidateQueries({ queryKey }),
     ),
@@ -643,6 +660,7 @@ export async function refreshWorkspaceEvidence(
   const keys = [
     applicationKeys.library(client.id),
     applicationKeys.recentRetroArchPlay(client.id),
+    applicationKeys.raChecks(client.id),
     ...relatedScanEvidenceKeys(client.id),
     applicationKeys.allIssues(client.id),
     applicationKeys.publicCatalog(client.id),
