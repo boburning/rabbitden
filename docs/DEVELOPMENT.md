@@ -748,6 +748,28 @@ RADen shows the target account, headings and each submitted reference in order. 
 
 Add `--saved-set-routes` to read the selected workspace in read-only mode. For each distinct game/set pair, RADen shows the backing game and capture date when the workspace contains a matching public set route. JSON includes the full source evidence in `savedSetRoutes`. A pair stays unresolved until the saved page verifies both the parent’s additional-set membership and its backing game. Other parents that use the same set retain their own evidence. Use `raden import-ra-public-set-route` to save evidence from a supported public selected-set page.
 
+### Export a RetroAchievements checklist link
+
+Put the public contents you want to share in a JSON file. Enter the target RetroAchievements username using 1 to 20 ASCII letters, digits or underscores. Each group has a heading or `null`, followed by the chosen references in order.
+
+```json
+{
+  "kind": "game",
+  "targetAccount": "Example",
+  "groups": [
+    {
+      "heading": "First",
+      "references": [
+        { "kind": "game", "gameId": 42 },
+        { "kind": "game_set", "gameId": 42, "setId": 105 }
+      ]
+    }
+  ]
+}
+```
+
+Run `raden export-ra-checklist-link selection.json` to see the destination account, headings, references and link before sharing. Use `--json` for the same preview with the generated `sourceUrl`. For an achievement checklist, choose kind `achievement` and entries such as `{"kind":"achievement","achievementId":7}`. Put references to different parents of the same set in separate groups. The selection schema accepts only public link fields. The export runs locally and verifies the link by previewing it. RetroAchievements determines which references appear on its page. [Checklist source and scope](INTEGRATIONS.md#checklist-urls-advisories-and-groups)
+
 ### Store a RetroAchievements Web API key locally
 
 In the desktop app, open **RetroAchievements**. Copy the Web API key from **Keys** in your RetroAchievements account settings. Paste it into **Web API key** and choose **Save key**. **Remove stored key** clears that credential from the current app channel. Both actions use the same system store as RADen. Saving makes no request to RetroAchievements. [RetroAchievements Web API setup](https://api-docs.retroachievements.org/getting-started.html#get-your-web-api-key)
