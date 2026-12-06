@@ -33,6 +33,8 @@ mod psp_homebrew;
 mod ra_account_game_progress;
 mod ra_account_profile;
 mod ra_catalog;
+#[cfg(feature = "ra-public-html")]
+mod ra_checklist_adoption;
 #[cfg(feature = "ra-web-api")]
 pub(crate) use ra_catalog::MEDIA_ORIGIN;
 mod ra_game_index;
@@ -91,6 +93,11 @@ pub use ra_catalog::{
     inspect_ra_public_system_game_catalog, inspect_ra_public_system_game_page,
 };
 pub use ra_catalog::{RaPublicSystemCatalogPage, RaPublicSystemGame};
+#[cfg(feature = "ra-public-html")]
+pub use ra_checklist_adoption::{
+    RaAdoptedChecklistContents, RaAdoptedChecklistEntry, RaAdoptedChecklistGroup,
+    RaAdoptedChecklistSet, RaAdoptedGameChecklist,
+};
 pub use ra_game_index::{
     RaCopyGameSets, RaGameIndexImport, RaGameOwner, RaGameOwnership, RaOwnerState, RaSavedGame,
     RaSavedGameSource,

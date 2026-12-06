@@ -60,6 +60,7 @@ const CONTENT_TABLES: &[&str] = &[
     "ra_library_game_membership",
     "ra_library_shelves",
     "ra_library_shelf_games",
+    "ra_game_checklist_adoptions",
     "ra_home_game_choice",
     "ra_account_game_progress",
     "ra_account_achievement_progress",

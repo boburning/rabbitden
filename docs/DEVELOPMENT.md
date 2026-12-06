@@ -752,7 +752,13 @@ raden --json preview-ra-checklist 'https://retroachievements.org/user/Example/ga
 
 RADen shows the target account, headings and each submitted reference in order. Game links accept game IDs and game/set pairs. Achievement links use `achievement-checklist` with achievement IDs. The preview reads the URL locally and leaves the references unresolved. The official page can show its live account progress. [Checklist source and scope](INTEGRATIONS.md#checklist-urls-advisories-and-groups)
 
-Add `--saved-set-routes` to read the selected workspace in read-only mode. For each distinct game/set pair, RADen shows the backing game and capture date when the workspace contains a matching public set route. JSON includes the full source evidence in `savedSetRoutes`. A pair stays unresolved until the saved page verifies both the parent’s additional-set membership and its backing game. Other parents that use the same set retain their own evidence. Use `raden import-ra-public-set-route` to save evidence from a supported public selected-set page.
+Add `--saved-set-routes` to read the selected workspace in read-only mode. RADen shows the backing game and capture date when the workspace contains a matching public set route. JSON includes the saved evidence for each distinct pair in `savedSetRoutes`. When a group names different parents for the same set, its entries for that set stay unresolved. JSON identifies these exceptions by one-based group number and set IDs in `ambiguousSetGroups`. A pair stays unresolved until the saved page verifies both the parent’s additional-set membership and its backing game. Use `raden import-ra-public-set-route` to save evidence from a supported public selected-set page.
+
+### Adopt a RetroAchievements game checklist
+
+Run `raden preview-ra-checklist '<link>' --saved-set-routes` to review the link and any saved game/set evidence. To keep it in a new manual shelf, run `raden ra-library-shelf adopt-checklist "My shelf" '<link>'`. RADen adds active saved Library games in their first listed order, with one entry per game. A game/set reference uses its verified backing game when available in Library. Unresolved references and games outside Library stay in the source record. References to different parents of the same set within a group stay unresolved.
+
+Open that source again with `raden ra-library-shelf checklist-source <shelf-id>`. It retains the link, account, headings, references and initial matches. Use `show <shelf-id>` to see the current shelf after your edits. Repeating adoption with the same link and shelf name returns the original adoption and keeps those edits. Adoption works offline without retrieving progress or adding installed files.
 
 ### Export a RetroAchievements checklist link
 

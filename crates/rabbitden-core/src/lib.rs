@@ -143,6 +143,11 @@ pub use store::{
     PspHomebrewInspection,
 };
 pub use store::{LastRetroArchPlay, RetroArchPlayTarget, RetroArchPlayTargetSystem};
+#[cfg(feature = "ra-public-html")]
+pub use store::{
+    RaAdoptedChecklistContents, RaAdoptedChecklistEntry, RaAdoptedChecklistGroup,
+    RaAdoptedChecklistSet, RaAdoptedGameChecklist,
+};
 #[cfg(feature = "ra-web-api")]
 pub use store::{
     RaBatchCatalogPatch, RaPatchArchiveReceipt, RaPatchDownload, RaPatchTransferFailure,

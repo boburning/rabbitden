@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT games.game_id AS \"game_id!: u32\" FROM json_each(?) AS selected\n               JOIN ra_library_game_membership AS games ON games.game_id = selected.value\n               WHERE games.removed_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "game_id!: u32",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_library_game_membership",
+            "name": "game_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "f428dfbce3ef84b1247b73784b47ae89f1dc5f71824da5217f57b8d428865c1c"
+}

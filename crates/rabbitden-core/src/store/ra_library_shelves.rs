@@ -38,21 +38,8 @@ pub struct RaLibraryShelfGamePage {
 impl Library {
     /// Create an empty manual shelf with a stable workspace identity.
     pub async fn create_ra_library_shelf(&self, name: &str) -> Result<RaLibraryShelf> {
-        let trimmed = name.trim();
-        if trimmed.is_empty() || trimmed.chars().count() > 120 || name.chars().any(char::is_control)
-        {
-            return Err(Error::InvalidRaLibraryShelf(
-                "Choose a shelf name of 1 to 120 characters without control characters",
-            ));
-        }
-        Ok(sqlx::query_as!(
-            RaLibraryShelf,
-            "INSERT INTO ra_library_shelves (shelf_id, name) VALUES (lower(hex(randomblob(16))), ?)
-             RETURNING shelf_id, name",
-            trimmed
-        )
-        .fetch_one(&self.pool)
-        .await?)
+        let name = validated_shelf_name(name)?;
+        insert_shelf(&mut *self.pool.acquire().await?, name).await
     }
 
     /// Browse manual shelves using stable shelf IDs as continuation points.
@@ -202,7 +189,10 @@ impl Library {
     }
 }
 
-async fn read_shelf(connection: &mut SqliteConnection, shelf_id: &str) -> Result<RaLibraryShelf> {
+pub(super) async fn read_shelf(
+    connection: &mut SqliteConnection,
+    shelf_id: &str,
+) -> Result<RaLibraryShelf> {
     sqlx::query_as!(
         RaLibraryShelf,
         "SELECT shelf_id, name FROM ra_library_shelves WHERE shelf_id = ?",
@@ -215,13 +205,37 @@ async fn read_shelf(connection: &mut SqliteConnection, shelf_id: &str) -> Result
     ))
 }
 
-fn normalize_shelf_id(shelf_id: &str) -> Result<String> {
+pub(super) fn normalize_shelf_id(shelf_id: &str) -> Result<String> {
     if shelf_id.len() != 32 || !shelf_id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(Error::InvalidRaLibraryShelf(
             "Choose a shelf ID from the saved shelves",
         ));
     }
     Ok(shelf_id.to_ascii_lowercase())
+}
+
+pub(super) fn validated_shelf_name(name: &str) -> Result<&str> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || trimmed.chars().count() > 120 || name.chars().any(char::is_control) {
+        return Err(Error::InvalidRaLibraryShelf(
+            "Choose a shelf name of 1 to 120 characters without control characters",
+        ));
+    }
+    Ok(trimmed)
+}
+
+pub(super) async fn insert_shelf(
+    connection: &mut SqliteConnection,
+    name: &str,
+) -> Result<RaLibraryShelf> {
+    Ok(sqlx::query_as!(
+        RaLibraryShelf,
+        "INSERT INTO ra_library_shelves (shelf_id, name) VALUES (lower(hex(randomblob(16))), ?)
+             RETURNING shelf_id, name",
+        name
+    )
+    .fetch_one(connection)
+    .await?)
 }
 
 fn page_limit(page_size: u16) -> Result<i64> {
