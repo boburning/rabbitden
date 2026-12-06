@@ -84,7 +84,10 @@ export function RetroArchPlay({
   const standardSystem = rawTemporary ? null : system;
   const needsListingCapture = gameBoyColor || rawTemporary;
   const gameBoy = system === 'game_boy' && !gameBoyColor;
-  const windows = profile === 'windows' || profile === 'windows_game_boy_color';
+  const windows =
+    profile === 'windows' ||
+    profile === 'windows_game_boy_color' ||
+    profile === 'windows_super_nintendo';
   const homeColor = surface === 'home' && gameBoyColor;
   const canKeepCartridgeSave = !rawTemporary && (!gameBoyColor || gameBoyColorRaw);
   const keepLocalSave = canKeepCartridgeSave && keepLocalSaveSelected;
@@ -433,7 +436,7 @@ export function RetroArchPlay({
     <section className="ra-play">
       {surface === 'library' && <h5>RetroArch play</h5>}
       <p>
-        {(gameBoyColor || !windows) &&
+        {(gameBoyColor || rawTemporary || !windows) &&
           !keepLocalSave &&
           'Cartridge saves from this session are temporary. '}
         RetroAchievements tracking is turned off for this session.
@@ -497,7 +500,8 @@ export function RetroArchPlay({
                     ? 'Play and keep a checkpoint'
                     : hasCheckpointScope && checkpoint.isPending
                       ? 'Opening saved checkpoint…'
-                      : (!gameBoyColor && surface !== 'library' && windows) || gameBoy
+                      : (!gameBoyColor && !rawTemporary && surface !== 'library' && windows) ||
+                          gameBoy
                         ? 'Play'
                         : 'Play temporarily'}
       </Button>

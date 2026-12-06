@@ -284,6 +284,90 @@ export const RequiresAFreshCheckAfterAPlayRefusal: Story = {
   },
 };
 
+let windowsSessionOpen = false;
+const readWindowsSession = fn<SetupClient['readActiveWindow']>(async () =>
+  windowsSessionOpen ? 23 : null,
+);
+const returnToWindowsSession = fn<SetupClient['returnToWindow']>(async () => 'activated');
+
+export const WindowsSuperNintendoReturnsToItsWindow: Story = {
+  args: {
+    client: {
+      ...client,
+      id: 'windows-super-nintendo-temporary-play',
+      readCapabilities: async () => ({
+        ...(await client.readCapabilities()),
+        retroarchSetup: true,
+        retroarchSetupProfile: 'windows_portable',
+        emulatorLaunch: true,
+        retroarchSuperNintendoTemporaryPlay: true,
+      }),
+      retroArchSetup: {
+        ...setup,
+        readSaved: async () => ({
+          executable: 'C:\\Example\\retroarch.exe',
+          core: 'C:\\Example\\snes9x_libretro.dll',
+        }),
+        readActiveWindow: readWindowsSession,
+        returnToWindow: returnToWindowsSession,
+      },
+    },
+  },
+  beforeEach: () => {
+    identities.clear();
+    windowsSessionOpen = false;
+    play.mockReset();
+    readWindowsSession.mockClear();
+    returnToWindowsSession.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orchard World.SMC' }),
+    );
+    const launch = await canvas.findByRole('button', { name: 'Play temporarily' });
+    await userEvent.click(await canvas.findByRole('button', { name: 'Check file' }));
+    await waitFor(() => expect(launch).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(
+      canvas.getByText(/Cartridge saves from this session are temporary\./),
+    ).toBeVisible();
+    let finish = () => {};
+    play.mockReturnValueOnce(
+      new Promise((resolve) => {
+        windowsSessionOpen = true;
+        finish = () => resolve({ state: 'interrupted' });
+      }),
+    );
+    launch.focus();
+    await userEvent.keyboard('{Enter}');
+    try {
+      const active = await canvas.findByRole('button', { name: 'Return to session' });
+      await expect(readWindowsSession).toHaveBeenCalledWith('snes-smc', '4'.repeat(64), 910000003);
+      await expect(active).toHaveFocus();
+      await userEvent.keyboard('{Enter}');
+      await expect(returnToWindowsSession).toHaveBeenCalledWith(
+        'snes-smc',
+        '4'.repeat(64),
+        910000003,
+        23,
+      );
+    } finally {
+      windowsSessionOpen = false;
+      finish();
+    }
+    await expect(play).toHaveBeenCalledWith(
+      'snes-smc',
+      '4'.repeat(64),
+      910000003,
+      'temporary_play',
+      null,
+      'super_nintendo',
+      null,
+      'b'.repeat(64),
+    );
+    await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
+  },
+};
+
 const recentTarget = {
   copyId: 'snes-smc',
   sourceSha256: '4'.repeat(64),
@@ -362,6 +446,36 @@ export const HomeReplaysTheCheckedSuperNintendoCartridge: Story = {
       updatedCapture,
     );
     await expect(retry).toHaveFocus();
+  },
+};
+
+export const WindowsHomeKeepsTemporaryWording: Story = {
+  args: {
+    initialEntry: '/home',
+    client: {
+      ...client,
+      id: 'windows-super-nintendo-recent-play',
+      readCapabilities: async () => ({
+        ...(await client.readCapabilities()),
+        retroarchSetup: true,
+        retroarchSetupProfile: 'windows_portable',
+        emulatorLaunch: true,
+        retroarchSuperNintendoTemporaryPlay: true,
+      }),
+      retroArchSetup: { ...setup, readRecentPlay },
+    },
+  },
+  beforeEach: () => {
+    readRecentPlay.mockReset();
+    readRecentPlay.mockResolvedValue(recentTarget);
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole('heading', { name: recentTarget.fileName })).toBeVisible();
+    await expect(await canvas.findByRole('button', { name: 'Play temporarily' })).toBeVisible();
+    await expect(canvas.queryByRole('button', { name: 'Play' })).toBeNull();
+    await expect(
+      canvas.getByText(/Cartridge saves from this session are temporary\./),
+    ).toBeVisible();
   },
 };
 

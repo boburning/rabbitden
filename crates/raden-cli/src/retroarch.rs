@@ -52,7 +52,7 @@ pub(super) async fn linux_setup(
                 rabbitden_core::save_linux_game_boy_retroarch(channel, files).await?
             }
             LinuxSetup::SuperNintendo => {
-                rabbitden_core::save_linux_super_nintendo_retroarch(channel, files.clone()).await?;
+                rabbitden_core::save_super_nintendo_retroarch(channel, files.clone()).await?;
                 files
             }
             LinuxSetup::GameBoyAdvance => {
@@ -125,10 +125,16 @@ pub(super) async fn raw_play_paths(
     }
     #[cfg(windows)]
     {
-        let _ = (channel, system);
-        Err(Error::InvalidEmulatorInstallation(
-            "Supply --executable and --core for Windows Super Nintendo play",
-        ))
+        let RawPlay::SuperNintendo = system;
+        let channel = channel.ok_or(Error::InvalidEmulatorInstallation(
+            "Supply --executable and --core when selecting a data directory",
+        ))?;
+        let files = rabbitden_core::read_super_nintendo_retroarch(channel)
+            .await?
+            .ok_or(Error::InvalidEmulatorInstallation(
+                "Save the Super Nintendo setup in the desktop Emulators screen or supply --executable and --core",
+            ))?;
+        Ok((PathBuf::from(files.executable), PathBuf::from(files.core)))
     }
     #[cfg(target_os = "linux")]
     {
@@ -155,9 +161,7 @@ async fn read_linux_raw_files(
     system: RawPlay,
 ) -> Result<Option<rabbitden_core::RetroArchFiles>, Error> {
     match system {
-        RawPlay::SuperNintendo => {
-            rabbitden_core::read_linux_super_nintendo_retroarch(channel).await
-        }
+        RawPlay::SuperNintendo => rabbitden_core::read_super_nintendo_retroarch(channel).await,
         RawPlay::GameBoyAdvance => {
             rabbitden_core::read_linux_game_boy_advance_retroarch(channel).await
         }

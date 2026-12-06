@@ -1,6 +1,6 @@
 #[cfg(any(target_os = "linux", windows))]
 pub(crate) mod retroarch;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 use retroarch::CartridgeProfile;
 #[cfg(any(target_os = "linux", windows))]
 mod session_output;
@@ -141,8 +141,10 @@ pub async fn read_retroarch_files(
 ) -> Result<Option<RetroArchFiles>> {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
-        tokio::task::spawn_blocking(move || device_preferences::read_retroarch(channel, system))
-            .await?
+        tokio::task::spawn_blocking(move || {
+            device_preferences::read_retroarch(channel, CartridgeProfile::Standard(system))
+        })
+        .await?
     }
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     {
@@ -166,22 +168,7 @@ pub async fn save_retroarch_files(
 ) -> Result<RetroArchSetup> {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
-        device_preferences::validate_retroarch_paths(&files).map_err(|_| {
-            Error::InvalidEmulatorInstallation("Choose full paths to the RetroArch files")
-        })?;
-        let result = check_retroarch_setup(
-            files.executable.as_str().into(),
-            files.core.as_str().into(),
-            system,
-        )
-        .await?;
-        if matches!(result, RetroArchSetup::Qualified { .. }) {
-            tokio::task::spawn_blocking(move || {
-                device_preferences::save_retroarch(channel, system, &files)
-            })
-            .await??;
-        }
-        Ok(result)
+        save_windows_retroarch(channel, files, CartridgeProfile::Standard(system)).await
     }
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     {
@@ -199,6 +186,31 @@ pub async fn save_retroarch_files(
         let _ = (channel, files, system);
         Ok(RetroArchSetup::UnsupportedPlatform)
     }
+}
+
+/// Replace a saved Windows setup only after the selected files qualify.
+#[cfg(all(windows, target_arch = "x86_64"))]
+async fn save_windows_retroarch(
+    channel: Channel,
+    files: RetroArchFiles,
+    profile: CartridgeProfile,
+) -> Result<RetroArchSetup> {
+    device_preferences::validate_retroarch_paths(&files).map_err(|_| {
+        Error::InvalidEmulatorInstallation("Choose full paths to the RetroArch files")
+    })?;
+    let result = retroarch::check_setup(
+        files.executable.as_str().into(),
+        files.core.as_str().into(),
+        profile,
+    )
+    .await?;
+    if matches!(result, RetroArchSetup::Qualified { .. }) {
+        tokio::task::spawn_blocking(move || {
+            device_preferences::save_retroarch(channel, profile, &files)
+        })
+        .await??;
+    }
+    Ok(result)
 }
 
 /// Read the channel's saved Windows PPSSPP archive path without creating configuration.
@@ -240,39 +252,62 @@ pub async fn save_linux_game_boy_retroarch(
     .await?
 }
 
-/// Read the channel's saved Linux x64 RetroArch and Snes9x paths.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub async fn read_linux_super_nintendo_retroarch(
-    channel: Channel,
-) -> Result<Option<RetroArchFiles>> {
+/// Read the channel's saved RetroArch and Snes9x paths.
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+pub async fn read_super_nintendo_retroarch(channel: Channel) -> Result<Option<RetroArchFiles>> {
     tokio::task::spawn_blocking(move || {
-        device_preferences::read_linux_retroarch(channel, CartridgeProfile::SuperNintendo)
+        #[cfg(windows)]
+        {
+            device_preferences::read_retroarch(channel, CartridgeProfile::SuperNintendo)
+        }
+        #[cfg(target_os = "linux")]
+        {
+            device_preferences::read_linux_retroarch(channel, CartridgeProfile::SuperNintendo)
+        }
     })
     .await?
 }
 
-/// Verify and remember the Debian RetroArch and Snes9x pair for this channel.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub async fn save_linux_super_nintendo_retroarch(
+/// Verify the RetroArch and Snes9x pair, then remember it for this channel.
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+pub async fn save_super_nintendo_retroarch(
     channel: Channel,
     files: RetroArchFiles,
 ) -> Result<RetroArchSetup> {
-    tokio::task::spawn_blocking(move || {
-        device_preferences::save_linux_retroarch(channel, CartridgeProfile::SuperNintendo, &files)
-    })
-    .await?
+    #[cfg(windows)]
+    {
+        save_windows_retroarch(channel, files, CartridgeProfile::SuperNintendo).await
+    }
+    #[cfg(target_os = "linux")]
+    {
+        tokio::task::spawn_blocking(move || {
+            device_preferences::save_linux_retroarch(
+                channel,
+                CartridgeProfile::SuperNintendo,
+                &files,
+            )
+        })
+        .await?
+    }
 }
 
 /// Check the currently selected RetroArch and Snes9x files.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub async fn check_linux_super_nintendo_retroarch(
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+pub async fn check_super_nintendo_retroarch(
     executable: PathBuf,
     core: PathBuf,
 ) -> Result<RetroArchSetup> {
-    tokio::task::spawn_blocking(move || {
-        retroarch::check_linux_setup(&executable, &core, CartridgeProfile::SuperNintendo)
-    })
-    .await?
+    #[cfg(windows)]
+    {
+        retroarch::check_setup(executable, core, CartridgeProfile::SuperNintendo).await
+    }
+    #[cfg(target_os = "linux")]
+    {
+        tokio::task::spawn_blocking(move || {
+            retroarch::check_linux_setup(&executable, &core, CartridgeProfile::SuperNintendo)
+        })
+        .await?
+    }
 }
 
 /// Read the channel's saved Linux x64 RetroArch and mGBA paths.
@@ -332,7 +367,7 @@ pub async fn check_retroarch_setup(
 ) -> Result<RetroArchSetup> {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
-        retroarch::check_setup(executable, core, system).await
+        retroarch::check_setup(executable, core, CartridgeProfile::Standard(system)).await
     }
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     {
