@@ -15,6 +15,7 @@ import type {
   DiscCcdReviewClient,
   DiscChdReviewClient,
   DiscGdiReviewClient,
+  DiscMdsReviewClient,
   DiscPbpReviewClient,
   DiscPlaylistReviewClient,
   DiscTocReviewClient,
@@ -63,6 +64,11 @@ const manifestNames = {
     title: 'CloneCD image',
     verify: { action: 'Verify image files', pending: 'Verifying CloneCD image files…' },
   },
+  mds: {
+    subject: 'MDS file',
+    title: 'MDS image',
+    verify: { action: 'Verify data file', pending: 'Verifying MDF data…' },
+  },
 } as const;
 
 type ReviewResult = NonNullable<
@@ -72,6 +78,7 @@ type ReviewResult = NonNullable<
       | DiscCcdReviewClient
       | DiscChdReviewClient
       | DiscGdiReviewClient
+      | DiscMdsReviewClient
       | DiscPbpReviewClient
       | DiscPlaylistReviewClient
       | DiscTocReviewClient
@@ -252,11 +259,32 @@ function ChdHeader({ result }: { result: NonNullable<Awaited<ReturnType<DiscChdR
   );
 }
 
-function CloneCdFiles({
-  result,
+type CcdReview = NonNullable<Awaited<ReturnType<DiscCcdReviewClient>>>;
+type MdsReview = NonNullable<Awaited<ReturnType<DiscMdsReviewClient>>>;
+
+function DiscSidecarFiles({
+  label,
+  files,
 }: {
-  result: NonNullable<Awaited<ReturnType<DiscCcdReviewClient>>>;
+  label: string;
+  files: CcdReview['data']['files'] | MdsReview['files'];
 }) {
+  return (
+    <ul aria-label={label} className="grid list-disc gap-2 pl-4">
+      {files.map((file) => (
+        <li key={file.relativePath ?? file.reference.state}>
+          {file.relativePath !== null && (
+            <p className="path-text whitespace-pre-wrap">{file.relativePath}</p>
+          )}
+          <p>{referenceStatus[file.reference.state]}</p>
+          {file.verification && <p>File {verificationStatus[file.verification]}</p>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function CloneCdFiles({ result }: { result: CcdReview }) {
   const sidecars = [
     { label: 'Disc data', ...result.data },
     { label: 'Subchannel data', ...result.subchannel },
@@ -273,19 +301,30 @@ function CloneCdFiles({
                 <p>No matching file in the saved inventory.</p>
               </>
             ) : (
-              <ul aria-label={label} className="grid list-disc gap-2 pl-4">
-                {files.map((file) => (
-                  <li key={file.relativePath}>
-                    <p className="path-text">{file.relativePath}</p>
-                    <p>{referenceStatus[file.reference.state]}</p>
-                    {file.verification && <p>File {verificationStatus[file.verification]}</p>}
-                  </li>
-                ))}
-              </ul>
+              <DiscSidecarFiles label={label} files={files} />
             )}
           </dd>
         </div>
       ))}
+    </dl>
+  );
+}
+
+function MdsFiles({ result }: { result: MdsReview }) {
+  return (
+    <dl className="detail-facts">
+      <div>
+        <dt>Declared filename</dt>
+        <dd>
+          <p className="path-text whitespace-pre-wrap">{result.declaredName}</p>
+        </dd>
+      </div>
+      <div>
+        <dt>Disc data</dt>
+        <dd>
+          <DiscSidecarFiles label="Disc data" files={result.files} />
+        </dd>
+      </div>
     </dl>
   );
 }
@@ -352,7 +391,7 @@ export function DiscManifestDetails({
     if ('members' in result) {
       const count = result.members.length;
       status = `${count} playlist ${count === 1 ? 'entry' : 'entries'}.`;
-    } else if ('files' in result) {
+    } else if ('trackIssues' in result) {
       const count = result.files.length;
       status = `${count} CUE file ${count === 1 ? 'reference' : 'references'}.`;
     } else if ('tracks' in result) {
@@ -364,6 +403,8 @@ export function DiscManifestDetails({
       status = `${count} declared ${count === 1 ? 'disc' : 'discs'} in the verified file.`;
     } else if ('subchannel' in result) {
       status = `CloneCD version ${result.version}.`;
+    } else if ('declaredName' in result) {
+      status = `MDS version ${result.version.join('.')}.`;
     } else {
       status = `CHD v${result.version} header from the verified file.`;
     }
@@ -410,7 +451,7 @@ export function DiscManifestDetails({
           ))}
         </ol>
       )}
-      {result && 'files' in result && <CueFiles result={result} />}
+      {result && 'trackIssues' in result && <CueFiles result={result} />}
       {result && 'sourceIssues' in result && <TocTracks result={result} />}
       {result && 'tracks' in result && !('sourceIssues' in result) && <GdiTracks result={result} />}
       {result && 'discHeaderOffsets' in result && (
@@ -424,6 +465,7 @@ export function DiscManifestDetails({
         </ol>
       )}
       {result && 'subchannel' in result && <CloneCdFiles result={result} />}
+      {result && 'declaredName' in result && <MdsFiles result={result} />}
       {result && 'logicalBytes' in result && (
         <>
           <ChdHeader result={result} />
