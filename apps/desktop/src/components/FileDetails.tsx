@@ -23,11 +23,13 @@ import {
   MASTER_SYSTEM_ID,
   type LocateCartridgeClient,
   MEGA_DRIVE_SYSTEM_ID,
+  NEO_GEO_POCKET_SYSTEM_ID,
   NES_FAMICOM_SYSTEM_ID,
   NINTENDO_64_SYSTEM_ID,
   SEGA_32X_SYSTEM_ID,
   SG_1000_SYSTEM_ID,
   SUPER_NINTENDO_SYSTEM_ID,
+  WONDERSWAN_SYSTEM_ID,
   refreshCopyEvidence,
 } from '../lib/library-queries';
 import { CatalogPatchPreparation } from './CatalogPatchPreparation';
@@ -44,18 +46,40 @@ const zipCartridgeSystems = [
 ] as const;
 
 const desktopCheckSystems = [
-  { id: MEGA_DRIVE_SYSTEM_ID, name: 'Mega Drive / Genesis', extensions: ['md', 'gen'] },
-  { id: NINTENDO_64_SYSTEM_ID, name: 'Nintendo 64', extensions: ['z64', 'v64', 'n64'] },
-  { id: SUPER_NINTENDO_SYSTEM_ID, name: 'Super Nintendo', extensions: ['sfc', 'smc'] },
-  { id: MASTER_SYSTEM_ID, name: 'Master System', extensions: ['sms'] },
-  { id: GAME_GEAR_SYSTEM_ID, name: 'Game Gear', extensions: ['gg'] },
-  { id: SEGA_32X_SYSTEM_ID, name: 'Sega 32X', extensions: ['32x'] },
-  { id: SG_1000_SYSTEM_ID, name: 'SG-1000', extensions: ['sg'] },
-  { id: FAMICOM_DISK_SYSTEM_ID, name: 'Famicom Disk System', extensions: ['fds'] },
-  { id: ATARI_2600_SYSTEM_ID, name: 'Atari 2600', extensions: ['a26'] },
-  { id: ATARI_7800_SYSTEM_ID, name: 'Atari 7800', extensions: ['a78'] },
-  { id: ATARI_LYNX_SYSTEM_ID, name: 'Atari Lynx', extensions: ['lnx'] },
-  { id: ATARI_JAGUAR_SYSTEM_ID, name: 'Atari Jaguar', extensions: ['jag', 'j64'] },
+  {
+    id: MEGA_DRIVE_SYSTEM_ID,
+    name: 'Mega Drive / Genesis',
+    extensions: ['md', 'gen'],
+    locate: true,
+  },
+  {
+    id: NINTENDO_64_SYSTEM_ID,
+    name: 'Nintendo 64',
+    extensions: ['z64', 'v64', 'n64'],
+    locate: true,
+  },
+  {
+    id: SUPER_NINTENDO_SYSTEM_ID,
+    name: 'Super Nintendo',
+    extensions: ['sfc', 'smc'],
+    locate: true,
+  },
+  { id: MASTER_SYSTEM_ID, name: 'Master System', extensions: ['sms'], locate: true },
+  { id: GAME_GEAR_SYSTEM_ID, name: 'Game Gear', extensions: ['gg'], locate: true },
+  { id: SEGA_32X_SYSTEM_ID, name: 'Sega 32X', extensions: ['32x'], locate: true },
+  { id: SG_1000_SYSTEM_ID, name: 'SG-1000', extensions: ['sg'], locate: true },
+  { id: FAMICOM_DISK_SYSTEM_ID, name: 'Famicom Disk System', extensions: ['fds'], locate: true },
+  { id: ATARI_2600_SYSTEM_ID, name: 'Atari 2600', extensions: ['a26'], locate: true },
+  { id: ATARI_7800_SYSTEM_ID, name: 'Atari 7800', extensions: ['a78'], locate: true },
+  { id: ATARI_LYNX_SYSTEM_ID, name: 'Atari Lynx', extensions: ['lnx'], locate: true },
+  { id: ATARI_JAGUAR_SYSTEM_ID, name: 'Atari Jaguar', extensions: ['jag', 'j64'], locate: true },
+  {
+    id: NEO_GEO_POCKET_SYSTEM_ID,
+    name: 'Neo Geo Pocket / Color',
+    extensions: ['ngp', 'ngc', 'ngpc'],
+    locate: false,
+  },
+  { id: WONDERSWAN_SYSTEM_ID, name: 'WonderSwan', extensions: ['ws', 'wsc'], locate: false },
 ] as const;
 
 export function FileDetails({
@@ -179,7 +203,7 @@ export function FileDetails({
         canUseDesktopActions &&
         entry.availability === 'missing' &&
         extension &&
-        (desktopFileCheck || cartridgeSystem !== undefined) && (
+        (desktopFileCheck?.locate || cartridgeSystem !== undefined) && (
           <LocateCartridge
             clientId={client.id}
             locate={client.locateCartridge}
