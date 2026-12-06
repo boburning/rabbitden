@@ -628,8 +628,8 @@ async fn indexed_disc_files(
     let rows = sqlx::query_as!(
         IndexedMember,
         "SELECT relative_path, id, sha256, availability, size_bytes FROM library_entries
-         WHERE root_id = ? AND relative_path IN (SELECT value FROM json_each(?))
-         ORDER BY relative_path",
+             WHERE root_id = ? AND relative_path IN (SELECT value FROM json_each(?))
+             ORDER BY relative_path",
         source.root_id,
         paths_json
     )
