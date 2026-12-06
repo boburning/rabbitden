@@ -47,6 +47,7 @@ mod ra_library_games;
 mod ra_player_goal;
 mod ra_public_catalog;
 mod ra_sets;
+mod ra_working_on;
 mod save_handoff;
 
 #[derive(Clone, Debug, Deserialize, Serialize, Type)]
@@ -1758,6 +1759,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             ra_sets::refresh_ra_game_sets,
             ra_player_goal::get_ra_player_goal,
             ra_player_goal::save_ra_player_goal,
+            ra_working_on::get_ra_working_on_page,
             ra_account::get_selected_ra_profile,
             ra_account::find_ra_profile,
             ra_account::select_ra_profile,

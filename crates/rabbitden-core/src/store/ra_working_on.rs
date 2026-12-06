@@ -20,6 +20,7 @@ pub enum RaWorkingOnAdd {
     AchievementNotPublished,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RaWorkingOnPage {
@@ -30,6 +31,7 @@ pub struct RaWorkingOnPage {
     pub next_cursor: Option<String>,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RaWorkingOnEntry {
@@ -55,6 +57,39 @@ impl LibraryLocation {
         page_size: u16,
         cursor: Option<&str>,
     ) -> Result<RaWorkingOnPage> {
+        self.read_ra_working_on_page(account, game_id, set_id, page_size, cursor, None)
+            .await
+    }
+
+    /// Fail before reading objectives when the caller's selected profile has changed.
+    pub async fn ra_selected_working_on_page(
+        &self,
+        expected_account: &str,
+        game_id: NonZeroU32,
+        set_id: NonZeroU32,
+        page_size: u16,
+        cursor: Option<&str>,
+    ) -> Result<RaWorkingOnPage> {
+        self.read_ra_working_on_page(
+            None,
+            game_id,
+            set_id,
+            page_size,
+            cursor,
+            Some(expected_account),
+        )
+        .await
+    }
+
+    async fn read_ra_working_on_page(
+        &self,
+        account: Option<&str>,
+        game_id: NonZeroU32,
+        set_id: NonZeroU32,
+        page_size: u16,
+        cursor: Option<&str>,
+        expected_selected_account: Option<&str>,
+    ) -> Result<RaWorkingOnPage> {
         if !(1..=100).contains(&page_size) {
             return Err(Error::InvalidLibraryPage(
                 "Choose a page size between 1 and 100",
@@ -71,6 +106,11 @@ impl LibraryLocation {
         }
 
         let account_ulid = saved_account(&mut read, account).await?;
+        if expected_selected_account.is_some_and(|expected| expected != account_ulid) {
+            return Err(Error::InvalidRaAccountIdentifier(
+                "The selected RetroAchievements profile changed. Reopen Working on.",
+            ));
+        }
         let after_position = match cursor {
             None => 0,
             Some(cursor) => {

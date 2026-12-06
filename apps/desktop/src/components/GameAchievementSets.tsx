@@ -19,6 +19,7 @@ export function GameAchievementSets({
   revision,
   requestedSet,
   onViewSet,
+  renderWorkingOn,
   children,
 }: {
   clientId: string;
@@ -27,6 +28,7 @@ export function GameAchievementSets({
   revision: string;
   requestedSet: number | null | undefined;
   onViewSet: (setId: number | undefined) => void;
+  renderWorkingOn?: (setId: number) => ReactNode;
   children: ReactNode;
 }) {
   const selectId = useId();
@@ -49,6 +51,8 @@ export function GameAchievementSets({
   const sets = catalog?.sets.filter((set) => !set.kind.startsWith('planned_'));
   const selected = sets?.find((set) => set.setId === requestedSet);
   const additionalSet = selected?.kind === 'base' ? undefined : selected;
+  const baseSets = sets?.filter((set) => set.kind === 'base');
+  const viewedSet = selected ?? (baseSets?.length === 1 ? baseSets[0] : undefined);
   const openingSet = requestedSet !== undefined && service !== null && result.isPending;
   const fallback = requestedSet !== undefined && !openingSet && !selected;
 
@@ -118,6 +122,7 @@ export function GameAchievementSets({
           {children}
         </div>
       ) : null}
+      {!openingSet && viewedSet && renderWorkingOn?.(viewedSet.setId)}
     </>
   );
 }

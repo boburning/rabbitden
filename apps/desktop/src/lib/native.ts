@@ -940,6 +940,11 @@ export const raPlayerGoal = {
   ) => unwrapCommand(await commands.saveRaPlayerGoal(gameId, accountUlid, setId, kind, mode)),
 };
 
+export const raWorkingOn = {
+  read: async (gameId: number, setId: number, accountUlid: string, cursor: string | null) =>
+    unwrapCommand(await commands.getRaWorkingOnPage(gameId, setId, accountUlid, 20, cursor)),
+};
+
 export const retroAchievementsCredentials = {
   status: async () => unwrapCommand(await commands.getRaCredentialStatus()),
   store: async (key: string) => unwrapCommand(await commands.storeRaWebApiKey(key)),
