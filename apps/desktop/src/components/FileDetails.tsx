@@ -77,9 +77,9 @@ const desktopCheckSystems = [
     id: NEO_GEO_POCKET_SYSTEM_ID,
     name: 'Neo Geo Pocket / Color',
     extensions: ['ngp', 'ngc', 'ngpc'],
-    locate: false,
+    locate: true,
   },
-  { id: WONDERSWAN_SYSTEM_ID, name: 'WonderSwan', extensions: ['ws', 'wsc'], locate: false },
+  { id: WONDERSWAN_SYSTEM_ID, name: 'WonderSwan', extensions: ['ws', 'wsc'], locate: true },
 ] as const;
 
 export function FileDetails({

@@ -130,8 +130,13 @@ const locatedSuffixes = [
   ['Harbor.LNX', 'lnx'],
   ['Trail.JAG', 'jag'],
   ['Alternate.J64', 'j64'],
+  ['Orbit.NGP', 'ngp'],
+  ['Garden.NGC', 'ngc'],
+  ['Alternate.NGPC', 'ngpc'],
+  ['Harbor.WS', 'ws'],
+  ['Trail.WSC', 'wsc'],
 ] as const;
-const unsupportedRelinkFiles = ['Cartridges.ZIP', 'Generic.BIN', 'Generic.ROM'];
+const unsupportedRelinkFiles = ['Cartridges.ZIP', 'Generic.BIN', 'Generic.ROM', 'Generic.NPC'];
 const fileRelinkCases = [
   ...locatedSuffixes.map(([fileName]) => fileName),
   ...unsupportedRelinkFiles,
