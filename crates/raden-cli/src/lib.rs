@@ -20,6 +20,8 @@ use rabbitden_core::{
     inspect_retroarch,
 };
 use rabbitden_core::{RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault, RaSubsetPreference};
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+use rabbitden_core::{RetroArchSelection, RetroArchSession};
 use serde::Serialize;
 #[cfg(any(target_os = "linux", windows))]
 use std::path::Path;
@@ -756,13 +758,19 @@ enum Command {
         #[command(flatten)]
         files: RetroArchPathArguments,
     },
-    /// Play a verified raw Game Boy Advance cartridge temporarily on Linux x64 X11.
+    /// Play a verified raw Game Boy Advance cartridge on Linux x64 X11.
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     PlayRetroarchGameBoyAdvance {
         #[command(flatten)]
         copy: RetroArchCopyArguments,
         #[command(flatten)]
         files: RetroArchPathArguments,
+        /// Keep a checkpoint with the verified mGBA setup.
+        #[arg(long)]
+        keep_checkpoint: bool,
+        /// Continue from an exact checkpoint for this copy and emulator build.
+        #[arg(long, requires = "keep_checkpoint", value_name = "SNAPSHOT_ID")]
+        use_checkpoint: Option<String>,
     },
     /// Show or save the Linux x64 RetroArch and mGBA setup.
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -1229,6 +1237,8 @@ async fn run_raw_play(
     channel: Option<Channel>,
     copy: &RetroArchCopyArguments,
     raw_play: Option<&(retroarch::RawPlay, (PathBuf, PathBuf))>,
+    session: RetroArchSession,
+    input_snapshot_id: Option<&str>,
     json: bool,
 ) -> rabbitden_core::Result<u8> {
     let (system, (executable, core)) = raw_play.ok_or(Error::InvalidEmulatorInstallation(
@@ -1237,8 +1247,12 @@ async fn run_raw_play(
     retroarch::run_raw(
         library,
         channel.unwrap_or(Channel::Stable),
-        copy.selection(executable, core),
+        RetroArchSelection {
+            input_snapshot_id,
+            ..copy.selection(executable, core)
+        },
         *system,
+        session,
         json,
     )
     .await
@@ -2810,11 +2824,39 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
         Command::PlayRetroarchSuperNintendo { copy, .. } => {
-            run_raw_play(&library, channel, &copy, raw_play.as_ref(), args.json).await
+            run_raw_play(
+                &library,
+                channel,
+                &copy,
+                raw_play.as_ref(),
+                RetroArchSession::TemporaryPlay,
+                None,
+                args.json,
+            )
+            .await
         }
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        Command::PlayRetroarchGameBoyAdvance { copy, .. } => {
-            run_raw_play(&library, channel, &copy, raw_play.as_ref(), args.json).await
+        Command::PlayRetroarchGameBoyAdvance {
+            copy,
+            keep_checkpoint,
+            use_checkpoint,
+            ..
+        } => {
+            let session = if keep_checkpoint {
+                RetroArchSession::RecordCheckpoint
+            } else {
+                RetroArchSession::TemporaryPlay
+            };
+            run_raw_play(
+                &library,
+                channel,
+                &copy,
+                raw_play.as_ref(),
+                session,
+                use_checkpoint.as_deref(),
+                args.json,
+            )
+            .await
         }
         Command::LastRetroarchPlay { copy_id } => {
             let play = library.last_retroarch_play(&copy_id).await?;
