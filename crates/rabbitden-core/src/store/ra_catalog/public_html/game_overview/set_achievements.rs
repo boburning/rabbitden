@@ -1,25 +1,10 @@
 use super::{Object, RaPublicGameSetMembership, valid_game_title};
-use serde::{Deserialize, Serialize, de::IgnoredAny};
+use crate::{RaPublicAchievementGroup, RaPublicAchievementGroups};
+use serde::{Deserialize, de::IgnoredAny};
 use std::{
     collections::{HashMap, HashSet},
     num::NonZeroU32,
 };
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RaPublicAchievementGroups {
-    pub groups: Vec<RaPublicAchievementGroup>,
-    pub ungrouped_achievement_ids: Vec<NonZeroU32>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RaPublicAchievementGroup {
-    pub group_id: NonZeroU32,
-    pub label: String,
-    pub order: u32,
-    pub published_achievement_ids: Vec<NonZeroU32>,
-}
 
 pub(super) struct PublishedSet {
     pub ids: Vec<NonZeroU32>,

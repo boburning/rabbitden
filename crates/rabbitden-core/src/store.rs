@@ -87,8 +87,6 @@ pub use ra_catalog::{
     AndroidRaHashPageImport, RaCaptureImport, RaCatalogSourceKind, RaListingMatch,
 };
 #[cfg(feature = "ra-public-html")]
-pub use ra_catalog::{RaPublicAchievementGroup, RaPublicAchievementGroups};
-#[cfg(feature = "ra-public-html")]
 pub use ra_catalog::{
     RaPublicGameAdvisory, RaPublicGameAdvisoryKind, RaPublicGameCredit, RaPublicGameCreditRole,
     RaPublicGameOverview, RaPublicGameRelease, RaPublicGameSetOverview, RaPublicSystemCatalogScope,
@@ -145,8 +143,9 @@ pub use ra_provider::{
 #[cfg(feature = "ra-public-html")]
 pub use ra_public_set_routes::RaPublicSetRouteImport;
 pub use ra_public_set_routes::{
-    RaChecklistSavedSetRoute, RaPublicGameSetMembership, RaPublicSetRoutePage,
-    RaSavedPublicSetAchievements, RaSavedPublicSetRoute,
+    RaChecklistSavedSetRoute, RaPublicAchievementGroup, RaPublicAchievementGroups,
+    RaPublicGameSetMembership, RaPublicSetRoutePage, RaSavedPublicSetAchievements,
+    RaSavedPublicSetGroups, RaSavedPublicSetRoute,
 };
 #[cfg(feature = "ra-public-html")]
 pub use ra_public_system_catalog::RaPublicCatalogImport;

@@ -4,7 +4,7 @@ use serde::Serialize;
 use sqlx::SqliteConnection;
 use std::{collections::HashSet, num::NonZeroU32};
 
-const ROUTE_SCHEMA_VERSION: i64 = 43;
+pub(super) const ROUTE_SCHEMA_VERSION: i64 = 43;
 const PUBLISHED_MEMBERSHIP_SCHEMA_VERSION: i64 = 59;
 
 #[derive(Debug, Serialize)]
@@ -61,7 +61,7 @@ pub(in crate::store) async fn read_exact_published_ids(
     read_published_ids(read, &route).await
 }
 
-async fn read_published_ids(
+pub(super) async fn read_published_ids(
     read: &mut SqliteConnection,
     route: &RaSavedPublicSetRoute,
 ) -> Result<Option<Vec<NonZeroU32>>> {

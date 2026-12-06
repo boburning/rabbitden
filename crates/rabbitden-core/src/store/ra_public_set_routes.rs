@@ -12,7 +12,11 @@ use std::{collections::HashSet, path::PathBuf};
 #[cfg(feature = "ra-public-html")]
 use std::path::Path;
 
+mod achievement_groups;
 mod published_achievements;
+pub use achievement_groups::{
+    RaPublicAchievementGroup, RaPublicAchievementGroups, RaSavedPublicSetGroups,
+};
 pub use published_achievements::RaSavedPublicSetAchievements;
 pub(super) use published_achievements::read_exact_published_ids;
 
@@ -161,6 +165,11 @@ impl Library {
             .as_ref()
             .map(serde_json::to_string)
             .transpose()?;
+        let achievement_groups = overview
+            .achievement_groups
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()?;
         let updated_route = RaSavedPublicSetRoute {
             game_id: overview.game.game_id,
             set_id: overview.selected_set_id,
@@ -194,14 +203,16 @@ impl Library {
             let system_id = i64::from(updated_route.system_id);
             sqlx::query!(
                 "INSERT INTO ra_public_set_routes (game_id, set_id, backing_game_id, system_id,
-                     game_title, source_url, captured_at, page_sha256, memberships, published_achievement_ids)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     game_title, source_url, captured_at, page_sha256, memberships,
+                     published_achievement_ids, achievement_groups)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                  ON CONFLICT (game_id, set_id) DO UPDATE SET
                      backing_game_id = excluded.backing_game_id, system_id = excluded.system_id,
                      game_title = excluded.game_title, source_url = excluded.source_url,
                      captured_at = excluded.captured_at, page_sha256 = excluded.page_sha256,
                      memberships = excluded.memberships,
-                     published_achievement_ids = excluded.published_achievement_ids",
+                     published_achievement_ids = excluded.published_achievement_ids,
+                     achievement_groups = excluded.achievement_groups",
                 game_id,
                 set_id,
                 backing_game_id,
@@ -212,6 +223,7 @@ impl Library {
                 updated_route.page_sha256,
                 memberships,
                 published_achievement_ids,
+                achievement_groups,
             )
             .execute(&mut *write)
             .await?;
@@ -221,13 +233,19 @@ impl Library {
                 Error::InvalidStoredValue("The saved public set route is missing".into())
             })?;
             // The identical source can supply newly supported fields at its existing capture time.
-            if let Some(ids) = published_achievement_ids {
+            if published_achievement_ids.is_some() || achievement_groups.is_some() {
                 let game_id = i64::from(previous.game_id);
                 let set_id = i64::from(previous.set_id);
                 updated = sqlx::query!(
-                    "UPDATE ra_public_set_routes SET published_achievement_ids = ?
-                     WHERE game_id = ? AND set_id = ? AND published_achievement_ids IS NULL",
-                    ids,
+                    "UPDATE ra_public_set_routes SET
+                       published_achievement_ids = COALESCE(published_achievement_ids, ?1),
+                       achievement_groups = COALESCE(achievement_groups, ?2)
+                     WHERE game_id = ?3 AND set_id = ?4
+                       AND ((?1 IS NOT NULL AND published_achievement_ids IS NULL)
+                         OR (?2 IS NOT NULL AND achievement_groups IS NULL
+                             AND published_achievement_ids = ?1))",
+                    published_achievement_ids,
+                    achievement_groups,
                     game_id,
                     set_id,
                 )
