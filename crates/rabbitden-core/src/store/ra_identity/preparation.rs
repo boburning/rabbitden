@@ -1,11 +1,12 @@
 use super::{
     ARCADE_SYSTEM_ID, ATARI_JAGUAR_SYSTEM_ID, ATARI_LYNX_SYSTEM_ID, ATARI2600_SYSTEM_ID,
-    ATARI7800_SYSTEM_ID, ArchiveReadLimits, CartridgeSystem, FAMICOM_DISK_SYSTEM_ID,
-    GAME_BOY_ADVANCE_SYSTEM_ID, GAME_BOY_COLOR_SYSTEM_ID, GAME_BOY_SYSTEM_ID, GAME_GEAR_SYSTEM_ID,
-    MASTER_SYSTEM_ID, MEGA_DRIVE_SYSTEM_ID, MEGA_DUCK_SYSTEM_ID, NEO_GEO_POCKET_SYSTEM_ID,
-    NES_SYSTEM_ID, NINTENDO_DS_SYSTEM_ID, NINTENDO_DSI_SYSTEM_ID, NINTENDO64_SYSTEM_ID,
-    PC_ENGINE_SYSTEM_ID, POKEMON_MINI_SYSTEM_ID, ProbeSource, RaHashStatus, SEGA32X_SYSTEM_ID,
-    SG1000_SYSTEM_ID, SNES_SYSTEM_ID, VIRTUAL_BOY_SYSTEM_ID, WONDERSWAN_SYSTEM_ID, archive,
+    ATARI7800_SYSTEM_ID, ArchiveReadLimits, CHANNEL_F_SYSTEM_ID, COLECOVISION_SYSTEM_ID,
+    CartridgeSystem, FAMICOM_DISK_SYSTEM_ID, GAME_BOY_ADVANCE_SYSTEM_ID, GAME_BOY_COLOR_SYSTEM_ID,
+    GAME_BOY_SYSTEM_ID, GAME_GEAR_SYSTEM_ID, MASTER_SYSTEM_ID, MEGA_DRIVE_SYSTEM_ID,
+    MEGA_DUCK_SYSTEM_ID, NEO_GEO_POCKET_SYSTEM_ID, NES_SYSTEM_ID, NINTENDO_DS_SYSTEM_ID,
+    NINTENDO_DSI_SYSTEM_ID, NINTENDO64_SYSTEM_ID, PC_ENGINE_SYSTEM_ID, POKEMON_MINI_SYSTEM_ID,
+    ProbeSource, RaHashStatus, SEGA32X_SYSTEM_ID, SG1000_SYSTEM_ID, SNES_SYSTEM_ID,
+    SUPERVISION_SYSTEM_ID, VECTREX_SYSTEM_ID, VIRTUAL_BOY_SYSTEM_ID, WONDERSWAN_SYSTEM_ID, archive,
     decode_verified_cartridge, probe_source, read_cartridge_source, selected_listing,
     verified_seekable_cartridge,
 };
@@ -219,8 +220,10 @@ impl PreparationSourceFormat {
                 .then_some(Self::Raw);
         }
         if let Some(cartridge) = CartridgeSystem::for_system(system_id) {
-            if is_dedicated_desktop_cartridge(cartridge) {
-                return matches_extension(path, cartridge.extension()).then_some(Self::Raw);
+            if cartridge.is_dedicated_desktop_cartridge() {
+                return cartridge
+                    .matches_dedicated_desktop_path(path)
+                    .then_some(Self::Raw);
             }
             if cartridge.nintendo_ds_mode().is_some() {
                 return cartridge
@@ -636,7 +639,7 @@ impl Library {
         .await
     }
 
-    /// Prepare an independent copy of the checked PC Engine, Mega Duck or Neo Geo cartridge.
+    /// Prepare an independent copy of a checked raw cartridge with a dedicated desktop suffix.
     pub async fn prepare_reviewed_dedicated_desktop_copy(
         &self,
         extension: &str,
@@ -650,6 +653,10 @@ impl Library {
             "pce" => PC_ENGINE_SYSTEM_ID,
             "duck" => MEGA_DUCK_SYSTEM_ID,
             "neo" => ARCADE_SYSTEM_ID,
+            "col" => COLECOVISION_SYSTEM_ID,
+            "vec" => VECTREX_SYSTEM_ID,
+            "chf" => CHANNEL_F_SYSTEM_ID,
+            "sv" => SUPERVISION_SYSTEM_ID,
             _ => return Ok(rejected(RaHashStatus::UnsupportedSystem)),
         };
         self.prepare_reviewed_cartridge_copy(
@@ -1234,13 +1241,6 @@ impl Library {
     }
 }
 
-fn is_dedicated_desktop_cartridge(cartridge: CartridgeSystem) -> bool {
-    matches!(
-        cartridge,
-        CartridgeSystem::PcEngine | CartridgeSystem::MegaDuck | CartridgeSystem::NeoGeoCartridge
-    )
-}
-
 fn desktop_nintendo_ds_extension(cartridge: CartridgeSystem) -> Option<&'static str> {
     match cartridge {
         CartridgeSystem::NintendoDs => Some("nds"),
@@ -1443,6 +1443,90 @@ mod tests {
     use flate2::{Compression, write::GzEncoder};
     use sha2::{Digest, Sha256};
     use std::{fs, io::Write as _};
+
+    #[tokio::test]
+    async fn saves_a_checked_colecovision_cv_as_a_canonical_col_copy() {
+        let temp = tempfile::tempdir().unwrap();
+        let games = temp.path().join("games");
+        fs::create_dir(&games).unwrap();
+        let mut image = vec![0; 107];
+        image[..2].copy_from_slice(&[0xaa, 0x55]);
+        image[10..12].copy_from_slice(&0x8024_u16.to_le_bytes());
+        image[0x24] = 0xc9;
+        image[106] = 0x37;
+        fs::write(games.join("Garden.CV"), &image).unwrap();
+        let library = Library::open(temp.path().join("library.sqlite3"))
+            .await
+            .unwrap();
+        library.scan(&games).await.unwrap();
+        let source = library.snapshot().await.unwrap().entries.remove(0);
+        let ra_hash = CartridgeSystem::ColecoVision.hash(&image).unwrap();
+        let capture = temp.path().join("capture.json");
+        fs::write(
+            &capture,
+            serde_json::json!({
+                "formatVersion": 2, "systemId": COLECOVISION_SYSTEM_ID, "pageGameId": 99,
+                "sourceUrl": "https://retroachievements.org/game/99/hashes",
+                "title": "Synthetic ColecoVision cartridge", "capturedAt": "2026-01-01T00:00:00Z",
+                "listedHashCount": 1, "hashes": [{"md5": ra_hash, "labels": []}],
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let capture = library.import_ra_capture(&capture).await.unwrap();
+        let wrong = games.join("Wrong.cv");
+        assert!(matches!(
+            library
+                .prepare_reviewed_dedicated_desktop_copy(
+                    "col",
+                    &source.id,
+                    source.sha256.clone(),
+                    99,
+                    capture.capture_sha256.clone(),
+                    &wrong
+                )
+                .await
+                .unwrap(),
+            RaPreparation::InvalidOutputExtension { expected: "col" }
+        ));
+        assert!(!wrong.exists());
+
+        let output = games.join("Verified.col");
+        let RaPreparation::Prepared { copy } = library
+            .prepare_reviewed_dedicated_desktop_copy(
+                "col",
+                &source.id,
+                source.sha256.clone(),
+                99,
+                capture.capture_sha256,
+                &output,
+            )
+            .await
+            .unwrap()
+        else {
+            panic!("Expected a verified copy from the dedicated .CV source");
+        };
+        let RaPreparedCopyOpen::Opened { entry } = library
+            .open_desktop_prepared_ra_copy(RaPreparedCopyOpenRequest {
+                source_copy_id: source.id.clone(),
+                source_sha256: source.sha256.clone(),
+                output: copy.output,
+                output_sha256: copy.output_sha256,
+                output_bytes: u32::try_from(copy.output_bytes).unwrap(),
+                ra_hash,
+                system_id: copy.system_id,
+                page_game_id: copy.listing.page_game_id,
+                listing_capture_sha256: copy.listing.capture_sha256,
+            })
+            .await
+            .unwrap()
+        else {
+            panic!("Expected to open the independent .COL output for the same listing");
+        };
+        assert_ne!(entry.id, source.id);
+        assert_eq!(entry.sha256, source.sha256);
+        assert_eq!(fs::read(output).unwrap(), image);
+    }
 
     #[tokio::test]
     async fn saves_and_opens_handheld_copies_with_the_suffix_verified_from_the_bytes() {

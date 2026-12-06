@@ -474,6 +474,10 @@ async function openPreparedCartridgeCopy(copy: RaPreparedCopy) {
 const cartridgeCopyFormats = {
   nds: 'Nintendo DS cartridge',
   dsi: 'Nintendo DSi cartridge',
+  col: 'ColecoVision cartridge',
+  vec: 'Vectrex cartridge',
+  chf: 'Fairchild Channel F cartridge',
+  sv: 'Watara Supervision cartridge',
   pce: 'PC Engine HuCard',
   duck: 'Mega Duck cartridge',
   neo: 'Consolidated Neo Geo cartridge',
@@ -619,6 +623,18 @@ export const verifiedNintendoDsCopy = verifiedCopyService('nds', (...args) =>
 );
 export const verifiedNintendoDsiCopy = verifiedCopyService('dsi', (...args) =>
   commands.saveVerifiedNintendoDsCopy(true, ...args),
+);
+export const verifiedColecoVisionCopy = verifiedCopyService('col', (...args) =>
+  commands.saveVerifiedDedicatedCartridgeCopy('col', ...args),
+);
+export const verifiedVectrexCopy = verifiedCopyService('vec', (...args) =>
+  commands.saveVerifiedDedicatedCartridgeCopy('vec', ...args),
+);
+export const verifiedChannelFCopy = verifiedCopyService('chf', (...args) =>
+  commands.saveVerifiedDedicatedCartridgeCopy('chf', ...args),
+);
+export const verifiedSupervisionCopy = verifiedCopyService('sv', (...args) =>
+  commands.saveVerifiedDedicatedCartridgeCopy('sv', ...args),
 );
 export const verifiedPcEngineCopy = verifiedCopyService('pce', (...args) =>
   commands.saveVerifiedDedicatedCartridgeCopy('pce', ...args),
