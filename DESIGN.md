@@ -85,7 +85,7 @@ The source of implemented tokens is `apps/desktop/src/tokens.css`. This file rec
 
 ## Visual principles
 
-- Gold identifies the principal action, brand and achievement emphasis. Blue identifies links, selection and keyboard focus. Keep both accents concentrated in these roles.
+- Gold identifies the principal action, brand and achievement emphasis. An unavailable filled button that stays in the keyboard order uses a neutral fill and keeps its focus outline. Windows High Contrast uses the system’s disabled text color. Blue identifies links, selection and keyboard focus. Keep both accents concentrated in these roles.
 - Blue carries information and compatibility that is not yet known. Green means a successful operation or file presence, never inferred RA compatibility.
 - Write statuses in text. “Present” and “Missing” describe local inventory; “Compatibility not checked” describes official identification.
 - Use restrained borders and charcoal surface changes to organize work. Do not build a dashboard of empty numerical cards.
