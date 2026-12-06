@@ -24,6 +24,20 @@ pub struct DiscGdiInventory {
     pub tracks: Vec<DiscGdiInventoryTrack>,
 }
 
+impl From<DiscGdiReview> for DiscGdiInventory {
+    fn from(review: DiscGdiReview) -> Self {
+        Self {
+            copy_id: review.copy_id,
+            sha256: review.sha256,
+            tracks: review
+                .tracks
+                .into_iter()
+                .map(|track| track.inventory)
+                .collect(),
+        }
+    }
+}
+
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -130,15 +144,7 @@ impl Library {
         let review = self
             .review_disc_gdi(copy_id, &manifest, &bytes, verify_files)
             .await?;
-        Ok(DiscGdiInventory {
-            copy_id: review.copy_id,
-            sha256: review.sha256,
-            tracks: review
-                .tracks
-                .into_iter()
-                .map(|track| track.inventory)
-                .collect(),
-        })
+        Ok(review.into())
     }
 
     pub(super) async fn review_disc_gdi(

@@ -11,6 +11,7 @@ export const commands = {
 	getLibraryOverview: (options?: InvokeOptions) => typedError<LibraryOverview_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_library_overview", undefined, options)),
 	getLibraryPage: (request: LibraryPageRequest_Deserialize, options?: InvokeOptions) => typedError<LibraryPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_library_page", { request }, options)),
 	reviewLibraryDiscPlaylist: (copyId: string, sourceSha256: string, verifyFiles: boolean, options?: InvokeOptions) => typedError<DiscPlaylistInventory_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_library_disc_playlist", { copyId, sourceSha256, verifyFiles }, options)),
+	verifyLibraryDiscPlaylistTracks: (copyId: string, sourceSha256: string, options?: InvokeOptions) => typedError<DiscPlaylistTrackDetails_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("verify_library_disc_playlist_tracks", { copyId, sourceSha256 }, options)),
 	reviewLibraryCueSheet: (copyId: string, sourceSha256: string, verifyFiles: boolean, options?: InvokeOptions) => typedError<DiscCueReview_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_library_cue_sheet", { copyId, sourceSha256, verifyFiles }, options)),
 	reviewLibraryDiscGdi: (copyId: string, sourceSha256: string, verifyFiles: boolean, options?: InvokeOptions) => typedError<DiscGdiInventory_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_library_disc_gdi", { copyId, sourceSha256, verifyFiles }, options)),
 	reviewLibraryDiscChd: (copyId: string, sourceSha256: string, options?: InvokeOptions) => typedError<ChdHeaderDetails_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_library_disc_chd", { copyId, sourceSha256 }, options)),
@@ -543,6 +544,18 @@ export type DiscPlaylistMember_Serialize = {
 	verification?: DiscMemberVerification,
 };
 
+export type DiscPlaylistTrackDetails = DiscPlaylistTrackDetails_Serialize | DiscPlaylistTrackDetails_Deserialize;
+
+export type DiscPlaylistTrackDetails_Deserialize = {
+	members: DiscPlaylistMember_Deserialize[],
+	trackReviews: { [key in string]: PlaylistMemberTrackDetails_Deserialize },
+};
+
+export type DiscPlaylistTrackDetails_Serialize = {
+	members: DiscPlaylistMember_Serialize[],
+	trackReviews: { [key in string]: PlaylistMemberTrackDetails_Serialize },
+};
+
 export type DiscReference = { state: "unusable_path" } | { state: "unsupported_format" } | { state: "unindexed" } | { state: "recorded_missing"; copyId: string; sha256: string } | { state: "recorded_present"; copyId: string; sha256: string };
 
 export type DiscTocFile = DiscTocFile_Serialize | DiscTocFile_Deserialize;
@@ -804,6 +817,12 @@ export type PbpDiscDetails = {
 
 /**  A player choice. An emulator can report a different observed mode. */
 export type PlayMode = "casual" | "hardcore";
+
+export type PlaylistMemberTrackDetails = PlaylistMemberTrackDetails_Serialize | PlaylistMemberTrackDetails_Deserialize;
+
+export type PlaylistMemberTrackDetails_Deserialize = { state: "ccd"; review: DiscCcdReview_Deserialize } | { state: "cue"; review: DiscCueReview_Deserialize } | { state: "gdi"; review: DiscGdiInventory_Deserialize } | { state: "mds"; review: DiscMdsReview_Deserialize } | { state: "toc"; review: DiscTocReview_Deserialize } | { state: "chd"; review: ChdHeaderDetails_Deserialize } | { state: "descriptor_changed" } | { state: "failed"; code: ErrorCode; message: string };
+
+export type PlaylistMemberTrackDetails_Serialize = { state: "ccd"; review: DiscCcdReview_Serialize } | { state: "cue"; review: DiscCueReview_Serialize } | { state: "gdi"; review: DiscGdiInventory_Serialize } | { state: "mds"; review: DiscMdsReview_Serialize } | { state: "toc"; review: DiscTocReview_Serialize } | { state: "chd"; review: ChdHeaderDetails_Serialize } | { state: "descriptor_changed" } | { state: "failed"; code: ErrorCode; message: string };
 
 /**  A local folder binding with imported copy identities awaiting observation. */
 export type PortableBinding = {

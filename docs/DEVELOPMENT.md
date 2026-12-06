@@ -841,7 +841,7 @@ An M3U playlist lists a game's disc files in order. Scan the folder with `raden 
 
 In the desktop Library, open the scanned M3U and select **Review playlist** in file details. It shows the disc order and the last scanned state of each reference. Rescan the folder before reviewing a changed playlist.
 
-In desktop Library, select **Verify disc files** to compare each indexed playlist member with its saved SHA-256. The report distinguishes matching, changed and unreadable disc files from their last-scan status. This action checks the files directly named in the playlist.
+In desktop Library, select **Verify disc files** to compare each indexed playlist member with its saved SHA-256. The report distinguishes matching, changed and unreadable disc files from their last-scan status. This action checks the files directly named in the playlist. Choose **Verify tracks and sidecars** to also check each verified disc's referenced track and sidecar files or read its CHD header. An invalid disc descriptor appears in its own playlist entry while the other discs are checked.
 
 Run `raden export-disc-playlist <new-file.m3u> <copy-id>...` to write a playlist from 1 to 64 scanned CCD, CUE, GDI, MDS, TOC or CHD copies. Give the copy IDs in disc order. Choose a new path inside their registered folder, either beside the discs or in a parent shared by all of them. RADen verifies the selected file fingerprints and writes relative references. It preserves any existing destination. Rescan the folder to add the new playlist to the library and use `raden inspect-disc-playlist <playlist-id> --verify-tracks` to check the track files and sidecars.
 
