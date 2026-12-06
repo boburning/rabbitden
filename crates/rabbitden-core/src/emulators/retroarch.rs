@@ -35,7 +35,9 @@ pub(crate) use linux::battery_save::{
     known_checkpoint_context, known_game_boy_color_checkpoint_context, known_save_context,
 };
 #[cfg(all(windows, target_arch = "x86_64"))]
-pub(crate) use windows::checkpoint::known_checkpoint_context;
+pub(crate) use windows::checkpoint::{
+    known_checkpoint_context, known_game_boy_color_checkpoint_context,
+};
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) use windows::known_save_context;
 
@@ -344,11 +346,12 @@ pub(super) async fn run_game_boy_color_session(
     managed: Option<ManagedRetroArchPlay<'_>>,
     listing_capture_sha256: Option<&str>,
 ) -> Result<RetroArchSessionResult> {
-    if !(matches!(
+    if !matches!(
         session,
-        RetroArchSession::TemporaryPlay | RetroArchSession::RecordLocalSave
-    ) || cfg!(target_os = "linux") && matches!(session, RetroArchSession::RecordCheckpoint))
-    {
+        RetroArchSession::TemporaryPlay
+            | RetroArchSession::RecordLocalSave
+            | RetroArchSession::RecordCheckpoint
+    ) {
         return Err(Error::InvalidEmulatorInstallation(
             "This Game Boy Color setup does not support the requested session",
         ));
@@ -916,8 +919,7 @@ async fn run_retroarch_content(
             save_context = Some((context, expected_bytes));
         }
         // Home can reopen the scanned copy. An in-session patch has no separately
-        // scanned output to reopen as the played version. Game Boy Color play
-        // still reserves an order to fence the launch, but records no play.
+        // scanned output to reopen as the played version.
         let play_order = if copy.patch.is_some() {
             None
         } else if let Some(order) = checkpoint_order {
@@ -1142,7 +1144,8 @@ async fn run_retroarch_content(
     #[cfg(windows)]
     if let Some(play_order) = play_order
         && receipt.completed()
-        && !game_boy_color
+        && (!game_boy_color || active.is_some())
+        && receipt.checkpoint_load_confirmed != Some(false)
     {
         let record = match play_order {
             Ok(order) => {

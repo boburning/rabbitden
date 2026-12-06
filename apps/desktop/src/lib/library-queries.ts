@@ -666,7 +666,6 @@ export function useRetroArchPlayTarget(
   service: RetroArchSetupClient,
   capabilities: RetroArchPlayCapabilities,
   readRecent = true,
-  includeGameBoyColor = false,
   includeSuperNintendo = false,
 ) {
   const recent = useQuery({
@@ -685,7 +684,6 @@ export function useRetroArchPlayTarget(
       if (!play) return false;
       const gameBoyColor = play.target.gameBoyColorListingSha256 !== undefined;
       return (
-        (!gameBoyColor || includeGameBoyColor) &&
         (play.target.system !== 'super_nintendo' || includeSuperNintendo) &&
         retroArchPlayProfile(capabilities, play.target.system, gameBoyColor)
       );

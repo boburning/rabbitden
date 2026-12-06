@@ -5672,6 +5672,47 @@ export const LinuxHomeContinuesTheVerifiedGameBoyColorCopy: Story = {
   },
 };
 
+export const WindowsHomeContinuesTheVerifiedGameBoyColorCopy: Story = {
+  args: {
+    initialEntry: '/home',
+    client: {
+      ...linuxGameBoyColorPlayClient,
+      readCapabilities: async () => ({
+        ...(await linuxGameBoyColorPlayClient.readCapabilities()),
+        emulatorLaunch: true,
+      }),
+      retroArchSetup: {
+        ...linuxGameBoyColorPlayClient.retroArchSetup,
+        readRecentPlay: async () => homeColorTarget,
+        readCheckpoint: async () => colorCheckpoint,
+      },
+    },
+  },
+  beforeEach: () => {
+    temporaryPlay.mockReset();
+    temporaryPlay.mockResolvedValue({ state: 'interrupted' });
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole('heading', { name: 'Pocket Circuit.gbc' })).toBeVisible();
+    const resume = await canvas.findByRole('button', { name: 'Continue playing' });
+    await waitFor(() => expect(resume).not.toHaveAttribute('aria-disabled', 'true'));
+    resume.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(temporaryPlay).toHaveBeenCalledWith(
+      homeColorTarget.copyId,
+      homeColorTarget.sourceSha256,
+      homeColorTarget.pageGameId,
+      'record_checkpoint',
+      colorCheckpoint.id,
+      'game_boy',
+      null,
+      homeColorTarget.gameBoyColorListingSha256,
+    );
+    await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
+    await expect(resume).toHaveFocus();
+  },
+};
+
 export const LinuxHomeKeepsTheChosenGameBoyColorSession: Story = {
   args: { initialEntry: '/home' },
   loaders: [
@@ -5714,7 +5755,10 @@ export const LinuxHomeKeepsTheChosenGameBoyColorSession: Story = {
     await expect(await canvas.findByRole('button', { name: 'Continue playing' })).toBeEnabled();
     await expect(canvas.queryByText('Recently played.nes')).not.toBeInTheDocument();
     await userEvent.click(canvas.getByRole('link', { name: 'View game' }));
-    await expect(await canvas.findByRole('heading', { name: 'Play setup' })).toBeVisible();
+    await expect(
+      await canvas.findByRole('heading', { level: 1, name: indexedGame.title }),
+    ).toBeVisible();
+    const playSetup = within(await canvas.findByRole('region', { name: 'Play setup' }));
     let finish = () => {};
     temporaryPlay.mockReturnValueOnce(
       new Promise((resolve) => {
@@ -5722,7 +5766,7 @@ export const LinuxHomeKeepsTheChosenGameBoyColorSession: Story = {
       }),
     );
     try {
-      const resume = await canvas.findByRole('button', { name: 'Continue playing' });
+      const resume = await playSetup.findByRole('button', { name: 'Continue playing' });
       await waitFor(() => expect(resume).not.toHaveAttribute('aria-disabled', 'true'));
       await userEvent.click(resume);
       await waitFor(() =>
@@ -5889,7 +5933,7 @@ export const WindowsGameBoyColorReturnsToItsWindowAndReopensTheSelectedSave: Sto
     const keep = canvas.getByRole('checkbox', { name: 'Keep a new cartridge save' });
     await expect(keep).not.toBeChecked();
     await expect(readColorSaves).not.toHaveBeenCalled();
-    await expect(canvas.queryByText('Checkpoint', { selector: 'summary' })).not.toBeInTheDocument();
+    await expect(canvas.getByText('Checkpoint', { selector: 'summary' })).toBeVisible();
     await expect(
       canvas.getByText(/Cartridge saves from this session are temporary\./),
     ).toBeVisible();
@@ -6083,7 +6127,7 @@ export const GameBoyColorTemporaryPlayFromTheOwningGame: Story = {
     await expect(
       canvas.getByRole('checkbox', { name: 'Keep a new cartridge save' }),
     ).not.toBeChecked();
-    await expect(canvas.queryByText('Checkpoint', { selector: 'summary' })).not.toBeInTheDocument();
+    await expect(canvas.getByText('Checkpoint', { selector: 'summary' })).toBeVisible();
     const action = await canvas.findByRole('button', { name: 'Play temporarily' });
     action.focus();
     await userEvent.keyboard('{Enter}');

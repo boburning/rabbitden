@@ -101,6 +101,12 @@ fn game_boy_color_save_requires_the_qualified_gambatte_context() {
     assert!(!known_save_context(&context, 7, "color hash"));
     context.core_sha256 = GAMBATTE_SHA256.into();
     context.format = super::super::retroarch_session::CHECKPOINT_FORMAT.into();
+    assert!(!known_save_context(&context, 7, "color hash"));
+    assert!(checkpoint::known_game_boy_color_checkpoint_context(
+        &context,
+        7,
+        "color hash",
+    ));
     assert!(!checkpoint::known_checkpoint_context(
         &context,
         7,

@@ -715,15 +715,17 @@ enum Command {
         #[arg(long)]
         keep_local_save: bool,
         /// Load a saved snapshot for this Game Boy Color copy and emulator setup.
-        #[arg(long, requires = "keep_local_save", value_name = "SNAPSHOT_ID")]
-        #[cfg_attr(target_os = "linux", arg(conflicts_with = "keep_checkpoint"))]
+        #[arg(
+            long,
+            requires = "keep_local_save",
+            conflicts_with = "keep_checkpoint",
+            value_name = "SNAPSHOT_ID"
+        )]
         use_snapshot: Option<String>,
-        /// Keep a checkpoint with the verified Linux x64 Gambatte setup.
-        #[cfg(target_os = "linux")]
+        /// Keep a checkpoint with the verified x64 Gambatte setup.
         #[arg(long, conflicts_with = "keep_local_save")]
         keep_checkpoint: bool,
         /// Continue from an exact checkpoint for this copy and emulator build.
-        #[cfg(target_os = "linux")]
         #[arg(
             long,
             requires = "keep_checkpoint",
@@ -2633,13 +2635,10 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             selection,
             keep_local_save,
             use_snapshot,
-            #[cfg(target_os = "linux")]
             keep_checkpoint,
-            #[cfg(target_os = "linux")]
             use_checkpoint,
         } => {
             use rabbitden_core::{RetroArchSelection, RetroArchSession};
-            #[cfg(target_os = "linux")]
             let (session, input_snapshot_id) = match keep_checkpoint {
                 true => (
                     RetroArchSession::RecordCheckpoint,
@@ -2649,12 +2648,6 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     (RetroArchSession::RecordLocalSave, use_snapshot.as_deref())
                 }
                 false => (RetroArchSession::TemporaryPlay, None),
-            };
-            #[cfg(windows)]
-            let (session, input_snapshot_id) = if keep_local_save {
-                (RetroArchSession::RecordLocalSave, use_snapshot.as_deref())
-            } else {
-                (RetroArchSession::TemporaryPlay, None)
             };
             retroarch::run_game_boy_color(
                 &library,
