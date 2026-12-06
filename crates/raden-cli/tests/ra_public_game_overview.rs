@@ -31,13 +31,16 @@ fn reports_release_and_selectable_set_identity_from_the_default_game_page() {
             "recentVisibleComments": [{"body": "excluded-private-fixture"}]
         }
     });
-    let run_saved = |command: &str| {
-        Command::new(env!("CARGO_BIN_EXE_raden"))
+    let run_capture = |command: &str, structured| {
+        let mut raden = Command::new(env!("CARGO_BIN_EXE_raden"));
+        if structured {
+            raden.arg("--json");
+        }
+        raden
             .current_dir(temp.path())
             .args([
                 "--data-dir",
                 "unused",
-                "--json",
                 command,
                 "overview.html",
                 "--captured-at",
@@ -46,6 +49,7 @@ fn reports_release_and_selectable_set_identity_from_the_default_game_page() {
             .output()
             .unwrap()
     };
+    let run_saved = |command: &str| run_capture(command, true);
     let inspect = |data: &Value, canonical: &str, command: &str| {
         let source = format!(
             "https://retroachievements.org{}",
@@ -68,6 +72,7 @@ fn reports_release_and_selectable_set_identity_from_the_default_game_page() {
     assert_eq!(report["sourceUrl"], source);
     assert_eq!(report["gameId"], 81);
     assert!(report.get("advisories").is_none());
+    assert!(report.get("contributorCredits").is_none());
     assert_eq!(report["pageSha256"].as_str().unwrap().len(), 64);
     assert_eq!(report["developer"], Value::Null);
     assert_eq!(report["publisher"], "Fixture studio");
@@ -137,6 +142,45 @@ fn reports_release_and_selectable_set_identity_from_the_default_game_page() {
     selected["props"]["backingGame"]["id"] = 193.into();
     selected["props"]["hasMatureContent"] = true.into();
     selected["props"]["hubs"] = json!([{"id":25577}, {"id":7869}]);
+    let mut published = page.clone();
+    published["props"]["aggregateCredits"] = json!({
+        "achievementsAuthors": [
+            {"displayName":"AuthorExample", "avatarUrl":"https://invalid.example/private-fixture", "count":30},
+            {"displayName":5}, {"displayName":"  "}, {"displayName":"a\r\nb"}
+        ],
+        "achievementsMaintainers": [{"displayName":"MaintainerExample"}],
+        "achievementsArtwork": [{"displayName":"AchievementArtExample"}],
+        "achievementsDesign": [{"displayName":"DesignExample"}],
+        "achievementSetArtwork": [{"displayName":"SetArtExample"}],
+        "achievementSetBanner": [{"displayName":"BannerExample"}],
+        "achievementsLogic": [{"displayName":"LogicExample"}],
+        "achievementsTesting": [{"displayName":"TesterExample"}],
+        "achievementsWriting": [{"displayName":"Writer\u{202e}Example"}],
+        "hashCompatibilityTesting": [{"displayName":"HashExample"}],
+        "unknownRole": [{"displayName":"PrivateFixture"}]
+    });
+    let default_with_credits = run(&published, source);
+    assert!(
+        default_with_credits.status.success(),
+        "{default_with_credits:?}"
+    );
+    let output = String::from_utf8(default_with_credits.stdout).unwrap();
+    assert!(!output.contains("private-fixture") && !output.contains("PrivateFixture"));
+    let default_with_credits: Value = serde_json::from_str(&output).unwrap();
+    let credits = json!([
+        {"role":"achievement_author", "displayName":"AuthorExample"},
+        {"role":"achievement_maintainer", "displayName":"MaintainerExample"},
+        {"role":"achievement_artwork", "displayName":"AchievementArtExample"},
+        {"role":"achievement_design", "displayName":"DesignExample"},
+        {"role":"achievement_set_artwork", "displayName":"SetArtExample"},
+        {"role":"achievement_set_banner", "displayName":"BannerExample"},
+        {"role":"achievement_logic", "displayName":"LogicExample"},
+        {"role":"achievement_set_playtesting", "displayName":"TesterExample"},
+        {"role":"achievement_writing", "displayName":"Writer\u{202e}Example"},
+        {"role":"hash_compatibility_testing", "displayName":"HashExample"}
+    ]);
+    assert_eq!(default_with_credits["contributorCredits"], credits);
+    selected["props"]["aggregateCredits"] = published["props"]["aggregateCredits"].clone();
     let exact = run_selected(&selected);
     assert!(exact.status.success(), "{exact:?}");
     let selected_report: Value = serde_json::from_slice(&exact.stdout).unwrap();
@@ -144,6 +188,7 @@ fn reports_release_and_selectable_set_identity_from_the_default_game_page() {
     assert_eq!(selected_report["backingGameId"], 193);
     assert_eq!(selected_report["selectedSetId"], 789);
     assert_eq!(selected_report["sourceUrl"], format!("{source}?set=789"));
+    assert_eq!(selected_report["contributorCredits"], credits);
     assert_eq!(selected_report["selectableSets"][1]["relationshipId"], 456);
     assert_eq!(
         selected_report["advisories"],
@@ -154,6 +199,37 @@ fn reports_release_and_selectable_set_identity_from_the_default_game_page() {
     );
     let file = temp.path().join("overview.html");
     let saved_html = fs::read_to_string(&file).unwrap();
+    let plain = run_capture("inspect-ra-game-set-page", false);
+    assert!(plain.status.success(), "{plain:?}");
+    let plain = String::from_utf8(plain.stdout).unwrap();
+    assert!(plain.contains("Contributor credits published for game 81"));
+    assert!(plain.contains(r"Achievement writing · Writer\u{202e}Example"));
+    assert!(!plain.contains('\u{202e}'));
+    let duplicate = saved_html.replace(
+        r#""displayName":"AuthorExample""#,
+        r#""displayName":"AuthorExample","displayName":"AnotherName""#,
+    );
+    assert_ne!(duplicate, saved_html);
+    fs::write(&file, duplicate).unwrap();
+    let output = run_saved("inspect-ra-game-set-page");
+    assert!(output.status.success(), "{output:?}");
+    let output: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        output["contributorCredits"],
+        json!(&credits.as_array().unwrap()[1..])
+    );
+
+    for aggregate in [
+        json!(["unavailable"]),
+        json!({"achievementsAuthors":[{"name":"No role"}]}),
+    ] {
+        let mut malformed = selected.clone();
+        malformed["props"]["aggregateCredits"] = aggregate;
+        let report = run_selected(&malformed);
+        assert!(report.status.success(), "{report:?}");
+        let report: Value = serde_json::from_slice(&report.stdout).unwrap();
+        assert!(report.get("contributorCredits").is_none());
+    }
     for (rows, count) in [
         (r#"{"id":17,"id":25577}"#, 1),
         (r#"{"id":25577,"id":17},{"id":25577}"#, 2),

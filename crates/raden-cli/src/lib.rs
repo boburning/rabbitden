@@ -3514,6 +3514,25 @@ fn print_public_game_overview(game: rabbitden_core::RaPublicGameOverview) {
         println!("{label} (game {})", advisory.game_id);
         println!("{}", advisory.official_url);
     }
+    if !game.contributor_credits.is_empty() {
+        println!("Contributor credits published for game {}", game.game_id);
+        for credit in game.contributor_credits {
+            use rabbitden_core::RaPublicGameCreditRole as Role;
+            let role = match credit.role {
+                Role::AchievementAuthor => "Achievement author",
+                Role::AchievementMaintainer => "Achievement maintainer",
+                Role::AchievementArtwork => "Achievement artwork",
+                Role::AchievementDesign => "Achievement design",
+                Role::AchievementSetArtwork => "Achievement set artwork",
+                Role::AchievementSetBanner => "Achievement set banner",
+                Role::AchievementLogic => "Achievement logic",
+                Role::AchievementSetPlaytesting => "Achievement set playtesting",
+                Role::AchievementWriting => "Achievement writing",
+                Role::HashCompatibilityTesting => "Hash compatibility testing",
+            };
+            println!("{role} · {}", terminal_label(&credit.display_name));
+        }
+    }
     for membership in game.selectable_sets {
         println!(
             "Set {} (relationship {}, {}) — {} published achievements",
