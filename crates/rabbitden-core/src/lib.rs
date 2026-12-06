@@ -82,6 +82,7 @@ pub use restore::{
     preview_workspace_restore, replace_workspace, restore_workspace_backup,
     undo_workspace_replacement,
 };
+pub use scan::RootRebindReview;
 pub use store::CopyRelink;
 #[cfg(feature = "ra-public-html")]
 pub use store::PreparedAndroidRaHashPage;

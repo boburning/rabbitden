@@ -92,7 +92,8 @@ export const commands = {
 	getFolderWatch: (options?: InvokeOptions) => typedError<FolderWatchStatus, CommandError_Serialize>(__TAURI_INVOKE("get_folder_watch", undefined, options)),
 	startFolderWatch: (rootId: string, options?: InvokeOptions) => typedError<FolderWatchStatus, CommandError_Serialize>(__TAURI_INVOKE("start_folder_watch", { rootId }, options)),
 	stopFolderWatch: (rootId: string, options?: InvokeOptions) => typedError<FolderWatchStatus, CommandError_Serialize>(__TAURI_INVOKE("stop_folder_watch", { rootId }, options)),
-	rebindDesktopFolder: (rootId: string, reviewedPath: string, replacement: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("rebind_desktop_folder", { rootId, reviewedPath, replacement }, options)),
+	reviewDesktopFolderRebind: (rootId: string, displayedPath: string, options?: InvokeOptions) => typedError<RootRebindReview_Serialize, CommandError_Serialize>(__TAURI_INVOKE("review_desktop_folder_rebind", { rootId, displayedPath }, options)),
+	rebindDesktopFolder: (review: RootRebindReview_Deserialize, replacement: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("rebind_desktop_folder", { review, replacement }, options)),
 	reconcileFolders: (options?: InvokeOptions) => typedError<ReconciliationReport_Serialize, CommandError_Serialize>(__TAURI_INVOKE("reconcile_folders", undefined, options)),
 	getScanActivity: (options?: InvokeOptions) => typedError<ScanActivity_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_scan_activity", undefined, options)),
 	getScanJobPage: (request: ScanJobPageRequest_Deserialize, options?: InvokeOptions) => typedError<ScanJobPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_scan_job_page", { request }, options)),
@@ -1574,6 +1575,25 @@ export type RetroArchSetupProfile = "windows_portable" | "linux_x11";
 export type RetroArchSystem = "nes_famicom" | "game_boy";
 
 export type RetroArchWindowReturn = "unavailable" | "activated" | "denied";
+
+/**  The saved folder binding presented before a replacement folder is chosen. */
+export type RootRebindReview = RootRebindReview_Serialize | RootRebindReview_Deserialize;
+
+/**  The saved folder binding presented before a replacement folder is chosen. */
+export type RootRebindReview_Deserialize = {
+	rootId: string,
+	path: string,
+	completedRebind?: string | null,
+	workspaceGeneration: string,
+};
+
+/**  The saved folder binding presented before a replacement folder is chosen. */
+export type RootRebindReview_Serialize = {
+	rootId: string,
+	path: string,
+	completedRebind: string | null,
+	workspaceGeneration: string,
+};
 
 export type RuntimeObservation = RuntimeObservation_Serialize | RuntimeObservation_Deserialize;
 

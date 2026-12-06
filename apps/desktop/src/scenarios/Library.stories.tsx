@@ -462,7 +462,15 @@ const oldLocation = '/example/Games/Handheld';
 const newLocation = '/example/Moved/Handheld';
 let relocationRevision = '1';
 const chooseRelocation = fn<ApplicationClient['selectFolder']>();
-const rebindFolder = fn<NonNullable<ApplicationClient['rebindRoot']>>(async (rootId) => {
+type FolderRebind = NonNullable<ApplicationClient['rebindRoot']>;
+const reviewedFolder = {
+  rootId: 'handheld',
+  path: oldLocation,
+  completedRebind: null,
+  workspaceGeneration: '0',
+};
+const reviewFolder = fn<FolderRebind['review']>(async () => reviewedFolder);
+const rebindFolder = fn<FolderRebind['apply']>(async ({ rootId }) => {
   const root = relocatedLibrary.roots.find(({ id }) => id === rootId);
   if (!root) throw new Error('Missing fixture folder');
   root.path = newLocation;
@@ -481,7 +489,7 @@ export const LocateMovedFolder: Story = {
       ...createLibraryScenario('offline'),
       ...fixtureLibraryReads(relocatedLibrary, [], () => relocationRevision),
       selectFolder: chooseRelocation,
-      rebindRoot: rebindFolder,
+      rebindRoot: { review: reviewFolder, apply: rebindFolder },
     },
   },
   beforeEach: () => {
@@ -489,6 +497,7 @@ export const LocateMovedFolder: Story = {
     relocationRevision = '1';
     chooseRelocation.mockReset();
     chooseRelocation.mockResolvedValueOnce(null).mockResolvedValueOnce(newLocation);
+    reviewFolder.mockClear();
     rebindFolder.mockClear();
   },
   play: async ({ canvas, userEvent }) => {
@@ -501,7 +510,8 @@ export const LocateMovedFolder: Story = {
     await userEvent.click(locate);
     await expect(await canvas.findByRole('group', { name: newLocation })).toBeVisible();
     await expect(canvas.getByText('Moonlit Meadow.gbc')).toBeVisible();
-    await expect(rebindFolder).toHaveBeenCalledWith('handheld', oldLocation, newLocation);
+    await expect(reviewFolder).toHaveBeenLastCalledWith('handheld', oldLocation);
+    await expect(rebindFolder).toHaveBeenCalledWith(reviewedFolder, newLocation);
     await expect(chooseRelocation).toHaveBeenLastCalledWith('Choose the folder’s new location');
   },
 };

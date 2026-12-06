@@ -311,6 +311,14 @@ export type RaSetKind = "base" | "bonus" | "challenge" | "specialty" | "exclusiv
 
 export type RetroArchSetupProfile = "windows_portable" | "linux_x11";
 
+/**  The saved folder binding presented before a replacement folder is chosen. */
+export type RootRebindReview = {
+	rootId: string,
+	path: string,
+	completedRebind: string | null,
+	workspaceGeneration: string,
+};
+
 export type ScanActivity = {
 	latest: ScanJob | null,
 	lastCompletedAt: string | null,

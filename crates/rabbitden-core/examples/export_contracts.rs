@@ -10,6 +10,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .register::<LibraryOverview>()
         .register::<LibraryPageRequest>()
         .register::<LibraryPage>()
+        .register::<RootRebindReview>()
         .register::<ScanJob>()
         .register::<ScanActivity>()
         .register::<ScanJobPage>()

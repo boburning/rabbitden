@@ -14,6 +14,8 @@ import {
   fixtureScanReport,
 } from '../scenarios/library-scenarios';
 import { createFixtureClient } from './application-client';
+import { ApplicationError } from './errors';
+import { fixtureLibraryReads } from './fixture-library';
 import {
   NES_FAMICOM_SYSTEM_ID,
   applicationKeys,
@@ -283,6 +285,60 @@ describe('local application operations', () => {
     },
   );
 
+  it('refreshes a stale folder before reopening the native picker', async () => {
+    const snapshot = sampleLibrary();
+    const oldRoot = snapshot.roots[0];
+    if (!oldRoot) throw new Error('The fixture must supply a folder.');
+    const moved = { ...oldRoot, path: '/example/New location' };
+    const chosen = '/example/Replacement folder';
+    const refusal = new ApplicationError({
+      code: 'root_binding_changed',
+      message: 'The saved folder location changed.',
+    });
+    const selectFolder = vi.fn(async () => chosen);
+    const review = {
+      rootId: moved.id,
+      path: moved.path,
+      completedRebind: '2',
+      workspaceGeneration: '0',
+    };
+    const client = {
+      ...createLibraryScenario('offline'),
+      ...fixtureLibraryReads(snapshot, []),
+      selectFolder,
+      rebindRoot: {
+        review: async (rootId: string, path: string) => {
+          if (rootId !== moved.id || path !== moved.path) throw refusal;
+          return review;
+        },
+        apply: async () => fixtureScanReport(snapshot),
+      },
+    };
+    const cache = new QueryClient();
+    const options = libraryOverviewQueryOptions(client);
+    const observer = new QueryObserver(cache, options);
+    const stop = observer.subscribe(() => undefined);
+    try {
+      const shown = (await cache.fetchQuery(options)).roots[0]?.root;
+      expect(shown).toEqual(oldRoot);
+      snapshot.roots[0] = moved;
+      const picker = new MutationObserver(cache, selectFolderMutationOptions(client, cache));
+      await expect(picker.mutate(shown)).rejects.toBe(refusal);
+      expect(selectFolder).not.toHaveBeenCalled();
+      const current = observer.getCurrentResult().data?.roots[0]?.root;
+      expect(current).toEqual(moved);
+      await expect(picker.mutate(current)).resolves.toEqual({
+        kind: 'rebind',
+        review,
+        rootPath: chosen,
+      });
+      expect(selectFolder).toHaveBeenCalledOnce();
+    } finally {
+      stop();
+      cache.clear();
+    }
+  });
+
   it('completes offline operations and refreshes data before success callbacks', async () => {
     onlineManager.setOnline(false);
     const client = createLibraryScenario('offline');
@@ -301,13 +357,10 @@ describe('local application operations', () => {
         'localInventory',
         true,
       );
-      const picker = new MutationObserver(cache, selectFolderMutationOptions(client));
-      const root = await picker.mutate();
-      if (!root) throw new Error('The fixture must supply its synthetic folder.');
-      const report = await scanner.mutate(
-        { kind: 'path', rootPath: root },
-        { onSuccess: onScanSuccess },
-      );
+      const picker = new MutationObserver(cache, selectFolderMutationOptions(client, cache));
+      const request = await picker.mutate();
+      if (!request) throw new Error('The fixture must supply its synthetic folder.');
+      const report = await scanner.mutate(request, { onSuccess: onScanSuccess });
       expect(report.complete).toBe(true);
       expect(onScanSuccess).toHaveReturnedWith(expect.objectContaining({ lastScan: report }));
     } finally {

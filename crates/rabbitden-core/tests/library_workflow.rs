@@ -828,7 +828,8 @@ async fn a_watch_cannot_write_into_a_replaced_or_undone_workspace() {
     let (temp, games, library) = setup().await;
     let original = games.join("game.gb");
     fs::write(&original, b"original").unwrap();
-    let root = library.scan(&games).await.unwrap().root_id;
+    let first_scan = library.scan(&games).await.unwrap();
+    let root = first_scan.root_id;
     let location = LibraryLocation::Explicit(library.database_path().into());
     let target = WorkspaceRestoreTarget::Directory(library.database_path().parent().unwrap());
     let incoming = temp.path().join("older.sqlite3");
@@ -839,6 +840,10 @@ async fn a_watch_cannot_write_into_a_replaced_or_undone_workspace() {
     location.backup_workspace(&preserved).await.unwrap();
 
     let old_watch = library.review_watch_root(&root).await.unwrap();
+    let open_picker = library
+        .review_root_rebind(&root, &first_scan.root_path)
+        .await
+        .unwrap();
     let review = preview_workspace_replacement(&incoming, &preserved, target)
         .await
         .unwrap();
@@ -848,6 +853,12 @@ async fn a_watch_cannot_write_into_a_replaced_or_undone_workspace() {
     assert!(!library.watch_binding_is_current(&old_watch).await.unwrap());
     assert!(matches!(
         library.refresh_watched_root(&old_watch).await,
+        Err(Error::RootBindingChanged)
+    ));
+    assert!(matches!(
+        library
+            .rebind_reviewed_root(open_picker.clone(), &games)
+            .await,
         Err(Error::RootBindingChanged)
     ));
     assert_eq!(
@@ -869,6 +880,10 @@ async fn a_watch_cannot_write_into_a_replaced_or_undone_workspace() {
             Err(Error::RootBindingChanged)
         ));
     }
+    assert!(matches!(
+        library.rebind_reviewed_root(open_picker, &games).await,
+        Err(Error::RootBindingChanged)
+    ));
     assert_eq!(
         library.library_overview().await.unwrap().revision,
         restored.revision
@@ -942,8 +957,12 @@ async fn rebind_preserves_entries_and_refuses_another_registered_root() {
         .unwrap()
         .path
         .clone();
+    let review = library
+        .review_root_rebind(&root_id, &reviewed_path)
+        .await
+        .unwrap();
     let report = library
-        .rebind_reviewed_root(&root_id, reviewed_path.clone(), &replacement)
+        .rebind_reviewed_root(review.clone(), &replacement)
         .await
         .unwrap();
     assert_eq!(report.root_id, root_id);
@@ -951,7 +970,7 @@ async fn rebind_preserves_entries_and_refuses_another_registered_root() {
     assert_eq!(report.files_missing, 1);
     let after = library.snapshot().await.unwrap();
     let stale = library
-        .rebind_reviewed_root(&root_id, reviewed_path, &original)
+        .rebind_reviewed_root(review, &original)
         .await
         .unwrap_err();
     assert_eq!(stale.code(), rabbitden_core::ErrorCode::RootBindingChanged);
@@ -980,6 +999,61 @@ async fn rebind_preserves_entries_and_refuses_another_registered_root() {
         fs::read(original.join("missing.bin")).unwrap(),
         b"unavailable at replacement"
     );
+}
+
+#[tokio::test]
+async fn a_same_path_rebind_invalidates_the_folder_picker_review() {
+    let (temp, original, library) = setup().await;
+    let contents = b"fixture";
+    fs::write(original.join("keep.bin"), contents).unwrap();
+    let first = library.scan(&original).await.unwrap();
+    let root_id = &first.root_id;
+    let review = library
+        .review_root_rebind(root_id, &first.root_path)
+        .await
+        .unwrap();
+    library.refresh_root(root_id).await.unwrap();
+    assert_eq!(
+        library
+            .review_root_rebind(root_id, &first.root_path)
+            .await
+            .unwrap(),
+        review
+    );
+
+    let rebound = library.rebind_root(root_id, &original).await.unwrap();
+    assert_eq!(rebound.root_path, first.root_path);
+    assert_eq!(rebound.files_unchanged, 1);
+    let before = library.library_overview().await.unwrap();
+    let replacement = temp.path().join("picker-destination");
+    fs::create_dir(&replacement).unwrap();
+    fs::write(replacement.join("keep.bin"), contents).unwrap();
+    let stale = library
+        .rebind_reviewed_root(review, &replacement)
+        .await
+        .unwrap_err();
+    assert_eq!(stale.code(), rabbitden_core::ErrorCode::RootBindingChanged);
+    assert_eq!(
+        library.library_overview().await.unwrap().revision,
+        before.revision
+    );
+    assert_eq!(
+        library.scan_activity().await.unwrap().latest.unwrap().id,
+        rebound.job_id
+    );
+
+    let fresh = library
+        .review_root_rebind(root_id, &first.root_path)
+        .await
+        .unwrap();
+    let moved = library
+        .rebind_reviewed_root(fresh, &replacement)
+        .await
+        .unwrap();
+    assert_eq!(&moved.root_id, root_id);
+    assert_eq!(moved.files_unchanged, 1);
+    assert_eq!(fs::read(original.join("keep.bin")).unwrap(), contents);
+    assert_eq!(fs::read(replacement.join("keep.bin")).unwrap(), contents);
 }
 
 #[cfg(unix)]
