@@ -396,6 +396,7 @@ pub struct Capabilities {
     pub verified_master_system_and_game_gear_copy: bool,
     pub verified_sega_32x_and_sg1000_copy: bool,
     pub verified_atari_copy: bool,
+    pub verified_pocket_and_wonderswan_copy: bool,
     pub verified_famicom_disk_copy: bool,
     pub creator_studio: bool,
     pub offline_proxy: bool,

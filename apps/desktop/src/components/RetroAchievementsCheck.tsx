@@ -150,9 +150,15 @@ export function RetroAchievementsCheck(
       [NEO_GEO_POCKET_SYSTEM_ID]: {
         extension: 'ngp',
         systemName: 'Neo Geo Pocket / Color',
-        copyService: false,
+        copyService:
+          capabilities.data?.verifiedPocketAndWonderswanCopy && client.verifiedNeoGeoPocketCopy,
       },
-      [WONDERSWAN_SYSTEM_ID]: { extension: 'ws', systemName: 'WonderSwan', copyService: false },
+      [WONDERSWAN_SYSTEM_ID]: {
+        extension: 'ws',
+        systemName: 'WonderSwan',
+        copyService:
+          capabilities.data?.verifiedPocketAndWonderswanCopy && client.verifiedWonderSwanCopy,
+      },
       [FAMICOM_DISK_SYSTEM_ID]: {
         extension: 'fds',
         systemName: 'Famicom Disk System',

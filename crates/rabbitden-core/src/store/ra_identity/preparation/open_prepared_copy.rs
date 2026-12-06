@@ -63,6 +63,8 @@ impl Library {
             | CartridgeSystem::Atari7800
             | CartridgeSystem::AtariLynx
             | CartridgeSystem::AtariJaguar
+            | CartridgeSystem::NeoGeoPocket
+            | CartridgeSystem::WonderSwan
             | CartridgeSystem::FamicomDisk
             | CartridgeSystem::Nintendo64
             | CartridgeSystem::Snes
@@ -260,6 +262,8 @@ fn requires_current_raw_source(cartridge: CartridgeSystem) -> bool {
             | CartridgeSystem::Atari7800
             | CartridgeSystem::AtariLynx
             | CartridgeSystem::AtariJaguar
+            | CartridgeSystem::NeoGeoPocket
+            | CartridgeSystem::WonderSwan
             | CartridgeSystem::FamicomDisk
     )
 }

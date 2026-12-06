@@ -448,6 +448,8 @@ For a checked raw Sega 32X `.32x` or SG-1000 `.sg` with one verified listing, ch
 
 For a checked Atari cartridge with one verified listing, choose **Save separate Atari 2600 copy**, **Save separate Atari 7800 copy**, **Save separate Atari Lynx copy**, or **Save separate Atari Jaguar copy**. Use a new `.a26`, `.a78`, or `.lnx` filename for the first three systems. Use a new `.jag` filename for Jaguar sources in either `.jag` or `.j64` format. The copy preserves every byte, including cartridge headers. Use **Open prepared copy** inside the registered source folder to recheck the original, output and listing before adding the new copy. The adjacent save stays with the original.
 
+For a checked Neo Geo Pocket or WonderSwan cartridge with one verified listing, choose **Save separate Neo Geo Pocket copy** or **Save separate WonderSwan copy**. Use `.ngp` or `.ngc` for Neo Geo Pocket, and `.ws` or `.wsc` for WonderSwan. RAbbitDen verifies the mode from the cartridge bytes. If the filename uses a different suffix, the app reports the required one. **Open prepared copy** in the source’s registered folder rechecks the original, output and listing before adding the separate copy. Adjacent saves stay with the original.
+
 For a checked raw Famicom Disk System `.fds` with a verified saved listing, choose **Save separate disk image**. The new `.fds` preserves every byte, including an optional header and disk-side order. Use **Open prepared copy** for an output inside the source’s registered folder. RAbbitDen rechecks the original image and verifies that the output is a separate file before adding it to Library. The original disk image and any adjacent save stay in place.
 
 #### Play a cartridge in a temporary RetroArch window
