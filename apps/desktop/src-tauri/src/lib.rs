@@ -1,20 +1,21 @@
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 use rabbitden_core::RaWebApi;
 use rabbitden_core::{
-    ActiveRetroArchPlay, Capabilities, Channel, CopyRelink, DiscChdParentMatch, DiscCueReview,
-    DiscGdiInventory, DiscPlaylistInventory, DiscTocReview, ErrorCode, Library, LibraryLocation,
-    LibraryOverview, LibraryPage, LibraryPageRequest, PortableBinding, PortableCopyPage,
-    PortableLibrary, RaAchievementProgressFilter, RaAchievementProgressPage, RaGameOwnership,
-    RaIdentification, RaSavedGame, RaSelectedGameProgress, ReconciliationReport, RetroArchFiles,
-    RetroArchPlayResult, RetroArchPlayScope, RetroArchPlayTarget, RetroArchRecoveryFiles,
-    RetroArchRecoveryKind, RetroArchSession, RetroArchSetup, RetroArchSystem,
-    RetroArchWindowReturn, RootRebindReview, SaveComparison, SaveFileExport, SaveRestore,
-    SaveSnapshotPage, ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage,
-    ScanJobPageRequest, ScanReport, ScanUpdate, WorkspaceBackup, WorkspaceReplacementReceipt,
-    WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreTarget,
-    backup_restore_destination, capabilities, inspect_portable_copies, inspect_portable_library,
-    preview_workspace_replacement, preview_workspace_replacement_undo, preview_workspace_restore,
-    replace_workspace, restore_workspace_backup, undo_workspace_replacement,
+    ActiveRetroArchPlay, Capabilities, Channel, CopyRelink, DiscCcdReview, DiscChdParentMatch,
+    DiscCueReview, DiscGdiInventory, DiscPlaylistInventory, DiscTocReview, ErrorCode, Library,
+    LibraryLocation, LibraryOverview, LibraryPage, LibraryPageRequest, PortableBinding,
+    PortableCopyPage, PortableLibrary, RaAchievementProgressFilter, RaAchievementProgressPage,
+    RaGameOwnership, RaIdentification, RaSavedGame, RaSelectedGameProgress, ReconciliationReport,
+    RetroArchFiles, RetroArchPlayResult, RetroArchPlayScope, RetroArchPlayTarget,
+    RetroArchRecoveryFiles, RetroArchRecoveryKind, RetroArchSession, RetroArchSetup,
+    RetroArchSystem, RetroArchWindowReturn, RootRebindReview, SaveComparison, SaveFileExport,
+    SaveRestore, SaveSnapshotPage, ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob,
+    ScanJobPage, ScanJobPageRequest, ScanReport, ScanUpdate, WorkspaceBackup,
+    WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
+    WorkspaceRestoreTarget, backup_restore_destination, capabilities, inspect_portable_copies,
+    inspect_portable_library, preview_workspace_replacement, preview_workspace_replacement_undo,
+    preview_workspace_restore, replace_workspace, restore_workspace_backup,
+    undo_workspace_replacement,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -273,6 +274,26 @@ async fn review_library_disc_toc(
         .library()
         .await?
         .inspect_selected_disc_toc(&copy_id, &source_sha256, verify_files)
+        .await
+        .map(Some)
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn review_library_disc_ccd(
+    copy_id: String,
+    source_sha256: String,
+    verify_files: bool,
+    state: State<'_, AppState>,
+) -> Result<Option<DiscCcdReview>, CommandError> {
+    if !cfg!(any(target_os = "linux", target_os = "macos", windows)) {
+        return Ok(None);
+    }
+    state
+        .library()
+        .await?
+        .inspect_selected_disc_ccd(&copy_id, &source_sha256, verify_files)
         .await
         .map(Some)
         .map_err(CommandError::inventory)
@@ -1419,6 +1440,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             review_library_disc_chd,
             compare_library_disc_chd_parent,
             review_library_disc_toc,
+            review_library_disc_ccd,
             review_library_disc_pbp,
             relink_cartridge,
             android_library::get_android_folders,

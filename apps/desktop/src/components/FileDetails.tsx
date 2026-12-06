@@ -146,6 +146,7 @@ export function FileDetails({
     gdi: client.reviewDiscGdi,
     chd: client.reviewDiscChd,
     toc: client.reviewDiscToc,
+    ccd: client.reviewDiscCcd,
     pbp: client.reviewDiscPbp,
   };
   const manifestKind =
@@ -154,6 +155,7 @@ export function FileDetails({
     extension === 'gdi' ||
     extension === 'chd' ||
     extension === 'toc' ||
+    extension === 'ccd' ||
     extension === 'pbp'
       ? extension
       : null;
