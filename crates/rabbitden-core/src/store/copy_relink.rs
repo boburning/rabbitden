@@ -174,12 +174,13 @@ fn verify_location(
                     | "chf"
                     | "sv"
                     | "fds"
+                    | "d88"
                     | "pbp"
                     | "zip"
             )
         })
         .ok_or(Error::InvalidCopyRelink(
-            "Choose a missing cartridge, Famicom Disk System image, PBP file, or PSP homebrew ZIP.",
+            "Choose a missing cartridge, FDS or D88 disk image, PBP file, or PSP homebrew ZIP.",
         ))?;
     if !requested
         .extension()
@@ -420,7 +421,7 @@ mod tests {
             "NES", "GB", "GBC", "GBA", "MD", "GEN", "SFC", "SMC", "Z64", "V64", "N64", "SMS", "GG",
             "32X", "SG", "A26", "A78", "LNX", "JAG", "J64", "NGP", "NGC", "NGPC", "WS", "WSC",
             "VB", "VBOY", "MIN", "NDS", "DSI", "IDS", "PCE", "DUCK", "NEO", "COL", "CV", "VEC",
-            "CHF", "SV", "FDS", "PBP", "BIN", "NPC", "ZIP",
+            "CHF", "SV", "FDS", "D88", "PBP", "BIN", "NPC", "ZIP",
         ];
         for suffix in suffixes {
             fs::write(root.join(format!("Original.{suffix}")), suffix).unwrap();

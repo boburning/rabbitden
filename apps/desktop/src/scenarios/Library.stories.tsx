@@ -283,6 +283,7 @@ const locatedSuffixes = [
   ['Garden.GG', 'gg'],
   ['Harbor.SMS', 'sms'],
   ['Harbor Disk.FDS', 'fds'],
+  ['Orchard Disks.D88', 'd88'],
   ['Orbit.32X', '32x'],
   ['Trail.SG', 'sg'],
   ['Orbit.A26', 'a26'],
@@ -352,7 +353,11 @@ export const LocatesMissingFilesByTheirSavedSuffix: Story = {
         await canvas.findByRole('button', { name: `View details for ${fileName}` }),
       );
       const medium =
-        extension === 'fds' ? 'disk image' : extension === 'pbp' ? 'file' : 'cartridge';
+        extension === 'fds' || extension === 'd88'
+          ? 'disk image'
+          : extension === 'pbp'
+            ? 'file'
+            : 'cartridge';
       await expect(canvas.getByRole('region', { name: `Locate ${medium}` })).toBeVisible();
       const locate = canvas.getByRole('button', { name: 'Locate file' });
       await expect(locate).toHaveAccessibleDescription(
