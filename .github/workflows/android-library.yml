@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
   pull_request:
-    paths:
+    paths: &android-library-paths
       - .github/workflows/android-library.yml
       # Native application modules include Android-only branches. Test and
       # binding-export inputs retain their portable/native CI checks.
@@ -81,12 +81,17 @@ on:
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
 
+  # Main builds the APK without the emulator journey to save the Gradle cache.
+  # Pull requests can restore only their own or the base branch's entries.
+  push:
+    branches: [main]
+    paths: *android-library-paths
 permissions:
   contents: read
 
 concurrency:
   group: android-library-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
   android-library:
@@ -125,7 +130,7 @@ jobs:
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-provider: basic
-          cache-read-only: false
+          cache-read-only: ${{ github.event_name != 'push' }}
           dependency-graph: disabled
           build-scan-publish: false
           develocity-injection-enabled: false
@@ -146,8 +151,10 @@ jobs:
         working-directory: apps/desktop/src-tauri/gen/android
         run: timeout --kill-after=5s 30s ./gradlew --stop
       - name: Boot the API 36 revision 7 emulator with 16 KB pages
+        if: github.event_name != 'push'
         run: bash tooling/android-storage-smoke/boot.sh 6144
       - name: Open a retained folder in the Android Library
+        if: github.event_name != 'push'
         env:
           RABBITDEN_LIBRARY_PPSSPP: ${{ inputs.ppsspp_handoff || false }}
         run: |
@@ -155,5 +162,5 @@ jobs:
           ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358" bash tooling/android-storage-smoke/app-library.sh \
             "$apk" "$RUNNER_TEMP/android-library-driver/android-build"
       - name: Stop the emulator
-        if: always()
+        if: always() && github.event_name != 'push'
         run: timeout --kill-after=2s 10s adb -e emu kill || true
