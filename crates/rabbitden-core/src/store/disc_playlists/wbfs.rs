@@ -2,7 +2,7 @@ use super::{
     DiscMemberVerification, DiscReference, IndexedMember, has_extension, indexed_disc_files,
     open_disc_review_workspace, probe_source, verify_indexed_disc_files,
 };
-use crate::{Error, LibraryLocation, Result, scanner::observe_verified_prefix};
+use crate::{Error, Library, LibraryLocation, Result, scanner::observe_verified_prefix};
 use serde::Serialize;
 use sqlx::SqlitePool;
 use std::{collections::HashMap, path::Path};
@@ -24,6 +24,7 @@ pub struct DiscWbfsReview {
     pub continuation_verification_requested: bool,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DiscWbfsExtent {
@@ -55,15 +56,28 @@ impl LibraryLocation {
             "Open and update the workspace before reviewing the WBFS image",
         )
         .await?;
-        let result = review_wbfs(&pool, copy_id, verify_files).await;
+        let result = review_wbfs(&pool, copy_id, None, verify_files).await;
         pool.close().await;
         result
+    }
+}
+
+impl Library {
+    /// Review the exact WBFS file selected in desktop Library.
+    pub async fn inspect_selected_disc_wbfs(
+        &self,
+        copy_id: &str,
+        source_sha256: &str,
+        verify_files: bool,
+    ) -> Result<DiscWbfsReview> {
+        review_wbfs(&self.pool, copy_id, Some(source_sha256), verify_files).await
     }
 }
 
 async fn review_wbfs(
     pool: &SqlitePool,
     copy_id: &str,
+    selected_sha256: Option<&str>,
     verify_files: bool,
 ) -> Result<DiscWbfsReview> {
     let source = {
@@ -76,6 +90,9 @@ async fn review_wbfs(
     .ok_or(Error::InvalidEmulatorContent(
         "Choose a present WBFS first file from the desktop library",
     ))?;
+    if selected_sha256.is_some_and(|expected| expected != source.sha256) {
+        return Err(changed());
+    }
     let prefix = source
         .relative_path
         .strip_suffix(['s', 'S'])
@@ -232,7 +249,6 @@ fn changed() -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Library;
     use std::fs;
 
     const PART_SIZE: usize = 32 * 1024;
@@ -352,6 +368,10 @@ mod tests {
             Err(Error::InvalidEmulatorContent(message)) if message.starts_with("The WBFS first file changed")
         ));
         library.scan(&games).await.unwrap();
+        assert!(matches!(
+            library.inspect_selected_disc_wbfs(id, &copy.sha256, true).await,
+            Err(Error::InvalidEmulatorContent(message)) if message.starts_with("The WBFS first file changed")
+        ));
         let first_only = location.inspect_disc_wbfs(id, false).await.unwrap();
         assert!(matches!(
             first_only.extent,

@@ -150,6 +150,7 @@ export function FileDetails({
     toc: client.reviewDiscToc,
     ccd: client.reviewDiscCcd,
     mds: client.reviewDiscMds,
+    wbfs: client.reviewDiscWbfs,
     pbp: client.reviewDiscPbp,
   };
   const manifestKind =
@@ -160,6 +161,7 @@ export function FileDetails({
     extension === 'toc' ||
     extension === 'ccd' ||
     extension === 'mds' ||
+    extension === 'wbfs' ||
     extension === 'pbp'
       ? extension
       : null;
