@@ -1,4 +1,10 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+/// Show a path in an error message in its plain Windows form when that names
+/// the same file. Structured fields keep the stored path.
+fn shown(path: &Path) -> String {
+    crate::display_path(&path.to_string_lossy()).into_owned()
+}
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -142,7 +148,7 @@ pub enum Error {
     InvalidRaChecklistLink(&'static str),
     #[error(transparent)]
     RaWebApi(#[from] RaWebApiFailure),
-    #[error("The scan root must be an existing directory: {0}")]
+    #[error("The scan root must be an existing directory: {}", shown(.0))]
     InvalidRoot(PathBuf),
     #[error("The library does not contain root {0}")]
     RootNotFound(String),
@@ -150,19 +156,22 @@ pub enum Error {
         "The saved folder location changed. Review its current location before scanning again."
     )]
     RootBindingChanged,
-    #[error("Another library root already uses {0}")]
+    #[error("Another library root already uses {}", shown(.0))]
     RootPathInUse(PathBuf),
-    #[error("Could not read the entire replacement folder {path}. First issue: {issue}")]
+    #[error(
+        "Could not read the entire replacement folder {}. First issue: {issue}",
+        shown(.path)
+    )]
     RebindIncomplete { path: PathBuf, issue: String },
     #[error("This path cannot be represented as UTF-8 and was not indexed: {0:?}")]
     UnsupportedPath(PathBuf),
-    #[error("Cannot access {path}: {source}")]
+    #[error("Cannot access {}: {source}", shown(.path))]
     Io {
         path: PathBuf,
         #[source]
         source: std::io::Error,
     },
-    #[error("Cannot access {path}: {source}")]
+    #[error("Cannot access {}: {source}", shown(.path))]
     ScanSource {
         path: PathBuf,
         #[source]
@@ -194,7 +203,7 @@ pub enum Error {
     InvalidScanIssuePage(&'static str),
     #[error("The library changed. Request the first page again")]
     LibraryChanged,
-    #[error("Choose an unused destination. This path is in use: {0}")]
+    #[error("Choose an unused destination. This path is in use: {}", shown(.0))]
     BackupDestinationInUse(PathBuf),
     #[error("{0}")]
     InvalidSaveSnapshot(&'static str),
@@ -210,7 +219,10 @@ pub enum Error {
     EmulatorWindowUnavailable(#[source] std::io::Error),
     #[error("Cannot inspect workspace backup: {0}")]
     InvalidWorkspaceBackup(&'static str),
-    #[error("This file is a workspace backup. Use inspect-backup to verify it: {0}")]
+    #[error(
+        "This file is a workspace backup. Use inspect-backup to verify it: {}",
+        shown(.0)
+    )]
     WorkspaceIsBackup(PathBuf),
     #[error("Cannot restore this workspace: {0}")]
     WorkspaceRestoreUnavailable(&'static str),
@@ -218,7 +230,10 @@ pub enum Error {
     WorkspaceRestoreChanged,
     #[error("The diagnostic preview changed. Review it again before exporting")]
     DiagnosticPreviewChanged,
-    #[error("Choose an unused destination outside workspace database files: {0}")]
+    #[error(
+        "Choose an unused destination outside workspace database files: {}",
+        shown(.0)
+    )]
     DiagnosticDestinationInUse(PathBuf),
     #[error("Another scan is active in this workspace")]
     ScanInProgress,
@@ -298,5 +313,31 @@ impl Error {
             Self::ScanTask(_) => ErrorCode::ScanTaskError,
             Self::ScanFailureRecording { original, .. } => original.code(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Error;
+    use std::path::PathBuf;
+
+    #[test]
+    fn messages_show_paths_in_their_plain_windows_form() {
+        let io = |path: &str| Error::Io {
+            path: PathBuf::from(path),
+            source: std::io::Error::other("denied"),
+        };
+        assert_eq!(
+            io(r"\\?\C:\Games\a.gba").to_string(),
+            r"Cannot access C:\Games\a.gba: denied"
+        );
+        assert_eq!(
+            io(r"\\?\C:\Games\CON").to_string(),
+            r"Cannot access \\?\C:\Games\CON: denied"
+        );
+        assert_eq!(
+            Error::RootPathInUse(PathBuf::from(r"\\?\UNC\nas\games")).to_string(),
+            r"Another library root already uses \\nas\games"
+        );
     }
 }
