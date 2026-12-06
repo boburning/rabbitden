@@ -200,17 +200,18 @@ fn verify_location(
     let mismatch = || {
         Error::InvalidCopyRelink("The selected file does not match the saved bytes for this copy.")
     };
+    let ntfs_key = missing.windows_ntfs_identity.as_deref();
     let observation = if extension == "zip" {
-        read_homebrew_zip(root, relative, size, &missing.sha256)
+        read_homebrew_zip(root, relative, size, &missing.sha256, ntfs_key)
             .map_err(|error| match error {
                 Error::LibraryChanged => mismatch(),
                 other => other,
             })?
             .1
     } else {
-        observe_verified_copy(root, relative, size, &missing.sha256, None)?.ok_or_else(mismatch)?
+        observe_verified_copy(root, relative, size, &missing.sha256, ntfs_key)?
+            .ok_or_else(mismatch)?
     };
-    observation.require_ntfs_root_binding(missing.windows_ntfs_identity.as_deref())?;
     let to_text = |path: &Path| {
         path.to_str()
             .map(str::to_owned)

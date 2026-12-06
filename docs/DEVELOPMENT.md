@@ -630,7 +630,7 @@ Scan the folder with a trusted PSP homebrew PBP of 16 MiB or less. Find its copy
 
 For RADen inspection and play, the inventoried copy can also be a ZIP with exactly one supported PBP member of 16 MiB or less. RADen verifies the stored ZIP fingerprint, checks its selected member and records the ZIP SHA-256 separately from the PBP SHA-256. The staged game uses the verified PBP bytes.
 
-RADen checks the Windows ZIP and fingerprints its executable in memory. It verifies the complete Linux AppImage against the same pinned release fingerprint used for temporary play. It reopens the scanned PBP, checks it against the saved fingerprint, and checks its little-endian MIPS ELF32 header and empty `DATA.PSAR` section. These facts describe the selected files. Running the game and supporting RetroAchievements each require separate evidence. [PPSSPP PBP loader](https://github.com/hrydgard/ppsspp/blob/v1.20.4/Core/Loaders.cpp)
+RADen checks the Windows ZIP and fingerprints its executable in memory. It verifies the complete Linux AppImage against the same pinned release fingerprint used for temporary play. It reopens the scanned PBP and checks its saved fingerprint, little-endian MIPS ELF32 header, and empty `DATA.PSAR` section. On Windows, inspection and play also check the saved NTFS folder identity when the workspace has one. If the folder changes, return the registered folder before retrying. These facts describe the selected files. Running the game and supporting RetroAchievements each require separate evidence. [PPSSPP PBP loader](https://github.com/hrydgard/ppsspp/blob/v1.20.4/Core/Loaders.cpp)
 
 #### Play PSP homebrew in a temporary Windows session
 
