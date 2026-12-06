@@ -3449,6 +3449,17 @@ fn print_public_game_overview(game: rabbitden_core::RaPublicGameOverview) {
         game.selectable_sets.len()
     );
     println!("Captured {} from {}", game.captured_at, game.source_url);
+    for advisory in game.advisories {
+        use rabbitden_core::RaPublicGameAdvisoryKind;
+        let label = match advisory.kind {
+            RaPublicGameAdvisoryKind::MatureContent => "Mature Content",
+            RaPublicGameAdvisoryKind::PhotosensitiveEpilepsyWarning => {
+                "Photosensitive Epilepsy Warning"
+            }
+        };
+        println!("{label} (game {})", advisory.game_id);
+        println!("{}", advisory.official_url);
+    }
     for membership in game.selectable_sets {
         println!(
             "Set {} (relationship {}, {}) — {} published achievements",
