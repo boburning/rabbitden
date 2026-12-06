@@ -41,6 +41,7 @@ import {
   publicCatalog,
   raPlayerGoal,
   rebindRoot,
+  folderWatch,
   reconcileFolders,
   refreshRoot,
   retroAchievements,
@@ -141,6 +142,7 @@ export interface ApplicationClient {
   readonly reviewDiscToc: typeof reviewDiscToc | null;
   readonly portable: typeof portableFolders | null;
   readonly androidInventory: typeof androidInventory | null;
+  readonly folderWatch: typeof folderWatch | null;
   readonly reconcileFolders: typeof reconcileFolders | null;
   readonly rebindRoot: typeof rebindRoot | null;
   readLibraryOverview(): Promise<LibraryOverview>;
@@ -211,6 +213,7 @@ const nativeClient: ApplicationClient = {
   compareDiscChdParent,
   reviewDiscToc,
   androidInventory,
+  folderWatch,
   reconcileFolders,
   rebindRoot,
   readLibraryOverview: getLibraryOverview,
@@ -316,6 +319,7 @@ export function createFixtureClient(
     compareDiscChdParent: null,
     reviewDiscToc: null,
     androidInventory: null,
+    folderWatch: null,
     reconcileFolders: null,
     rebindRoot: null,
     ...fixtureLibraryReads(snapshot, issues),

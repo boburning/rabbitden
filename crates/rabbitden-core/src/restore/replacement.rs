@@ -591,7 +591,8 @@ async fn replace_state(connection: &mut SqliteConnection) -> Result<i64> {
         .await?;
     Ok(sqlx::query_scalar(
         "UPDATE main.inventory_publication
-         SET revision = max(revision, (SELECT revision FROM incoming.inventory_publication WHERE id = 1)) + 1
+         SET revision = max(revision, (SELECT revision FROM incoming.inventory_publication WHERE id = 1)) + 1,
+             replacement_generation = replacement_generation + 1
          WHERE id = 1 RETURNING revision",
     ).fetch_one(connection).await?)
 }

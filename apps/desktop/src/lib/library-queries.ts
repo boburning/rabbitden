@@ -54,6 +54,7 @@ export const applicationKeys = {
   allIssues: (clientId: string) => [...applicationKeys.all(clientId), 'scan-issues'] as const,
   issues: (clientId: string, request: ScanIssuePageRequest) =>
     [...applicationKeys.allIssues(clientId), request] as const,
+  folderWatch: (clientId: string) => [...applicationKeys.all(clientId), 'folder-watch'] as const,
   scanActivity: (clientId: string) => [...applicationKeys.all(clientId), 'scan-activity'] as const,
   scanHistory: (clientId: string) => [...applicationKeys.all(clientId), 'scan-history'] as const,
   capabilities: (clientId: string) => [...applicationKeys.all(clientId), 'capabilities'] as const,
@@ -684,6 +685,31 @@ function operationError(error: Error | null) {
     error.recordingCode === null
     ? null
     : error;
+}
+
+export function useFolderWatch(client: ApplicationClient) {
+  const cache = useQueryClient();
+  const queryKey = applicationKeys.folderWatch(client.id);
+  const adapter = client.folderWatch;
+  const status = useQuery({
+    queryKey,
+    queryFn: adapter ? adapter.read : skipToken,
+    networkMode: 'always',
+    refetchInterval: ({ state }) =>
+      state.data?.state === 'watching' || state.data?.state === 'stopping' ? 2000 : false,
+    retry: false,
+  });
+  const change = useMutation({
+    mutationFn: ({ rootId, stop }: { rootId: string; stop: boolean }) => {
+      if (!adapter) throw new Error('Automatic folder refresh requires the desktop app.');
+      return stop ? adapter.stop(rootId) : adapter.start(rootId);
+    },
+    networkMode: 'always',
+    onMutate: () => cache.cancelQueries({ queryKey, exact: true }),
+    onSuccess: (next) => cache.setQueryData(queryKey, next),
+    retry: false,
+  });
+  return { status, change };
 }
 
 /** Query owns application data; UI components do not keep parallel snapshot copies. */

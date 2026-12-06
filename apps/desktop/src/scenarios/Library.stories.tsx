@@ -646,3 +646,74 @@ export const RetryAfterFailedScan: Story = {
     await expect(canvas.queryByRole('alert')).not.toBeInTheDocument();
   },
 };
+
+type FolderWatchClient = NonNullable<ApplicationClient['folderWatch']>;
+type WatchStatus = Awaited<ReturnType<FolderWatchClient['read']>>;
+let watchStatus: WatchStatus = { state: 'idle' };
+const startFolderWatch = fn<FolderWatchClient['start']>(async (rootId) => {
+  watchStatus = { state: 'watching', rootId, notifications: true };
+  return watchStatus;
+});
+const stopFolderWatch = fn<FolderWatchClient['stop']>(async (rootId) => {
+  watchStatus = { state: 'idle' };
+  return { state: 'stopping', rootId };
+});
+
+export const ControlsAutomaticFolderRefresh: Story = {
+  args: {
+    scenario: 'offline',
+    client: {
+      ...createLibraryScenario('offline'),
+      folderWatch: {
+        read: async () => watchStatus,
+        start: startFolderWatch,
+        stop: stopFolderWatch,
+      },
+    },
+  },
+  beforeEach: () => {
+    watchStatus = { state: 'idle' };
+    startFolderWatch.mockClear();
+    stopFolderWatch.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const handheld = within(await canvas.findByRole('group', { name: '/example/Games/Handheld' }));
+    const other = within(await canvas.findByRole('group', { name: '/example/Games/Console' }));
+    const start = await handheld.findByRole('button', { name: 'Refresh automatically' });
+    start.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(startFolderWatch).toHaveBeenCalledWith('handheld');
+    await expect(await handheld.findByText('Automatic refresh is on.')).toBeVisible();
+    await expect(other.getByRole('button', { name: 'Refresh automatically' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+
+    const stop = handheld.getByRole('button', { name: 'Stop automatic refresh' });
+    await expect(stop).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(stopFolderWatch).toHaveBeenCalledWith('handheld');
+    await expect(await handheld.findByText('Stopping after the current scan.')).toBeVisible();
+    await waitFor(
+      () => expect(handheld.getByRole('button', { name: 'Refresh automatically' })).toBeEnabled(),
+      {
+        timeout: 3500,
+      },
+    );
+    await userEvent.click(handheld.getByRole('button', { name: 'Refresh automatically' }));
+    await expect(await handheld.findByText('Automatic refresh is on.')).toBeVisible();
+    watchStatus = {
+      state: 'stopped',
+      rootId: 'handheld',
+      message: 'The saved folder location changed.',
+    };
+    await waitFor(
+      () =>
+        expect(
+          handheld.getByText('Automatic refresh stopped. The saved folder location changed.'),
+        ).toBeVisible(),
+      { timeout: 3500 },
+    );
+    await expect(canvas.getByText('Moonlit Meadow.gbc')).toBeVisible();
+  },
+};

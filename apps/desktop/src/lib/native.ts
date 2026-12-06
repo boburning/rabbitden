@@ -235,6 +235,12 @@ export async function reconcileFolders() {
   return unwrapCommand(await commands.reconcileFolders());
 }
 
+export const folderWatch = {
+  read: async () => unwrapCommand(await commands.getFolderWatch()),
+  start: async (rootId: string) => unwrapCommand(await commands.startFolderWatch(rootId)),
+  stop: async (rootId: string) => unwrapCommand(await commands.stopFolderWatch(rootId)),
+};
+
 export async function getScanActivity(): Promise<ScanActivity> {
   return unwrapCommand(await commands.getScanActivity());
 }

@@ -83,6 +83,9 @@ export const commands = {
 	playPspHomebrew: (copyId: string, sourceSha256: string, packagePath: string, options?: InvokeOptions) => typedError<PpssppDesktopReceipt | null, CommandError_Serialize>(__TAURI_INVOKE("play_psp_homebrew", { copyId, sourceSha256, packagePath }, options)),
 	scanLibrary: (rootPath: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("scan_library", { rootPath }, options)),
 	refreshRoot: (rootId: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("refresh_root", { rootId }, options)),
+	getFolderWatch: (options?: InvokeOptions) => typedError<FolderWatchStatus, CommandError_Serialize>(__TAURI_INVOKE("get_folder_watch", undefined, options)),
+	startFolderWatch: (rootId: string, options?: InvokeOptions) => typedError<FolderWatchStatus, CommandError_Serialize>(__TAURI_INVOKE("start_folder_watch", { rootId }, options)),
+	stopFolderWatch: (rootId: string, options?: InvokeOptions) => typedError<FolderWatchStatus, CommandError_Serialize>(__TAURI_INVOKE("stop_folder_watch", { rootId }, options)),
 	rebindDesktopFolder: (rootId: string, reviewedPath: string, replacement: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("rebind_desktop_folder", { rootId, reviewedPath, replacement }, options)),
 	reconcileFolders: (options?: InvokeOptions) => typedError<ReconciliationReport_Serialize, CommandError_Serialize>(__TAURI_INVOKE("reconcile_folders", undefined, options)),
 	getScanActivity: (options?: InvokeOptions) => typedError<ScanActivity_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_scan_activity", undefined, options)),
@@ -498,6 +501,8 @@ export type DiscTocTrack_Serialize = {
 
 /**  Stable machine-readable application failures shared by CLI and native IPC. */
 export type ErrorCode = "data_directory_unavailable" | "invalid_root" | "root_not_found" | "root_binding_changed" | "root_path_in_use" | "rebind_incomplete" | "unsupported_path" | "filesystem_error" | "database_error" | "migration_error" | "invalid_stored_data" | "invalid_library_page" | "invalid_copy_relink" | "invalid_scan_job_page" | "invalid_scan_issue_page" | "library_changed" | "backup_destination_in_use" | "invalid_save_snapshot" | "invalid_disc_playlist" | "invalid_emulator_installation" | "invalid_emulator_content" | "emulator_window_unavailable" | "invalid_workspace_backup" | "workspace_is_backup" | "workspace_restore_unavailable" | "workspace_restore_changed" | "diagnostic_preview_changed" | "diagnostic_destination_in_use" | "scan_in_progress" | "scan_cancelled" | "scan_job_not_found" | "scan_job_not_retryable" | "scan_task_error" | "credential_store_unavailable" | "invalid_credential_input" | "invalid_ra_account_identifier" | "invalid_ra_index_page" | "invalid_ra_subset_choice" | "ra_web_api_key_missing" | "ra_web_api_access_denied" | "ra_web_api_rate_limited" | "ra_web_api_record_unavailable" | "ra_web_api_unavailable" | "ra_web_api_invalid_response";
+
+export type FolderWatchStatus = { state: "idle" } | { state: "watching"; rootId: string; notifications: boolean } | { state: "stopping"; rootId: string } | { state: "stopped"; rootId: string; message: string };
 
 export type InventoryDifferenceCounts = {
 	onlyInBackup: number,

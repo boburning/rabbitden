@@ -453,6 +453,9 @@ fn storage_failure_is_structured_and_lazy_initialization_can_retry() {
         .build()
         .expect("mock webview despite storage issue");
 
+    let watch = invoke(&window, "get_folder_watch", json!({})).expect("idle watch without storage");
+    assert_eq!(watch["state"], "idle");
+
     let error = invoke(&window, "get_library_overview", json!({})).expect_err("storage error");
     assert_eq!(error["kind"], "application");
     assert_eq!(error["code"], "filesystem_error");
@@ -471,6 +474,8 @@ fn storage_failure_is_structured_and_lazy_initialization_can_retry() {
     fs::create_dir(&blocker).expect("repair our temporary path");
     let recovered = invoke(&window, "get_library_overview", json!({})).expect("retry succeeds");
     assert_eq!(recovered["counts"]["files"], 0);
+    let watch = invoke(&window, "get_folder_watch", json!({})).expect("idle watch after retry");
+    assert_eq!(watch["state"], "idle");
 }
 
 #[test]

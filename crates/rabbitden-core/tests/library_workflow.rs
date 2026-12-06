@@ -824,6 +824,65 @@ async fn separate_workspaces_allocate_distinct_identities_for_the_same_source() 
 }
 
 #[tokio::test]
+async fn a_watch_cannot_write_into_a_replaced_or_undone_workspace() {
+    let (temp, games, library) = setup().await;
+    let original = games.join("game.gb");
+    fs::write(&original, b"original").unwrap();
+    let root = library.scan(&games).await.unwrap().root_id;
+    let location = LibraryLocation::Explicit(library.database_path().into());
+    let target = WorkspaceRestoreTarget::Directory(library.database_path().parent().unwrap());
+    let incoming = temp.path().join("older.sqlite3");
+    let preserved = temp.path().join("current.sqlite3");
+    location.backup_workspace(&incoming).await.unwrap();
+    fs::write(&original, b"current").unwrap();
+    library.refresh_root(&root).await.unwrap();
+    location.backup_workspace(&preserved).await.unwrap();
+
+    let old_watch = library.review_watch_root(&root).await.unwrap();
+    let review = preview_workspace_replacement(&incoming, &preserved, target)
+        .await
+        .unwrap();
+    let replaced = replace_workspace(&incoming, &preserved, target, &review.fingerprint)
+        .await
+        .unwrap();
+    assert!(!library.watch_binding_is_current(&old_watch).await.unwrap());
+    assert!(matches!(
+        library.refresh_watched_root(&old_watch).await,
+        Err(Error::RootBindingChanged)
+    ));
+    assert_eq!(
+        library.library_overview().await.unwrap().revision,
+        replaced.revision
+    );
+
+    let installed_watch = library.review_watch_root(&root).await.unwrap();
+    let undo = preview_workspace_replacement_undo(&preserved, &incoming, target)
+        .await
+        .unwrap();
+    let restored = undo_workspace_replacement(&preserved, &incoming, target, &undo.fingerprint)
+        .await
+        .unwrap();
+    for obsolete in [old_watch, installed_watch] {
+        assert!(!library.watch_binding_is_current(&obsolete).await.unwrap());
+        assert!(matches!(
+            library.refresh_watched_root(&obsolete).await,
+            Err(Error::RootBindingChanged)
+        ));
+    }
+    assert_eq!(
+        library.library_overview().await.unwrap().revision,
+        restored.revision
+    );
+    let fresh = library.review_watch_root(&root).await.unwrap();
+    assert!(library.watch_binding_is_current(&fresh).await.unwrap());
+    assert_eq!(
+        library.refresh_watched_root(&fresh).await.unwrap().root_id,
+        root
+    );
+    assert_eq!(fs::read(original).unwrap(), b"current");
+}
+
+#[tokio::test]
 async fn a_completed_rebind_invalidates_a_watch_even_after_returning_to_the_same_directory() {
     let (temp, original, library) = setup().await;
     fs::write(original.join("original.bin"), b"source bytes").unwrap();

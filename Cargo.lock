@@ -3268,6 +3268,7 @@ dependencies = [
  "jiff 1.1.0",
  "keyring-core",
  "libc",
+ "notify",
  "png",
  "rabbitden-rcheevos",
  "rabbitden-windows-process",
@@ -3343,7 +3344,6 @@ name = "raden-cli"
 version = "0.1.0"
 dependencies = [
  "clap",
- "notify",
  "rabbitden-core",
  "rpassword",
  "serde",
