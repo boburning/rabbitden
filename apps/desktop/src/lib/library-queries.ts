@@ -132,6 +132,7 @@ export const WONDERSWAN_SYSTEM_ID = 53;
 export const CHANNEL_F_SYSTEM_ID = 57;
 export const SUPERVISION_SYSTEM_ID = 63;
 export const MEGA_DUCK_SYSTEM_ID = 69;
+export const ARDUBOY_SYSTEM_ID = 71;
 export const NINTENDO_DSI_SYSTEM_ID = 78;
 export const FAMICOM_DISK_SYSTEM_ID = 81;
 
@@ -149,6 +150,7 @@ export interface RetroAchievementsRequest {
     | typeof NES_FAMICOM_SYSTEM_ID
     | typeof PC_ENGINE_SYSTEM_ID
     | typeof MEGA_DUCK_SYSTEM_ID
+    | typeof ARDUBOY_SYSTEM_ID
     | typeof NEO_GEO_CARTRIDGE_SYSTEM_ID
     | typeof MSX_SYSTEM_ID
     | typeof COLECOVISION_SYSTEM_ID

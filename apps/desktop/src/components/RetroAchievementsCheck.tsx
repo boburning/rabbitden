@@ -18,6 +18,7 @@ import { describeSavedRaIdentity, formatDate } from '../lib/format';
 import {
   AMSTRAD_CPC_SYSTEM_ID,
   APPLE_II_SYSTEM_ID,
+  ARDUBOY_SYSTEM_ID,
   ATARI_2600_SYSTEM_ID,
   ATARI_7800_SYSTEM_ID,
   ATARI_JAGUAR_SYSTEM_ID,
@@ -76,27 +77,42 @@ function ownerStatus(ownership: RaOwnerState | undefined) {
 }
 
 function archiveStatus(reason: ArchiveReadError, system: string, extension: string) {
+  const arduboy = extension === 'arduboy';
   switch (reason.kind) {
     case 'noMatchingMember':
+      if (arduboy) return 'The Arduboy package is missing a file listed in its manifest.';
       return extension === 'nes'
         ? 'This archive has no NES/Famicom cartridge file. Choose a .nes file or an archive that contains one.'
         : `This archive has no ${system} cartridge file. Choose an extracted .${extension} file to check.`;
     case 'ambiguousMembers':
+      if (arduboy) {
+        return 'The Arduboy package has duplicate names or undeclared program or flash files.';
+      }
       return `This archive has more than one cartridge file. Choose an extracted .${extension} file to check.`;
     case 'encrypted':
-      return 'This archive is encrypted. Choose an extracted cartridge copy.';
+      return arduboy
+        ? 'The Arduboy package contains an encrypted file. Choose an unencrypted package.'
+        : 'This archive is encrypted. Choose an extracted cartridge copy.';
     case 'unsupportedCodec':
-      return 'This compression method is not supported. Choose an extracted cartridge copy.';
+      return arduboy
+        ? 'The Arduboy package uses an unsupported compression method.'
+        : 'This compression method is not supported. Choose an extracted cartridge copy.';
     case 'corrupt':
       return 'The archive is damaged or incomplete. Check the original archive before trying again.';
     case 'unsupportedLayout':
-      return 'This archive layout is not supported. Choose an extracted cartridge copy.';
+      return arduboy
+        ? 'Choose a native .arduboy package with a root info.json manifest and one program.'
+        : 'This archive layout is not supported. Choose an extracted cartridge copy.';
     case 'unsafeMember':
-      return 'The cartridge entry is not a safe regular file. Choose a separate cartridge copy.';
+      return arduboy
+        ? 'The Arduboy package contains an unsafe file entry.'
+        : 'The cartridge entry is not a safe regular file. Choose a separate cartridge copy.';
     case 'nestedArchive':
       return 'This archive contains another archive. Choose the cartridge file from the inner archive.';
     case 'resourceLimit':
-      return 'This file exceeds the current read limit. Try an extracted cartridge copy, or raise the matching read budget in RADen.';
+      return arduboy
+        ? 'The Arduboy package exceeds the current read limit.'
+        : 'This file exceeds the current read limit. Try an extracted cartridge copy, or raise the matching read budget in RADen.';
   }
 }
 
@@ -106,6 +122,7 @@ function isDiskImage(extension: string) {
 
 function mediumName(extension: string) {
   if (isDiskImage(extension)) return 'disk image';
+  if (extension === 'arduboy') return 'package';
   return extension === 'cas' ? 'cassette image' : 'cartridge';
 }
 
@@ -121,6 +138,7 @@ function probeStatus(result: RaHashStatus, system: string, extension: string) {
       }
       return archiveStatus(result.reason, system, extension);
     case 'unsupported_format':
+      if (extension === 'arduboy') return 'Choose a native .arduboy package.';
       return extension !== 'nes'
         ? `File format not supported. Choose a ${medium === 'cartridge' ? 'cartridge file' : medium} for ${system}.`
         : 'File format not supported. Choose a NES/Famicom cartridge image in iNES or NES 2.0 format.';
@@ -328,6 +346,11 @@ export function RetroAchievementsCheck(
         systemName: 'Mega Duck',
         copyService:
           capabilities.data?.verifiedDedicatedCartridgeCopy && client.verifiedMegaDuckCopy,
+      },
+      [ARDUBOY_SYSTEM_ID]: {
+        extension: 'arduboy',
+        systemName: 'Arduboy',
+        copyService: null,
       },
       [NEO_GEO_CARTRIDGE_SYSTEM_ID]: {
         extension: 'neo',

@@ -521,6 +521,7 @@ pub(super) struct ProbeSource {
 enum CartridgeRead {
     RawOnly,
     DedicatedRaw,
+    ArduboyPackage,
     RawOrArchive,
 }
 
@@ -574,7 +575,7 @@ impl Library {
             .await
     }
 
-    /// Some desktop file-check actions accept only raw images for their system.
+    /// Apply the input format required for the selected desktop file check.
     pub async fn identify_desktop_ra_copy(
         &self,
         copy_id: &str,
@@ -587,6 +588,7 @@ impl Library {
                 CartridgeRead::DedicatedRaw
             }
             MSX_SYSTEM_ID => CartridgeRead::DedicatedRaw,
+            ARDUBOY_SYSTEM_ID => CartridgeRead::ArduboyPackage,
             MASTER_SYSTEM_ID
             | GAME_GEAR_SYSTEM_ID
             | SEGA32X_SYSTEM_ID
@@ -697,9 +699,16 @@ impl Library {
         if source.availability != "present" {
             return Ok((None, RaHashStatus::CopyUnavailable.into()));
         }
-        if matches!(input, CartridgeRead::DedicatedRaw)
-            && !cartridge.matches_dedicated_desktop_path(Path::new(&source.relative_path))
-        {
+        let supported_path = match input {
+            CartridgeRead::DedicatedRaw => {
+                cartridge.matches_dedicated_desktop_path(Path::new(&source.relative_path))
+            }
+            CartridgeRead::ArduboyPackage => {
+                cartridge.requires_arduboy_package(&source.relative_path)
+            }
+            _ => true,
+        };
+        if !supported_path {
             return Ok((Some(source), RaHashStatus::UnsupportedFormat.into()));
         }
         let limits = self
@@ -907,6 +916,31 @@ fn analyze_cartridge(
         Ok(size) => size,
         Err(status) => return Ok(status.into()),
     };
+    if matches!(input, CartridgeRead::ArduboyPackage) {
+        // The whole package is the selected image, so its ZIP length also
+        // counts toward the decoded limit before any buffer is allocated.
+        if size > limits.decoded_bytes {
+            return Ok(RaHashStatus::ArchiveRejected {
+                reason: ArchiveReadError::ResourceLimit {
+                    resource: ArchiveResource::DecodedBytes,
+                    limit: limits.decoded_bytes,
+                },
+            }
+            .into());
+        }
+        let Some(bytes) = read_verified_copy(
+            Path::new(&source.locator),
+            Path::new(&source.relative_path),
+            size,
+            &source.sha256,
+            size as usize,
+        )?
+        else {
+            return Ok(RaHashStatus::CopyChanged.into());
+        };
+        // Send the package directly to the reader instead of unwrapping it.
+        return Ok(hash_cartridge_image(cartridge, &bytes, &source.sha256, limits, true).into());
+    }
     let Some(snapshot) = capture_verified_copy(
         Path::new(&source.locator),
         Path::new(&source.relative_path),

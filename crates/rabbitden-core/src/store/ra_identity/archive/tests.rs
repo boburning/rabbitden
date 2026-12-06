@@ -2052,6 +2052,124 @@ fn arduboy_packages_keep_the_original_zip_and_hash_verified_payloads() {
     );
 }
 
+#[tokio::test]
+async fn desktop_arduboy_check_hashes_only_the_selected_native_package() {
+    use crate::RaHashStatus;
+
+    let temp = tempfile::tempdir().unwrap();
+    let games = temp.path().join("games");
+    fs::create_dir(&games).unwrap();
+    let package = arduboy_package();
+    let wrapped = zip(&[("inside/Game.arduboy", &package)]);
+    let missing = zip(&[("info.json", ARDUBOY_MANIFEST), ("game.hex", ARDUBOY_HEX)]);
+    let undeclared = zip(&[
+        ("info.json", ARDUBOY_MANIFEST),
+        ("game.hex", ARDUBOY_HEX),
+        ("fx.bin", b"data"),
+        ("save.bin", b"save"),
+        ("extra.bin", b"other data"),
+    ]);
+    for (name, bytes) in [
+        ("Direct.ARDUBOY", package.as_slice()),
+        ("Wrapper.arduboy", wrapped.as_slice()),
+        ("Missing.arduboy", missing.as_slice()),
+        ("Undeclared.arduboy", undeclared.as_slice()),
+        ("Renamed.arduboy", ARDUBOY_HEX),
+        ("Direct.zip", package.as_slice()),
+    ] {
+        fs::write(games.join(name), bytes).unwrap();
+    }
+    let library = Library::open(temp.path().join("library.sqlite3"))
+        .await
+        .unwrap();
+    library.scan(&games).await.unwrap();
+    let entries = library.snapshot().await.unwrap().entries;
+    let entry = |name: &str| entries.iter().find(|file| file.file_name == name).unwrap();
+    let system = 71;
+    let direct = entry("Direct.ARDUBOY");
+    let observation = library
+        .identify_desktop_ra_copy(&direct.id, system)
+        .await
+        .unwrap()
+        .identity
+        .unwrap()
+        .observation
+        .unwrap();
+    assert_eq!(observation.ra_hash, ARDUBOY_HASH);
+    assert_eq!(observation.file_sha256, direct.sha256);
+    assert!(!observation.raw_input);
+
+    let wrapper = entry("Wrapper.arduboy");
+    let old = library
+        .identify_ra_copy(&wrapper.id, system)
+        .await
+        .unwrap()
+        .identity
+        .unwrap()
+        .observation
+        .unwrap();
+    assert_eq!(old.ra_hash, ARDUBOY_HASH);
+
+    for (name, reason) in [
+        ("Wrapper.arduboy", Some(ArchiveReadError::UnsupportedLayout)),
+        ("Missing.arduboy", Some(ArchiveReadError::NoMatchingMember)),
+        (
+            "Undeclared.arduboy",
+            Some(ArchiveReadError::AmbiguousMembers),
+        ),
+        ("Renamed.arduboy", None),
+        ("Direct.zip", None),
+    ] {
+        let result = library
+            .identify_desktop_ra_copy(&entry(name).id, system)
+            .await
+            .unwrap();
+        assert!(result.identity.is_none(), "{name}");
+        if let Some(expected) = reason {
+            assert!(
+                matches!(result.probe.result, RaHashStatus::ArchiveRejected { reason } if reason == expected),
+                "{name}"
+            );
+        } else {
+            assert!(
+                matches!(result.probe.result, RaHashStatus::UnsupportedFormat),
+                "{name}"
+            );
+        }
+    }
+    let retained = library
+        .ra_identity(&wrapper.id, system)
+        .await
+        .unwrap()
+        .observation
+        .unwrap();
+    assert_eq!(retained.ra_hash, old.ra_hash);
+    assert_eq!(retained.file_sha256, old.file_sha256);
+    assert_eq!(retained.observed_at, old.observed_at);
+
+    let decoded_bytes =
+        (ARDUBOY_HEX.len() + ARDUBOY_MANIFEST.len() + b"datasavemetadata".len()) as u64;
+    assert!(decoded_bytes < package.len() as u64);
+    let restricted = library.with_ra_read_limit_overrides(crate::ArchiveReadLimitOverrides {
+        decoded_bytes: Some(decoded_bytes),
+        ..Default::default()
+    });
+    let result = restricted
+        .identify_desktop_ra_copy(&direct.id, system)
+        .await
+        .unwrap();
+    assert!(matches!(
+        result.probe.result,
+        RaHashStatus::ArchiveRejected {
+            reason: ArchiveReadError::ResourceLimit {
+                resource: ArchiveResource::DecodedBytes,
+                limit,
+            },
+        } if limit == decoded_bytes
+    ));
+    assert!(result.identity.is_none());
+}
+
 #[test]
 fn arduboy_archive_rejects_incomplete_packages_and_ambiguous_wrappers() {
     let cartridge = CartridgeSystem::Arduboy;
