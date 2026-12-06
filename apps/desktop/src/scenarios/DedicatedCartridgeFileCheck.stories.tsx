@@ -3,10 +3,14 @@ import { expect, fn } from 'storybook/test';
 
 import { createFixtureClient, type ApplicationClient } from '../lib/application-client';
 import {
+  CHANNEL_F_SYSTEM_ID,
+  COLECOVISION_SYSTEM_ID,
   MEGA_DUCK_SYSTEM_ID,
   NEO_GEO_CARTRIDGE_SYSTEM_ID,
   NES_FAMICOM_SYSTEM_ID,
   PC_ENGINE_SYSTEM_ID,
+  SUPERVISION_SYSTEM_ID,
+  VECTREX_SYSTEM_ID,
 } from '../lib/library-queries';
 import { sampleLibrary } from '../lib/samples';
 import { ApplicationScenario } from './ApplicationScenario';
@@ -27,8 +31,14 @@ const cases = [
   ['Orbit.PCE', PC_ENGINE_SYSTEM_ID, 'PC Engine'],
   ['Garden.DUCK', MEGA_DUCK_SYSTEM_ID, 'Mega Duck'],
   ['Trail.NEO', NEO_GEO_CARTRIDGE_SYSTEM_ID, 'Neo Geo'],
+  ['Harbor.COL', COLECOVISION_SYSTEM_ID, 'ColecoVision'],
+  ['Garden.CV', COLECOVISION_SYSTEM_ID, 'ColecoVision'],
+  ['Orbits.VEC', VECTREX_SYSTEM_ID, 'Vectrex'],
+  ['Flight.CHF', CHANNEL_F_SYSTEM_ID, 'Fairchild Channel F'],
+  ['Forest.SV', SUPERVISION_SYSTEM_ID, 'Watara Supervision'],
 ] as const;
-const entries = [...cases.map(([name]) => name), 'Ambiguous.BIN'].map((fileName) => ({
+const genericFiles = ['Ambiguous.BIN', 'Ambiguous.ROM'];
+const entries = [...cases.map(([name]) => name), ...genericFiles].map((fileName) => ({
   ...sample,
   id: fileName,
   fileName,
@@ -89,14 +99,17 @@ export const ChecksDedicatedCartridgeFiles: Story = {
       await expect(button).toHaveFocus();
       await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
     }
-    await userEvent.click(
-      await canvas.findByRole('button', { name: 'View details for Ambiguous.BIN' }),
-    );
-    await expect(await canvas.findByRole('heading', { name: 'Ambiguous.BIN' })).toBeVisible();
-    await expect(
-      canvas.queryByRole('combobox', { name: 'Cartridge system' }),
-    ).not.toBeInTheDocument();
-    await userEvent.click(await canvas.findByRole('button', { name: 'Check file' }));
-    await expect(check).toHaveBeenLastCalledWith('Ambiguous.BIN', NES_FAMICOM_SYSTEM_ID);
+    for (const fileName of genericFiles) {
+      await userEvent.click(
+        await canvas.findByRole('button', { name: 'View details for ' + fileName }),
+      );
+      await expect(await canvas.findByRole('heading', { name: fileName })).toBeVisible();
+      await expect(
+        canvas.queryByRole('combobox', { name: 'Cartridge system' }),
+      ).not.toBeInTheDocument();
+      await userEvent.click(await canvas.findByRole('button', { name: 'Check file' }));
+      await expect(check).toHaveBeenLastCalledWith(fileName, NES_FAMICOM_SYSTEM_ID);
+      await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
+    }
   },
 };

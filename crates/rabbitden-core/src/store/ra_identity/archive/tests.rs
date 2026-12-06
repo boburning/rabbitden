@@ -546,10 +546,40 @@ async fn dedicated_desktop_checks_refuse_wrong_suffix_and_archives() {
     neo[4..8].copy_from_slice(&16_u32.to_le_bytes());
     neo[24..28].copy_from_slice(&16_u32.to_le_bytes());
     neo.extend_from_slice(b"Neo Geo program, tiles and sound");
+    let mut coleco = vec![0; 107];
+    coleco[..2].copy_from_slice(&[0x55, 0xaa]);
+    coleco[10..12].copy_from_slice(&0x8024_u16.to_le_bytes());
+    coleco[0x24] = 0xc9;
+    coleco[106] = 0x37;
+    let vectrex =
+        b"g GCE 2026\x80\xfd\x0d\xf8\x50\x20\xd0FIRST\x80\xfa\x30\xd8\xc1SECOND\x80\0\x12\x39";
+    let mut channel_f = vec![0; 2305];
+    channel_f[..3].copy_from_slice(&[0x55, 0x2b, 0x1a]);
+    channel_f[2304] = 0xcf;
+    let mut supervision = vec![0; 32 * 1024];
+    supervision[..2].copy_from_slice(&[0xea, 0x37]);
+    supervision[32764..32766].copy_from_slice(&0x8000_u16.to_le_bytes());
     let cases = [
         ("Orbit.PCE", "Orbit.bin", "Wrapped.PCE", 8, pce),
         ("Garden.DUCK", "Garden.bin", "Wrapped.DUCK", 69, duck),
         ("Trail.NEO", "Trail.bin", "Wrapped.NEO", 27, neo),
+        (
+            "Harbor.COL",
+            "Harbor.rom",
+            "Wrapped.COL",
+            44,
+            coleco.clone(),
+        ),
+        ("Garden.CV", "Coleco.bin", "Wrapped.CV", 44, coleco),
+        (
+            "Orbits.VEC",
+            "Orbits.bin",
+            "Wrapped.VEC",
+            46,
+            vectrex.to_vec(),
+        ),
+        ("Flight.CHF", "Flight.bin", "Wrapped.CHF", 57, channel_f),
+        ("Forest.SV", "Forest.bin", "Wrapped.SV", 63, supervision),
     ];
     let library = Library::open(temp.path().join("library.sqlite3"))
         .await
@@ -585,14 +615,16 @@ async fn dedicated_desktop_checks_refuse_wrong_suffix_and_archives() {
             ));
             assert!(refusal.identity.is_none());
         }
-        let verified = library
-            .identify_ra_copy(&entry(wrapped).id, system)
-            .await
-            .unwrap();
-        assert_eq!(
-            verified.identity.unwrap().observation.unwrap().ra_hash,
-            observation.ra_hash
-        );
+        for explicit in [wrong, wrapped] {
+            let verified = library
+                .identify_ra_copy(&entry(explicit).id, system)
+                .await
+                .unwrap();
+            assert_eq!(
+                verified.identity.unwrap().observation.unwrap().ra_hash,
+                observation.ra_hash
+            );
+        }
         assert_eq!(fs::read(games.join(raw)).unwrap(), image);
     }
 }
