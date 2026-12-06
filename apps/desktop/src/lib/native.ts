@@ -374,9 +374,17 @@ export const retroArchSetup = {
     pageGameId: number,
     raHash: string,
     system: RetroArchSystem,
+    gameBoyColor = false,
   ) =>
     unwrapCommand(
-      await commands.getRetroarchCheckpoint(copyId, sourceSha256, pageGameId, raHash, system),
+      await commands.getRetroarchCheckpoint(
+        copyId,
+        sourceSha256,
+        pageGameId,
+        raHash,
+        system,
+        gameBoyColor,
+      ),
     ),
   exportSave: async (
     copyId: string,

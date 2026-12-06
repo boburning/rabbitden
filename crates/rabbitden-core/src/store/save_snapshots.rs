@@ -626,10 +626,11 @@ impl Library {
         &self,
         scope: &crate::RetroArchPlayScope,
         ra_hash: &str,
+        system_id: u32,
         compatible: impl FnOnce(&SaveSnapshot) -> bool,
     ) -> Result<Option<SaveSnapshot>> {
         let mut read = self.pool.begin().await?;
-        let latest = latest_retroarch_checkpoint(&mut read, scope, ra_hash)
+        let latest = latest_retroarch_checkpoint(&mut read, scope, ra_hash, system_id)
             .await?
             .filter(compatible);
         let stored = match latest {
@@ -656,7 +657,7 @@ impl Library {
         order: i64,
         scope: &crate::RetroArchPlayScope,
         ra_hash: &str,
-        expected_latest: Option<&str>,
+        expected_latest: Option<(&str, u32)>,
         expected_owner: Option<(u32, u32)>,
     ) -> Result<sqlx::Transaction<'_, sqlx::Sqlite>> {
         // Hold the writer slot until the child opens to keep the copy, owner and
@@ -698,8 +699,8 @@ impl Library {
                 return Err(Error::LibraryChanged);
             }
         }
-        if let Some(expected) = expected_latest
-            && latest_retroarch_checkpoint(&mut launch, scope, ra_hash)
+        if let Some((expected, system_id)) = expected_latest
+            && latest_retroarch_checkpoint(&mut launch, scope, ra_hash, system_id)
                 .await?
                 .is_none_or(|latest| latest.id != expected)
         {
@@ -817,6 +818,7 @@ async fn latest_retroarch_checkpoint(
     connection: &mut SqliteConnection,
     scope: &crate::RetroArchPlayScope,
     ra_hash: &str,
+    system_id: u32,
 ) -> Result<Option<SaveSnapshot>> {
     let format = crate::emulators::retroarch_session::CHECKPOINT_FORMAT;
     Ok(sqlx::query_as!(
@@ -826,6 +828,7 @@ async fn latest_retroarch_checkpoint(
            FROM save_snapshots
            WHERE copy_id = ? AND copy_sha256 = ?
              AND json_extract(context, '$.format') = ?
+             AND json_extract(context, '$.systemId') = ?
              AND json_extract(context, '$.pageGameId') = ?
              AND json_extract(context, '$.raHash') = ?
            ORDER BY json_extract(context, '$.launchOrder') DESC, id DESC
@@ -833,6 +836,7 @@ async fn latest_retroarch_checkpoint(
         scope.copy_id,
         scope.source_sha256,
         format,
+        system_id,
         scope.page_game_id,
         ra_hash,
     )
@@ -1280,7 +1284,7 @@ mod tests {
         };
         assert!(
             library
-                .verified_retroarch_checkpoint(&scope, "ra hash", |_| true)
+                .verified_retroarch_checkpoint(&scope, "ra hash", 7, |_| true)
                 .await
                 .unwrap()
                 .is_none()
@@ -1299,14 +1303,65 @@ mod tests {
             .await
             .unwrap();
         let latest = library
-            .verified_retroarch_checkpoint(&scope, "ra hash", |_| true)
+            .verified_retroarch_checkpoint(&scope, "ra hash", 7, |_| true)
             .await
             .unwrap()
             .unwrap();
         assert_eq!(latest.id, checkpoint.id);
+        let mut other_system = context();
+        other_system.system_id = crate::store::GAME_BOY_COLOR_SYSTEM_ID;
+        other_system.format = crate::emulators::retroarch_session::CHECKPOINT_FORMAT.into();
+        let other_order = library.reserve_retroarch_play_order().await.unwrap();
+        let other = library
+            .publish_save_snapshot(
+                &copy.id,
+                Some(&copy.sha256),
+                "cartridge.state.auto",
+                &save,
+                Some(other_system),
+                Some(other_order),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            library
+                .verified_retroarch_checkpoint(&scope, "ra hash", 7, |_| true)
+                .await
+                .unwrap()
+                .unwrap()
+                .id,
+            checkpoint.id,
+        );
+        assert_eq!(
+            library
+                .verified_retroarch_checkpoint(
+                    &scope,
+                    "ra hash",
+                    crate::store::GAME_BOY_COLOR_SYSTEM_ID,
+                    |_| true,
+                )
+                .await
+                .unwrap()
+                .unwrap()
+                .id,
+            other.id,
+        );
+        library
+            .guard_retroarch_launch(
+                other_order,
+                &scope,
+                "ra hash",
+                Some((&checkpoint.id, 7)),
+                None,
+            )
+            .await
+            .unwrap()
+            .rollback()
+            .await
+            .unwrap();
         assert!(
             library
-                .verified_retroarch_checkpoint(&scope, "another hash", |_| true)
+                .verified_retroarch_checkpoint(&scope, "another hash", 7, |_| true)
                 .await
                 .unwrap()
                 .is_none()
@@ -1327,14 +1382,14 @@ mod tests {
             .unwrap();
         assert!(matches!(
             library
-                .guard_retroarch_launch(next_order, &scope, "ra hash", Some(&older_id), None)
+                .guard_retroarch_launch(next_order, &scope, "ra hash", Some((&older_id, 7)), None)
                 .await,
             Err(Error::InvalidSaveSnapshot(
                 "The saved checkpoint changed. Open the latest checkpoint."
             ))
         ));
         library
-            .guard_retroarch_launch(next_order, &scope, "ra hash", Some(&next.id), None)
+            .guard_retroarch_launch(next_order, &scope, "ra hash", Some((&next.id, 7)), None)
             .await
             .unwrap()
             .rollback()
@@ -1350,7 +1405,7 @@ mod tests {
         .unwrap();
         assert!(matches!(
             library
-                .guard_retroarch_launch(next_order, &scope, "ra hash", Some(&next.id), None)
+                .guard_retroarch_launch(next_order, &scope, "ra hash", Some((&next.id, 7)), None)
                 .await,
             Err(Error::InvalidSaveSnapshot(
                 "The workspace changed while preparing the RetroArch launch"
@@ -1371,7 +1426,7 @@ mod tests {
         ));
         assert_eq!(
             library
-                .verified_retroarch_checkpoint(&scope, "ra hash", |_| true)
+                .verified_retroarch_checkpoint(&scope, "ra hash", 7, |_| true)
                 .await
                 .unwrap()
                 .unwrap()
@@ -1385,7 +1440,7 @@ mod tests {
             .unwrap();
         assert!(matches!(
             library
-                .verified_retroarch_checkpoint(&scope, "ra hash", |_| true)
+                .verified_retroarch_checkpoint(&scope, "ra hash", 7, |_| true)
                 .await,
             Err(Error::InvalidSaveSnapshot(
                 "The saved bytes do not match the snapshot fingerprint"
@@ -1398,14 +1453,14 @@ mod tests {
             .unwrap();
         assert!(matches!(
             library
-                .verified_retroarch_checkpoint(&scope, "ra hash", |_| true)
+                .verified_retroarch_checkpoint(&scope, "ra hash", 7, |_| true)
                 .await,
             Err(Error::InvalidSaveSnapshot("The saved checkpoint is empty"))
         ));
         let later_order = library.reserve_retroarch_play_order().await.unwrap();
         assert!(matches!(
             library
-                .guard_retroarch_launch(later_order, &scope, "ra hash", Some(&older_id), None)
+                .guard_retroarch_launch(later_order, &scope, "ra hash", Some((&older_id, 7)), None)
                 .await,
             Err(Error::InvalidSaveSnapshot(
                 "The saved checkpoint changed. Open the latest checkpoint."
@@ -1413,7 +1468,7 @@ mod tests {
         ));
         assert!(
             library
-                .verified_retroarch_checkpoint(&scope, "ra hash", |_| false)
+                .verified_retroarch_checkpoint(&scope, "ra hash", 7, |_| false)
                 .await
                 .unwrap()
                 .is_none()
