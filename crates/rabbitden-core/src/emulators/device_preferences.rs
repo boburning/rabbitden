@@ -68,12 +68,17 @@ pub(super) fn save_ppsspp_archive(channel: Channel, archive: &str) -> Result<()>
 }
 
 #[cfg(target_os = "linux")]
-fn linux_retroarch_filename(profile: CartridgeProfile) -> &'static str {
-    match profile {
+fn linux_retroarch_filename(profile: CartridgeProfile) -> Result<&'static str> {
+    Ok(match profile {
         CartridgeProfile::Standard(RetroArchSystem::GameBoy) => "retroarch-linux-game-boy.json",
         CartridgeProfile::Standard(RetroArchSystem::NesFamicom) => "retroarch-linux-nes.json",
         CartridgeProfile::SuperNintendo => "retroarch-linux-super-nintendo.json",
-    }
+        CartridgeProfile::GameBoyAdvance => {
+            return Err(Error::InvalidEmulatorInstallation(
+                "Supply the RetroArch and mGBA paths for temporary Game Boy Advance play",
+            ));
+        }
+    })
 }
 
 #[cfg(target_os = "linux")]
@@ -83,7 +88,7 @@ pub(super) fn read_linux_retroarch(
 ) -> Result<Option<RetroArchFiles>> {
     read(
         channel,
-        linux_retroarch_filename(profile),
+        linux_retroarch_filename(profile)?,
         validate_retroarch_paths,
     )
 }
@@ -94,6 +99,7 @@ pub(super) fn save_linux_retroarch(
     profile: CartridgeProfile,
     files: &RetroArchFiles,
 ) -> Result<RetroArchSetup> {
+    let filename = linux_retroarch_filename(profile)?;
     validate_retroarch_paths(files).map_err(|_| {
         Error::InvalidEmulatorInstallation("Choose full paths to the RetroArch files")
     })?;
@@ -102,12 +108,7 @@ pub(super) fn save_linux_retroarch(
         Path::new(&files.core),
         profile,
     )?;
-    save(
-        channel,
-        linux_retroarch_filename(profile),
-        files,
-        &[&files.executable, &files.core],
-    )?;
+    save(channel, filename, files, &[&files.executable, &files.core])?;
     Ok(qualified)
 }
 

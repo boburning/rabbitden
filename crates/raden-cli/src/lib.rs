@@ -746,6 +746,12 @@ enum Command {
         #[command(flatten)]
         files: LinuxRetroArchFiles,
     },
+    /// Play a verified raw Game Boy Advance cartridge temporarily on Linux x64 X11.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    PlayRetroarchGameBoyAdvance {
+        #[command(flatten)]
+        selection: RetroArchArguments,
+    },
     /// Show or save the Linux x64 RetroArch and Snes9x setup.
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     RetroarchSuperNintendoSetup {
@@ -2674,10 +2680,22 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     .ok_or(Error::InvalidEmulatorInstallation(
                         "Choose RetroArch and Snes9x first",
                     ))?;
-            retroarch::run_super_nintendo(
+            retroarch::run_linux_raw(
                 &library,
                 channel.unwrap_or(Channel::Stable),
                 copy.selection(executable, core),
+                retroarch::LinuxRawPlay::SuperNintendo,
+                args.json,
+            )
+            .await
+        }
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        Command::PlayRetroarchGameBoyAdvance { selection } => {
+            retroarch::run_linux_raw(
+                &library,
+                channel.unwrap_or(Channel::Stable),
+                selection.selection(),
+                retroarch::LinuxRawPlay::GameBoyAdvance,
                 args.json,
             )
             .await

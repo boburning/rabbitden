@@ -53,11 +53,21 @@ const SNES: Core = Core {
     unqualified_message: "This Linux Super Nintendo setup requires the verified Debian RetroArch and Libretro Snes9x builds",
 };
 
+// mGBA from the official Linux x64 RetroArch 1.20.0 cores archive.
+pub(in crate::emulators::retroarch) const GBA_CORE_NAME: &str = "mgba_libretro.so";
+const GBA: Core = Core {
+    file_name: GBA_CORE_NAME,
+    size: 3_166_280,
+    sha256: "549b94ed59e685eae0948b249aebc32879490aeafedb8890e8343a40f9e4bce4",
+    unqualified_message: "This Linux Game Boy Advance setup requires the verified Debian RetroArch and Libretro mGBA builds",
+};
+
 fn profile_for(cartridge: CartridgeProfile) -> Core {
     match cartridge {
         CartridgeProfile::Standard(RetroArchSystem::GameBoy) => GAME_BOY,
         CartridgeProfile::Standard(RetroArchSystem::NesFamicom) => NES,
         CartridgeProfile::SuperNintendo => SNES,
+        CartridgeProfile::GameBoyAdvance => GBA,
     }
 }
 

@@ -294,6 +294,34 @@ fn retroarch_play_refuses_missing_setup_before_opening_a_workspace() {
 
 #[cfg(target_arch = "x86_64")]
 #[test]
+fn game_boy_advance_requires_both_binary_paths_before_opening_a_workspace() {
+    let temp = tempfile::tempdir().unwrap();
+    let workspace = temp.path().join("unopened");
+    for (argument, value, missing) in [
+        ("--executable", "retroarch", "--core"),
+        ("--core", "mgba_libretro.so", "--executable"),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .arg("--data-dir")
+            .arg(&workspace)
+            .args([
+                "play-retroarch-game-boy-advance",
+                "copy",
+                "--page-game-id",
+                "100",
+                argument,
+                value,
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(String::from_utf8(output.stderr).unwrap().contains(missing));
+        assert!(!workspace.exists());
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[test]
 fn game_boy_color_rejects_the_other_modes_snapshot_before_opening_a_workspace() {
     let temp = tempfile::tempdir().unwrap();
     for (keeper, selector) in [
