@@ -157,6 +157,7 @@ pub use store::{
 };
 #[cfg(feature = "ra-public-html")]
 pub use store::{RaLibraryGameMembership, RaLibraryGamePage, RaLibraryGameUndo};
+pub use store::{RaLibraryShelf, RaLibraryShelfGame, RaLibraryShelfGamePage, RaLibraryShelfPage};
 pub use store::{
     RaPreparationBatchItemVerification, RaPreparationBatchResume, RaPreparationBatchVerification,
     RaPreparationBatchVerificationOutcome, verify_ra_preparation_batch,

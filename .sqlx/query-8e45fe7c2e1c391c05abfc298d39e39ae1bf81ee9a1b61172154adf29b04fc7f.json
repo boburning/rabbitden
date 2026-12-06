@@ -1,0 +1,57 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT games.game_id AS \"game_id: u32\", games.title, members.position,\n                      (games.removed_at IS NULL) AS \"in_library!: bool\"\n               FROM ra_library_shelf_games AS members\n               JOIN ra_library_game_membership AS games ON games.game_id = members.game_id\n               WHERE members.shelf_id = ? AND members.position > ? AND members.removed_at IS NULL\n               ORDER BY members.position LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "game_id: u32",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_library_game_membership",
+            "name": "game_id"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_library_game_membership",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "position",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_library_shelf_games",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "name": "in_library!: bool",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "8e45fe7c2e1c391c05abfc298d39e39ae1bf81ee9a1b61172154adf29b04fc7f"
+}

@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT shelf_id, name FROM ra_library_shelves WHERE shelf_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "shelf_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_library_shelves",
+            "name": "shelf_id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_library_shelves",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "754a18b1ba1f5dec2ff339d51d983bf41feda566bcab1b05c7113311313e8e47"
+}

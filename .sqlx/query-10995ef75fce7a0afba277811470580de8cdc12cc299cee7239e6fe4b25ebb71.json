@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT shelf_id, name FROM ra_library_shelves WHERE shelf_id > ?\n             ORDER BY shelf_id LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "shelf_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_library_shelves",
+            "name": "shelf_id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_library_shelves",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "10995ef75fce7a0afba277811470580de8cdc12cc299cee7239e6fe4b25ebb71"
+}
