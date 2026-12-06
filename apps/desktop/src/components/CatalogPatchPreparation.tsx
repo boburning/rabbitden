@@ -14,7 +14,7 @@ import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 
 import { errorMessage } from '../lib/errors';
-import { folderName, formatDate } from '../lib/format';
+import { displayPath, folderName, formatDate } from '../lib/format';
 import {
   type CatalogPatchPreparationClient,
   type ExportPreparedCopyReceiptClient,
@@ -394,7 +394,7 @@ export function CatalogPatchPreparation({
           <dl className="detail-facts">
             <div>
               <dt>Saved file</dt>
-              <dd title={saved.output}>{folderName(saved.output)}</dd>
+              <dd title={displayPath(saved.output)}>{folderName(saved.output)}</dd>
             </div>
             <div>
               <dt>Verified RetroAchievements hash</dt>
@@ -404,7 +404,7 @@ export function CatalogPatchPreparation({
         )}
         {openCopy.status && <p>{openCopy.status}</p>}
         {exporting.status && <p>{exporting.status}</p>}
-        {exporting.data && <p className="path-text">{exporting.data.output}</p>}
+        {exporting.data && <p className="path-text">{displayPath(exporting.data.output)}</p>}
       </div>
       {saved && (!saved.directorySyncError || exportReceipt) && (
         <div className="ra-check-actions">

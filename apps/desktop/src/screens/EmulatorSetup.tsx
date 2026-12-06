@@ -9,6 +9,7 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { PpssppSetup } from '../components/PpssppSetup';
 import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
+import { displayPath } from '../lib/format';
 import {
   capabilitiesQueryOptions,
   savedRetroArchQueryOptions,
@@ -190,7 +191,7 @@ function RetroArchForm({
         )}
         {files.map(({ kind, title, empty }) => (
           <div key={kind} className="emulator-setup-file">
-            <p id={`${id}-${kind}`}>{selection?.[kind] ?? empty}</p>
+            <p id={`${id}-${kind}`}>{selection?.[kind] ? displayPath(selection[kind]) : empty}</p>
             <Button
               type="button"
               variant="secondary"

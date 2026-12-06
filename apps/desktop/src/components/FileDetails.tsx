@@ -8,7 +8,7 @@ import { NativeSelect } from '@/components/ui/native-select';
 
 import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
-import { formatBytes, formatDate } from '../lib/format';
+import { displayPath, formatBytes, formatDate } from '../lib/format';
 import {
   AMSTRAD_CPC_SYSTEM_ID,
   APPLE_II_SYSTEM_ID,
@@ -422,9 +422,9 @@ export function FileDetails({
       <section className="detail-section">
         <div className="section-title">
           <h4>Location</h4>
-          <CopyText value={entry.path} label="file path" />
+          <CopyText value={displayPath(entry.path)} label="file path" />
         </div>
-        <p className="path-text">{entry.path}</p>
+        <p className="path-text">{displayPath(entry.path)}</p>
         <dl className="detail-facts">
           <div>
             <dt>Size</dt>

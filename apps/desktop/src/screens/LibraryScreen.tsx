@@ -7,7 +7,7 @@ import { AndroidLibrary } from '../components/AndroidLibrary';
 import { LibraryView } from '../components/LibraryView';
 import { useApplication } from '../lib/application-context';
 import { ApplicationError, errorMessage } from '../lib/errors';
-import { folderName, formatDate, plural } from '../lib/format';
+import { displayPath, folderName, formatDate, plural } from '../lib/format';
 import { useFolderWatch } from '../lib/library-queries';
 import type { LibrarySearch } from '../lib/library-search';
 
@@ -119,11 +119,16 @@ function DesktopLibrary() {
             {overview.roots.map(({ root }) => {
               const watched = activeWatch?.rootId === root.id ? activeWatch : null;
               return (
-                <div className="folder-activity" key={root.id} role="group" aria-label={root.path}>
+                <div
+                  className="folder-activity"
+                  key={root.id}
+                  role="group"
+                  aria-label={displayPath(root.path)}
+                >
                   <Folder size={18} />
                   <div>
                     <strong>{folderName(root.path)}</strong>
-                    <span className="folder-path">{root.path}</span>
+                    <span className="folder-path">{displayPath(root.path)}</span>
                     {client.folderWatch && (
                       <span className="folder-watch-status" role="status">
                         {watched?.state === 'watching' &&

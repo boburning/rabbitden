@@ -762,6 +762,7 @@ export const selectFolderMutationOptions = (client: ApplicationClient, queryClie
         return rootPath ? { kind: 'path', rootPath } : null;
       }
       if (!client.rebindRoot) throw new Error('Choosing a new folder location is unavailable.');
+      // The core compares the stored canonical path exactly; never pass displayPath output.
       const review = await client.rebindRoot.review(root.id, root.path);
       const rootPath = await client.selectFolder('Choose the folder’s new location');
       return rootPath ? { kind: 'rebind', review, rootPath } : null;

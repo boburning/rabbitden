@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 
 import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
-import { formatDate, plural } from '../lib/format';
+import { displayPath, formatDate, plural } from '../lib/format';
 import { scanJobPageQueryOptions } from '../lib/library-queries';
 
 const jobLabels = {
@@ -115,7 +115,7 @@ function ScanHistoryRow({ job }: { job: ScanJob }) {
   return (
     <li>
       <div id={description}>
-        <code>{job.rootPath}</code>
+        <code>{displayPath(job.rootPath)}</code>
         <p>
           {jobLabels[job.state]} · {formatDate(job.updatedAt)} · {plural(job.filesExamined, 'file')}{' '}
           examined

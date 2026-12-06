@@ -13,7 +13,7 @@ import { NativeSelect } from '@/components/ui/native-select';
 
 import type { ApplicationClient } from '../lib/application-client';
 import { errorMessage } from '../lib/errors';
-import { plural } from '../lib/format';
+import { displayPath, plural } from '../lib/format';
 import { applicationKeys } from '../lib/library-queries';
 
 type TransferClient = NonNullable<ApplicationClient['portable']>;
@@ -87,7 +87,7 @@ export function PortableFolderTransfer({
         ) : exportFile.data ? (
           <p>
             Exported records for {plural(exportFile.data.rootCount, 'folder')} to{' '}
-            <code>{exportFile.data.path}</code>.
+            <code>{displayPath(exportFile.data.path)}</code>.
           </p>
         ) : null}
       </div>
@@ -145,7 +145,7 @@ function FolderBinding({
     <fieldset className="recovery-fields portable-binding">
       <legend>Bind a folder</legend>
       <p>
-        <code>{archive.path}</code>
+        <code>{displayPath(archive.path)}</code>
       </p>
       {folders.error ? (
         <div className="recovery-field">
@@ -354,7 +354,7 @@ function LocalFolder({
         >
           Choose local folder
         </Button>
-        {directory && <code>{directory}</code>}
+        {directory && <code>{displayPath(directory)}</code>}
         <Button
           disabled={!directory || busy || !copies.data || !!copies.error || binding.isSuccess}
           focusableWhenDisabled={!!directory}
@@ -373,8 +373,8 @@ function LocalFolder({
           <p className="recovery-error">{errorMessage(error)}</p>
         ) : binding.data ? (
           <p>
-            Bound <code>{binding.data.folder}</code>. Scan the folder in Library to check local
-            files.
+            Bound <code>{displayPath(binding.data.folder)}</code>. Scan the folder in Library to
+            check local files.
           </p>
         ) : null}
       </div>

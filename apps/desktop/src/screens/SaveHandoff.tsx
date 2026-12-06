@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 
 import type { ApplicationClient } from '../lib/application-client';
 import { ApplicationError, errorMessage } from '../lib/errors';
-import { folderName, formatBytes } from '../lib/format';
+import { displayPath, folderName, formatBytes } from '../lib/format';
 
 type SaveHandoffClient = NonNullable<ApplicationClient['saveHandoff']>;
 type InputKind = 'receipt' | 'save';
@@ -160,7 +160,7 @@ export function SaveHandoff({ client }: { client: SaveHandoffClient }) {
       <div className="recovery-feedback" role="status">
         {keep.data && (
           <p ref={receiptFeedback} tabIndex={-1}>
-            Kept a verified copy at <code>{keep.data.output}</code>.
+            Kept a verified copy at <code>{displayPath(keep.data.output)}</code>.
             {keep.data.directorySyncError && ' Could not confirm the folder update.'}
           </p>
         )}

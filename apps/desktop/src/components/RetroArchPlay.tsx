@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
 
 import { ApplicationError, errorMessage } from '../lib/errors';
-import { folderName, formatDate } from '../lib/format';
+import { displayPath, folderName, formatDate } from '../lib/format';
 import {
   applicationKeys,
   refreshRecentRetroArchPlay,
@@ -629,7 +629,7 @@ export function RetroArchPlay({
                 )}
                 {sameExport && exportSave.data && (
                   <p>
-                    Saved to {exportSave.data.output}.
+                    Saved to {displayPath(exportSave.data.output)}.
                     {exportSave.data.directorySyncError && ' Could not confirm the folder update.'}
                   </p>
                 )}
@@ -644,7 +644,7 @@ export function RetroArchPlay({
                 )}
                 {sameReceipt && exportSaveReceipt.data && (
                   <p>
-                    Saved receipt to {exportSaveReceipt.data.output}.
+                    Saved receipt to {displayPath(exportSaveReceipt.data.output)}.
                     {exportSaveReceipt.data.directorySyncError &&
                       ' Could not confirm the folder update.'}
                   </p>
@@ -876,7 +876,7 @@ export function RetroArchPlay({
             {!windows && reportedPath && (
               <div>
                 <dt>Cartridge save recovery file</dt>
-                <dd className="path-text">{reportedPath}</dd>
+                <dd className="path-text">{displayPath(reportedPath)}</dd>
               </div>
             )}
             {receipt.inputSnapshotId && (
@@ -906,7 +906,7 @@ export function RetroArchPlay({
             {reportedCheckpoint && (
               <div>
                 <dt>Checkpoint recovery file</dt>
-                <dd className="path-text">{reportedCheckpoint}</dd>
+                <dd className="path-text">{displayPath(reportedCheckpoint)}</dd>
               </div>
             )}
           </dl>
