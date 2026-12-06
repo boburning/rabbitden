@@ -125,6 +125,101 @@ fn saves_distinct_parent_routes_and_preserves_them_through_workspace_replacement
         &["ra-public-set-route", "backing", "194", "--cursor", cursor],
         1,
     );
+
+    for game_id in ["82", "193"] {
+        let overview = json!({
+            "component": "game/[game]", "url": format!("/game/{game_id}"),
+            "props": {
+                "game": {
+                    "id": game_id.parse::<u32>().unwrap(), "title": format!("Fixture {game_id}"),
+                    "system": {"id": 4, "name": "Game Boy"}, "achievementsPublished": 4, "releases": []
+                },
+                "initialView": "achievements", "isViewingPublishedAchievements": true,
+                "backingGame": {"id": game_id.parse::<u32>().unwrap()}, "selectableGameAchievementSets": []
+            }
+        });
+        fs::write(
+            temp.path().join("game.html"),
+            format!(
+                r#"<html><head><link rel="canonical" href="https://retroachievements.org/game/{game_id}"></head>
+                   <body><script data-page="app" type="application/json">{overview}</script></body></html>"#
+            ),
+        )
+        .unwrap();
+        run(
+            &[
+                "ra-library-game",
+                game_id,
+                "save",
+                "game.html",
+                "--captured-at",
+                at,
+            ],
+            0,
+        );
+    }
+    run(
+        &[
+            "ra-library-shelf",
+            "adopt-checklist",
+            "Unsupported",
+            "https://retroachievements.org/user/Preview/achievement-checklist?list=5",
+        ],
+        1,
+    );
+    assert!(
+        run(&["ra-library-shelf", "list"], 0)["shelves"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let source = "https://retroachievements.org/user/Preview/game-checklist?list=Start:82,81-789,193,84-123%7CAmbiguous:81-789,83-789";
+    let preview = run(&["preview-ra-checklist", source, "--saved-set-routes"], 0);
+    assert_eq!(
+        preview["ambiguousSetGroups"],
+        json!([{"groupNumber": 2, "setIds": [789]}])
+    );
+    let plain = std::process::Command::new(env!("CARGO_BIN_EXE_raden"))
+        .current_dir(temp.path())
+        .args([
+            "--data-dir",
+            "workspace",
+            "preview-ra-checklist",
+            source,
+            "--saved-set-routes",
+        ])
+        .output()
+        .unwrap();
+    assert!(plain.status.success(), "{plain:?}");
+    let text = String::from_utf8(plain.stdout).unwrap();
+    assert_eq!(text.matches("backing game 193").count(), 1);
+    assert!(text.contains("Game 81, set 789 (unresolved, multiple parents in this group)"));
+    let adopt = ["ra-library-shelf", "adopt-checklist", "Weekend", source];
+    let adopted = run(&adopt, 0);
+    let shelf_id = adopted["shelf"]["shelfId"].as_str().unwrap();
+    let read_source = ["ra-library-shelf", "checklist-source", shelf_id];
+    let show = ["ra-library-shelf", "show", shelf_id];
+    assert_eq!(adopted["sourceUrl"], source);
+    assert_eq!(adopted["contents"]["targetAccount"], "Preview");
+    let groups = &adopted["contents"]["groups"];
+    assert_eq!(groups[0]["heading"], "Start");
+    assert_eq!(
+        groups[0]["entries"][1]["verifiedSet"]["pageSha256"],
+        first["pageSha256"]
+    );
+    assert_eq!(groups[0]["entries"][1]["initialShelfGameId"], 193);
+    assert_eq!(
+        groups[0]["entries"][3]["reference"],
+        json!({"kind":"game_set","gameId":84,"setId":123})
+    );
+    assert!(groups[0]["entries"][3]["initialShelfGameId"].is_null());
+    assert!(groups[1]["entries"][0]["verifiedSet"].is_null());
+    assert!(groups[1]["entries"][1]["verifiedSet"].is_null());
+    let initial = run(&show, 0);
+    assert_eq!(initial["games"][0]["gameId"], 82);
+    assert_eq!(initial["games"][1]["gameId"], 193);
+    assert_eq!(initial["games"].as_array().unwrap().len(), 2);
+    assert_eq!(run(&read_source, 0), adopted);
     run(&["backup-workspace", "before.sqlite3"], 0);
 
     write_page(81, 194, "bonus", true);
@@ -139,6 +234,11 @@ fn saves_distinct_parent_routes_and_preserves_them_through_workspace_replacement
     assert_eq!(&exact("82"), second);
     let page = run(&["ra-public-set-route", "backing", "193"], 0);
     assert_eq!(page["routes"], json!([second]));
+    run(&["ra-library-shelf", "remove", shelf_id, "193"], 0);
+    assert_eq!(run(&adopt, 0), adopted);
+    let edited = run(&show, 0);
+    assert_eq!(edited["games"], json!([initial["games"][0]]));
+    assert_eq!(run(&read_source, 0), adopted);
     run(&["backup-workspace", "after.sqlite3"], 0);
 
     let replace = [
@@ -158,6 +258,8 @@ fn saves_distinct_parent_routes_and_preserves_them_through_workspace_replacement
         0,
     );
     assert_eq!(&exact("81"), first);
+    assert_eq!(run(&read_source, 0), adopted);
+    assert_eq!(run(&show, 0), initial);
     let undo = [
         "after.sqlite3",
         "workspace",
@@ -176,4 +278,6 @@ fn saves_distinct_parent_routes_and_preserves_them_through_workspace_replacement
     );
     assert_eq!(exact("81"), refreshed["route"]);
     assert_eq!(&exact("82"), second);
+    assert_eq!(run(&read_source, 0), adopted);
+    assert_eq!(run(&show, 0), edited);
 }

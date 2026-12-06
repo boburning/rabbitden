@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO ra_game_checklist_adoptions\n                (shelf_id, name_at_adoption, source_url, adopted_at, contents)\n             VALUES (?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "d41345ee4b9980a73f947f63613d45533bca91fa80904eb8dc06a30514582f71"
+}

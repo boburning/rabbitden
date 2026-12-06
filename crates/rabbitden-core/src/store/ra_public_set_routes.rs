@@ -90,23 +90,7 @@ impl LibraryLocation {
         }
         let mut routes = Vec::with_capacity(pairs.len());
         for (game_id, set_id) in pairs {
-            let evidence = read_route(&mut read, game_id, set_id)
-                .await?
-                .filter(|route| {
-                    // A selected RA page can fall back to the parent when the
-                    // set's backing game is unavailable. An equal ID needs its
-                    // own core relationship to support a checklist match.
-                    let has_non_core = route
-                        .memberships
-                        .iter()
-                        .any(|member| member.source_type != "core");
-                    let backing_observed = route.backing_game_id != route.game_id
-                        || route
-                            .memberships
-                            .iter()
-                            .any(|member| member.source_type == "core");
-                    has_non_core && backing_observed
-                });
+            let evidence = checklist_route_evidence(&mut read, game_id, set_id).await?;
             routes.push(RaChecklistSavedSetRoute {
                 game_id,
                 set_id,
@@ -117,6 +101,28 @@ impl LibraryLocation {
         pool.close().await;
         Ok(routes)
     }
+}
+
+pub(super) async fn checklist_route_evidence(
+    connection: &mut SqliteConnection,
+    game_id: u32,
+    set_id: u32,
+) -> Result<Option<RaSavedPublicSetRoute>> {
+    Ok(read_route(connection, game_id, set_id)
+        .await?
+        .filter(|route| {
+            // A selected page can fall back to its parent when the backing game is unavailable.
+            let has_non_core = route
+                .memberships
+                .iter()
+                .any(|member| member.source_type != "core");
+            let backing_observed = route.backing_game_id != route.game_id
+                || route
+                    .memberships
+                    .iter()
+                    .any(|member| member.source_type == "core");
+            has_non_core && backing_observed
+        }))
 }
 
 impl Library {

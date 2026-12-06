@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT shelf_id, source_url, adopted_at, contents FROM ra_game_checklist_adoptions\n             WHERE name_at_adoption = ? AND source_url = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "shelf_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_game_checklist_adoptions",
+            "name": "shelf_id"
+          }
+        }
+      },
+      {
+        "name": "source_url",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_game_checklist_adoptions",
+            "name": "source_url"
+          }
+        }
+      },
+      {
+        "name": "adopted_at",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_game_checklist_adoptions",
+            "name": "adopted_at"
+          }
+        }
+      },
+      {
+        "name": "contents",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_game_checklist_adoptions",
+            "name": "contents"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "64c498455ace012a11946b57f1f67627efab9bdff9c3b0ab21315b5b25ad4178"
+}

@@ -1293,14 +1293,36 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 if let Some(routes) = &routes {
                     #[derive(Serialize)]
                     #[serde(rename_all = "camelCase")]
+                    struct AmbiguousSetGroup {
+                        group_number: usize,
+                        set_ids: std::collections::BTreeSet<u32>,
+                    }
+
+                    #[derive(Serialize)]
+                    #[serde(rename_all = "camelCase")]
                     struct PreviewWithRoutes<'a> {
                         #[serde(flatten)]
                         preview: &'a rabbitden_core::RaChecklistPreview,
                         saved_set_routes: &'a [rabbitden_core::RaChecklistSavedSetRoute],
+                        #[serde(skip_serializing_if = "Vec::is_empty")]
+                        ambiguous_set_groups: Vec<AmbiguousSetGroup>,
                     }
+                    let ambiguous_set_groups = preview
+                        .groups
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(index, group)| {
+                            let set_ids = group.ambiguous_set_ids();
+                            (!set_ids.is_empty()).then_some(AmbiguousSetGroup {
+                                group_number: index + 1,
+                                set_ids,
+                            })
+                        })
+                        .collect();
                     emit_json(&PreviewWithRoutes {
                         preview: &preview,
                         saved_set_routes: routes,
+                        ambiguous_set_groups,
                     })?;
                 } else {
                     emit_json(&preview)?;
@@ -3309,6 +3331,7 @@ fn print_ra_checklist(
         println!("Preview of the link’s list. Identity and progress are unverified.");
     }
     for group in &preview.groups {
+        let ambiguous = group.ambiguous_set_ids();
         println!();
         if let Some(heading) = &group.heading {
             println!("{}", terminal_label(heading));
@@ -3317,15 +3340,16 @@ fn print_ra_checklist(
             match reference {
                 Reference::Game { game_id } => println!("- Game {game_id}"),
                 Reference::GameSet { game_id, set_id } => {
-                    let description = match &saved {
-                        Some(routes) => match routes.get(&(*game_id, *set_id)) {
+                    let description = match (&saved, ambiguous.contains(set_id)) {
+                        (_, true) => " (unresolved, multiple parents in this group)".to_owned(),
+                        (Some(routes), false) => match routes.get(&(*game_id, *set_id)) {
                             Some(route) => format!(
                                 " (backing game {}, saved {})",
                                 route.backing_game_id, route.captured_at
                             ),
                             None => " (unresolved from saved set routes)".to_owned(),
                         },
-                        None => String::new(),
+                        (None, false) => String::new(),
                     };
                     println!("- Game {game_id}, set {set_id}{description}");
                 }

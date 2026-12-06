@@ -1,7 +1,11 @@
 use crate::{Error, Result, backup::file_error, paths::open_no_follow};
 use percent_encoding::percent_decode_str;
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, io::Read, path::Path};
+use std::{
+    collections::{BTreeSet, HashMap},
+    io::Read,
+    path::Path,
+};
 use url::Url;
 
 const MAX_LINK_BYTES: usize = 64 * 1024;
@@ -36,6 +40,25 @@ pub enum RaChecklistReference {
 pub struct RaChecklistGroup {
     pub heading: Option<String>,
     pub references: Vec<RaChecklistReference>,
+}
+
+impl RaChecklistGroup {
+    /// Return sets whose references name several parents within this group.
+    pub fn ambiguous_set_ids(&self) -> BTreeSet<u32> {
+        let mut parent_by_set = HashMap::new();
+        let mut ambiguous = BTreeSet::new();
+        for reference in &self.references {
+            if let RaChecklistReference::GameSet { game_id, set_id } = *reference
+                && parent_by_set
+                    .insert(set_id, game_id)
+                    .is_some_and(|parent| parent != game_id)
+            {
+                // RAWeb resolves a set using only the last parent named in the group.
+                ambiguous.insert(set_id);
+            }
+        }
+        ambiguous
+    }
 }
 
 /// The public structure encoded in an official link before identity or progress lookup.
@@ -136,7 +159,11 @@ fn encode_group(kind: RaChecklistKind, group: &RaChecklistGroup) -> Result<Strin
             "Use a nonempty heading without pipes or control characters, or choose no heading",
         ));
     }
-    let mut parents_by_set = HashMap::new();
+    if !group.ambiguous_set_ids().is_empty() {
+        return Err(invalid(
+            "Put game references for different parents of the same set in separate checklist groups",
+        ));
+    }
     let ids = group
         .references
         .iter()
@@ -145,15 +172,6 @@ fn encode_group(kind: RaChecklistKind, group: &RaChecklistGroup) -> Result<Strin
                 Ok(game_id.to_string())
             }
             (RaChecklistKind::Game, RaChecklistReference::GameSet { game_id, set_id }) => {
-                // RAWeb resolves a set using only the last parent named in the group.
-                if parents_by_set
-                    .insert(*set_id, *game_id)
-                    .is_some_and(|parent| parent != *game_id)
-                {
-                    return Err(invalid(
-                        "Put game references for different parents of the same set in separate checklist groups",
-                    ));
-                }
                 Ok(format!("{game_id}-{set_id}"))
             }
             (

@@ -1,6 +1,8 @@
 use crate::{emit_json, terminal_label};
 use clap::Subcommand;
-use rabbitden_core::{Library, RaLibraryShelf, Result};
+use rabbitden_core::{
+    Library, RaAdoptedGameChecklist, RaChecklistReference, RaLibraryShelf, Result,
+};
 use serde::Serialize;
 use std::num::NonZeroU32;
 
@@ -35,6 +37,10 @@ pub(crate) enum Command {
         shelf_id: String,
         game_id: NonZeroU32,
     },
+    /// Pin a previewed RetroAchievements game checklist to a new manual shelf.
+    AdoptChecklist { name: String, link: String },
+    /// Show the pinned checklist source and its initial matches.
+    ChecklistSource { shelf_id: String },
 }
 
 #[derive(Serialize)]
@@ -120,12 +126,72 @@ pub(crate) async fn run(library: &Library, command: Command, json: bool) -> Resu
                 "The shelf already has no active entry for this game.",
             )?;
         }
+        Command::AdoptChecklist { name, link } => {
+            let adopted = library.adopt_ra_game_checklist(&name, &link).await?;
+            if json {
+                emit_json(&adopted)?;
+            } else {
+                print_checklist_source(&adopted);
+            }
+        }
+        Command::ChecklistSource { shelf_id } => {
+            let source = library.ra_library_shelf_checklist_source(&shelf_id).await?;
+            if json {
+                emit_json(&source)?;
+            } else if let Some(source) = source {
+                print_checklist_source(&source);
+            } else {
+                println!("This shelf has no adopted checklist source.");
+            }
+        }
     }
     Ok(0)
 }
 
 fn print_shelf(shelf: &RaLibraryShelf) {
     println!("{} (shelf {})", terminal_label(&shelf.name), shelf.shelf_id);
+}
+
+fn print_checklist_source(adoption: &RaAdoptedGameChecklist) {
+    print_shelf(&adoption.shelf);
+    println!(
+        "Checklist for {} adopted {}",
+        terminal_label(&adoption.contents.target_account),
+        adoption.adopted_at
+    );
+    println!("{}", terminal_label(&adoption.source_url));
+    for group in &adoption.contents.groups {
+        println!();
+        if let Some(heading) = &group.heading {
+            println!("{}", terminal_label(heading));
+        }
+        for entry in &group.entries {
+            let reference = match entry.reference {
+                RaChecklistReference::Game { game_id } => format!("Game {game_id}"),
+                RaChecklistReference::GameSet { game_id, set_id } => {
+                    format!("Game {game_id}, set {set_id}")
+                }
+                RaChecklistReference::Achievement { achievement_id } => {
+                    format!("Achievement {achievement_id}")
+                }
+            };
+            let status = match (
+                &entry.verified_set,
+                entry.initial_shelf_game_id,
+                &entry.reference,
+            ) {
+                (_, Some(id), _) => format!("shelf game {id} at adoption"),
+                (Some(set), None, _) => {
+                    format!("backing game {} was outside Library", set.backing_game_id)
+                }
+                (None, None, RaChecklistReference::Game { .. }) => {
+                    "outside Library at adoption".into()
+                }
+                (None, None, _) => "unresolved at adoption".into(),
+            };
+            println!("- {reference} ({status})");
+        }
+    }
 }
 
 fn print_change(json: bool, updated: bool, changed: &str, unchanged: &str) -> Result<()> {
