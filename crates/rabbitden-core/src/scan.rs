@@ -429,7 +429,7 @@ impl Operation {
             .await?;
             return Err(Error::RebindIncomplete {
                 path: PathBuf::from(&run.root_path),
-                issue: format!("{} ({})", issue.path, issue.message),
+                issue: format!("{} ({})", crate::display_path(&issue.path), issue.message),
             });
         }
         let root_id = match (&run.root_to_rebind, &run.root_to_refresh) {
