@@ -28,6 +28,7 @@ struct MissingCopy {
     relative_path: String,
     sha256: String,
     size_bytes: i64,
+    windows_ntfs_identity: Option<Vec<u8>>,
 }
 
 impl Library {
@@ -44,7 +45,8 @@ impl Library {
             .ok_or(Error::ScanInProgress)?;
         let missing = sqlx::query_as!(
             MissingCopy,
-            "SELECT root.locator, entry.relative_path, entry.sha256, entry.size_bytes
+            "SELECT root.locator, entry.relative_path, entry.sha256, entry.size_bytes,
+                    root.windows_ntfs_identity
              FROM library_entries AS entry JOIN library_roots AS root ON root.id = entry.root_id
              WHERE entry.id = ? AND entry.sha256 = ? AND entry.availability = 'missing'
                AND root.storage_kind = 'desktop_directory'",
@@ -208,6 +210,11 @@ fn verify_location(
     } else {
         observe_verified_copy(root, relative, size, &missing.sha256)?.ok_or_else(mismatch)?
     };
+    if let Some(saved) = missing.windows_ntfs_identity.as_deref()
+        && observation.ntfs_root_key() != Some(saved)
+    {
+        return Err(Error::RootBindingChanged);
+    }
     let to_text = |path: &Path| {
         path.to_str()
             .map(str::to_owned)
@@ -411,6 +418,63 @@ fn require_absent(path: &Path) -> Result<()> {
 mod tests {
     use super::*;
     use crate::{Availability, LibraryPageRequest};
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn relink_refuses_a_replacement_for_a_registered_ntfs_folder() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("games");
+        let moved_root = temp.path().join("moved games");
+        fs::create_dir(&root).unwrap();
+        if crate::scanner::open_root_directory(&root)
+            .unwrap()
+            .ntfs_key()
+            .is_none()
+        {
+            // This boundary applies only to qualified local NTFS directories.
+            return;
+        }
+        let original = root.join("original.nes");
+        let selected = root.join("relocated.nes");
+        let bytes = b"synthetic cartridge";
+        fs::write(&original, bytes).unwrap();
+        let library = Library::open(temp.path().join("library.sqlite"))
+            .await
+            .unwrap();
+        library.scan(&root).await.unwrap();
+        let copy = library.snapshot().await.unwrap().entries.remove(0);
+        fs::remove_file(&original).unwrap();
+        library.scan(&root).await.unwrap();
+        let revision = library.library_overview().await.unwrap().revision;
+
+        fs::rename(&root, &moved_root).unwrap();
+        fs::create_dir(&root).unwrap();
+        fs::write(&selected, bytes).unwrap();
+        assert!(matches!(
+            library
+                .relink_cartridge(&copy.id, &copy.sha256, selected.clone())
+                .await,
+            Err(Error::RootBindingChanged),
+        ));
+        assert_eq!(library.library_overview().await.unwrap().revision, revision);
+        let refused = library.snapshot().await.unwrap();
+        assert_eq!(refused.entries[0].id, copy.id);
+        assert_eq!(refused.entries[0].relative_path, copy.relative_path);
+        assert_eq!(refused.entries[0].availability, Availability::Missing);
+
+        fs::rename(&root, temp.path().join("other games")).unwrap();
+        fs::write(moved_root.join("relocated.nes"), bytes).unwrap();
+        fs::rename(&moved_root, &root).unwrap();
+        let relink = library
+            .relink_cartridge(&copy.id, &copy.sha256, selected.clone())
+            .await
+            .unwrap();
+        assert_eq!(relink.copy_id, copy.id);
+        let after = library.snapshot().await.unwrap();
+        assert_eq!(after.entries[0].availability, Availability::Present);
+        assert_eq!(after.entries[0].sha256, copy.sha256);
+        assert_eq!(fs::read(selected).unwrap(), bytes);
+    }
 
     #[tokio::test]
     async fn relink_preserves_copy_ids_across_supported_suffixes() {

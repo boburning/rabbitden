@@ -265,6 +265,10 @@ pub(crate) struct CopyObservation {
 }
 
 impl CopyObservation {
+    pub(crate) fn ntfs_root_key(&self) -> Option<&[u8]> {
+        self.source.ntfs_key()
+    }
+
     pub(crate) fn file_identity(&self) -> Result<super::FileIdentity> {
         super::FileIdentity::read(&self.file).map_err(|source| Error::ScanSource {
             path: self.root.join(&self.relative),
