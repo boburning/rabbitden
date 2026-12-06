@@ -10,6 +10,8 @@ import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
 import { formatBytes, formatDate } from '../lib/format';
 import {
+  AMSTRAD_CPC_SYSTEM_ID,
+  APPLE_II_SYSTEM_ID,
   ATARI_2600_SYSTEM_ID,
   ATARI_7800_SYSTEM_ID,
   ATARI_JAGUAR_SYSTEM_ID,
@@ -62,6 +64,11 @@ const zipCartridgeSystems = [
 const nintendoDsSystems = [
   { id: NINTENDO_DS_SYSTEM_ID, name: 'Nintendo DS' },
   { id: NINTENDO_DSI_SYSTEM_ID, name: 'Nintendo DSi' },
+] as const;
+
+const dskSystems = [
+  { id: AMSTRAD_CPC_SYSTEM_ID, name: 'Amstrad CPC' },
+  { id: APPLE_II_SYSTEM_ID, name: 'Apple II' },
 ] as const;
 
 const desktopCheckSystems = [
@@ -177,15 +184,28 @@ export function FileDetails({
   const desktopFileCheck = desktopCheckSystems.find(({ extensions }) =>
     extensions.some((candidate) => candidate === extension),
   );
-  const cartridgeSystemLabel = useId();
+  const isDsk = extension === 'dsk';
+  const desktopCheckLabel = isDsk ? 'Disk image' : desktopFileCheck?.name;
+  const systemLabel = useId();
   const [archiveSystem, setArchiveSystem] =
     useState<(typeof zipCartridgeSystems)[number]['id']>(NES_FAMICOM_SYSTEM_ID);
   const [nintendoDsSystem, setNintendoDsSystem] =
     useState<(typeof nintendoDsSystems)[number]['id']>(NINTENDO_DS_SYSTEM_ID);
-  const selectedSystem =
-    extension === 'zip' ? archiveSystem : extension === 'nds' ? nintendoDsSystem : undefined;
-  const systemOptions =
-    extension === 'zip' ? zipCartridgeSystems : extension === 'nds' ? nintendoDsSystems : undefined;
+  const [dskSystem, setDskSystem] = useState<(typeof dskSystems)[number]['id']>();
+  const selectedSystem = isDsk
+    ? dskSystem
+    : extension === 'zip'
+      ? archiveSystem
+      : extension === 'nds'
+        ? nintendoDsSystem
+        : undefined;
+  const systemOptions = isDsk
+    ? dskSystems
+    : extension === 'zip'
+      ? zipCartridgeSystems
+      : extension === 'nds'
+        ? nintendoDsSystems
+        : undefined;
   const cartridgeSystem =
     extension === 'gb'
       ? GAME_BOY_SYSTEM_ID
@@ -317,25 +337,28 @@ export function FileDetails({
             <h4>RetroAchievements</h4>
             <Info size={16} />
           </div>
-          {desktopFileCheck && !canUseDesktopActions ? (
+          {desktopCheckLabel && !canUseDesktopActions ? (
             <p className="status-text">
               {capabilities.isPending
                 ? 'Opening file check…'
                 : capabilities.isError
                   ? 'Could not read file-check availability.'
-                  : `${desktopFileCheck.name} checks require desktop file access.`}
+                  : `${desktopCheckLabel} checks require desktop file access.`}
             </p>
           ) : client.retroAchievements ? (
             <>
               {systemOptions && (
                 <div className="ra-setup-field">
-                  <label htmlFor={cartridgeSystemLabel}>Cartridge system</label>
+                  <label htmlFor={systemLabel}>{isDsk ? 'Disk system' : 'Cartridge system'}</label>
                   <NativeSelect
-                    id={cartridgeSystemLabel}
-                    value={selectedSystem}
+                    id={systemLabel}
+                    value={selectedSystem ?? ''}
                     onChange={(event) => {
                       const value = Number(event.currentTarget.value);
-                      if (extension === 'nds') {
+                      if (isDsk) {
+                        const system = dskSystems.find(({ id }) => id === value);
+                        if (system) setDskSystem(system.id);
+                      } else if (extension === 'nds') {
                         const system = nintendoDsSystems.find(({ id }) => id === value);
                         if (system) setNintendoDsSystem(system.id);
                       } else {
@@ -344,6 +367,11 @@ export function FileDetails({
                       }
                     }}
                   >
+                    {isDsk && (
+                      <option value="" disabled>
+                        Choose a disk system
+                      </option>
+                    )}
                     {systemOptions.map(({ id, name }) => (
                       <option key={id} value={id}>
                         {name}
@@ -352,18 +380,20 @@ export function FileDetails({
                   </NativeSelect>
                 </div>
               )}
-              <RetroAchievementsCheck
-                key={checkSystem}
-                clientId={client.id}
-                service={client.retroAchievements}
-                copyId={entry.id}
-                systemId={checkSystem}
-                fileName={entry.fileName}
-                sha256={entry.sha256}
-                available={entry.availability === 'present'}
-                renderCatalogPatch={renderCatalogPatch}
-                onPreparedOpened={openPrepared}
-              />
+              {(!isDsk || dskSystem !== undefined) && (
+                <RetroAchievementsCheck
+                  key={checkSystem}
+                  clientId={client.id}
+                  service={client.retroAchievements}
+                  copyId={entry.id}
+                  systemId={checkSystem}
+                  fileName={entry.fileName}
+                  sha256={entry.sha256}
+                  available={entry.availability === 'present'}
+                  renderCatalogPatch={renderCatalogPatch}
+                  onPreparedOpened={openPrepared}
+                />
+              )}
             </>
           ) : (
             <>

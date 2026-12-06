@@ -578,6 +578,7 @@ impl Library {
             {
                 CartridgeRead::DedicatedRaw
             }
+            AMSTRAD_CPC_SYSTEM_ID | APPLE_II_SYSTEM_ID => CartridgeRead::DedicatedRaw,
             MASTER_SYSTEM_ID
             | GAME_GEAR_SYSTEM_ID
             | SEGA32X_SYSTEM_ID
@@ -1132,6 +1133,22 @@ mod tests {
         let mut pokemon_mini = vec![0; 0x21d0 + 17];
         pokemon_mini[0x2100..0x2102].copy_from_slice(b"MN");
         pokemon_mini[0x21a4..0x21ac].copy_from_slice(b"NINTENDO");
+        let mut cpc = vec![0; 768];
+        let cpc_magic = b"MV - CPCEMU Disk-File\r\nDisk-Info\r\n";
+        cpc[..cpc_magic.len()].copy_from_slice(cpc_magic);
+        cpc[0x30..0x34].copy_from_slice(&[1, 1, 0, 2]);
+        cpc[256..268].copy_from_slice(b"Track-Info\r\n");
+        cpc[256 + 0x14..256 + 0x16].copy_from_slice(&[1, 1]);
+        cpc[256 + 0x18..256 + 0x20].copy_from_slice(&[0, 0, 0xc1, 1, 0, 0, 0, 1]);
+        let mut apple2 = vec![0; 35 * 16 * 256];
+        let catalog = 17 * 16 * 256;
+        apple2[catalog + 1..catalog + 4].copy_from_slice(&[17, 15, 3]);
+        apple2[catalog + 0x27] = 122;
+        apple2[catalog + 0x34..catalog + 0x38].copy_from_slice(&[35, 16, 0, 1]);
+        for sector in 2_u8..16 {
+            let offset = catalog + usize::from(sector) * 256;
+            apple2[offset + 1..offset + 3].copy_from_slice(&[17, sector - 1]);
+        }
         let cases = [
             ("Game.SMS", MASTER_SYSTEM_ID, sega_8bit(0x4c)),
             ("Game.GG", GAME_GEAR_SYSTEM_ID, sega_8bit(0x6c)),
@@ -1145,6 +1162,8 @@ mod tests {
             ("Game.WSC", WONDERSWAN_SYSTEM_ID, wonderswan),
             ("Game.VBOY", VIRTUAL_BOY_SYSTEM_ID, virtual_boy),
             ("Game.MIN", POKEMON_MINI_SYSTEM_ID, pokemon_mini),
+            ("CPC.DSK", AMSTRAD_CPC_SYSTEM_ID, cpc),
+            ("Apple II.DSK", APPLE_II_SYSTEM_ID, apple2),
         ];
         for (name, _, bytes) in &cases {
             let mut package = ZipWriter::new(fs::File::create(sources.join(name)).unwrap());
