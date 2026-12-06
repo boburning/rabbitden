@@ -1,8 +1,9 @@
 use super::{
     super::{CartridgeRead, computed_cartridge_hash, write_ra_observation},
     ArchiveReadLimits, CartridgeSystem, Library, PreparationSourceFormat, ProbeSource,
-    RaHashStatus, Result, desktop_nintendo_ds_extension, matches_extension, probe_source,
-    read_cartridge_source, selected_listing, verified_seekable_cartridge,
+    RaHashStatus, Result, desktop_nintendo_ds_extension, is_dedicated_desktop_cartridge,
+    matches_extension, probe_source, read_cartridge_source, selected_listing,
+    verified_seekable_cartridge,
 };
 use crate::{
     Availability, Compatibility, Error, LibraryEntry, inventory, jobs,
@@ -91,16 +92,20 @@ impl Library {
             | CartridgeSystem::NintendoDsi
             | CartridgeSystem::GameBoy
             | CartridgeSystem::GameBoyColor
-            | CartridgeSystem::GameBoyAdvance),
+            | CartridgeSystem::GameBoyAdvance
+            | CartridgeSystem::PcEngine
+            | CartridgeSystem::MegaDuck
+            | CartridgeSystem::NeoGeoCartridge),
         ) = CartridgeSystem::for_system(request.system_id).filter(|cartridge| {
             desktop
-                || !matches!(
-                    cartridge,
-                    CartridgeSystem::VirtualBoy
-                        | CartridgeSystem::PokemonMini
-                        | CartridgeSystem::NintendoDs
-                        | CartridgeSystem::NintendoDsi
-                )
+                || (!is_dedicated_desktop_cartridge(*cartridge)
+                    && !matches!(
+                        cartridge,
+                        CartridgeSystem::VirtualBoy
+                            | CartridgeSystem::PokemonMini
+                            | CartridgeSystem::NintendoDs
+                            | CartridgeSystem::NintendoDsi
+                    ))
         })
         else {
             return Ok(Outcome::OutputChanged);
@@ -306,18 +311,19 @@ fn requires_identical_raw_source(cartridge: CartridgeSystem, desktop: bool) -> b
             | CartridgeSystem::WonderSwan
             | CartridgeSystem::FamicomDisk
     ) || (desktop
-        && matches!(
-            cartridge,
-            CartridgeSystem::MegaDrive
-                | CartridgeSystem::MasterSystem
-                | CartridgeSystem::GameGear
-                | CartridgeSystem::Nintendo64
-                | CartridgeSystem::Snes
-                | CartridgeSystem::VirtualBoy
-                | CartridgeSystem::PokemonMini
-                | CartridgeSystem::NintendoDs
-                | CartridgeSystem::NintendoDsi
-        ))
+        && (is_dedicated_desktop_cartridge(cartridge)
+            || matches!(
+                cartridge,
+                CartridgeSystem::MegaDrive
+                    | CartridgeSystem::MasterSystem
+                    | CartridgeSystem::GameGear
+                    | CartridgeSystem::Nintendo64
+                    | CartridgeSystem::Snes
+                    | CartridgeSystem::VirtualBoy
+                    | CartridgeSystem::PokemonMini
+                    | CartridgeSystem::NintendoDs
+                    | CartridgeSystem::NintendoDsi
+            )))
 }
 
 fn verify_output(

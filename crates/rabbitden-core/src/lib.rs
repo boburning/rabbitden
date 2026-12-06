@@ -205,6 +205,7 @@ pub fn capabilities() -> Capabilities {
         verified_pocket_and_wonderswan_copy: false,
         verified_virtual_boy_and_pokemon_mini_copy: false,
         verified_nintendo_ds_copy: false,
+        verified_dedicated_cartridge_copy: false,
         verified_famicom_disk_copy: false,
         creator_studio: false,
         offline_proxy: false,

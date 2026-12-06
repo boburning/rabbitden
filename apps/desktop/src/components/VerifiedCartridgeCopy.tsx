@@ -41,9 +41,13 @@ function saveStatus(result: SaveResult, extension: string, system: string) {
         return 'Choose a raw Super Nintendo cartridge in .sfc or .smc format.';
       if (
         result.reason.state === 'unsupported_format' &&
-        ['sms', 'gg', '32x', 'sg', 'a26', 'a78', 'lnx', 'min', 'nds'].includes(extension)
+        ['sms', 'gg', '32x', 'sg', 'a26', 'a78', 'lnx', 'min', 'nds', 'duck', 'neo'].includes(
+          extension,
+        )
       )
         return `Choose a raw ${system} cartridge in .${extension} format.`;
+      if (result.reason.state === 'unsupported_format' && extension === 'pce')
+        return 'Choose a raw PC Engine HuCard image in .pce format.';
       if (result.reason.state === 'unsupported_format' && extension === 'jag')
         return 'Choose a raw Atari Jaguar cartridge in .jag or .j64 format.';
       if (result.reason.state === 'unsupported_format' && extension === 'ngp')
@@ -114,7 +118,10 @@ export function VerifiedCartridgeCopy({
     | 'min'
     | 'fds'
     | 'nds'
-    | 'dsi';
+    | 'dsi'
+    | 'pce'
+    | 'duck'
+    | 'neo';
   fileName: string;
   service: VerifiedCartridgeCopyClient;
   onOpened: (entry: LibraryEntry) => void;
@@ -124,6 +131,9 @@ export function VerifiedCartridgeCopy({
     nes: 'NES',
     nds: 'Nintendo DS',
     dsi: 'Nintendo DSi',
+    pce: 'PC Engine HuCard',
+    duck: 'Mega Duck',
+    neo: 'consolidated Neo Geo',
     gb: 'Game Boy',
     gbc: 'Game Boy Color',
     gba: 'Game Boy Advance',

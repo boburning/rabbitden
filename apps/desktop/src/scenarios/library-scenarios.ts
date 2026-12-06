@@ -55,6 +55,7 @@ const fixtureCapabilities: Capabilities = {
   verifiedPocketAndWonderswanCopy: false,
   verifiedVirtualBoyAndPokemonMiniCopy: false,
   verifiedNintendoDsCopy: false,
+  verifiedDedicatedCartridgeCopy: false,
   verifiedFamicomDiskCopy: false,
   creatorStudio: false,
   offlineProxy: false,

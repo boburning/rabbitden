@@ -239,17 +239,19 @@ export function RetroAchievementsCheck(
       [PC_ENGINE_SYSTEM_ID]: {
         extension: 'pce',
         systemName: 'PC Engine',
-        copyService: false,
+        copyService:
+          capabilities.data?.verifiedDedicatedCartridgeCopy && client.verifiedPcEngineCopy,
       },
       [MEGA_DUCK_SYSTEM_ID]: {
         extension: 'duck',
         systemName: 'Mega Duck',
-        copyService: false,
+        copyService:
+          capabilities.data?.verifiedDedicatedCartridgeCopy && client.verifiedMegaDuckCopy,
       },
       [NEO_GEO_CARTRIDGE_SYSTEM_ID]: {
         extension: 'neo',
         systemName: 'Neo Geo',
-        copyService: false,
+        copyService: capabilities.data?.verifiedDedicatedCartridgeCopy && client.verifiedNeoGeoCopy,
       },
       [NINTENDO_DS_SYSTEM_ID]: {
         extension: 'nds',

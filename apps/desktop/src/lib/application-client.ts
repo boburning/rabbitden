@@ -82,6 +82,9 @@ import {
   verifiedNintendoDsCopy,
   verifiedNintendoDsiCopy,
   verifiedFamicomDiskCopy,
+  verifiedMegaDuckCopy,
+  verifiedNeoGeoCopy,
+  verifiedPcEngineCopy,
   watchScanUpdates,
   workspaceRecovery,
 } from './native';
@@ -130,6 +133,9 @@ export interface ApplicationClient {
   readonly verifiedVirtualBoyCopy: typeof verifiedVirtualBoyCopy | null;
   readonly verifiedPokemonMiniCopy: typeof verifiedPokemonMiniCopy | null;
   readonly verifiedNintendoDsCopy: typeof verifiedNintendoDsCopy | null;
+  readonly verifiedPcEngineCopy: typeof verifiedPcEngineCopy | null;
+  readonly verifiedMegaDuckCopy: typeof verifiedMegaDuckCopy | null;
+  readonly verifiedNeoGeoCopy: typeof verifiedNeoGeoCopy | null;
   readonly verifiedNintendoDsiCopy: typeof verifiedNintendoDsiCopy | null;
   readonly verifiedFamicomDiskCopy: typeof verifiedFamicomDiskCopy | null;
   readonly locateCartridge: typeof locateCartridge | null;
@@ -204,6 +210,9 @@ const nativeClient: ApplicationClient = {
   verifiedNintendoDsCopy,
   verifiedNintendoDsiCopy,
   verifiedFamicomDiskCopy,
+  verifiedMegaDuckCopy,
+  verifiedNeoGeoCopy,
+  verifiedPcEngineCopy,
   locateCartridge,
   reviewDiscPlaylist,
   reviewCueSheet,
@@ -256,6 +265,7 @@ const previewCapabilities: Capabilities = {
   verifiedPocketAndWonderswanCopy: false,
   verifiedVirtualBoyAndPokemonMiniCopy: false,
   verifiedNintendoDsCopy: false,
+  verifiedDedicatedCartridgeCopy: false,
   verifiedFamicomDiskCopy: false,
   creatorStudio: false,
   offlineProxy: false,
@@ -309,6 +319,9 @@ export function createFixtureClient(
     verifiedVirtualBoyCopy: null,
     verifiedPokemonMiniCopy: null,
     verifiedNintendoDsCopy: null,
+    verifiedPcEngineCopy: null,
+    verifiedMegaDuckCopy: null,
+    verifiedNeoGeoCopy: null,
     verifiedNintendoDsiCopy: null,
     verifiedFamicomDiskCopy: null,
     locateCartridge: null,
