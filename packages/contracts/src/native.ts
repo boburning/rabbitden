@@ -55,6 +55,7 @@ export const commands = {
 	refreshRaGameProgress: (gameId: number, accountUlid: string, options?: InvokeOptions) => typedError<null, CommandError_Serialize>(__TAURI_INVOKE("refresh_ra_game_progress", { gameId, accountUlid }, options)),
 	getRaGameSets: (gameId: number, options?: InvokeOptions) => typedError<RaGameSets_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_game_sets", { gameId }, options)),
 	previewRaChecklistLink: (link: string, options?: InvokeOptions) => typedError<ChecklistLinkPreview_Serialize, CommandError_Serialize>(__TAURI_INVOKE("preview_ra_checklist_link", { link }, options)),
+	checkRaChecklistSavedRoutes: (link: string, offset: number, pageSize: number, options?: InvokeOptions) => typedError<RaChecklistPageSetRoute[], CommandError_Serialize>(__TAURI_INVOKE("check_ra_checklist_saved_routes", { link, offset, pageSize }, options)),
 	refreshRaGameSets: (gameId: number, options?: InvokeOptions) => typedError<RaGameSets_Serialize, CommandError_Serialize>(__TAURI_INVOKE("refresh_ra_game_sets", { gameId }, options)),
 	getRaSavedSetAdvisories: (gameId: number, setId: number, options?: InvokeOptions) => typedError<SavedSetAdvisories_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_set_advisories", { gameId, setId }, options)),
 	getRaSavedArtworkAdvisories: (gameId: number, options?: InvokeOptions) => typedError<RaSavedArtworkAdvisory[], CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_artwork_advisories", { gameId }, options)),
@@ -1110,6 +1111,13 @@ export type RaChecklistGroup_Serialize = {
 };
 
 export type RaChecklistKind = "game" | "achievement";
+
+export type RaChecklistPageSetRoute = {
+	pageIndex: number,
+	status: RaChecklistPageSetRouteStatus,
+};
+
+export type RaChecklistPageSetRouteStatus = { kind: "saved"; backingGameId: number; capturedAt: string } | { kind: "no_saved_route" } | { kind: "ambiguous_group" };
 
 export type RaChecklistReference = { kind: "game"; gameId: number } | { kind: "game_set"; gameId: number; setId: number } | { kind: "achievement"; achievementId: number };
 

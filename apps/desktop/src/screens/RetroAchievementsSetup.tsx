@@ -64,7 +64,10 @@ export function RetroAchievementsSetup() {
           <p role="status">Checking credential storage support…</p>
         )}
         {capabilities.data?.localInventory && client.previewRaChecklistLink && (
-          <RetroAchievementsChecklistPreview preview={client.previewRaChecklistLink} />
+          <RetroAchievementsChecklistPreview
+            preview={client.previewRaChecklistLink}
+            checkRoutes={client.checkRaChecklistSavedRoutes}
+          />
         )}
       </div>
     </div>

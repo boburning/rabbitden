@@ -143,10 +143,11 @@ pub use ra_provider::{
 #[cfg(feature = "ra-public-html")]
 pub use ra_public_set_routes::RaPublicSetRouteImport;
 pub use ra_public_set_routes::{
-    RaChecklistSavedSetRoute, RaPublicAchievementGroup, RaPublicAchievementGroups,
-    RaPublicGameAdvisory, RaPublicGameAdvisoryKind, RaPublicGameSetMembership,
-    RaPublicSetRoutePage, RaSavedArtworkAdvisory, RaSavedPublicSetAchievements,
-    RaSavedPublicSetAdvisories, RaSavedPublicSetGroups, RaSavedPublicSetRoute,
+    RaChecklistPageSetRoute, RaChecklistPageSetRouteStatus, RaChecklistSavedSetRoute,
+    RaPublicAchievementGroup, RaPublicAchievementGroups, RaPublicGameAdvisory,
+    RaPublicGameAdvisoryKind, RaPublicGameSetMembership, RaPublicSetRoutePage,
+    RaSavedArtworkAdvisory, RaSavedPublicSetAchievements, RaSavedPublicSetAdvisories,
+    RaSavedPublicSetGroups, RaSavedPublicSetRoute,
 };
 #[cfg(feature = "ra-public-html")]
 pub use ra_public_system_catalog::RaPublicCatalogImport;

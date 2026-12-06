@@ -147,6 +147,110 @@ export const PreviewChecklistLinksWithoutAProgressProfile: Story = {
   },
 };
 
+type ChecklistRoutes = NonNullable<ApplicationClient['checkRaChecklistSavedRoutes']>;
+const routeLink =
+  'https://retroachievements.org/user/Example/game-checklist?' +
+  new URLSearchParams({
+    list: `Known:724-4827,724-4827|Conflicting:724-4827,${Array(27).fill('42').join(',')},763-4827|Unseen:724-9999`,
+  });
+const knownPair = { kind: 'game_set', gameId: 724, setId: 4827 } as const;
+const backingRoute = {
+  kind: 'saved',
+  backingGameId: 11632,
+  capturedAt: '2026-12-06T16:00:00Z',
+} as const;
+const checkRoutes = fn<ChecklistRoutes>(async (_link, offset) =>
+  offset === 0
+    ? [
+        { pageIndex: 0, status: backingRoute },
+        { pageIndex: 1, status: backingRoute },
+        { pageIndex: 2, status: { kind: 'ambiguous_group' } },
+      ]
+    : [
+        { pageIndex: 0, status: { kind: 'ambiguous_group' } },
+        { pageIndex: 1, status: { kind: 'no_saved_route' } },
+      ],
+);
+
+export const CheckSavedChecklistRoutesOnTheVisiblePage: Story = {
+  args: {
+    client: {
+      ...desktopFixture,
+      readCapabilities: async () => ({
+        ...(await desktopFixture.readCapabilities()),
+        localInventory: true,
+      }),
+      previewRaChecklistLink: async () => ({
+        kind: 'game',
+        targetAccount: 'Example',
+        groups: [
+          { heading: 'Known', references: [knownPair, knownPair] },
+          {
+            heading: 'Conflicting',
+            references: [
+              knownPair,
+              ...Array.from({ length: 27 }, () => ({ kind: 'game' as const, gameId: 42 })),
+              { ...knownPair, gameId: 763 },
+            ],
+          },
+          { heading: 'Unseen', references: [{ ...knownPair, setId: 9999 }] },
+        ],
+      }),
+      checkRaChecklistSavedRoutes: checkRoutes,
+    },
+  },
+  beforeEach: () => {
+    checkRoutes.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const panel = within(await canvas.findByRole('region', { name: 'Preview a checklist link' }));
+    const input = panel.getByRole('textbox', { name: 'RetroAchievements checklist link' });
+    input.focus();
+    await userEvent.paste(routeLink);
+    await userEvent.keyboard('{Enter}');
+    const action = await panel.findByRole('button', {
+      name: 'Check saved set routes on this page',
+    });
+    await expect(checkRoutes).not.toHaveBeenCalled();
+    checkRoutes.mockRejectedValueOnce(new Error('Could not read the saved workspace.'));
+    await userEvent.click(action);
+    await expect(await panel.findByRole('alert')).toHaveTextContent(
+      'Could not read the saved workspace.',
+    );
+    const retry = panel.getByRole('button', { name: 'Retry saved set routes' });
+    await expect(retry).toHaveFocus();
+    await userEvent.click(retry);
+    await expect(await panel.findAllByText(/Saved backing game 11632/)).toHaveLength(2);
+    await expect(
+      panel.getByText('This group names more than one game for this set.'),
+    ).toBeVisible();
+    await expect(checkRoutes).toHaveBeenLastCalledWith(routeLink, 0, 30);
+
+    let finishEarlierCheck: (() => void) | undefined;
+    checkRoutes.mockImplementationOnce(
+      async () =>
+        new Promise((resolve) => {
+          finishEarlierCheck = () => resolve([{ pageIndex: 0, status: backingRoute }]);
+        }),
+    );
+    await userEvent.click(action);
+    await userEvent.click(panel.getByRole('button', { name: 'Next page' }));
+    await expect(panel.queryByText(/Saved backing game/)).not.toBeInTheDocument();
+    await userEvent.click(
+      panel.getByRole('button', { name: 'Check saved set routes on this page' }),
+    );
+    await expect(await panel.findByText('No saved route for this game and set.')).toBeVisible();
+    finishEarlierCheck?.();
+    await expect(
+      panel.getByText('This group names more than one game for this set.'),
+    ).toBeVisible();
+    await expect(panel.queryByText(/Saved backing game/)).not.toBeInTheDocument();
+    await expect(checkRoutes).toHaveBeenLastCalledWith(routeLink, 30, 30);
+    await userEvent.clear(input);
+    await expect(panel.queryByRole('list')).not.toBeInTheDocument();
+  },
+};
+
 export const ChangePreferredLaunchModeWhileSignedOut: Story = {
   args: {
     client: {

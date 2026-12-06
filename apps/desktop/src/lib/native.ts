@@ -937,6 +937,10 @@ export async function previewRaChecklistLink(link: string) {
   return unwrapCommand(await commands.previewRaChecklistLink(link));
 }
 
+export async function checkRaChecklistSavedRoutes(link: string, offset: number, pageSize: number) {
+  return unwrapCommand(await commands.checkRaChecklistSavedRoutes(link, offset, pageSize));
+}
+
 export const raContentAdvisories = {
   read: async (gameId: number, setId: number) =>
     unwrapCommand(await commands.getRaSavedSetAdvisories(gameId, setId)),

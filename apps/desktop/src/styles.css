@@ -647,6 +647,16 @@ button {
 .ra-checklist-page :is(h3, ol) {
   margin-block: 0;
 }
+.ra-checklist-route-check {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+}
+.ra-checklist-route-status {
+  display: block;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
 .ra-setup-field {
   width: min(100%, 30rem);
   gap: 6px;

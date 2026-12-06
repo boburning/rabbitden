@@ -177,11 +177,12 @@ pub use store::{
     RaSavedPublicCatalog,
 };
 pub use store::{
-    RaChecklistSavedSetRoute, RaPublicAchievementGroup, RaPublicAchievementGroups,
-    RaPublicGameAdvisory, RaPublicGameAdvisoryKind, RaPublicGameSetMembership,
-    RaPublicSetRoutePage, RaSavedArtworkAdvisory, RaSavedPublicSetAchievements,
-    RaSavedPublicSetAdvisories, RaSavedPublicSetGroups, RaSavedPublicSetRoute, RaWorkingOnAdd,
-    RaWorkingOnEntry, RaWorkingOnNoteSave, RaWorkingOnPage,
+    RaChecklistPageSetRoute, RaChecklistPageSetRouteStatus, RaChecklistSavedSetRoute,
+    RaPublicAchievementGroup, RaPublicAchievementGroups, RaPublicGameAdvisory,
+    RaPublicGameAdvisoryKind, RaPublicGameSetMembership, RaPublicSetRoutePage,
+    RaSavedArtworkAdvisory, RaSavedPublicSetAchievements, RaSavedPublicSetAdvisories,
+    RaSavedPublicSetGroups, RaSavedPublicSetRoute, RaWorkingOnAdd, RaWorkingOnEntry,
+    RaWorkingOnNoteSave, RaWorkingOnPage,
 };
 #[cfg(feature = "ra-public-html")]
 pub use store::{RaLibraryGameMembership, RaLibraryGamePage, RaLibraryGameUndo};
