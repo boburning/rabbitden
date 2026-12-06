@@ -472,6 +472,9 @@ export type DiscChdReviewClient = NonNullable<ApplicationClient['reviewDiscChd']
 export type ChdParentComparisonClient = NonNullable<ApplicationClient['compareDiscChdParent']>;
 export type DiscTocReviewClient = NonNullable<ApplicationClient['reviewDiscToc']>;
 export type VerifiedCartridgeCopyClient = NonNullable<ApplicationClient['verifiedNesCopy']>;
+export type ExportPreparedCopyReceiptClient = NonNullable<
+  ApplicationClient['exportPreparedCopyReceipt']
+>;
 
 export const retroArchPlayKey = (clientId: string) => ['retroarch-play', clientId] as const;
 

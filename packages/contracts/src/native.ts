@@ -78,6 +78,7 @@ export const commands = {
 	saveVerifiedVirtualBoyOrPokemonMiniCopy: (extension: string, copyId: string, sourceSha256: string, pageGameId: number, listingCaptureSha256: string, destination: string, options?: InvokeOptions) => typedError<RaPreparation_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("save_verified_virtual_boy_or_pokemon_mini_copy", { extension, copyId, sourceSha256, pageGameId, listingCaptureSha256, destination }, options)),
 	saveVerifiedNintendoDsCopy: (dsi: boolean, copyId: string, sourceSha256: string, pageGameId: number, listingCaptureSha256: string, destination: string, options?: InvokeOptions) => typedError<RaPreparation_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("save_verified_nintendo_ds_copy", { dsi, copyId, sourceSha256, pageGameId, listingCaptureSha256, destination }, options)),
 	saveVerifiedDedicatedCartridgeCopy: (extension: string, copyId: string, sourceSha256: string, pageGameId: number, listingCaptureSha256: string, destination: string, options?: InvokeOptions) => typedError<RaPreparation_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("save_verified_dedicated_cartridge_copy", { extension, copyId, sourceSha256, pageGameId, listingCaptureSha256, destination }, options)),
+	exportPreparedCopyReceipt: (receiptJson: string, destination: string, options?: InvokeOptions) => typedError<RaPreparedReceiptExport_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("export_prepared_copy_receipt", { receiptJson, destination }, options)),
 	saveVerifiedFamicomDiskCopy: (copyId: string, sourceSha256: string, pageGameId: number, listingCaptureSha256: string, destination: string, options?: InvokeOptions) => typedError<RaPreparation_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("save_verified_famicom_disk_copy", { copyId, sourceSha256, pageGameId, listingCaptureSha256, destination }, options)),
 	getPpssppPackagePath: (options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("get_ppsspp_package_path", undefined, options)),
 	savePpssppPackagePath: (packagePath: string, options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("save_ppsspp_package_path", { packagePath }, options)),
@@ -1156,6 +1157,18 @@ export type RaPreparedPatch_Serialize = {
 	inputRaHash: string,
 	inputSha256?: string,
 	catalog?: RaPreparedPatchCatalog,
+};
+
+export type RaPreparedReceiptExport = RaPreparedReceiptExport_Serialize | RaPreparedReceiptExport_Deserialize;
+
+export type RaPreparedReceiptExport_Deserialize = {
+	output: string,
+	directorySyncError?: string | null,
+};
+
+export type RaPreparedReceiptExport_Serialize = {
+	output: string,
+	directorySyncError: string | null,
 };
 
 export type RaPublicCatalogBrowsePage = RaPublicCatalogBrowsePage_Serialize | RaPublicCatalogBrowsePage_Deserialize;

@@ -11,7 +11,11 @@ import { useRef } from 'react';
 import { Button } from '@/components/ui/button';
 
 import { errorMessage } from '../lib/errors';
-import { type VerifiedCartridgeCopyClient, usePreparedCopyOpening } from '../lib/library-queries';
+import {
+  type ExportPreparedCopyReceiptClient,
+  type VerifiedCartridgeCopyClient,
+  usePreparedCopyOpening,
+} from '../lib/library-queries';
 
 type SaveResult = NonNullable<Awaited<ReturnType<VerifiedCartridgeCopyClient['save']>>>;
 type SaveOutcome = { result: SaveResult | null | undefined; error: Error | null };
@@ -105,6 +109,7 @@ export function VerifiedCartridgeCopy({
   extension,
   fileName,
   service,
+  exportReceipt,
   onOpened,
 }: {
   clientId: string;
@@ -143,6 +148,7 @@ export function VerifiedCartridgeCopy({
     | 'neo';
   fileName: string;
   service: VerifiedCartridgeCopyClient;
+  exportReceipt?: ExportPreparedCopyReceiptClient | undefined;
   onOpened: (entry: LibraryEntry) => void;
 }) {
   const cache = useQueryClient();
@@ -219,6 +225,13 @@ export function VerifiedCartridgeCopy({
   const opening = usePreparedCopyOpening(clientId, selectionKey, service.open, (entry) => {
     if (actions.current?.isConnected) onOpened(entry);
   });
+  const exporting = useMutation({
+    mutationKey: [...selectionKey, 'export'],
+    mutationFn: async (copy: Extract<SaveResult, { state: 'prepared' }>['copy']) =>
+      exportReceipt?.(copy),
+    networkMode: 'always',
+    retry: false,
+  });
   const result = saving ? null : outcome?.result;
   const error = saving ? null : outcome?.error;
   const copy = result?.state === 'prepared' ? result.copy : null;
@@ -243,6 +256,7 @@ export function VerifiedCartridgeCopy({
           onClick={() => {
             if (cache.isMutating({ mutationKey })) return;
             opening.reset();
+            exporting.reset();
             save.mutate();
           }}
         >
@@ -260,6 +274,18 @@ export function VerifiedCartridgeCopy({
             {opening.isPending ? 'Checking prepared copy…' : 'Open prepared copy'}
           </Button>
         )}
+        {copy && exportReceipt && (
+          <Button
+            type="button"
+            size="sm"
+            variant="link"
+            disabled={busy}
+            focusableWhenDisabled
+            onClick={() => exporting.mutate(copy)}
+          >
+            {exporting.isPending ? 'Exporting receipt…' : 'Export receipt'}
+          </Button>
+        )}
       </div>
       <div role="status">
         {status && <p>{status}</p>}
@@ -275,6 +301,17 @@ export function VerifiedCartridgeCopy({
           </>
         )}
         {opening.status && <p>{opening.status}</p>}
+        {exporting.isError && <p>{errorMessage(exporting.error)}</p>}
+        {exporting.data && (
+          <>
+            <p>
+              {exporting.data.directorySyncError
+                ? 'The receipt was written, but the app could not finish syncing its folder.'
+                : 'Preparation receipt exported.'}
+            </p>
+            <p className="path-text">{exporting.data.output}</p>
+          </>
+        )}
       </div>
     </div>
   );

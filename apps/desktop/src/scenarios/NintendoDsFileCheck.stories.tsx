@@ -165,6 +165,9 @@ function saveCopy(systemId: NintendoSystem, extension: 'nds' | 'dsi') {
 const saveDs = saveCopy(NINTENDO_DS_SYSTEM_ID, 'nds');
 const saveDsi = saveCopy(NINTENDO_DSI_SYSTEM_ID, 'dsi');
 const openCopy = fn<VerifiedCopy['open']>(async () => ({ state: 'output_changed' }));
+const exportReceipt = fn<NonNullable<ApplicationClient['exportPreparedCopyReceipt']>>(
+  async (copy) => ({ output: copy.output + '.receipt.json', directorySyncError: null }),
+);
 
 export const SavesTheSelectedNintendoSystem = {
   args: {
@@ -187,12 +190,14 @@ export const SavesTheSelectedNintendoSystem = {
       },
       verifiedNintendoDsCopy: { save: saveDs, open: openCopy },
       verifiedNintendoDsiCopy: { save: saveDsi, open: openCopy },
+      exportPreparedCopyReceipt: exportReceipt,
     },
   },
   beforeEach: () => {
     saveDs.mockClear();
     saveDsi.mockClear();
     openCopy.mockClear();
+    exportReceipt.mockClear();
   },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(
@@ -215,6 +220,11 @@ export const SavesTheSelectedNintendoSystem = {
         scanned.sha256,
         listing.pageGameId,
         listing.captureSha256,
+      );
+      await userEvent.click(canvas.getByRole('button', { name: 'Export receipt' }));
+      await expect(await canvas.findByText(output + '.receipt.json')).toBeVisible();
+      await expect(exportReceipt).toHaveBeenLastCalledWith(
+        expect.objectContaining({ output, systemId, outputSha256: scanned.sha256, listing }),
       );
       await userEvent.click(canvas.getByRole('button', { name: 'Open prepared copy' }));
       await expect(openCopy).toHaveBeenLastCalledWith(

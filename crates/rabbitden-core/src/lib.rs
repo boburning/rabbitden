@@ -102,7 +102,7 @@ pub use store::{
     RaOfficialAwardKind, RaOwnerState, RaPatchListing, RaPatchReference, RaPlayerGoal,
     RaPlayerGoalKind, RaPlayerGoalSave, RaPreparation, RaPreparationBatch, RaPreparationBatchItem,
     RaPreparationBatchOutcome, RaPreparationBatchRequest, RaPreparedCopy, RaPreparedCopyOpen,
-    RaPreparedCopyOpenRequest, RaPreparedPatch, RaPreparedVerification,
+    RaPreparedCopyOpenRequest, RaPreparedPatch, RaPreparedReceiptExport, RaPreparedVerification,
     RaPreparedVerificationState, RaRankTracking, RaSavedGame, RaSavedGameSource,
     RaSelectedGameProgress, RaSetKind, RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault,
     RaSubsetPreference, RaSupportedFile, RaSupportedFileImport, RaSupportedFileSource,
