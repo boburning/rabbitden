@@ -2957,11 +2957,11 @@ type WorkingOnNotes = NonNullable<ApplicationClient['raWorkingOnNotes']>;
 let savedObjectiveNote = 'Synthetic private note for the Base objective.';
 let notifyNoteScanCompleted: (() => void) | undefined;
 const readObjectiveNote = fn<WorkingOnNotes['read']>(async (_, setId) =>
-  setId === 70 ? savedObjectiveNote : null,
+  setId === 70 && savedObjectiveNote ? savedObjectiveNote : null,
 );
 const saveObjectiveNote = fn<WorkingOnNotes['save']>(
   async (_, _set, _account, _id, expected, text) => {
-    if (expected !== savedObjectiveNote) return 'note_changed';
+    if (expected !== (savedObjectiveNote || null)) return 'note_changed';
     savedObjectiveNote = text;
     return 'saved';
   },
@@ -3017,7 +3017,7 @@ export const GameEditsOnePrivateWorkingOnNote: Story = {
   play: async ({ canvas, userEvent }) => {
     const plan = within(await canvas.findByRole('region', { name: 'Working on' }));
     const trigger = await plan.findByRole('button', {
-      name: 'Edit private note for achievement 7001',
+      name: 'Edit note for achievement 7001',
     });
     await expect(readObjectiveNote).not.toHaveBeenCalled();
     await expect(plan.queryByText(savedObjectiveNote)).not.toBeInTheDocument();
@@ -3109,7 +3109,7 @@ export const GameEditsOnePrivateWorkingOnNote: Story = {
       finishLateSave();
     }
     const reopenedTrigger = await plan.findByRole('button', {
-      name: 'Edit private note for achievement 7001',
+      name: 'Edit note for achievement 7001',
     });
     const readsBeforeReopen = readObjectiveNote.mock.calls.length;
     await userEvent.click(reopenedTrigger);
@@ -3132,6 +3132,53 @@ export const GameEditsOnePrivateWorkingOnNote: Story = {
     ).toBeVisible();
     await expect(plan.queryByRole('textbox', { name: 'Private note' })).not.toBeInTheDocument();
     await expect(plan.getByRole('heading', { name: 'Working on' })).toHaveFocus();
+  },
+};
+
+export const GameClearsOnePrivateWorkingOnNote: Story = {
+  ...GameEditsOnePrivateWorkingOnNote,
+  play: async ({ canvas, userEvent }) => {
+    const plan = within(await canvas.findByRole('region', { name: 'Working on' }));
+    const trigger = await plan.findByRole('button', {
+      name: 'Edit note for achievement 7001',
+    });
+    await userEvent.click(trigger);
+    const editor = within(
+      await plan.findByRole('region', { name: 'Private note for achievement 7001' }),
+    );
+    const note = await editor.findByRole('textbox', { name: 'Private note' });
+    const original = savedObjectiveNote;
+    await expect(note).toHaveValue(original);
+    await userEvent.clear(note);
+    const clear = editor.getByRole('button', { name: 'Clear saved note' });
+    await expect(saveObjectiveNote).not.toHaveBeenCalled();
+    savedObjectiveNote = 'Another client kept a newer note.';
+    await userEvent.click(clear);
+    await expect(await editor.findByText(/The saved note changed/)).toBeVisible();
+    await expect(note).toHaveValue('');
+    await expect(savedObjectiveNote).toBe('Another client kept a newer note.');
+    await expect(clear).toHaveFocus();
+    await expect(saveObjectiveNote).toHaveBeenLastCalledWith(
+      owningGameId,
+      70,
+      accountUlid,
+      7001,
+      original,
+      '',
+    );
+    await userEvent.click(
+      editor.getByRole('button', { name: 'Discard draft and load saved note' }),
+    );
+    await expect(note).toHaveValue(savedObjectiveNote);
+    await userEvent.clear(note);
+    await userEvent.click(editor.getByRole('button', { name: 'Clear saved note' }));
+    await expect(await editor.findByText('Private note cleared.')).toBeVisible();
+    await expect(note).toHaveValue('');
+    await expect(editor.queryByRole('button', { name: 'Clear saved note' })).toBeNull();
+    await userEvent.click(editor.getByRole('button', { name: 'Close note' }));
+    await expect(trigger).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await plan.findByRole('textbox', { name: 'Private note' })).toHaveValue('');
   },
 };
 

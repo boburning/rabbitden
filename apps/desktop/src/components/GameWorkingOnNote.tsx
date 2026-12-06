@@ -68,7 +68,7 @@ export function GameWorkingOnNote({
       if (result === 'saved' && editorOpen.current) {
         await cache.cancelQueries({ queryKey, exact: true });
         if (!editorOpen.current) return;
-        cache.setQueryData(queryKey, text);
+        cache.setQueryData(queryKey, text.length === 0 ? null : text);
         setDraft(null);
       }
     },
@@ -79,12 +79,14 @@ export function GameWorkingOnNote({
   const stale = profileChanged(note.error) || profileChanged(save.error);
   const text = draft?.text ?? note.data ?? '';
   const tooLong = new TextEncoder().encode(text).length > MAX_NOTE_BYTES;
+  const clearing = text.length === 0 && typeof draft?.previous === 'string';
+  const submittedClear = save.variables?.text === '';
   const canSave =
     note.isSuccess &&
     !note.isFetching &&
     !save.isPending &&
     save.data !== 'note_changed' &&
-    text.length !== 0 &&
+    (text.length !== 0 || clearing) &&
     !tooLong &&
     draft !== null &&
     text !== draft.previous;
@@ -132,11 +134,15 @@ export function GameWorkingOnNote({
         <p role="status">Couldn’t open the saved note. {errorMessage(note.error)}</p>
       )}
       {!stale && save.isError && (
-        <p role="status">Couldn’t save the note. {errorMessage(save.error)}</p>
+        <p role="status">
+          {submittedClear ? 'Couldn’t clear the note.' : 'Couldn’t save the note.'}{' '}
+          {errorMessage(save.error)}
+        </p>
       )}
       {!stale && save.isSuccess && (
         <p role="status">
-          {save.data === 'saved' && 'Private note saved.'}
+          {save.data === 'saved' &&
+            (submittedClear ? 'Private note cleared.' : 'Private note saved.')}
           {save.data === 'objective_unavailable' && 'This objective is no longer in Working on.'}
           {save.data === 'invalid_note_length' && 'Enter a note of at most 64 KiB.'}
           {save.data === 'note_changed' && 'The saved note changed. Your draft is still here.'}
@@ -174,7 +180,13 @@ export function GameWorkingOnNote({
             disabled={!canSave}
             focusableWhenDisabled
           >
-            {save.isPending ? 'Saving note…' : 'Save note'}
+            {save.isPending
+              ? submittedClear
+                ? 'Clearing note…'
+                : 'Saving note…'
+              : clearing
+                ? 'Clear saved note'
+                : 'Save note'}
           </Button>
         </form>
       )}

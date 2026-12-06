@@ -310,7 +310,7 @@ function WorkingOnPage({
                     type="button"
                     variant="link"
                     size="sm"
-                    aria-label={`Edit private note for achievement ${entry.achievementId}`}
+                    aria-label={`Edit note for achievement ${entry.achievementId}`}
                     disabled={note !== null || busy || page.isFetching || reloading}
                     focusableWhenDisabled
                     onClick={(event) =>

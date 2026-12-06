@@ -965,7 +965,7 @@ A new objective needs the achievement's exact ID in that set's saved published m
 
 In the desktop Game **Working on** list, open **Add by achievement ID** to add an achievement from the viewed set’s saved published membership. Use **Remove** next to an objective to take it out of the selected profile and exact set. Its private note stays available if you add the same objective again.
 
-Choose **Edit note** next to an objective to open its private note. A failed write keeps the draft in the editor. If another client changes the saved note, the editor keeps the draft and lets you load the saved version before editing again.
+Choose **Edit note** next to an objective to open its private note. To clear the saved note, erase its text and choose **Clear saved note**. The objective stays in Working on. A failed write keeps the draft in the editor. If another client changes the saved note, the editor keeps the draft and lets you load the saved version before editing again.
 
 Working on belongs to the local plan. It does not change the saved finish goal, the next launch setup or official progress. Full workspace recovery keeps the saved objectives and their order.
 

@@ -93,7 +93,8 @@ impl Library {
             .await
     }
 
-    /// Save only while the requested profile and previously read note still match.
+    /// Save or clear only while the selected profile and previously read note still match.
+    /// Empty text clears the exact note.
     pub async fn save_selected_ra_working_on_note(
         &self,
         expected_account: &str,
@@ -126,7 +127,7 @@ impl Library {
         achievement_id: NonZeroU32,
         notes: &str,
     ) -> Result<RaWorkingOnNoteSave> {
-        if notes.is_empty() || notes.len() > MAX_NOTES_BYTES {
+        if notes.len() > MAX_NOTES_BYTES || (notes.is_empty() && expected.is_none()) {
             return Ok(RaWorkingOnNoteSave::InvalidNoteLength);
         }
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
@@ -139,6 +140,11 @@ impl Library {
                 != expected.notes
         {
             return Ok(RaWorkingOnNoteSave::NoteChanged);
+        }
+        if notes.is_empty() {
+            delete_note(&mut write, &account, game_id, set_id, achievement_id).await?;
+            write.commit().await?;
+            return Ok(RaWorkingOnNoteSave::Saved);
         }
         let game = i64::from(game_id.get());
         let set = i64::from(set_id.get());
@@ -203,22 +209,33 @@ impl Library {
     ) -> Result<bool> {
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let account = saved_account(&mut write, account).await?;
-        let game = i64::from(game_id.get());
-        let set = i64::from(set_id.get());
-        let achievement = i64::from(achievement_id.get());
-        let change = sqlx::query!(
-            "DELETE FROM ra_working_on_notes
-             WHERE account_ulid = ? AND game_id = ? AND set_id = ? AND achievement_id = ?",
-            account,
-            game,
-            set,
-            achievement,
-        )
-        .execute(&mut *write)
-        .await?;
+        let removed = delete_note(&mut write, &account, game_id, set_id, achievement_id).await?;
         write.commit().await?;
-        Ok(change.rows_affected() != 0)
+        Ok(removed)
     }
+}
+
+async fn delete_note(
+    write: &mut SqliteConnection,
+    account: &str,
+    game_id: NonZeroU32,
+    set_id: NonZeroU32,
+    achievement_id: NonZeroU32,
+) -> Result<bool> {
+    let game = i64::from(game_id.get());
+    let set = i64::from(set_id.get());
+    let achievement = i64::from(achievement_id.get());
+    let change = sqlx::query!(
+        "DELETE FROM ra_working_on_notes
+             WHERE account_ulid = ? AND game_id = ? AND set_id = ? AND achievement_id = ?",
+        account,
+        game,
+        set,
+        achievement,
+    )
+    .execute(write)
+    .await?;
+    Ok(change.rows_affected() != 0)
 }
 
 async fn read_note_text(
