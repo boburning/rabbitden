@@ -1,7 +1,57 @@
-use rabbitden_core::RaGameSets;
+use rabbitden_core::{RaGameSets, RaPublicGameAdvisory, RaSavedArtworkAdvisory};
+use serde::Serialize;
+use specta::Type;
+use std::num::NonZeroU32;
 use tauri::State;
 
 use super::{AppState, CommandError};
+
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SavedSetAdvisories {
+    backing_game_id: Option<u32>,
+    captured_at: String,
+    page_sha256: String,
+    advisories: Option<Vec<RaPublicGameAdvisory>>,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn get_ra_saved_set_advisories(
+    game_id: NonZeroU32,
+    set_id: NonZeroU32,
+    state: State<'_, AppState>,
+) -> Result<Option<SavedSetAdvisories>, CommandError> {
+    state
+        .location
+        .ra_saved_public_set_advisories(game_id, set_id)
+        .await
+        .map(|saved| {
+            saved.map(|saved| SavedSetAdvisories {
+                backing_game_id: saved
+                    .route
+                    .has_observed_backing_game()
+                    .then_some(saved.route.backing_game_id),
+                captured_at: saved.route.captured_at,
+                page_sha256: saved.route.page_sha256,
+                advisories: saved.advisories,
+            })
+        })
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn get_ra_saved_artwork_advisories(
+    game_id: NonZeroU32,
+    state: State<'_, AppState>,
+) -> Result<Vec<RaSavedArtworkAdvisory>, CommandError> {
+    state
+        .location
+        .ra_saved_public_artwork_advisories(game_id)
+        .await
+        .map_err(CommandError::inventory)
+}
 
 #[tauri::command]
 #[specta::specta]

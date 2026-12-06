@@ -14,7 +14,8 @@ use std::path::Path;
 
 mod content_advisories;
 pub use content_advisories::{
-    RaPublicGameAdvisory, RaPublicGameAdvisoryKind, RaSavedPublicSetAdvisories,
+    RaPublicGameAdvisory, RaPublicGameAdvisoryKind, RaSavedArtworkAdvisory,
+    RaSavedPublicSetAdvisories,
 };
 mod achievement_groups;
 mod published_achievements;
@@ -51,7 +52,8 @@ pub struct RaSavedPublicSetRoute {
 }
 
 impl RaSavedPublicSetRoute {
-    pub(crate) fn has_observed_backing_game(&self) -> bool {
+    /// Whether this capture identifies the selected set's backing game.
+    pub fn has_observed_backing_game(&self) -> bool {
         // A selected page can fall back to its parent when the backing game is unavailable.
         self.backing_game_id != self.game_id
             || self

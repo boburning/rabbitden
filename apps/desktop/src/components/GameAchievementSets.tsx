@@ -1,4 +1,3 @@
-import { useQuery } from '@tanstack/react-query';
 import { useCallback, useId, useRef, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -7,30 +6,23 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { publicId } from '../lib/discover-search';
 import { errorMessage } from '../lib/errors';
 import { formatDate, plural, raSetKindLabels } from '../lib/format';
-import {
-  savedRetroAchievementsSetsQueryOptions,
-  type RetroAchievementsSetsClient,
-} from '../lib/library-queries';
+import type { useGameAchievementSets } from '../lib/library-queries';
 
 export function GameAchievementSets({
-  clientId,
-  service,
-  gameId,
-  revision,
-  requestedSet,
+  view,
   onViewSet,
   renderWorkingOn,
+  advisories,
   children,
 }: {
-  clientId: string;
-  service: RetroAchievementsSetsClient | null;
-  gameId: number;
-  revision: string;
-  requestedSet: number | null | undefined;
+  view: ReturnType<typeof useGameAchievementSets>;
   onViewSet: (setId: number | undefined) => void;
   renderWorkingOn?: (setId: number) => ReactNode;
+  advisories: ReactNode;
   children: ReactNode;
 }) {
+  const { result, catalog, sets, additionalSet, viewedSet, openingSet, fallback, canReadSets } =
+    view;
   const selectId = useId();
   const selector = useRef<HTMLSelectElement>(null);
   const baseView = useRef<HTMLDivElement | null>(null);
@@ -44,21 +36,9 @@ export function GameAchievementSets({
     }
     baseView.current = node;
   }, []);
-  const result = useQuery(
-    savedRetroAchievementsSetsQueryOptions(clientId, service, gameId, revision),
-  );
-  const catalog = result.data;
-  const sets = catalog?.sets.filter((set) => !set.kind.startsWith('planned_'));
-  const selected = sets?.find((set) => set.setId === requestedSet);
-  const additionalSet = selected?.kind === 'base' ? undefined : selected;
-  const baseSets = sets?.filter((set) => set.kind === 'base');
-  const viewedSet = selected ?? (baseSets?.length === 1 ? baseSets[0] : undefined);
-  const openingSet = requestedSet !== undefined && service !== null && result.isPending;
-  const fallback = requestedSet !== undefined && !openingSet && !selected;
-
   return (
     <>
-      {service && (
+      {canReadSets && (
         <div className="ra-game-set-choice">
           <label htmlFor={selectId}>View set</label>
           <NativeSelect
@@ -104,6 +84,7 @@ export function GameAchievementSets({
       ) : fallback ? (
         <p role="status">This set is unavailable in the saved catalog. Showing Base.</p>
       ) : null}
+      {advisories}
       {additionalSet && catalog ? (
         <div key={additionalSet.setId} className="ra-game-set-summary">
           <h3>{additionalSet.title ?? raSetKindLabels[additionalSet.kind]}</h3>

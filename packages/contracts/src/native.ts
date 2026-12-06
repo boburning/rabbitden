@@ -55,6 +55,8 @@ export const commands = {
 	refreshRaGameProgress: (gameId: number, accountUlid: string, options?: InvokeOptions) => typedError<null, CommandError_Serialize>(__TAURI_INVOKE("refresh_ra_game_progress", { gameId, accountUlid }, options)),
 	getRaGameSets: (gameId: number, options?: InvokeOptions) => typedError<RaGameSets_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_game_sets", { gameId }, options)),
 	refreshRaGameSets: (gameId: number, options?: InvokeOptions) => typedError<RaGameSets_Serialize, CommandError_Serialize>(__TAURI_INVOKE("refresh_ra_game_sets", { gameId }, options)),
+	getRaSavedSetAdvisories: (gameId: number, setId: number, options?: InvokeOptions) => typedError<SavedSetAdvisories_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_set_advisories", { gameId, setId }, options)),
+	getRaSavedArtworkAdvisories: (gameId: number, options?: InvokeOptions) => typedError<RaSavedArtworkAdvisory[], CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_artwork_advisories", { gameId }, options)),
 	getRaPlayerGoal: (gameId: number, accountUlid: string, options?: InvokeOptions) => typedError<RaPlayerGoal | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_player_goal", { gameId, accountUlid }, options)),
 	getRaPlayerGoalAssessment: (gameId: number, accountUlid: string, options?: InvokeOptions) => typedError<RaPlayerGoalAssessment_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_player_goal_assessment", { gameId, accountUlid }, options)),
 	saveRaPlayerGoal: (gameId: number, accountUlid: string, setId: number, kind: RaPlayerGoalKind, mode: PlayMode, options?: InvokeOptions) => typedError<RaPlayerGoalSave, CommandError_Serialize>(__TAURI_INVOKE("save_ra_player_goal", { gameId, accountUlid, setId, kind, mode }, options)),
@@ -1520,6 +1522,14 @@ export type RaPublicCatalogSystems_Serialize = {
 	nextSystemId: number | null,
 };
 
+export type RaPublicGameAdvisory = {
+	kind: RaPublicGameAdvisoryKind,
+	gameId: number,
+	officialUrl: string,
+};
+
+export type RaPublicGameAdvisoryKind = "mature_content" | "photosensitive_epilepsy_warning";
+
 export type RaPublicHashPageImportReceipt = {
 	pageGameId: number,
 	updated: boolean,
@@ -1544,6 +1554,14 @@ export type RaPublicSystemGame_Serialize = {
 };
 
 export type RaRankTracking = "tracked" | "untracked";
+
+export type RaSavedArtworkAdvisory = {
+	notice: RaPublicGameAdvisory,
+	sourceGameId: number,
+	setId: number,
+	capturedAt: string,
+	pageSha256: string,
+};
 
 export type RaSavedGame = {
 	gameId: number,
@@ -1931,6 +1949,22 @@ export type SaveSnapshot_Serialize = {
 	sizeBytes: number,
 	sha256: string,
 	context?: RetroArchSaveContext_Serialize,
+};
+
+export type SavedSetAdvisories = SavedSetAdvisories_Serialize | SavedSetAdvisories_Deserialize;
+
+export type SavedSetAdvisories_Deserialize = {
+	backingGameId?: number | null,
+	capturedAt: string,
+	pageSha256: string,
+	advisories?: RaPublicGameAdvisory[] | null,
+};
+
+export type SavedSetAdvisories_Serialize = {
+	backingGameId: number | null,
+	capturedAt: string,
+	pageSha256: string,
+	advisories: RaPublicGameAdvisory[] | null,
 };
 
 export type ScanActivity = ScanActivity_Serialize | ScanActivity_Deserialize;

@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH mature AS (\n             SELECT game_id, set_id FROM ra_public_set_routes\n             WHERE backing_game_id = ?1 AND mature_content_seen = 1\n             ORDER BY captured_at DESC, game_id DESC, set_id DESC LIMIT 1\n         ), photosensitive AS (\n             SELECT game_id, set_id FROM ra_public_set_routes\n             WHERE game_id = ?1 AND photosensitivity_warning_seen = 1\n             ORDER BY captured_at DESC, set_id DESC LIMIT 1\n         )\n         SELECT game_id, set_id, mature_content_seen, photosensitivity_warning_seen\n         FROM ra_public_set_routes\n         WHERE (game_id, set_id) IN (\n             SELECT game_id, set_id FROM mature UNION SELECT game_id, set_id FROM photosensitive\n         )\n         ORDER BY captured_at DESC, game_id DESC, set_id DESC",
+  "describe": {
+    "columns": [
+      {
+        "name": "game_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_public_set_routes",
+            "name": "game_id"
+          }
+        }
+      },
+      {
+        "name": "set_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_public_set_routes",
+            "name": "set_id"
+          }
+        }
+      },
+      {
+        "name": "mature_content_seen",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_public_set_routes",
+            "name": "mature_content_seen"
+          }
+        }
+      },
+      {
+        "name": "photosensitivity_warning_seen",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_public_set_routes",
+            "name": "photosensitivity_warning_seen"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "1a82ea773080602411ad77496ce723c06970dc69d6a109ec5c95a337c22464c0"
+}

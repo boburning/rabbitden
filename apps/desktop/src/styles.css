@@ -1730,6 +1730,20 @@ input[type='search']::-webkit-search-cancel-button {
   gap: 6px;
   margin-block: 16px;
 }
+.ra-content-advisories {
+  display: grid;
+  gap: 0.4rem;
+  margin-block: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.ra-content-advisories :is(h3, p, ul) {
+  margin-block: 0;
+}
+
+.ra-official-game-destination {
+  overflow-wrap: anywhere;
+}
 .ra-achievement-sets,
 .ra-saved-progress,
 .ra-play {
@@ -2124,17 +2138,24 @@ input[type='search']::-webkit-search-cancel-button {
 }
 
 .ra-game-title {
-  display: flex;
-  align-items: flex-start;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
   gap: 0.65rem;
 }
 
-.ra-game-title > .cached-game-icon {
+.ra-game-title-icon {
+  grid-area: 1 / 1;
   margin-top: 0.15rem;
 }
 
 .ra-game-title > div {
-  min-width: 0;
+  grid-area: 1 / 2;
+}
+
+.ra-game-title-reveal {
+  grid-column: 2;
+  justify-self: start;
 }
 
 .catalog-game-count,

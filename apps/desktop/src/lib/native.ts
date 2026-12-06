@@ -927,6 +927,13 @@ export const retroAchievementsSets = {
   refresh: async (gameId: number) => unwrapCommand(await commands.refreshRaGameSets(gameId)),
 };
 
+export const raContentAdvisories = {
+  read: async (gameId: number, setId: number) =>
+    unwrapCommand(await commands.getRaSavedSetAdvisories(gameId, setId)),
+  readArtwork: async (gameId: number) =>
+    unwrapCommand(await commands.getRaSavedArtworkAdvisories(gameId)),
+};
+
 export const raPlayerGoal = {
   assess: async (gameId: number, accountUlid: string) =>
     unwrapCommand(await commands.getRaPlayerGoalAssessment(gameId, accountUlid)),
