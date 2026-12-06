@@ -1317,3 +1317,50 @@ export const AdoptsOnlyTheComparedChecklistRevision: Story = {
     );
   },
 };
+
+export const BrowsesEarlierChecklistRevisionsWithoutFollowingANewerPin: Story = {
+  args: {
+    initialEntry: `/library?manualShelf="${featured.shelfId}"`,
+    client: {
+      ...createPagedLibraryScenario(),
+      manualShelves: { ...activeShelfService, checklistSource: readChecklistSource },
+    },
+  },
+  beforeEach: () => {
+    latestChecklistRevision = 3;
+    sourceShelfArchived = false;
+    readChecklistSource.mockReset();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'View saved checklist' }));
+    const source = within(await canvas.findByRole('region', { name: 'Saved checklist source' }));
+    await expect(await source.findByText(/Revision 3.*1–30 of 32/)).toBeVisible();
+    await userEvent.click(source.getByRole('button', { name: 'Next page' }));
+    await expect(await source.findByText(/Revision 3.*31–32 of 32/)).toBeVisible();
+
+    readChecklistSource.mockRejectedValueOnce(new Error('The earlier revision could not be read.'));
+    await userEvent.click(source.getByRole('button', { name: 'Earlier revision' }));
+    await expect(await source.findByRole('alert')).toHaveTextContent(
+      'The earlier revision could not be read.',
+    );
+    await expect(source.getByRole('heading', { name: 'Saved checklist source' })).toHaveFocus();
+    await userEvent.click(source.getByRole('button', { name: 'Retry saved checklist' }));
+    await expect(await source.findByText(/Revision 2.*1–30 of 32/)).toBeVisible();
+    await expect(readChecklistSource).toHaveBeenLastCalledWith(featured.shelfId, 2, 0);
+    await userEvent.click(source.getByRole('button', { name: 'Next page' }));
+    await expect(await source.findByText(/Revision 2.*31–32 of 32/)).toBeVisible();
+
+    latestChecklistRevision = 4;
+    await userEvent.click(canvas.getByRole('button', { name: 'Refresh library' }));
+    await waitFor(() =>
+      expect(readChecklistSource).toHaveBeenLastCalledWith(featured.shelfId, 2, 30),
+    );
+    await expect(source.getByText(/Revision 2.*31–32 of 32/)).toBeVisible();
+    await userEvent.click(source.getByRole('button', { name: 'Later revision' }));
+    await expect(await source.findByText(/Revision 3.*1–30 of 32/)).toBeVisible();
+    await expect(readChecklistSource).toHaveBeenLastCalledWith(featured.shelfId, 3, 0);
+    await userEvent.click(source.getByRole('button', { name: 'Open latest revision' }));
+    await expect(await source.findByText(/Revision 4.*1–30 of 32/)).toBeVisible();
+    await expect(readChecklistSource).toHaveBeenLastCalledWith(featured.shelfId, null, 0);
+  },
+};
