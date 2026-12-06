@@ -82,6 +82,7 @@ import {
   verifiedNintendoDsCopy,
   verifiedNintendoDsiCopy,
   exportPreparedCopyReceipt,
+  verifyPreparedCopyReceipt,
   verifiedFamicomDiskCopy,
   verifiedMegaDuckCopy,
   verifiedNeoGeoCopy,
@@ -147,6 +148,7 @@ export interface ApplicationClient {
   readonly verifiedNeoGeoCopy: typeof verifiedNeoGeoCopy | null;
   readonly verifiedNintendoDsiCopy: typeof verifiedNintendoDsiCopy | null;
   readonly exportPreparedCopyReceipt?: typeof exportPreparedCopyReceipt;
+  readonly verifyPreparedCopyReceipt?: typeof verifyPreparedCopyReceipt;
   readonly verifiedFamicomDiskCopy: typeof verifiedFamicomDiskCopy | null;
   readonly locateCartridge: typeof locateCartridge | null;
   readonly reviewDiscPlaylist: typeof reviewDiscPlaylist | null;
@@ -220,6 +222,7 @@ const nativeClient: ApplicationClient = {
   verifiedNintendoDsCopy,
   verifiedNintendoDsiCopy,
   exportPreparedCopyReceipt,
+  verifyPreparedCopyReceipt,
   verifiedFamicomDiskCopy,
   verifiedMegaDuckCopy,
   verifiedNeoGeoCopy,

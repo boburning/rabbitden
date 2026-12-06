@@ -10,6 +10,7 @@ import type { LibrarySearch } from '../lib/library-search';
 import { EmptyLibrary } from './EmptyLibrary';
 import { LibraryInventory } from './LibraryInventory';
 import { SavedLibraryGames } from './SavedLibraryGames';
+import { VerifyPreparationReceipt } from './VerifyPreparationReceipt';
 
 interface Props {
   search: LibrarySearch;
@@ -52,6 +53,9 @@ export function LibraryView({ search, onSearchChange }: Props) {
           Add folder
         </Button>
       </header>
+      {canScan && client.verifyPreparedCopyReceipt && (
+        <VerifyPreparationReceipt verify={client.verifyPreparedCopyReceipt} />
+      )}
       {canScan && !search.folder && client.savedLibraryGames && (
         <SavedLibraryGames clientId={client.id} service={client.savedLibraryGames} />
       )}

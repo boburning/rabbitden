@@ -19,6 +19,65 @@ const meta = { title: 'Screens/Library', component: ApplicationScenario } satisf
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+const verifyPreparedCopy = fn<NonNullable<ApplicationClient['verifyPreparedCopyReceipt']>>();
+const receiptLibrary = createLibraryScenario('offline');
+
+export const VerifiesPreparedFileFromReceipt: Story = {
+  args: {
+    scenario: 'offline',
+    client: { ...receiptLibrary, verifyPreparedCopyReceipt: verifyPreparedCopy },
+  },
+  beforeEach: () => {
+    verifyPreparedCopy
+      .mockReset()
+      .mockResolvedValueOnce({
+        candidate: '/example/Portable/Orbit.col',
+        verification: { state: 'verified', raHash: '0f757f32a971bddc2018b4de39257f37' },
+      })
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        candidate: '/example/Portable/Orbit.col',
+        verification: { state: 'output_changed' },
+      })
+      .mockResolvedValueOnce({
+        candidate: '/example/Portable/Orbit.col',
+        verification: {
+          state: 'unsupported_cartridge',
+          reason: {
+            state: 'archive_rejected',
+            reason: { kind: 'resourceLimit', resource: 'decodedBytes', limit: '1' },
+          },
+        },
+      });
+  },
+  play: async ({ canvas, userEvent }) => {
+    const action = await canvas.findByRole('button', { name: 'Verify preparation receipt' });
+    action.focus();
+    await userEvent.keyboard('{Enter}');
+    const verified = await canvas.findByText('Orbit.col matches the preparation receipt.');
+    await expect(verified).toBeVisible();
+
+    await userEvent.click(action);
+    await waitFor(async () => {
+      await expect(verifyPreparedCopy).toHaveBeenCalledTimes(2);
+      await expect(action).not.toHaveAttribute('aria-disabled', 'true');
+    });
+    await expect(verified).toBeVisible();
+
+    await userEvent.click(action);
+    await expect(
+      await canvas.findByText(
+        'Couldn’t verify Orbit.col. Its contents or location may have changed.',
+      ),
+    ).toBeVisible();
+    await expect(
+      canvas.queryByText('Orbit.col matches the preparation receipt.'),
+    ).not.toBeInTheDocument();
+    await userEvent.click(action);
+    await expect(await canvas.findByText(/exceeded the current read limit/)).toBeVisible();
+  },
+};
+
 const relinkSnapshot = sampleLibrary();
 const exampleCartridge = relinkSnapshot.entries.find(
   (entry) => entry.fileName === 'Pocket Circuit.gb',

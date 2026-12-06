@@ -1,6 +1,8 @@
 use rabbitden_core::{
-    RaCatalogPatchReview, RaCatalogPatchReviewResult, RaNesPatchResult, RaNesPatchReview,
-    RaPreparation, RaPreparedCopyOpen, RaPreparedCopyOpenRequest, RaPreparedReceiptExport,
+    ErrorCode, RaCatalogPatchReview, RaCatalogPatchReviewResult, RaNesPatchResult,
+    RaNesPatchReview, RaPreparation, RaPreparedCopyOpen, RaPreparedCopyOpenRequest,
+    RaPreparedReceiptExport, RaPreparedVerificationState, capabilities,
+    verify_prepared_copy_with_limit_overrides,
 };
 use std::path::Path;
 use tauri::State;
@@ -465,6 +467,29 @@ pub(crate) async fn export_prepared_copy_receipt(
         .await
         .map(Some)
         .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn verify_prepared_copy_receipt(
+    receipt: String,
+    candidate: String,
+) -> Result<RaPreparedVerificationState, CommandError> {
+    if !capabilities().local_inventory {
+        return Err(CommandError::Application {
+            code: ErrorCode::FilesystemError,
+            message: "Open the desktop app to verify a preparation receipt.".into(),
+            recording_code: None,
+        });
+    }
+    verify_prepared_copy_with_limit_overrides(
+        Path::new(&receipt),
+        Path::new(&candidate),
+        Default::default(),
+    )
+    .await
+    .map(|verification| verification.state)
+    .map_err(CommandError::inventory)
 }
 
 #[tauri::command]

@@ -416,6 +416,8 @@ After saving a verified cartridge in desktop **Library**, select **Export receip
 
 Save a successful `raden prepare-ra-copy --json` result to a file, or save one batch item's `preparation` object. Use `raden verify-prepared-copy <receipt.json> <cartridge>` to compare the selected file with the saved byte count, SHA-256 and RetroAchievements hash. The cartridge can be at a new path, and the original copy or workspace can be offline. The command accepts receipts up to 64 KiB and verifies the raw output, including output prepared from ZIP, 7z or gzip inputs.
 
+In desktop **Library**, select **Verify preparation receipt**, then choose the JSON receipt and the prepared cartridge or disk image. The files can be outside Library. The app reads both files and reports whether the selected image matches the recorded bytes and RetroAchievements hash. A different reader version leaves the result unverified.
+
 The check distinguishes a missing or modified output, a different engine version and a RetroAchievements hash mismatch. It reports the bytes observed during that check and leaves the cartridge and receipt untouched. A local receipt represents the recorded preparation result. Checking whether the listing is current requires a separate catalog lookup. Any later recovery operation must check the file again before modifying it.
 
 #### Check a cartridge in RetroArch

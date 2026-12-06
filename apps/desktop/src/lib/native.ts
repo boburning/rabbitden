@@ -452,6 +452,26 @@ export const retroArchSetup = {
     ),
 };
 
+export async function verifyPreparedCopyReceipt() {
+  const receipt = await open({
+    title: 'Choose a preparation receipt',
+    multiple: false,
+    directory: false,
+    filters: [{ name: 'Preparation receipt', extensions: ['json'] }],
+  });
+  if (typeof receipt !== 'string') return null;
+  const candidate = await open({
+    title: 'Choose the prepared cartridge or disk image',
+    multiple: false,
+    directory: false,
+  });
+  if (typeof candidate !== 'string') return null;
+  return {
+    candidate,
+    verification: unwrapCommand(await commands.verifyPreparedCopyReceipt(receipt, candidate)),
+  };
+}
+
 async function openPreparedCopy(request: RaPreparedCopyOpenRequest) {
   return unwrapCommand(await commands.openPreparedCatalogCopy(request));
 }

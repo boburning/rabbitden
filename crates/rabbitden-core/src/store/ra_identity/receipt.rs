@@ -134,6 +134,7 @@ pub struct RaPreparedVerification {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(
     tag = "state",
     rename_all = "snake_case",
