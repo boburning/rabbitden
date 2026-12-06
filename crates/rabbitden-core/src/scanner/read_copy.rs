@@ -79,9 +79,10 @@ pub(crate) fn capture_verified_copy(
     expected_bytes: u64,
     expected_sha256: &str,
     buffer_limit: usize,
+    expected_ntfs_key: Option<&[u8]>,
     should_spool: impl FnOnce(&mut File, u64) -> io::Result<bool>,
 ) -> Result<Option<VerifiedCopyInput>> {
-    observe_copy(root, relative, expected_bytes, None, |file| {
+    observe_copy(root, relative, expected_bytes, expected_ntfs_key, |file| {
         let spool = match should_spool(file, expected_bytes) {
             Ok(spool) => spool,
             Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
@@ -401,7 +402,7 @@ mod tests {
         fs::write(&path, original).unwrap();
 
         let Some(VerifiedCopyInput::Seekable(mut snapshot)) =
-            capture_verified_copy(&root, relative, length, &sha, 0, |file, _| {
+            capture_verified_copy(&root, relative, length, &sha, 0, None, |file, _| {
                 let mut prefix = [0; 3];
                 file.read_exact(&mut prefix)?;
                 Ok(&prefix == b"ver")
@@ -418,7 +419,7 @@ mod tests {
         snapshot.read_to_end(&mut verified).unwrap();
         assert_eq!(verified, original);
         assert!(
-            capture_verified_copy(&root, relative, length, &sha, 0, |_, _| Ok(true))
+            capture_verified_copy(&root, relative, length, &sha, 0, None, |_, _| Ok(true))
                 .unwrap()
                 .is_none()
         );
@@ -432,7 +433,7 @@ mod tests {
         let path = root.join(relative);
         fs::write(&path, b"original").unwrap();
 
-        let capture = capture_verified_copy(&root, relative, 8, "", 8, |file, _| {
+        let capture = capture_verified_copy(&root, relative, 8, "", 8, None, |file, _| {
             fs::write(&path, b"a")?;
             file.read_exact(&mut [0; 6])?;
             Ok(true)
