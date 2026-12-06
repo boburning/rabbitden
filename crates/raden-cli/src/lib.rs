@@ -701,8 +701,26 @@ enum Command {
         keep_local_save: bool,
         /// Load a saved snapshot for this Game Boy Color copy and emulator setup.
         #[cfg(target_os = "linux")]
-        #[arg(long, requires = "keep_local_save", value_name = "SNAPSHOT_ID")]
+        #[arg(
+            long,
+            requires = "keep_local_save",
+            conflicts_with = "keep_checkpoint",
+            value_name = "SNAPSHOT_ID"
+        )]
         use_snapshot: Option<String>,
+        /// Keep a checkpoint with the verified Linux x64 Gambatte setup.
+        #[cfg(target_os = "linux")]
+        #[arg(long, conflicts_with = "keep_local_save")]
+        keep_checkpoint: bool,
+        /// Continue from an exact checkpoint for this copy and emulator build.
+        #[cfg(target_os = "linux")]
+        #[arg(
+            long,
+            requires = "keep_checkpoint",
+            conflicts_with = "keep_local_save",
+            value_name = "SNAPSHOT_ID"
+        )]
+        use_checkpoint: Option<String>,
     },
     /// Show or save the Linux x64 Debian RetroArch and Gambatte setup for managed Game Boy play.
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -2505,13 +2523,22 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             keep_local_save,
             #[cfg(target_os = "linux")]
             use_snapshot,
+            #[cfg(target_os = "linux")]
+            keep_checkpoint,
+            #[cfg(target_os = "linux")]
+            use_checkpoint,
         } => {
             use rabbitden_core::{RetroArchSelection, RetroArchSession};
             #[cfg(target_os = "linux")]
-            let (session, input_snapshot_id) = if keep_local_save {
-                (RetroArchSession::RecordLocalSave, use_snapshot.as_deref())
-            } else {
-                (RetroArchSession::TemporaryPlay, None)
+            let (session, input_snapshot_id) = match keep_checkpoint {
+                true => (
+                    RetroArchSession::RecordCheckpoint,
+                    use_checkpoint.as_deref(),
+                ),
+                false if keep_local_save => {
+                    (RetroArchSession::RecordLocalSave, use_snapshot.as_deref())
+                }
+                false => (RetroArchSession::TemporaryPlay, None),
             };
             #[cfg(windows)]
             let (session, input_snapshot_id) = (RetroArchSession::TemporaryPlay, None);

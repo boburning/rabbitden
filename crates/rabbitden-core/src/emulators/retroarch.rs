@@ -249,7 +249,11 @@ pub(super) async fn run_game_boy_color_session(
     listing_capture_sha256: Option<&str>,
 ) -> Result<RetroArchSessionResult> {
     if !(matches!(session, RetroArchSession::TemporaryPlay)
-        || cfg!(target_os = "linux") && matches!(session, RetroArchSession::RecordLocalSave))
+        || cfg!(target_os = "linux")
+            && matches!(
+                session,
+                RetroArchSession::RecordLocalSave | RetroArchSession::RecordCheckpoint
+            ))
     {
         return Err(Error::InvalidEmulatorInstallation(
             "This Game Boy Color setup does not support the requested session",
