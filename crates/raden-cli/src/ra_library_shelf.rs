@@ -5,7 +5,10 @@ use rabbitden_core::{
     RaLibraryShelfMoveDirection, Result,
 };
 use serde::Serialize;
-use std::{num::NonZeroU32, path::PathBuf};
+use std::{
+    num::NonZeroU32,
+    path::{Path, PathBuf},
+};
 
 #[derive(Subcommand)]
 pub(crate) enum Command {
@@ -70,6 +73,18 @@ pub(crate) enum Command {
     },
     /// Compare a proposed checklist link with the pinned source.
     CompareChecklist { shelf_id: String, link: String },
+    /// Export a saved checklist as a draft offline HTML reference.
+    ExportReadingReference {
+        shelf_id: String,
+        /// Path to a new HTML file in an existing directory.
+        output: PathBuf,
+        /// Export this saved revision instead of the current pin.
+        #[arg(long)]
+        revision: Option<NonZeroU32>,
+        /// Include the current private shelf note in the HTML.
+        #[arg(long)]
+        include_private_note: bool,
+    },
     /// Rename a saved shelf.
     Rename { shelf_id: String, name: String },
     /// Read or change one shelf's private notes.
@@ -264,6 +279,9 @@ pub(crate) async fn run(library: &Library, command: Command, json: bool) -> Resu
         }
         Command::AdoptRevision { .. } => unreachable!("adoption opens an existing workspace"),
         Command::CompareChecklist { .. } => unreachable!("comparison opens an existing workspace"),
+        Command::ExportReadingReference { .. } => {
+            unreachable!("reading references open an existing workspace")
+        }
         Command::Rename { shelf_id, name } => {
             let shelf = library.rename_ra_library_shelf(&shelf_id, &name).await?;
             if json {
@@ -403,6 +421,39 @@ pub(crate) async fn compare_checklist(
         println!("This shelf has no adopted checklist source.");
     }
     Ok(0)
+}
+
+pub(crate) async fn export_reading_reference(
+    location: &LibraryLocation,
+    shelf_id: &str,
+    output: &Path,
+    revision: Option<NonZeroU32>,
+    include_private_note: bool,
+    json: bool,
+) -> Result<u8> {
+    let receipt = location
+        .export_ra_checklist_reading_reference(shelf_id, revision, output, include_private_note)
+        .await?;
+    if json {
+        emit_json(&receipt)?;
+    } else {
+        println!(
+            "Saved draft revision {} with {} references to {}.",
+            receipt.revision,
+            receipt.reference_count,
+            terminal_label(&receipt.output)
+        );
+        if receipt.includes_private_note {
+            println!("The file includes your private shelf note.");
+        }
+        if let Some(error) = &receipt.directory_sync_error {
+            eprintln!(
+                "The file is visible, but RADen could not sync its directory. {}",
+                terminal_label(error)
+            );
+        }
+    }
+    Ok(u8::from(receipt.directory_sync_error.is_some()))
 }
 
 fn print_checklist_comparison(comparison: &rabbitden_core::RaGameChecklistComparison) {

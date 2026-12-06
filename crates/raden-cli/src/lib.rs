@@ -2122,6 +2122,26 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     {
         return ra_library_shelf::compare_checklist(&location, shelf_id, link, args.json).await;
     }
+    if let Command::RaLibraryShelf {
+        command:
+            ra_library_shelf::Command::ExportReadingReference {
+                shelf_id,
+                output,
+                revision,
+                include_private_note,
+            },
+    } = &args.command
+    {
+        return ra_library_shelf::export_reading_reference(
+            &location,
+            shelf_id,
+            output,
+            *revision,
+            *include_private_note,
+            args.json,
+        )
+        .await;
+    }
     let library = location
         .open()
         .await?

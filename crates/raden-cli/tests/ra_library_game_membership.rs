@@ -280,6 +280,139 @@ fn write_game_fixture(temp: &TempDir, file: &str, id: u32, title: &str) -> std::
     )
 }
 
+#[test]
+fn exports_saved_checklist_references_offline_with_private_notes_opt_in() {
+    let temp = TempDir::new().unwrap();
+    let shelf = |args: &[&str], expected| {
+        raden_json(&temp, &[&["ra-library-shelf"][..], args].concat(), expected).unwrap()
+    };
+    let file = |name: &str| temp.path().join(name);
+    let missing_id = "33333333333333333333333333333333";
+    let missing = shelf(&["export-reading-reference", missing_id, "missing.html"], 1);
+    assert_eq!(missing["error"]["code"], "filesystem_error");
+    assert!(!file("isolated workspace").exists());
+    assert!(!file("missing.html").exists());
+
+    let first = "https://retroachievements.org/user/Player%3C%26/game-checklist?list=Private%20heading:81,82-19%7CSecond:81,83";
+    let next = "https://retroachievements.org/user/Other/game-checklist?list=Next:33";
+    let adopted = shelf(&["adopt-checklist", "Personal title", first], 0);
+    let id = adopted["shelf"]["shelfId"].as_str().unwrap();
+    let compared = shelf(&["compare-checklist", id, next], 0);
+    let token = compared["pinnedRevisionToken"].as_str().unwrap();
+    shelf(&["adopt-revision", id, next, "--from", token], 0);
+
+    let note = "Private route & timing\n</pre><script>secret</script>";
+    fs::write(file("notes.txt"), note).unwrap();
+    shelf(&["notes", id, "set", "notes.txt"], 0);
+    shelf(&["archive", id], 0);
+    let before = fs::read(file("isolated workspace/library.sqlite3")).unwrap();
+
+    let current = shelf(&["export-reading-reference", id, "current.html"], 0);
+    assert_eq!(current["revision"], 2);
+    assert_eq!(current["referenceCount"], 1);
+    assert_eq!(current["includesPrivateNote"], false);
+    assert!(
+        fs::read_to_string(file("current.html"))
+            .unwrap()
+            .contains("<li>Game 33</li>")
+    );
+
+    let old_command = [
+        "export-reading-reference",
+        id,
+        "older.html",
+        "--revision",
+        "1",
+    ];
+    let older = shelf(&old_command, 0);
+    assert_eq!(older["revision"], 1);
+    assert_eq!(older["referenceCount"], 4);
+    assert_eq!(older["includesPrivateNote"], false);
+    assert!(older["directorySyncError"].is_null());
+    let html = fs::read_to_string(file("older.html")).unwrap();
+    assert!(html.contains("Draft offline reference"));
+    assert!(!html.contains(adopted["adoptedAt"].as_str().unwrap()));
+    assert!(html.contains("Player&lt;&amp;</bdi>"));
+    assert!(html.contains(
+        "<li>Game 81</li>\n<li>Game 82 · Set 19</li>\n</ol>\n<h2>Group 2</h2><ol>\n<li>Game 81</li>\n<li>Game 83</li>"
+    ));
+    for private in [
+        "Private heading",
+        "Second",
+        "Personal title",
+        "Private route",
+        id,
+        first,
+    ] {
+        assert!(!html.contains(private), "{private}");
+    }
+    for remote in ["https://", "<script", "<link", "<img", "href=", "src="] {
+        assert!(!html.contains(remote), "{remote}");
+    }
+
+    let with_note = shelf(
+        &[
+            "export-reading-reference",
+            id,
+            "personal.html",
+            "--include-private-note",
+        ],
+        0,
+    );
+    assert_eq!(with_note["includesPrivateNote"], true);
+    let personal = fs::read_to_string(file("personal.html")).unwrap();
+    assert!(personal.contains(
+        "<pre>Private route &amp; timing\n&lt;/pre&gt;&lt;script&gt;secret&lt;/script&gt;</pre>"
+    ));
+    assert!(!personal.contains("<script>"));
+    assert!(!with_note.to_string().contains("Private route"));
+
+    let collision = shelf(&old_command, 1);
+    assert_eq!(collision["error"]["code"], "backup_destination_in_use");
+    assert_eq!(fs::read_to_string(file("older.html")).unwrap(), html);
+    let unknown = shelf(
+        &[
+            "export-reading-reference",
+            id,
+            "unknown.html",
+            "--revision",
+            "3",
+        ],
+        1,
+    );
+    assert_eq!(unknown["error"]["code"], "invalid_ra_library_shelf");
+    assert!(!file("unknown.html").exists());
+
+    #[cfg(unix)]
+    {
+        use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+
+        let name = OsStr::from_bytes(b"private-\xff.html");
+        let result = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .args([
+                "--data-dir",
+                "isolated workspace",
+                "--json",
+                "ra-library-shelf",
+                "export-reading-reference",
+                id,
+                "--include-private-note",
+            ])
+            .arg(name)
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(1));
+        let error: Value = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(error["error"]["code"], "unsupported_path");
+        assert!(!temp.path().join(name).exists());
+    }
+    assert_eq!(
+        fs::read(file("isolated workspace/library.sqlite3")).unwrap(),
+        before
+    );
+}
+
 #[tokio::test]
 async fn archives_and_restores_the_same_adopted_shelf_with_scoped_paging() {
     let temp = TempDir::new().unwrap();

@@ -862,6 +862,8 @@ Run `raden ra-library-shelf compare-checklist <shelf-id> '<link>'` to review a p
 
 After review, run `raden ra-library-shelf adopt-revision <shelf-id> '<link>' --from <token>` using the pinned revision token from that comparison. RADen saves the new public definition and appends eligible saved Library games in their first listed order. It keeps your shelf's name, notes, existing order, added games and deliberate removals. Games absent from the new link stay on the shelf. If the pin changed, compare the proposed link again. Read an earlier public definition with `raden ra-library-shelf checklist-source <shelf-id> --revision <number>`. The original adoption is revision 1. Full workspace backups retain the revision history.
 
+Run `raden ra-library-shelf export-reading-reference <shelf-id> reference.html` to write a draft HTML page for offline reading. The page includes the target account, the saved revision and the ordered public reference IDs, grouped by number. Use `--revision <number>` to pick an earlier saved revision. Source headings and shelf details are omitted. Add `--include-private-note` only when the intended reader should see the shelf's current private note. RADen writes a new file in an existing directory. Export reads the workspace as saved and leaves its schema, shelf membership, notes and pins intact.
+
 ### Export a RetroAchievements checklist link
 
 Put the public contents you want to share in a JSON file. Enter the target RetroAchievements username using 1 to 20 ASCII letters, digits or underscores. Each group has a heading or `null`, followed by the chosen references in order.

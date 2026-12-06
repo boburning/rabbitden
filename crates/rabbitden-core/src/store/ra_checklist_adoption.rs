@@ -17,6 +17,8 @@ use std::{
     path::PathBuf,
 };
 
+mod reading_reference;
+pub use reading_reference::RaChecklistReadingReference;
 mod revisions;
 mod source_page;
 pub use revisions::RaGameChecklistRevisionAdoption;
