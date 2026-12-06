@@ -381,6 +381,21 @@ impl LibraryLocation {
 }
 
 impl Library {
+    /// Keep a manually selected file for the desktop copy version shown to the player.
+    pub async fn snapshot_selected_save(
+        &self,
+        copy_id: &str,
+        copy_sha256: &str,
+        path: &Path,
+    ) -> Result<SaveSnapshot> {
+        let file_name = snapshot_file_name(path)?;
+        let path = path.to_owned();
+        let reserved = workspace_files(&self.database_path);
+        let save = tokio::task::spawn_blocking(move || capture_file(&path, &reserved)).await??;
+        self.publish_save_snapshot(copy_id, Some(copy_sha256), file_name, &save, None, None)
+            .await
+    }
+
     /// Compare two stored snapshots from one view of the workspace.
     pub async fn compare_saved_snapshots(
         &self,
@@ -724,6 +739,8 @@ impl Library {
         require_private_save_workspace(&self.database_path)?;
         let captured_at = jobs::now();
         let size_bytes = save.fingerprint.size_bytes as i64;
+        let manual_fingerprint =
+            copy_sha256.filter(|_| context.is_none() && launch_order.is_none());
         let context = context.map(Json);
         let snapshot = sqlx::query_as!(
             SaveSnapshot,
@@ -731,23 +748,32 @@ impl Library {
                 (id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256, content, context)
                SELECT lower(hex(randomblob(16))), id, coalesce(?, sha256), ?, ?, ?, ?, ?,
                       CASE WHEN ? IS NULL THEN ? ELSE json_set(?, '$.launchOrder', ?) END
-               FROM library_entries WHERE id = ? AND (
-                   ? IS NULL OR (
-                       sha256 = ?
-                       AND ? > (SELECT invalid_through_order FROM retroarch_play_order WHERE singleton = 1)
+               FROM library_entries WHERE id = ?
+               AND (? IS NULL OR (
+                   sha256 = ?
+                   AND ? > (SELECT invalid_through_order FROM retroarch_play_order WHERE singleton = 1)
+               ))
+               AND (? IS NULL OR (
+                   sha256 = ?
+                   AND EXISTS (
+                       SELECT 1 FROM library_roots
+                       WHERE library_roots.id = library_entries.root_id
+                         AND library_roots.storage_kind = 'desktop_directory'
                    )
-               )
+               ))
                RETURNING id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256,
                          context as "context: Json<RetroArchSaveContext>""#,
             copy_sha256, file_name, captured_at, size_bytes, save.fingerprint.sha256, save.content,
-            launch_order, context as _, context as _, launch_order, copy_id, launch_order,
-            copy_sha256, launch_order
+            launch_order, context as _, context as _, launch_order, copy_id,
+            launch_order, copy_sha256, launch_order, manual_fingerprint, manual_fingerprint
         )
         .fetch_optional(&mut *write)
         .await?
         .ok_or_else(|| {
             if launch_order.is_some() {
                 invalid("The workspace changed before it could store the RetroArch save")
+            } else if manual_fingerprint.is_some() {
+                Error::LibraryChanged
             } else {
                 invalid("Choose a desktop copy from the library")
             }
@@ -762,13 +788,33 @@ impl Library {
         copy_id: &str,
         before: Option<&str>,
     ) -> Result<SaveSnapshotPage> {
+        self.read_save_snapshots(copy_id, before, false).await
+    }
+
+    /// Read manual snapshots for this copy, including snapshots for earlier file versions.
+    pub async fn manual_save_snapshots(
+        &self,
+        copy_id: &str,
+        before: Option<&str>,
+    ) -> Result<SaveSnapshotPage> {
+        self.read_save_snapshots(copy_id, before, true).await
+    }
+
+    async fn read_save_snapshots(
+        &self,
+        copy_id: &str,
+        before: Option<&str>,
+        manual_only: bool,
+    ) -> Result<SaveSnapshotPage> {
         let mut read = self.pool.begin().await?;
         let before = match before {
             Some(id) => Some(
                 sqlx::query_scalar!(
-                    "SELECT sequence FROM save_snapshots WHERE copy_id = ? AND id = ?",
+                    "SELECT sequence FROM save_snapshots
+                     WHERE copy_id = ? AND id = ? AND (NOT ? OR context IS NULL)",
                     copy_id,
-                    id
+                    id,
+                    manual_only,
                 )
                 .fetch_optional(&mut *read)
                 .await?
@@ -780,9 +826,11 @@ impl Library {
             SaveSnapshot,
             r#"SELECT id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256,
                       context as "context: Json<RetroArchSaveContext>"
-             FROM save_snapshots WHERE copy_id = ? AND sequence <= coalesce(? - 1, 9223372036854775807)
+             FROM save_snapshots WHERE copy_id = ? AND (NOT ? OR context IS NULL)
+               AND sequence <= coalesce(? - 1, 9223372036854775807)
              ORDER BY sequence DESC LIMIT 51"#,
             copy_id,
+            manual_only,
             before
         )
         .fetch_all(&mut *read)
@@ -798,6 +846,38 @@ impl Library {
             snapshots,
             next_before,
         })
+    }
+
+    /// Export one manual snapshot from this copy to a separate file.
+    pub async fn restore_manual_save_snapshot(
+        &self,
+        copy_id: &str,
+        id: &str,
+        requested: &Path,
+    ) -> Result<SaveRestore> {
+        let mut read = self.pool.acquire().await?;
+        let saved = stored_snapshot(&mut read, id).await?;
+        drop(read);
+        if saved.summary.copy_id != copy_id || saved.summary.context.is_some() {
+            return Err(missing_snapshot());
+        }
+        let requested = requested.to_owned();
+        let reserved = workspace_files(&self.database_path);
+        let id = id.to_owned();
+        tokio::task::spawn_blocking(move || {
+            let output = available_destination(&requested)?;
+            if reserved.contains(&output) {
+                return Err(Error::BackupDestinationInUse(output));
+            }
+            publish_snapshot_file(
+                id,
+                &output,
+                &saved.content,
+                saved.summary.size_bytes,
+                &saved.summary.sha256,
+            )
+        })
+        .await?
     }
 
     /// Restore verified snapshot bytes to a new file.
@@ -1169,6 +1249,72 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn manual_save_keeps_the_selected_copy_version_and_exports_without_overwriting() {
+        let temp = tempfile::tempdir().unwrap();
+        let games = temp.path().join("games");
+        fs::create_dir(&games).unwrap();
+        let cartridge = games.join("cartridge.nes");
+        fs::write(&cartridge, b"synthetic cartridge").unwrap();
+        let source = temp.path().join("original.srm");
+        fs::write(&source, b"local save").unwrap();
+        let database = temp.path().join("library.sqlite3");
+        let library = Library::open(&database).await.unwrap();
+        library.scan(&games).await.unwrap();
+        let copy = library.snapshot().await.unwrap().entries.remove(0);
+        assert!(matches!(
+            library
+                .snapshot_selected_save(&copy.id, &copy.sha256, &database)
+                .await,
+            Err(Error::InvalidSaveSnapshot(_))
+        ));
+        let snapshot = library
+            .snapshot_selected_save(&copy.id, &copy.sha256, &source)
+            .await
+            .unwrap();
+        assert!(snapshot.context.is_none());
+        assert_eq!(snapshot.copy_sha256, copy.sha256);
+
+        fs::write(&cartridge, b"changed cartridge bytes").unwrap();
+        library.scan(&games).await.unwrap();
+        assert!(matches!(
+            library
+                .snapshot_selected_save(&copy.id, &copy.sha256, &source)
+                .await,
+            Err(Error::LibraryChanged)
+        ));
+        drop(library);
+        let library = Library::open(&database).await.unwrap();
+        let snapshots = library
+            .manual_save_snapshots(&copy.id, None)
+            .await
+            .unwrap()
+            .snapshots;
+        assert_eq!(snapshots.len(), 1);
+        assert_eq!(snapshots[0].id, snapshot.id);
+        assert_eq!(snapshots[0].copy_sha256, copy.sha256);
+        assert!(matches!(
+            library
+                .restore_manual_save_snapshot(&copy.id, &snapshot.id, &source)
+                .await,
+            Err(Error::BackupDestinationInUse(_))
+        ));
+        let output = temp.path().join("export.srm");
+        assert!(
+            library
+                .restore_manual_save_snapshot("other-copy", &snapshot.id, &output)
+                .await
+                .is_err()
+        );
+        assert!(!output.exists());
+        library
+            .restore_manual_save_snapshot(&copy.id, &snapshot.id, &output)
+            .await
+            .unwrap();
+        assert_eq!(fs::read(&output).unwrap(), b"local save");
+        assert_eq!(fs::read(&source).unwrap(), b"local save");
+    }
+
+    #[tokio::test]
     async fn retroarch_input_requires_verified_bytes_and_matching_copy_revision() {
         let temp = tempfile::tempdir().unwrap();
         let games = temp.path().join("games");
@@ -1241,6 +1387,24 @@ mod tests {
             )
             .await
             .unwrap();
+        assert!(
+            library
+                .manual_save_snapshots(&copy.id, None)
+                .await
+                .unwrap()
+                .snapshots
+                .is_empty()
+        );
+        assert!(
+            library
+                .restore_manual_save_snapshot(
+                    &copy.id,
+                    &snapshot.id,
+                    &temp.path().join("managed.srm")
+                )
+                .await
+                .is_err()
+        );
         let reviewed = library
             .compare_saved_snapshots(&snapshot.id, &snapshot.id)
             .await
@@ -1479,6 +1643,27 @@ mod tests {
             .unwrap()
             .verify()
             .unwrap();
+
+        // A managed cartridge save without a launch-order fence keeps the
+        // version the emulator actually played, even after a rescan.
+        fs::write(games.join("sample.nes"), b"replacement cartridge").unwrap();
+        library.scan(&games).await.unwrap();
+        let current = library.snapshot().await.unwrap().entries.remove(0);
+        assert_eq!(current.id, copy.id);
+        assert_ne!(current.sha256, copy.sha256);
+        let completed_save = library
+            .publish_save_snapshot(
+                &copy.id,
+                Some(&copy.sha256),
+                "cartridge.srm",
+                &save,
+                Some(context()),
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(completed_save.copy_sha256, copy.sha256);
+        assert!(completed_save.context.is_some());
     }
 
     #[tokio::test]

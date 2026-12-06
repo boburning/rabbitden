@@ -84,6 +84,107 @@ const exampleCartridge = relinkSnapshot.entries.find(
 );
 if (!exampleCartridge) throw new Error('The recovery fixture requires a cartridge.');
 
+type ManualSaves = NonNullable<ApplicationClient['manualSaves']>;
+const keepManualSave = fn<ManualSaves['keep']>();
+const listManualSaves = fn<ManualSaves['list']>();
+const exportManualSave = fn<ManualSaves['exportCopy']>();
+const manualSave = {
+  id: 'new-manual-snapshot',
+  copyId: exampleCartridge.id,
+  copySha256: exampleCartridge.sha256,
+  fileName: 'Pocket Circuit.srm',
+  capturedAt: '2026-01-02T15:00:00Z',
+  sizeBytes: 8192,
+  sha256: 'b'.repeat(64),
+};
+const earlierManualSave = {
+  ...manualSave,
+  id: 'earlier-manual-snapshot',
+  copySha256: 'a'.repeat(64),
+  fileName: 'Earlier save.srm',
+  capturedAt: '2026-01-01T15:00:00Z',
+};
+
+export const KeepsAndExportsAManualSaveSnapshot: Story = {
+  args: {
+    scenario: 'offline',
+    client: {
+      ...createLibraryScenario('offline'),
+      manualSaves: { list: listManualSaves, keep: keepManualSave, exportCopy: exportManualSave },
+    },
+  },
+  beforeEach: () => {
+    listManualSaves.mockReset().mockResolvedValue({ snapshots: [], nextBefore: null });
+    keepManualSave
+      .mockReset()
+      .mockResolvedValueOnce(null)
+      .mockImplementationOnce(async () => {
+        listManualSaves.mockImplementation(async (_copy, before) =>
+          before
+            ? { snapshots: [earlierManualSave], nextBefore: null }
+            : { snapshots: [manualSave], nextBefore: manualSave.id },
+        );
+        return manualSave;
+      });
+    exportManualSave
+      .mockReset()
+      .mockRejectedValueOnce(
+        new ApplicationError({
+          code: 'backup_destination_in_use',
+          message: 'The destination already exists.',
+        }),
+      )
+      .mockResolvedValueOnce({
+        snapshotId: earlierManualSave.id,
+        sha256: earlierManualSave.sha256,
+        sizeBytes: earlierManualSave.sizeBytes,
+        output: '/example/Saves/Recovered.srm',
+        directorySyncError: null,
+      });
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Pocket Circuit.gb' }),
+    );
+    await userEvent.click(await canvas.findByText('Save snapshots', { selector: 'summary' }));
+    await expect(await canvas.findByText('No manual save snapshots yet.')).toBeVisible();
+    const keep = canvas.getByRole('button', { name: 'Keep a save file' });
+    await userEvent.click(keep);
+    await waitFor(() => expect(keep).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(keepManualSave).toHaveBeenCalledTimes(1);
+    await expect(keep).toHaveFocus();
+    await expect(canvas.queryByText('Kept Pocket Circuit.srm.')).not.toBeInTheDocument();
+
+    await userEvent.click(keep);
+    await expect(await canvas.findByText('Kept Pocket Circuit.srm.')).toBeVisible();
+    await expect(keepManualSave).toHaveBeenLastCalledWith(
+      exampleCartridge.id,
+      exampleCartridge.sha256,
+    );
+    await userEvent.click(await canvas.findByRole('button', { name: 'Show older snapshots' }));
+    await expect(await canvas.findByText('Kept for an earlier file version.')).toBeVisible();
+    await expect(listManualSaves).toHaveBeenLastCalledWith(exampleCartridge.id, manualSave.id);
+
+    const exportAction = await canvas.findByRole('button', {
+      name: /^Export a copy of Earlier save\.srm/,
+    });
+    await userEvent.click(exportAction);
+    await expect(await canvas.findByRole('alert')).toHaveTextContent(
+      'The destination already exists.',
+    );
+    await userEvent.click(exportAction);
+    await expect(
+      await canvas.findByText('Exported to /example/Saves/Recovered.srm.'),
+    ).toBeVisible();
+    await expect(exportManualSave).toHaveBeenLastCalledWith(
+      exampleCartridge.id,
+      earlierManualSave.id,
+      earlierManualSave.fileName,
+    );
+    await expect(exportAction).toHaveFocus();
+  },
+};
+
 const missingBeforeCartridge = Array.from({ length: 50 }, (_, index) => {
   const fileName = `Earlier missing ${index}.gb`;
   return {

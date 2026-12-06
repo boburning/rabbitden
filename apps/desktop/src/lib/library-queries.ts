@@ -34,6 +34,8 @@ export const applicationKeys = {
     [...applicationKeys.all(clientId), 'recent-retroarch-play'] as const,
   overview: (clientId: string) => [...applicationKeys.library(clientId), 'overview'] as const,
   pages: (clientId: string) => [...applicationKeys.library(clientId), 'page'] as const,
+  manualSaveSnapshots: (clientId: string, copyId: string) =>
+    [...applicationKeys.library(clientId), 'manual-save-snapshots', copyId] as const,
   page: (clientId: string, request: LibraryPageRequest, revision: string) =>
     [...applicationKeys.pages(clientId), request, revision] as const,
   savedLibraryGames: (clientId: string) =>
@@ -388,6 +390,7 @@ export function savedRetroAchievementsSetsQueryOptions(
   });
 }
 export type RetroArchSetupClient = NonNullable<ApplicationClient['retroArchSetup']>;
+export type ManualSaveClient = NonNullable<ApplicationClient['manualSaves']>;
 export type RetroArchSystem = Parameters<RetroArchSetupClient['readSaved']>[0];
 export type RetroArchRecoveryKind = Parameters<RetroArchSetupClient['readRecovery']>[2];
 
