@@ -53,6 +53,7 @@ pub struct DiscPlaylistInventory {
 #[derive(Debug, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum DiscPlaylistTrackReview {
+    Ccd { review: DiscCcdReview },
     Cue { review: DiscCueReview },
     Gdi { review: DiscGdiReview },
     Toc { review: DiscTocReview },
@@ -151,7 +152,7 @@ enum DiscManifestKind {
 
 impl DiscManifestKind {
     fn track_descriptor(path: &Path) -> Option<Self> {
-        [Self::Cue, Self::Gdi, Self::Toc]
+        [Self::Ccd, Self::Cue, Self::Gdi, Self::Toc]
             .into_iter()
             .find(|kind| has_extension(path, kind.expected_file().0))
     }
@@ -279,7 +280,7 @@ impl Library {
             .await
     }
 
-    /// Verify playlist members, their declared track files, and CHD headers.
+    /// Verify playlist members, their track and sidecar files, and CHD headers.
     pub async fn verify_disc_playlist_tracks(&self, copy_id: &str) -> Result<DiscPlaylistReview> {
         self.review_disc_playlist(copy_id, DiscFileCheck::Tracks, None)
             .await
@@ -380,6 +381,12 @@ impl Library {
         }
         let (manifest, bytes) = Self::read_disc_manifest_bytes(source, kind).await?;
         match kind {
+            DiscManifestKind::Ccd => {
+                let review = self
+                    .review_disc_ccd(copy_id, &manifest, &bytes, true)
+                    .await?;
+                Ok(DiscPlaylistTrackReview::Ccd { review })
+            }
             DiscManifestKind::Cue => {
                 let review = self
                     .review_disc_cue(copy_id, &manifest, &bytes, true)
@@ -398,7 +405,7 @@ impl Library {
                     .await?;
                 Ok(DiscPlaylistTrackReview::Toc { review })
             }
-            DiscManifestKind::Ccd | DiscManifestKind::Mds | DiscManifestKind::Playlist => {
+            DiscManifestKind::Mds | DiscManifestKind::Playlist => {
                 unreachable!("only supported playlist track descriptors are selected")
             }
         }
@@ -679,6 +686,103 @@ fn invalid(message: &'static str) -> Error {
 mod tests {
     use super::{DiscMemberVerification, DiscPlaylistTrackReview, DiscReference, Error, Library};
     use std::{collections::BTreeMap, fs};
+
+    #[tokio::test]
+    async fn playlist_checks_later_clonecd_sidecars_after_an_invalid_descriptor() {
+        let temp = tempfile::tempdir().unwrap();
+        let games = temp.path().join("games");
+        fs::create_dir_all(games.join("Late")).unwrap();
+        let contents = "first.cue\ninvalid.ccd\nChanged.ccd\nLate/last.CCD\nLate/last.CCD\n";
+        let playlist = games.join("Order.m3u");
+        fs::write(&playlist, contents).unwrap();
+        fs::write(
+            games.join("first.cue"),
+            "FILE \"first.bin\" BINARY\nTRACK 01 MODE1/2352\nINDEX 01 00:00:00\n",
+        )
+        .unwrap();
+        fs::write(games.join("first.bin"), [0; 2352]).unwrap();
+        let control = "[CloneCD]\nVersion=3\n[Disc]\nTocEntries=4\n";
+        fs::write(games.join("invalid.ccd"), b"invalid CCD").unwrap();
+        let changed = games.join("Changed.ccd");
+        fs::write(&changed, control).unwrap();
+        fs::write(games.join("Late/last.CCD"), control).unwrap();
+        let data = games.join("Late/last.IMG");
+        let subchannel = games.join("Late/last.SUB");
+        fs::write(&data, [0; 2352]).unwrap();
+        fs::write(&subchannel, [0; 96]).unwrap();
+        let library = Library::open(temp.path().join("workspace.sqlite3"))
+            .await
+            .unwrap();
+        library.scan(&games).await.unwrap();
+        let snapshot = library.snapshot().await.unwrap();
+        let find = |name| {
+            snapshot
+                .entries
+                .iter()
+                .find(|item| item.file_name == name)
+                .unwrap()
+        };
+        fs::write(&changed, control.replace("Version=3", "Version=2")).unwrap();
+        fs::write(&data, [1; 2352]).unwrap();
+        fs::remove_file(&subchannel).unwrap();
+
+        let selected = find("Order.m3u");
+        let direct = library
+            .verify_disc_playlist_members(&selected.id)
+            .await
+            .unwrap();
+        assert!(direct.track_reviews.is_none());
+        assert!(matches!(
+            direct.members[2].verification,
+            Some(DiscMemberVerification::Changed)
+        ));
+        assert!(matches!(
+            direct.members[3].verification,
+            Some(DiscMemberVerification::Verified)
+        ));
+        let review = library
+            .verify_disc_playlist_tracks(&selected.id)
+            .await
+            .unwrap();
+        assert_eq!(
+            review
+                .members
+                .iter()
+                .filter_map(|member| member.relative_path.as_deref())
+                .collect::<Vec<_>>(),
+            contents
+                .lines()
+                .map(|line| {
+                    if line.starts_with("Late/") {
+                        find("last.CCD").relative_path.as_str()
+                    } else {
+                        line
+                    }
+                })
+                .collect::<Vec<_>>()
+        );
+        let tracks = review.track_reviews.unwrap();
+        assert_eq!(tracks.len(), 3);
+        assert!(matches!(
+            &tracks[&find("invalid.ccd").id],
+            DiscPlaylistTrackReview::Failed { .. }
+        ));
+        assert!(!tracks.contains_key(&find("Changed.ccd").id));
+        let DiscPlaylistTrackReview::Ccd { review } = &tracks[&find("last.CCD").id] else {
+            panic!("Expected a review of the later CloneCD disc");
+        };
+        assert!(matches!(
+            review.data.files[0].verification,
+            Some(DiscMemberVerification::Changed)
+        ));
+        assert!(matches!(
+            review.subchannel.files[0].verification,
+            Some(DiscMemberVerification::Unavailable)
+        ));
+        assert_eq!(fs::read_to_string(playlist).unwrap(), contents);
+        assert_eq!(fs::read(data).unwrap(), vec![1; 2352]);
+        assert!(!subchannel.exists());
+    }
 
     #[tokio::test]
     async fn selected_playlist_review_refuses_changed_manifest_and_keeps_inventory_order() {
