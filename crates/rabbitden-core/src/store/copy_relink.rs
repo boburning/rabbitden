@@ -164,6 +164,9 @@ fn verify_location(
                     | "nds"
                     | "dsi"
                     | "ids"
+                    | "pce"
+                    | "duck"
+                    | "neo"
                     | "fds"
             )
         })
@@ -398,7 +401,8 @@ mod tests {
         let suffixes = [
             "NES", "GB", "GBC", "GBA", "MD", "GEN", "SFC", "SMC", "Z64", "V64", "N64", "SMS", "GG",
             "32X", "SG", "A26", "A78", "LNX", "JAG", "J64", "NGP", "NGC", "NGPC", "WS", "WSC",
-            "VB", "VBOY", "MIN", "NDS", "DSI", "IDS", "FDS", "NPC", "ZIP",
+            "VB", "VBOY", "MIN", "NDS", "DSI", "IDS", "PCE", "DUCK", "NEO", "FDS", "BIN", "NPC",
+            "ZIP",
         ];
         for suffix in suffixes {
             fs::write(root.join(format!("Original.{suffix}")), suffix).unwrap();
@@ -421,7 +425,7 @@ mod tests {
             let moved = library
                 .relink_cartridge(&prior.id, &prior.sha256, destination)
                 .await;
-            if matches!(suffix, "npc" | "zip") {
+            if matches!(suffix, "bin" | "npc" | "zip") {
                 assert!(matches!(moved, Err(Error::InvalidCopyRelink(_))));
                 continue;
             }

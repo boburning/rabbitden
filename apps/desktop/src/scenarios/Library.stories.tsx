@@ -141,6 +141,9 @@ const locatedSuffixes = [
   ['Orbit.NDS', 'nds'],
   ['Garden.DSI', 'dsi'],
   ['Trail.IDS', 'ids'],
+  ['Harbor.PCE', 'pce'],
+  ['Horizon.DUCK', 'duck'],
+  ['Summit.NEO', 'neo'],
 ] as const;
 const unsupportedRelinkFiles = ['Cartridges.ZIP', 'Generic.BIN', 'Generic.ROM', 'Generic.NPC'];
 const fileRelinkCases = [
