@@ -30,6 +30,7 @@ import {
   GAME_GEAR_SYSTEM_ID,
   MASTER_SYSTEM_ID,
   type LocateCartridgeClient,
+  type OpenPreparationReceiptClient,
   MEGA_DRIVE_SYSTEM_ID,
   MEGA_DUCK_SYSTEM_ID,
   MSX_SYSTEM_ID,
@@ -50,6 +51,7 @@ import {
   WONDERSWAN_SYSTEM_ID,
   pspHomebrewCheckOptions,
   refreshCopyEvidence,
+  usePreparedCopyOpening,
 } from '../lib/library-queries';
 import { CatalogPatchPreparation } from './CatalogPatchPreparation';
 import { CopyText } from './CopyText';
@@ -414,6 +416,19 @@ export function FileDetails({
           )}
         </section>
       )}
+      {client.openPreparedCopyReceipt &&
+        capabilities.data?.patching &&
+        canUseDesktopActions &&
+        entry.availability === 'present' &&
+        (extension === 'gb' || extension === 'nes' || extension === 'zip') && (
+          <OpenPreparedReceipt
+            key={['receipt', entry.id, entry.sha256].join(':')}
+            clientId={client.id}
+            entry={entry}
+            open={client.openPreparedCopyReceipt}
+            onOpened={openPrepared}
+          />
+        )}
       {client.manualSaves && canUseDesktopActions && (
         <ManualSaveSnapshots
           key={[entry.id, entry.sha256].join(':')}
@@ -452,6 +467,52 @@ export function FileDetails({
         </p>
       </section>
     </aside>
+  );
+}
+
+function OpenPreparedReceipt({
+  clientId,
+  entry,
+  open,
+  onOpened,
+}: {
+  clientId: string;
+  entry: LibraryEntry;
+  open: OpenPreparationReceiptClient;
+  onOpened: (entry: LibraryEntry) => void;
+}) {
+  const action = useRef<HTMLButtonElement>(null);
+  const cache = useQueryClient();
+  const mutationKey = ['open-preparation-receipt', clientId, entry.id, entry.sha256];
+  const opening = usePreparedCopyOpening(
+    clientId,
+    mutationKey,
+    () => open(entry.id, entry.sha256),
+    (prepared) => {
+      if (action.current?.isConnected) onOpened(prepared);
+    },
+  );
+  const status = opening.isPending
+    ? 'Opening preparation receipt…'
+    : opening.data === null
+      ? null
+      : opening.status;
+  return (
+    <div className="detail-section">
+      <Button
+        ref={action}
+        type="button"
+        variant="secondary"
+        disabled={opening.isPending}
+        focusableWhenDisabled
+        onClick={() => {
+          if (!cache.isMutating({ mutationKey })) opening.mutate();
+        }}
+      >
+        Open prepared copy from receipt
+      </Button>
+      {status && <p role="status">{status}</p>}
+    </div>
   );
 }
 

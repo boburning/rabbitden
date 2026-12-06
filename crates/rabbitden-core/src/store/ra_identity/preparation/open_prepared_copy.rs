@@ -1,5 +1,8 @@
 use super::{
-    super::{CartridgeProbe, CartridgeRead, computed_cartridge_hash, write_ra_observation},
+    super::{
+        CartridgeProbe, CartridgeRead, computed_cartridge_hash, receipt::known_prepared_receipt,
+        write_ra_observation,
+    },
     ArchiveReadLimits, CartridgeSystem, Library, PreparationSourceFormat, ProbeSource, Result,
     apple2_desktop_extension, desktop_nintendo_ds_extension, matches_extension, probe_source,
     read_cartridge_source, selected_listing, verified_arduboy_package, verified_seekable_cartridge,
@@ -38,6 +41,9 @@ pub struct RaPreparedCopyOpenRequest {
 pub enum RaPreparedCopyOpen {
     Opened { entry: Box<LibraryEntry> },
     OutsideLibraryFolder,
+    ReceiptForAnotherSource,
+    ReceiptVersionChanged,
+    ReceiptNotRecorded,
     SourceChanged,
     OutputChanged,
     ListingChanged,
@@ -51,7 +57,7 @@ impl Library {
         &self,
         request: RaPreparedCopyOpenRequest,
     ) -> Result<RaPreparedCopyOpen> {
-        self.open_prepared_copy(request, false).await
+        self.open_prepared_copy(request, false, None).await
     }
 
     /// Open a desktop preparation receipt after checking its original and separate output.
@@ -59,13 +65,14 @@ impl Library {
         &self,
         request: RaPreparedCopyOpenRequest,
     ) -> Result<RaPreparedCopyOpen> {
-        self.open_prepared_copy(request, true).await
+        self.open_prepared_copy(request, true, None).await
     }
 
-    async fn open_prepared_copy(
+    pub(in crate::store::ra_identity) async fn open_prepared_copy(
         &self,
         request: RaPreparedCopyOpenRequest,
         desktop: bool,
+        receipt_fingerprint: Option<&str>,
     ) -> Result<RaPreparedCopyOpen> {
         use RaPreparedCopyOpen as Outcome;
 
@@ -150,6 +157,11 @@ impl Library {
             .await??
             .ok_or(Error::ScanInProgress)?;
         let mut read = self.pool.acquire().await?;
+        if let Some(fingerprint) = receipt_fingerprint
+            && !known_prepared_receipt(&mut read, &request, fingerprint).await?
+        {
+            return Ok(Outcome::ReceiptNotRecorded);
+        }
         let Some(source) = probe_source(&mut read, &request.source_copy_id)
             .await?
             .filter(|source| {
@@ -232,7 +244,7 @@ impl Library {
             windows_ntfs_identity: source.windows_ntfs_identity.clone(),
             relative_path: relative_text.into(),
             size_bytes: i64::from(request.output_bytes),
-            sha256: request.output_sha256,
+            sha256: request.output_sha256.clone(),
             availability: "present".into(),
         };
         let ra_hash = request.ra_hash.clone();
@@ -262,6 +274,11 @@ impl Library {
         }
 
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        if let Some(fingerprint) = receipt_fingerprint
+            && !known_prepared_receipt(&mut write, &request, fingerprint).await?
+        {
+            return Ok(Outcome::ReceiptNotRecorded);
+        }
         if verify_original
             && probe_source(&mut write, &request.source_copy_id)
                 .await?

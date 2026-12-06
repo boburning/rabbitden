@@ -133,6 +133,7 @@ impl Library {
                         system_id: NES_FAMICOM_SYSTEM_ID,
                         page_game_id: review.page_game_id,
                         capture_sha256: Some(review.listing_capture_sha256),
+                        retain_receipt: true,
                     },
                     output,
                     checked.source,

@@ -4471,6 +4471,54 @@ const exportLocalPatchReceipt = fn<NonNullable<ApplicationClient['exportPrepared
   async () => ({ output: preparedCopyPath + '.receipt.json', directorySyncError: null }),
 );
 
+const openReceipt = fn<NonNullable<ApplicationClient['openPreparedCopyReceipt']>>();
+
+export const ReopensThePreparedCopyFromAReceipt: Story = {
+  args: {
+    client: {
+      ...progressClient,
+      readCapabilities: async () => ({
+        ...(await progressClient.readCapabilities()),
+        patching: true,
+      }),
+      openPreparedCopyReceipt: openReceipt,
+    },
+  },
+  beforeEach: () => {
+    resetProgressScenario();
+    openReceipt.mockReset();
+    openReceipt
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ state: 'receipt_for_another_source' })
+      .mockResolvedValueOnce({ state: 'opened', entry: preparedEntry });
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    const action = await canvas.findByRole('button', { name: 'Open prepared copy from receipt' });
+    action.focus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(action).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(action).toHaveFocus();
+    await expect(openReceipt).toHaveBeenCalledWith(copyId, observation.fileSha256);
+    await expect(
+      canvas.queryByText('Opening a prepared copy is unavailable on this device.'),
+    ).toBeNull();
+
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await canvas.findByText('Choose a preparation receipt for this source file.'),
+    ).toBeVisible();
+    await expect(action).toHaveFocus();
+
+    await userEvent.keyboard('{Enter}');
+    const output = await canvas.findByRole('heading', { name: preparedEntry.fileName });
+    await expect(output).toHaveFocus();
+    await expect(openReceipt).toHaveBeenCalledTimes(3);
+  },
+};
+
 export const ReviewThenSaveANesPatch: Story = {
   args: {
     client: {
