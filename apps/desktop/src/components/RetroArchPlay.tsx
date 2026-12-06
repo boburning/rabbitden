@@ -351,7 +351,7 @@ export function RetroArchPlay({
       inputSnapshotId: id ?? (hasSelection ? snapshotId : null),
       ownerGameId: expectedOwnerGameId ?? null,
       playTarget:
-        gameBoyColor || raHash === undefined
+        raHash === undefined || (gameBoyColor && expectedOwnerGameId === undefined)
           ? null
           : {
               copyId,
@@ -360,6 +360,7 @@ export function RetroArchPlay({
               system,
               pageGameId,
               raHash,
+              ...(gameBoyColorListingSha256 ? { gameBoyColorListingSha256 } : {}),
             },
     });
   }
@@ -432,7 +433,7 @@ export function RetroArchPlay({
                     ? 'Play and keep a checkpoint'
                     : hasSaveScope && checkpoint.isPending
                       ? 'Opening saved checkpoint…'
-                      : (surface !== 'library' && windows) || gameBoy
+                      : (!gameBoyColor && surface !== 'library' && windows) || gameBoy
                         ? 'Play'
                         : 'Play temporarily'}
       </Button>

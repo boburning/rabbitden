@@ -240,6 +240,8 @@ export type RaListingMatch = {
 };
 
 export type RaObservation = {
+	/**  The desktop reader verified a raw input rather than archive contents. */
+	rawInput?: boolean,
 	raHash: string,
 	fileSha256: string,
 	engineVersion: string,

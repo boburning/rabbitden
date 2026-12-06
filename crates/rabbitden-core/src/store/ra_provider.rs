@@ -201,8 +201,9 @@ async fn interpret_provider(
     let system = i64::from(system_id);
     let observation = sqlx::query_as!(
         RaObservation,
-        "SELECT ra_hash, file_sha256, engine_version, reader_version, validator_version, observed_at
-         FROM ra_provider_hash_observations WHERE copy_id = ? AND system_id = ?",
+        r#"SELECT ra_hash, file_sha256, engine_version, reader_version, validator_version,
+                  observed_at, 0 AS "raw_input!: bool"
+           FROM ra_provider_hash_observations WHERE copy_id = ? AND system_id = ?"#,
         source.copy_id,
         system,
     )

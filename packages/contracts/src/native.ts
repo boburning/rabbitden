@@ -110,8 +110,8 @@ export const commands = {
 	reviewPortableCopies: (path: string, root: string, after: string | null, fingerprint: string, options?: InvokeOptions) => typedError<PortableCopyPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("review_portable_copies", { path, root, after, fingerprint }, options)),
 	bindPortableFolder: (path: string, root: string, directory: string, fingerprint: string, options?: InvokeOptions) => typedError<PortableBinding, CommandError_Serialize>(__TAURI_INVOKE("bind_portable_folder", { path, root, directory, fingerprint }, options)),
 	checkRetroarchSetup: (executable: string, core: string, system: RetroArchSystem, options?: InvokeOptions) => typedError<RetroArchSetup, CommandError_Serialize>(__TAURI_INVOKE("check_retroarch_setup", { executable, core, system }, options)),
-	getRecentRetroarchPlay: (options?: InvokeOptions) => typedError<RetroArchPlayTarget | null, CommandError_Serialize>(__TAURI_INVOKE("get_recent_retroarch_play", undefined, options)),
-	getGameRetroarchPlayTargets: (gameId: number, options?: InvokeOptions) => typedError<RetroArchPlayTarget[], CommandError_Serialize>(__TAURI_INVOKE("get_game_retroarch_play_targets", { gameId }, options)),
+	getRecentRetroarchPlay: (options?: InvokeOptions) => typedError<RetroArchPlayTarget_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_recent_retroarch_play", undefined, options)),
+	getGameRetroarchPlayTargets: (gameId: number, options?: InvokeOptions) => typedError<RetroArchPlayTarget_Serialize[], CommandError_Serialize>(__TAURI_INVOKE("get_game_retroarch_play_targets", { gameId }, options)),
 	getRetroarchFiles: (system: RetroArchSystem, options?: InvokeOptions) => typedError<RetroArchFiles | null, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_files", { system }, options)),
 	saveRetroarchFiles: (files: RetroArchFiles, system: RetroArchSystem, options?: InvokeOptions) => typedError<RetroArchSetup, CommandError_Serialize>(__TAURI_INVOKE("save_retroarch_files", { files, system }, options)),
 	getRetroarchRecoveryFiles: (copyId: string, sourceSha256: string, kind: RetroArchRecoveryKind, options?: InvokeOptions) => typedError<RetroArchRecoveryFiles, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_recovery_files", { copyId, sourceSha256, kind }, options)),
@@ -984,13 +984,13 @@ export type RaIdentityState = { state: "unobserved" } | { state: "copy_unavailab
 export type RaIdentity_Deserialize = {
 	copyId: string,
 	systemId: number,
-	observation?: RaObservation | null,
+	observation?: RaObservation_Deserialize | null,
 } & RaIdentityState;
 
 export type RaIdentity_Serialize = {
 	copyId: string,
 	systemId: number,
-	observation: RaObservation | null,
+	observation: RaObservation_Serialize | null,
 } & RaIdentityState;
 
 export type RaLibraryGameMembership = RaLibraryGameMembership_Serialize | RaLibraryGameMembership_Deserialize;
@@ -1065,7 +1065,22 @@ export type RaNesPatchReview = {
 	raHash: string,
 };
 
-export type RaObservation = {
+export type RaObservation = RaObservation_Serialize | RaObservation_Deserialize;
+
+export type RaObservation_Deserialize = {
+	/**  The desktop reader verified a raw input rather than archive contents. */
+	rawInput: boolean,
+	raHash: string,
+	fileSha256: string,
+	engineVersion: string,
+	readerVersion: string,
+	validatorVersion: string,
+	observedAt: string,
+};
+
+export type RaObservation_Serialize = {
+	/**  The desktop reader verified a raw input rather than archive contents. */
+	rawInput?: boolean,
 	raHash: string,
 	fileSha256: string,
 	engineVersion: string,
@@ -1398,11 +1413,26 @@ export type RetroArchPlayResult_Deserialize = { state: "unsupported_platform" } 
 export type RetroArchPlayResult_Serialize = { state: "unsupported_platform" } | { state: "setup_required" } | { state: "already_running" } | { state: "copy_rejected"; reason: RaHashStatus_Serialize } | { state: "listing_unverified" } | { state: "staging_refused" } | { state: "process_exited"; receipt: RetroArchSessionReceipt_Serialize; completed: boolean } | { state: "interrupted" } | { state: "timed_out" };
 
 /**  A copy and listing that can be passed to the checked RetroArch launch. */
-export type RetroArchPlayTarget = {
+export type RetroArchPlayTarget = RetroArchPlayTarget_Serialize | RetroArchPlayTarget_Deserialize;
+
+/**  A copy and listing that can be passed to the checked RetroArch launch. */
+export type RetroArchPlayTarget_Deserialize = {
 	copyId: string,
 	sourceSha256: string,
 	fileName: string,
 	system: RetroArchSystem,
+	gameBoyColorListingSha256?: string | null,
+	pageGameId: number,
+	raHash: string,
+};
+
+/**  A copy and listing that can be passed to the checked RetroArch launch. */
+export type RetroArchPlayTarget_Serialize = {
+	copyId: string,
+	sourceSha256: string,
+	fileName: string,
+	system: RetroArchSystem,
+	gameBoyColorListingSha256?: string,
 	pageGameId: number,
 	raHash: string,
 };

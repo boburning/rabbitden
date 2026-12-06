@@ -243,7 +243,7 @@ pub(super) async fn run_game_boy_color_session(
     channel: Channel,
     selection: RetroArchSelection<'_>,
     cancelled: impl Future<Output = ()>,
-    active: Option<&ActiveRetroArchPlay>,
+    managed: Option<ManagedRetroArchPlay<'_>>,
     listing_capture_sha256: Option<&str>,
 ) -> Result<RetroArchSessionResult> {
     run_retroarch_content(
@@ -252,10 +252,7 @@ pub(super) async fn run_game_boy_color_session(
         selection,
         RetroArchSession::TemporaryPlay,
         cancelled,
-        active.map(|active| ManagedRetroArchPlay {
-            active,
-            expected_owner_game_id: None,
-        }),
+        managed,
         RetroArchContent::GameBoyColor(listing_capture_sha256),
     )
     .await
@@ -557,7 +554,7 @@ async fn run_retroarch_content(
         });
     }
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-    let expected_owner = expected_owner_game_id.map(|game_id| (system, game_id));
+    let expected_owner = expected_owner_game_id.map(|game_id| (copy.system_id, game_id));
     let config = directory.join(CONFIG);
     #[cfg(windows)]
     if !matches!(session, RetroArchSession::HeadlessProbe) {

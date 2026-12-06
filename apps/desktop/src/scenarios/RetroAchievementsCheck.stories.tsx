@@ -4393,6 +4393,7 @@ export const SaveASeparateVerifiedGameBoyCopy: Story = {
 const gameBoyColorCopyId = 'sample-1';
 const gameBoyColorObservation = {
   ...observation,
+  rawInput: true,
   fileSha256: '1'.repeat(64),
   raHash: 'd'.repeat(32),
 };
@@ -5328,5 +5329,115 @@ export const WindowsGameBoyColorReturnsToItsWindow: Story = {
     }
     await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
     await expect(play).toHaveAccessibleName('Play temporarily');
+  },
+};
+
+export const GameBoyColorTemporaryPlayFromTheOwningGame: Story = {
+  loaders: [
+    async () => {
+      const otherGameId = owningGameId + 1;
+      const history = createMemoryHistory({ initialEntries: [`/game/${owningGameId}`] });
+      const target = {
+        copyId: gameBoyColorCopyId,
+        fileName: 'Moonlit Meadow.gbc',
+        sourceSha256: gameBoyColorObservation.fileSha256,
+        raHash: gameBoyColorObservation.raHash,
+        pageGameId: gameBoyColorIdentity.listing.pageGameId,
+        system: 'game_boy',
+        gameBoyColorListingSha256: gameBoyColorIdentity.listing.captureSha256,
+      } as const;
+      const client = {
+        ...directGamePlayClient,
+        readCapabilities: async () => ({
+          ...(await gamePageClient.readCapabilities()),
+          retroarchGameBoyColorTemporaryPlay: true,
+        }),
+        retroAchievements: {
+          ...gamePageClient.retroAchievements,
+          read: async (copyId, systemId) =>
+            systemId === GAME_BOY_COLOR_SYSTEM_ID
+              ? {
+                  identity: gameBoyColorIdentity,
+                  ownership: { state: 'matched', game: indexedGame },
+                }
+              : {
+                  identity: { copyId, systemId, observation: null, state: 'unobserved' },
+                  ownership: { state: 'hash_unavailable' },
+                },
+          readSavedGame: async (gameId) => ({
+            gameId,
+            title: gameId === owningGameId ? 'Moonlit Meadow' : 'A different game',
+            sourceUrl: `https://retroachievements.org/game/${gameId}`,
+            capturedAt: dateSource.fetchedAt,
+            captureSha256: dateSource.responseSha256,
+            source: { kind: 'saved_library_page' },
+          }),
+        },
+        retroArchSetup: {
+          ...directGamePlayClient.retroArchSetup,
+          readGamePlayTargets: async (gameId) => (gameId === owningGameId ? [target] : []),
+          readActiveWindow,
+          play: temporaryPlay,
+        },
+      } satisfies ApplicationClient;
+      return { fixture: { client, history, target, otherGameId } };
+    },
+  ],
+  render: (args, { loaded }) => {
+    const { client, history } = loaded.fixture as {
+      client: ApplicationClient;
+      history: ReturnType<typeof createMemoryHistory>;
+    };
+    return <ApplicationScenario {...args} client={client} history={history} />;
+  },
+  beforeEach: () => {
+    windowOpen = false;
+    temporaryPlay.mockClear();
+  },
+  play: async ({ canvas, userEvent, loaded }) => {
+    const { history, target, otherGameId } = loaded.fixture as {
+      history: ReturnType<typeof createMemoryHistory>;
+      target: typeof homeTarget & { gameBoyColorListingSha256: string };
+      otherGameId: number;
+    };
+    let finish: (() => void) | undefined;
+    temporaryPlay.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          windowOpen = true;
+          finish = () => resolve({ state: 'interrupted' });
+        }),
+    );
+    await expect(await canvas.findByText(target.fileName)).toBeVisible();
+    await expect(canvas.queryByText('Keep a new cartridge save')).not.toBeInTheDocument();
+    await expect(canvas.queryByText('Checkpoint', { selector: 'summary' })).not.toBeInTheDocument();
+    const action = await canvas.findByRole('button', { name: 'Play temporarily' });
+    action.focus();
+    await userEvent.keyboard('{Enter}');
+    try {
+      await expect(await canvas.findByRole('button', { name: 'Return to session' })).toBeVisible();
+      await expect(temporaryPlay).toHaveBeenCalledTimes(1);
+      await expect(temporaryPlay).toHaveBeenCalledWith(
+        target.copyId,
+        target.sourceSha256,
+        target.pageGameId,
+        'temporary_play',
+        null,
+        'game_boy',
+        owningGameId,
+        target.gameBoyColorListingSha256,
+      );
+      history.push(`/game/${otherGameId}`);
+      await expect(await canvas.findByRole('heading', { name: 'A different game' })).toBeVisible();
+      await expect(
+        canvas.queryByRole('button', { name: 'Return to session' }),
+      ).not.toBeInTheDocument();
+      history.back();
+      await expect(await canvas.findByRole('button', { name: 'Return to session' })).toBeVisible();
+    } finally {
+      windowOpen = false;
+      finish?.();
+    }
+    await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
   },
 };

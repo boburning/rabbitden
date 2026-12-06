@@ -919,13 +919,14 @@ async fn get_game_retroarch_play_targets(
     state: State<'_, AppState>,
 ) -> Result<Vec<RetroArchPlayTarget>, CommandError> {
     let systems = retroarch_play_systems();
-    if systems.is_empty() {
+    let game_boy_color = capabilities().retroarch_game_boy_color_temporary_play;
+    if systems.is_empty() && !game_boy_color {
         return Ok(Vec::new());
     }
     state
         .library()
         .await?
-        .game_retroarch_play_targets(game_id, systems)
+        .game_retroarch_play_targets(game_id, systems, game_boy_color)
         .await
         .map_err(CommandError::inventory)
 }
@@ -1172,7 +1173,6 @@ async fn play_retroarch(
             || !matches!(system, RetroArchSystem::GameBoy)
             || !matches!(session, RetroArchSession::TemporaryPlay)
             || input_snapshot_id.is_some()
-            || expected_owner_game_id.is_some()
         {
             return Ok(RetroArchPlayResult::UnsupportedPlatform);
         }
@@ -1182,6 +1182,7 @@ async fn play_retroarch(
             &state.retroarch_play,
             &scope,
             &capture,
+            expected_owner_game_id,
         )
         .await
         .map_err(CommandError::inventory);

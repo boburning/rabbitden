@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT ra_hash, file_sha256, engine_version, reader_version, validator_version, observed_at\n         FROM ra_provider_hash_observations WHERE copy_id = ? AND system_id = ?",
+  "query": "SELECT ra_hash, file_sha256, engine_version, reader_version, validator_version,\n                  observed_at, raw_input AS \"raw_input!: bool\"\n           FROM ra_copy_hash_observations WHERE copy_id = ? AND system_id = ?",
   "describe": {
     "columns": [
       {
@@ -9,7 +9,7 @@
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "ra_provider_hash_observations",
+            "table": "ra_copy_hash_observations",
             "name": "ra_hash"
           }
         }
@@ -20,7 +20,7 @@
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "ra_provider_hash_observations",
+            "table": "ra_copy_hash_observations",
             "name": "file_sha256"
           }
         }
@@ -31,7 +31,7 @@
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "ra_provider_hash_observations",
+            "table": "ra_copy_hash_observations",
             "name": "engine_version"
           }
         }
@@ -42,7 +42,7 @@
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "ra_provider_hash_observations",
+            "table": "ra_copy_hash_observations",
             "name": "reader_version"
           }
         }
@@ -53,7 +53,7 @@
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "ra_provider_hash_observations",
+            "table": "ra_copy_hash_observations",
             "name": "validator_version"
           }
         }
@@ -64,8 +64,19 @@
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "ra_provider_hash_observations",
+            "table": "ra_copy_hash_observations",
             "name": "observed_at"
+          }
+        }
+      },
+      {
+        "name": "raw_input!: bool",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_copy_hash_observations",
+            "name": "raw_input"
           }
         }
       }
@@ -79,8 +90,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "7dab50578ef4c352bda3f623de1d18871c805cb03cc2e10de1d4ebef61581130"
+  "hash": "98a1378aed633748e40d07018165684d8569e98d7c38e95a4d4967797fcb2728"
 }

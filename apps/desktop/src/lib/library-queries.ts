@@ -521,6 +521,8 @@ function retroArchLaunchFromRequest(request: unknown) {
   if (!request || typeof request !== 'object' || !('playTarget' in request)) return undefined;
   const target = request.playTarget;
   if (!target || typeof target !== 'object') return undefined;
+  const capture =
+    'gameBoyColorListingSha256' in target ? target.gameBoyColorListingSha256 : undefined;
   if (
     'copyId' in target &&
     typeof target.copyId === 'string' &&
@@ -533,7 +535,8 @@ function retroArchLaunchFromRequest(request: unknown) {
     'pageGameId' in target &&
     typeof target.pageGameId === 'number' &&
     'raHash' in target &&
-    typeof target.raHash === 'string'
+    typeof target.raHash === 'string' &&
+    (capture === undefined || (target.system === 'game_boy' && typeof capture === 'string'))
   ) {
     return {
       target: {
@@ -543,6 +546,7 @@ function retroArchLaunchFromRequest(request: unknown) {
         pageGameId: target.pageGameId,
         raHash: target.raHash,
         system: target.system,
+        ...(capture !== undefined ? { gameBoyColorListingSha256: capture } : {}),
       } satisfies RetroArchPlayTarget,
       ownerGameId: retroArchLaunchOwner(request),
     };
@@ -563,6 +567,7 @@ export function useRetroArchPlayTarget(
   service: RetroArchSetupClient,
   capabilities: RetroArchPlayCapabilities,
   readRecent = true,
+  includeGameBoyColor = false,
 ) {
   const recent = useQuery({
     ...recentRetroArchPlayQueryOptions(clientId, service),
@@ -572,7 +577,14 @@ export function useRetroArchPlayTarget(
     filters: { mutationKey: retroArchPlayKey(clientId), status: 'pending' },
     select: (mutation) => retroArchLaunchFromRequest(mutation.state.variables),
   })
-    .filter((play) => play && retroArchPlayProfile(capabilities, play.target.system))
+    .filter((play) => {
+      if (!play) return false;
+      const gameBoyColor = play.target.gameBoyColorListingSha256 !== undefined;
+      return (
+        (!gameBoyColor || includeGameBoyColor) &&
+        retroArchPlayProfile(capabilities, play.target.system, gameBoyColor)
+      );
+    })
     .at(-1);
   return { recent, launch, target: launch?.target ?? recent.data };
 }
@@ -582,7 +594,12 @@ export function useRetroArchGameMatch(
   service: RetroAchievementsRequest['service'],
   target: RetroArchPlayTarget | undefined,
 ) {
-  const systemId = target?.system === 'game_boy' ? GAME_BOY_SYSTEM_ID : NES_FAMICOM_SYSTEM_ID;
+  const systemId =
+    target?.gameBoyColorListingSha256 !== undefined
+      ? GAME_BOY_COLOR_SYSTEM_ID
+      : target?.system === 'game_boy'
+        ? GAME_BOY_SYSTEM_ID
+        : NES_FAMICOM_SYSTEM_ID;
   const saved = useSavedRetroAchievementsCheck(
     target
       ? {
@@ -603,7 +620,8 @@ export function useRetroArchGameMatch(
     ownership?.state === 'matched' &&
     identity?.copyId === target.copyId &&
     identity.systemId === systemId &&
-    identity.observation?.raHash === target.raHash;
+    identity.observation?.raHash === target.raHash &&
+    (systemId !== GAME_BOY_COLOR_SYSTEM_ID || identity.observation.rawInput === true);
   return {
     saved,
     match: matches

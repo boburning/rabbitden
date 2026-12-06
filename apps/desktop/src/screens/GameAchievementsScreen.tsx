@@ -48,7 +48,8 @@ export function GameAchievementsScreen() {
   const playCapabilities = capabilities.data;
   const canPlay =
     retroArchPlayProfile(playCapabilities, 'game_boy') ||
-    retroArchPlayProfile(playCapabilities, 'nes_famicom');
+    retroArchPlayProfile(playCapabilities, 'nes_famicom') ||
+    retroArchPlayProfile(playCapabilities, 'game_boy', true);
 
   return (
     <div className="ra-game-workspace">
