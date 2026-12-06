@@ -869,6 +869,13 @@ enum Command {
         #[arg(long)]
         verify_files: bool,
     },
+    /// Review the data and subchannel files for a scanned CloneCD control file.
+    InspectDiscCcd {
+        copy_id: String,
+        /// Compare each indexed sidecar with its saved fingerprint.
+        #[arg(long)]
+        verify_files: bool,
+    },
     /// Review the declared disc order of a scanned PlayStation PBP.
     InspectDiscPbp { copy_id: String },
     /// Review the declared geometry and parent requirement of a scanned CHD v5 image.
@@ -2786,6 +2793,18 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             }
             Ok(0)
         }
+        Command::InspectDiscCcd {
+            copy_id,
+            verify_files,
+        } => {
+            let review = library.inspect_disc_ccd(&copy_id, verify_files).await?;
+            if args.json {
+                emit_json(&review)?;
+            } else {
+                print_disc_ccd(review);
+            }
+            Ok(0)
+        }
         Command::InspectDiscChd {
             copy_id,
             parent_copy,
@@ -3671,6 +3690,31 @@ fn print_disc_gdi(review: rabbitden_core::DiscGdiReview) {
                 );
             }
             None => {}
+        }
+    }
+}
+
+fn print_disc_ccd(review: rabbitden_core::DiscCcdReview) {
+    println!(
+        "CloneCD version {} control file {} (SHA-256 {})",
+        review.version, review.copy_id, review.sha256
+    );
+    for (label, sidecar) in [
+        ("Disc data", review.data),
+        ("Subchannel data", review.subchannel),
+    ] {
+        println!("{label} ({:?})", sidecar.expected_path);
+        if sidecar.files.is_empty() {
+            println!("  No matching copy in the saved inventory.");
+        }
+        for file in sidecar.files {
+            println!("  {:?}", file.relative_path);
+            print_disc_reference(
+                file.reference,
+                file.verification,
+                "Use a file beside the CCD control file.",
+                "Choose an IMG or SUB file.",
+            );
         }
     }
 }
