@@ -76,6 +76,7 @@ impl RaChecklistGroup {
 }
 
 /// The public structure encoded in an official link before identity or progress lookup.
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RaChecklistPreview {

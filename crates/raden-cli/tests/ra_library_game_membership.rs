@@ -1,6 +1,6 @@
 use rabbitden_core::{
-    Error, Library, RaLibraryShelfGameMove, RaLibraryShelfMoveDirection, RaLibraryShelfNoteSave,
-    RaLibraryShelfRename,
+    Error, Library, LibraryLocation, RaLibraryShelfGameMove, RaLibraryShelfMoveDirection,
+    RaLibraryShelfNoteSave, RaLibraryShelfRename,
 };
 use serde_json::{Value, json};
 use std::{fs, num::NonZeroU32, process::Command};
@@ -29,8 +29,8 @@ fn raden_json_at(
     Ok(serde_json::from_slice(&output.stdout)?)
 }
 
-#[test]
-fn adopts_a_reviewed_revision_without_overwriting_personal_shelf_edits() {
+#[tokio::test]
+async fn adopts_a_reviewed_revision_without_overwriting_personal_shelf_edits() {
     let temp = TempDir::new().unwrap();
     let run = |args: &[&str], expected| raden_json(&temp, args, expected).unwrap();
     let shelf =
@@ -76,6 +76,29 @@ fn adopts_a_reviewed_revision_without_overwriting_personal_shelf_edits() {
     let compared = shelf(&["compare-checklist", id, proposal], 0);
     assert_eq!(compared["pinnedRevision"], 1);
     let token = compared["pinnedRevisionToken"].as_str().unwrap();
+    let location =
+        LibraryLocation::Explicit(temp.path().join("isolated workspace/library.sqlite3"));
+    let desktop_review = location
+        .compare_active_ra_library_shelf_checklist(id, proposal)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(desktop_review.pinned_revision_token, token);
+    shelf(&["archive", id], 0);
+    assert!(matches!(
+        location
+            .compare_active_ra_library_shelf_checklist(id, proposal)
+            .await,
+        Err(Error::InvalidRaLibraryShelf(_))
+    ));
+    assert!(matches!(
+        location
+            .adopt_active_ra_game_checklist_revision(id, proposal, token)
+            .await,
+        Err(Error::InvalidRaLibraryShelf(_))
+    ));
+    assert_eq!(shelf(&["checklist-source", id], 0), revision_one);
+    shelf(&["restore", id], 0);
     let revised = shelf(&["adopt-revision", id, proposal, "--from", token], 0);
     assert_eq!(revised["updated"], true);
     assert_eq!(revised["revision"], 2);
@@ -124,6 +147,19 @@ fn adopts_a_reviewed_revision_without_overwriting_personal_shelf_edits() {
         shelf(&["adopt-checklist", "Original shelf", original], 0),
         revision_one
     );
+    assert!(
+        !location
+            .adopt_active_ra_game_checklist_revision(id, proposal, token)
+            .await
+            .unwrap()
+            .updated
+    );
+    assert!(matches!(
+        location
+            .adopt_active_ra_game_checklist_revision(id, alternative, token)
+            .await,
+        Err(Error::InvalidRaLibraryShelf(_))
+    ));
     let retry = shelf(&["adopt-revision", id, proposal, "--from", token], 0);
     assert_eq!(retry["updated"], false);
     assert_eq!(retry["addedGames"], 0);

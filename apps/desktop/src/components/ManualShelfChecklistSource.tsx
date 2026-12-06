@@ -1,33 +1,26 @@
-import { useQuery } from '@tanstack/react-query';
+import { useIsMutating, useQuery } from '@tanstack/react-query';
 import { useId, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 
 import { errorMessage } from '../lib/errors';
-import { formatDate } from '../lib/format';
-import { applicationKeys, type ManualShelvesClient } from '../lib/library-queries';
+import { formatChecklistReference, formatDate } from '../lib/format';
+import {
+  applicationKeys,
+  type ManualShelvesClient,
+  type ShelfChecklistRevisionClient,
+} from '../lib/library-queries';
 import { LibraryPageNavigation } from './LibraryPageNavigation';
+import { ManualShelfChecklistRevision } from './ManualShelfChecklistRevision';
 
 type Props = {
   clientId: string;
   shelfId: string;
   read: ManualShelvesClient['checklistSource'];
+  revisions: ShelfChecklistRevisionClient | null;
 };
 
-type Source = NonNullable<Awaited<ReturnType<Props['read']>>>;
-type Reference = Source['groups'][number]['entries'][number]['reference'];
 const PAGE_SIZE = 30;
-
-function referenceLabel(reference: Reference) {
-  switch (reference.kind) {
-    case 'game':
-      return `Game ${reference.gameId}`;
-    case 'game_set':
-      return `Game ${reference.gameId} · Set ${reference.setId}`;
-    case 'achievement':
-      return `Achievement ${reference.achievementId}`;
-  }
-}
 
 export function ManualShelfChecklistSource(props: Props) {
   const id = useId();
@@ -51,11 +44,18 @@ export function ManualShelfChecklistSource(props: Props) {
   );
 }
 
-function ChecklistSourcePages({ clientId, shelfId, read }: Props) {
+function ChecklistSourcePages({ clientId, shelfId, read, revisions }: Props) {
   const heading = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const openedRevision = useRef<number | null>(null);
   const [offset, setOffset] = useState(0);
+  const [pinRead, setPinRead] = useState(0);
+  const adoptionKey = [
+    ...applicationKeys.manualShelves(clientId),
+    'adopt-checklist-revision',
+    shelfId,
+  ] as const;
+  const adopting = useIsMutating({ mutationKey: adoptionKey, exact: true }) > 0;
   const result = useQuery({
     queryKey: [
       ...applicationKeys.manualShelves(clientId),
@@ -63,6 +63,7 @@ function ChecklistSourcePages({ clientId, shelfId, read }: Props) {
       shelfId,
       heading,
       offset,
+      pinRead,
     ],
     queryFn: async ({ signal }) => {
       const revision = openedRevision.current;
@@ -71,6 +72,7 @@ function ChecklistSourcePages({ clientId, shelfId, read }: Props) {
       if (!signal.aborted && source) openedRevision.current ??= source.revision;
       return { source, revision };
     },
+    enabled: !adopting,
     gcTime: 0,
     networkMode: 'always',
     retry: false,
@@ -128,7 +130,7 @@ function ChecklistSourcePages({ clientId, shelfId, read }: Props) {
               <ol start={group.firstPosition}>
                 {group.entries.map((entry, position) => (
                   <li key={position}>
-                    {referenceLabel(entry.reference)}
+                    {formatChecklistReference(entry.reference)}
                     <span>
                       {entry.includedWhenSaved ? 'On shelf when saved' : 'Source only when saved'}
                       {entry.backing && (
@@ -154,6 +156,21 @@ function ChecklistSourcePages({ clientId, shelfId, read }: Props) {
           first={source && offset > 0 ? () => setOffset(0) : undefined}
           prev={source && offset > 0 ? () => setOffset(Math.max(0, offset - PAGE_SIZE)) : undefined}
           next={next != null ? () => setOffset(next) : undefined}
+        />
+      )}
+      {revisions && (
+        <ManualShelfChecklistRevision
+          clientId={clientId}
+          shelfId={shelfId}
+          canStart={Boolean(source)}
+          adoptionKey={adoptionKey}
+          service={revisions}
+          onUnavailableClose={() => headingRef.current?.focus()}
+          onAdopted={(revision) => {
+            openedRevision.current = revision;
+            setOffset(0);
+            setPinRead((value) => value + 1);
+          }}
         />
       )}
     </section>

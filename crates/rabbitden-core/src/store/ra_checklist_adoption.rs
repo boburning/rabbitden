@@ -1,5 +1,6 @@
 use super::ra_library_shelves::{
-    insert_shelf, normalize_shelf_id, read_shelf, validated_shelf_name,
+    SHELF_ARCHIVE_SCHEMA_VERSION, insert_shelf, normalize_shelf_id, read_active_shelf, read_shelf,
+    validated_shelf_name,
 };
 use super::ra_public_set_routes::checklist_route_evidence;
 use crate::{
@@ -66,6 +67,7 @@ pub struct RaAdoptedChecklistSet {
 }
 
 /// Compare two public definitions without moving the shelf's pin.
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RaGameChecklistComparison {
@@ -196,6 +198,24 @@ impl LibraryLocation {
         shelf_id: &str,
         link: &str,
     ) -> Result<Option<RaGameChecklistComparison>> {
+        self.compare_shelf_checklist(shelf_id, link, false).await
+    }
+
+    /// Compare a proposed checklist for a shelf that is still active.
+    pub async fn compare_active_ra_library_shelf_checklist(
+        &self,
+        shelf_id: &str,
+        link: &str,
+    ) -> Result<Option<RaGameChecklistComparison>> {
+        self.compare_shelf_checklist(shelf_id, link, true).await
+    }
+
+    async fn compare_shelf_checklist(
+        &self,
+        shelf_id: &str,
+        link: &str,
+        active_only: bool,
+    ) -> Result<Option<RaGameChecklistComparison>> {
         let candidate = preview_game_checklist(link)?;
         let shelf_id = normalize_shelf_id(shelf_id)?;
         let path = existing_workspace_database_path(self)?;
@@ -207,7 +227,11 @@ impl LibraryLocation {
                 "This workspace predates checklist adoption. Choose a workspace with a pinned checklist.",
             ));
         }
-        read_shelf(&mut read, &shelf_id).await?;
+        if active_only && version >= SHELF_ARCHIVE_SCHEMA_VERSION {
+            read_active_shelf(&mut read, &shelf_id).await?;
+        } else {
+            read_shelf(&mut read, &shelf_id).await?;
+        }
         let stored = read_checklist_pin(
             &mut read,
             &shelf_id,

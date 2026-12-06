@@ -57,6 +57,7 @@ import {
   homeGameChoice,
   savedLibraryGames,
   manualShelves,
+  shelfChecklistRevisions,
   savedGameMembership,
   retroAchievementsSets,
   retroArchSetup,
@@ -134,6 +135,7 @@ export interface ApplicationClient {
   readonly manualShelves:
     | (Omit<typeof manualShelves, 'notes'> & { notes: (typeof manualShelves)['notes'] | null })
     | null;
+  readonly shelfChecklistRevisions: typeof shelfChecklistRevisions | null;
   readonly savedGameMembership: typeof savedGameMembership | null;
   readonly importSavedPublicCatalog: typeof importSavedPublicCatalog | null;
   readonly importSavedPublicHashPage: typeof importSavedPublicHashPage | null;
@@ -239,6 +241,7 @@ const nativeClient: ApplicationClient = {
   homeGameChoice,
   savedLibraryGames,
   manualShelves,
+  shelfChecklistRevisions,
   savedGameMembership,
   importSavedPublicCatalog,
   importSavedPublicHashPage,
@@ -382,6 +385,7 @@ export function createFixtureClient(
     publicCatalog: null,
     savedLibraryGames: null,
     manualShelves: null,
+    shelfChecklistRevisions: null,
     savedGameMembership: null,
     importSavedPublicCatalog: null,
     importSavedPublicHashPage: null,

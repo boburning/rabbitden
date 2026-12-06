@@ -2216,6 +2216,26 @@ input[type='search']::-webkit-search-cancel-button {
   color: var(--muted);
   font-size: 0.875rem;
 }
+.manual-shelf-checklist-review,
+.manual-shelf-checklist-review form {
+  display: grid;
+  min-inline-size: 0;
+  gap: 0.5rem;
+}
+.manual-shelf-checklist-review {
+  inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+.manual-shelf-checklist-review button {
+  justify-self: start;
+  max-inline-size: 100%;
+  block-size: auto;
+  white-space: normal;
+  text-align: start;
+}
+.manual-shelf-checklist-review summary {
+  cursor: pointer;
+}
 .manual-shelf-archive-row,
 .manual-shelf-game-row,
 .manual-shelf-restore-result {

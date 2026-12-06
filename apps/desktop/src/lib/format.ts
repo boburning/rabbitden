@@ -1,4 +1,5 @@
 import type { RaIdentity, RaSetKind } from '@rabbitden/contracts';
+import type { RaChecklistReference } from '@rabbitden/contracts/native';
 
 export const raSetKindLabels = {
   base: 'Base',
@@ -13,6 +14,17 @@ export const raSetKindLabels = {
 
 export const finishGoalLabels = { beat: 'Beat', complete: 'Complete', master: 'Master' };
 export const playModeLabels = { casual: 'Casual', hardcore: 'Hardcore' };
+
+export function formatChecklistReference(reference: RaChecklistReference): string {
+  switch (reference.kind) {
+    case 'game':
+      return `Game ${reference.gameId}`;
+    case 'game_set':
+      return `Game ${reference.gameId} · Set ${reference.setId}`;
+    case 'achievement':
+      return `Achievement ${reference.achievementId}`;
+  }
+}
 
 export function folderName(path: string): string {
   return (

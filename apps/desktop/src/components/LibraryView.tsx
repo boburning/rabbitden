@@ -66,7 +66,11 @@ export function LibraryView({ search, onSearchChange }: Props) {
         />
       )}
       {canScan && !search.folder && client.manualShelves && (
-        <ManualLibraryShelves clientId={client.id} service={client.manualShelves} />
+        <ManualLibraryShelves
+          clientId={client.id}
+          service={client.manualShelves}
+          revisions={client.shelfChecklistRevisions}
+        />
       )}
       {canScan && !search.folder && client.savedLibraryGames && (
         <SavedLibraryGames clientId={client.id} service={client.savedLibraryGames} />

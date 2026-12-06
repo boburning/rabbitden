@@ -213,6 +213,13 @@ export const savedLibraryGames = {
     unwrapCommand(await commands.undoSavedLibraryGameRemoval(gameId, removalId)),
 };
 
+export const shelfChecklistRevisions = {
+  compare: async (shelfId: string, link: string) =>
+    unwrapCommand(await commands.compareRaShelfChecklistRevision(shelfId, link)),
+  adopt: async (shelfId: string, link: string, reviewedToken: string) =>
+    unwrapCommand(await commands.adoptRaShelfChecklistRevision(shelfId, link, reviewedToken)),
+};
+
 export const manualShelves = {
   create: async (name: string) => unwrapCommand(await commands.createManualShelf(name)),
   addGame: async (shelfId: string, gameId: number) =>

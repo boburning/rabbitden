@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{
     Error, Library, LibraryLocation, RaChecklistPreview, Result, schema,
-    store::ra_library_shelves::{normalize_shelf_id, read_shelf},
+    store::ra_library_shelves::{normalize_shelf_id, read_active_shelf, read_shelf},
 };
 use jiff::Timestamp;
 use serde::Serialize;
@@ -38,6 +38,28 @@ impl LibraryLocation {
         link: &str,
         reviewed_token: &str,
     ) -> Result<RaGameChecklistRevisionAdoption> {
+        self.adopt_shelf_checklist_revision(shelf_id, link, reviewed_token, false)
+            .await
+    }
+
+    /// Adopt a reviewed source while the selected shelf is still active.
+    pub async fn adopt_active_ra_game_checklist_revision(
+        &self,
+        shelf_id: &str,
+        link: &str,
+        reviewed_token: &str,
+    ) -> Result<RaGameChecklistRevisionAdoption> {
+        self.adopt_shelf_checklist_revision(shelf_id, link, reviewed_token, true)
+            .await
+    }
+
+    async fn adopt_shelf_checklist_revision(
+        &self,
+        shelf_id: &str,
+        link: &str,
+        reviewed_token: &str,
+        active_only: bool,
+    ) -> Result<RaGameChecklistRevisionAdoption> {
         if reviewed_token.len() != 64
             || !reviewed_token.bytes().all(|byte| byte.is_ascii_hexdigit())
         {
@@ -51,7 +73,7 @@ impl LibraryLocation {
         schema::require_database_file(&path)?;
         let library = Library::open(path).await?;
         library
-            .adopt_checklist_revision(&shelf_id, preview, reviewed_token)
+            .adopt_checklist_revision(&shelf_id, preview, reviewed_token, active_only)
             .await
     }
 }
@@ -62,9 +84,14 @@ impl Library {
         shelf_id: &str,
         preview: RaChecklistPreview,
         reviewed_token: &str,
+        active_only: bool,
     ) -> Result<RaGameChecklistRevisionAdoption> {
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        let shelf = read_shelf(&mut write, shelf_id).await?;
+        let shelf = if active_only {
+            read_active_shelf(&mut write, shelf_id).await?
+        } else {
+            read_shelf(&mut write, shelf_id).await?
+        };
         let (pinned, current_revision) = read_checklist_pin(&mut write, shelf_id, None, true)
             .await?
             .ok_or(Error::InvalidRaLibraryShelf(
