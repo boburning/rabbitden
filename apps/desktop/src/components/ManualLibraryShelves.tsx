@@ -10,6 +10,7 @@ import { validateLibrarySearch } from '../lib/library-search';
 import { LibraryPageNavigation } from './LibraryPageNavigation';
 import { ManualShelfChecklistSource } from './ManualShelfChecklistSource';
 import { ManualShelfCreate } from './ManualShelfCreate';
+import { ManualShelfRename } from './ManualShelfRename';
 
 const library = getRouteApi('/library');
 
@@ -247,6 +248,14 @@ function ShelfBrowser({ clientId, service, shelf }: Props & { shelf: string }) {
       )}
       {shelf === 'all' && (
         <ManualShelfCreate clientId={clientId} createShelf={service.create} onOpen={openShelf} />
+      )}
+      {members.data && !listOpen && !archivedHere && !unavailable && (
+        <ManualShelfRename
+          key={shelf}
+          clientId={clientId}
+          shelf={members.data.shelf}
+          renameShelf={service.rename}
+        />
       )}
       {games && (
         <Button

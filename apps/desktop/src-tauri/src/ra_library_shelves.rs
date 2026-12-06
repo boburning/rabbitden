@@ -1,6 +1,7 @@
 use super::{AppState, CommandError};
 use rabbitden_core::{
-    Error, RaLibraryShelf, RaLibraryShelfGamePage, RaLibraryShelfPage, capabilities,
+    Error, RaLibraryShelf, RaLibraryShelfGamePage, RaLibraryShelfPage, RaLibraryShelfRename,
+    capabilities,
 };
 use serde::Serialize;
 use specta::Type;
@@ -129,6 +130,23 @@ pub(super) async fn add_manual_shelf_game(
         .library()
         .await?
         .add_ra_library_game_to_active_shelf(&shelf_id, game_id)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn rename_manual_shelf(
+    shelf_id: String,
+    expected_name: String,
+    name: String,
+    state: State<'_, AppState>,
+) -> Result<RaLibraryShelfRename, CommandError> {
+    require_desktop()?;
+    state
+        .library()
+        .await?
+        .rename_active_ra_library_shelf(&shelf_id, &expected_name, &name)
         .await
         .map_err(CommandError::inventory)
 }

@@ -1,4 +1,4 @@
-use rabbitden_core::{Error, Library};
+use rabbitden_core::{Error, Library, RaLibraryShelfRename};
 use serde_json::{Value, json};
 use std::{fs, num::NonZeroU32, process::Command};
 use tempfile::TempDir;
@@ -672,8 +672,8 @@ fn preserves_manual_shelf_order_across_library_and_shelf_removals() {
     );
 }
 
-#[test]
-fn edits_private_shelf_details_without_changing_the_adopted_source() {
+#[tokio::test]
+async fn edits_private_shelf_details_without_changing_the_adopted_source() {
     let temp = TempDir::new().unwrap();
     let run = |args: &[&str], expected| raden_json(&temp, args, expected).unwrap();
     let shelf =
@@ -710,9 +710,52 @@ fn edits_private_shelf_details_without_changing_the_adopted_source() {
         shelf(&["rename", id, " Weekend favorites "], 0),
         json!({"shelfId":id,"name":"Weekend favorites"})
     );
+    let library = Library::open(temp.path().join("isolated workspace/library.sqlite3"))
+        .await
+        .unwrap();
+    let conflict = library
+        .rename_active_ra_library_shelf(id, "Weekend games", "Stale editor name")
+        .await
+        .unwrap();
+    assert!(matches!(
+        conflict,
+        RaLibraryShelfRename::NameChanged { shelf }
+            if shelf.shelf_id == id && shelf.name == "Weekend favorites"
+    ));
+
+    shelf(&["archive", id], 0);
+    assert!(matches!(
+        library
+            .rename_active_ra_library_shelf(id, "Weekend favorites", "Archived write")
+            .await,
+        Err(Error::InvalidRaLibraryShelf(
+            "This shelf could not be found in the selected workspace"
+        ))
+    ));
+    assert_eq!(
+        shelf(&["show", id], 0)["shelf"]["name"],
+        "Weekend favorites"
+    );
+    shelf(&["restore", id], 0);
+    assert!(matches!(
+        library
+            .rename_active_ra_library_shelf(id, "Weekend favorites", "   ")
+            .await,
+        Err(Error::InvalidRaLibraryShelf(_))
+    ));
+    let valid = library
+        .rename_active_ra_library_shelf(id, "Weekend favorites", "  Weekend plans  ")
+        .await
+        .unwrap();
+    assert!(matches!(
+        valid,
+        RaLibraryShelfRename::Renamed { shelf }
+            if shelf.shelf_id == id && shelf.name == "Weekend plans"
+    ));
+    drop(library);
     let current = shelf(&["checklist-source", id], 0);
     assert_eq!(current["shelf"]["shelfId"], id);
-    assert_eq!(current["shelf"]["name"], "Weekend favorites");
+    assert_eq!(current["shelf"]["name"], "Weekend plans");
     for field in ["sourceUrl", "adoptedAt", "contents"] {
         assert_eq!(current[field], adopted[field]);
     }
