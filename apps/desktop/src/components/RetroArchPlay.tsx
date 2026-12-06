@@ -337,7 +337,9 @@ export function RetroArchPlay({
     <section className="ra-play">
       {surface === 'library' && <h5>RetroArch play</h5>}
       <p>
-        {!windows && !keepLocalSave && 'Cartridge saves from this session are temporary. '}
+        {(gameBoyColor || !windows) &&
+          !keepLocalSave &&
+          'Cartridge saves from this session are temporary. '}
         RetroAchievements tracking is turned off for this session.
       </p>
       {!gameBoyColor && (

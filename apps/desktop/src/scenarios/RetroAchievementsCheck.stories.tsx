@@ -4543,6 +4543,10 @@ export const WindowsGameBoyColorReturnsToItsWindow: Story = {
     const play = await canvas.findByRole('button', { name: 'Play temporarily' });
     await waitFor(() => expect(play).not.toHaveAttribute('aria-disabled', 'true'));
     await expect(canvas.queryByText('Keep a new cartridge save')).not.toBeInTheDocument();
+    await expect(canvas.queryByText('Checkpoint', { selector: 'summary' })).not.toBeInTheDocument();
+    await expect(
+      canvas.getByText(/Cartridge saves from this session are temporary\./),
+    ).toBeVisible();
     let finish: (() => void) | undefined;
     temporaryPlay.mockImplementationOnce(
       () =>
