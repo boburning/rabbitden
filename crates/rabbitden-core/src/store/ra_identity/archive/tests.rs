@@ -578,6 +578,14 @@ async fn dedicated_desktop_checks_refuse_wrong_suffix_and_archives() {
     let mut supervision = vec![0; 32 * 1024];
     supervision[..2].copy_from_slice(&[0xea, 0x37]);
     supervision[32764..32766].copy_from_slice(&0x8000_u16.to_le_bytes());
+    let d88_header = 0x2b0;
+    let d88_size = (d88_header + 16 + 128) as u32;
+    let mut d88 = vec![0; d88_size as usize];
+    d88[0x1c..0x20].copy_from_slice(&d88_size.to_le_bytes());
+    d88[0x20..0x24].copy_from_slice(&0x2b0_u32.to_le_bytes());
+    d88[d88_header + 2] = 1;
+    d88[d88_header + 4] = 1;
+    d88[d88_header + 14] = 128;
     let cases = [
         ("Orbit.PCE", "Orbit.bin", "Wrapped.PCE", 8, pce),
         ("Garden.DUCK", "Garden.bin", "Wrapped.DUCK", 69, duck),
@@ -599,6 +607,7 @@ async fn dedicated_desktop_checks_refuse_wrong_suffix_and_archives() {
         ),
         ("Flight.CHF", "Flight.bin", "Wrapped.CHF", 57, channel_f),
         ("Forest.SV", "Forest.bin", "Wrapped.SV", 63, supervision),
+        ("Volumes.D88", "Volumes.bin", "Wrapped.D88", 47, d88),
     ];
     let library = Library::open(temp.path().join("library.sqlite3"))
         .await

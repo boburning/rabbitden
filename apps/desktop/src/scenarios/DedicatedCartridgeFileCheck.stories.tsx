@@ -9,6 +9,7 @@ import {
   NEO_GEO_CARTRIDGE_SYSTEM_ID,
   NES_FAMICOM_SYSTEM_ID,
   PC_ENGINE_SYSTEM_ID,
+  PC_8800_SYSTEM_ID,
   SUPERVISION_SYSTEM_ID,
   VECTREX_SYSTEM_ID,
 } from '../lib/library-queries';
@@ -36,6 +37,7 @@ const cases = [
   ['Orbits.VEC', VECTREX_SYSTEM_ID, 'Vectrex'],
   ['Flight.CHF', CHANNEL_F_SYSTEM_ID, 'Fairchild Channel F'],
   ['Forest.SV', SUPERVISION_SYSTEM_ID, 'Watara Supervision'],
+  ['Volumes.D88', PC_8800_SYSTEM_ID, 'PC-8000 / PC-8800'],
 ] as const;
 const genericFiles = ['Ambiguous.BIN', 'Ambiguous.ROM'];
 const entries = [...cases.map(([name]) => name), ...genericFiles].map((fileName) => ({
@@ -93,8 +95,9 @@ export const ChecksDedicatedCartridgeFiles: Story = {
       button.focus();
       await userEvent.keyboard('{Enter}');
       await expect(check).toHaveBeenLastCalledWith(fileName, systemId);
+      const media = systemId === PC_8800_SYSTEM_ID ? 'disk image' : 'cartridge file';
       await expect(
-        await canvas.findByText(new RegExp('Choose a cartridge file for ' + system)),
+        await canvas.findByText(new RegExp('Choose a ' + media + ' for ' + system)),
       ).toBeVisible();
       await expect(button).toHaveFocus();
       await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
