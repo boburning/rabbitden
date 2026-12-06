@@ -67,6 +67,14 @@ jobs:
         env:
           CARGO_BUILD_WARNINGS: deny
         run: cargo clippy --locked -p rabbitden-desktop --all-targets --features bindings
+      - name: Check platform-only core and RADen code and tests with Clippy
+        # Portable CI lints these members on Linux. The desktop build compiles
+        # the core only as a dependency, so without this step no hosted check
+        # compiles Windows- or macOS-only core tests or RADen code.
+        if: runner.os != 'Linux'
+        env:
+          CARGO_BUILD_WARNINGS: deny
+        run: cargo clippy --locked -p rabbitden-core -p raden-cli --all-targets
       - name: Record verification boundary
         shell: bash
         run: |
@@ -74,6 +82,8 @@ jobs:
           cat >> "$GITHUB_STEP_SUMMARY" <<'SUMMARY'
           Native command contract drift, MockRuntime IPC behavior, and the
           default desktop runtime compilation and Clippy passed on this runner's OS/CPU.
+          On Windows and macOS, Clippy also compiled the core and RADen
+          members with all targets, including their platform-only tests.
           These checks use real host dependencies but do not launch a window.
           WebView/dialog/permission behavior, driver automation, Android,
           install/update recovery, signing, and publication remain separate
