@@ -251,6 +251,182 @@ export const CheckSavedChecklistRoutesOnTheVisiblePage: Story = {
   },
 };
 
+type AdoptChecklist = NonNullable<ApplicationClient['adoptRaGameChecklist']>;
+const adoptedShelf = { shelfId: 'b'.repeat(32), name: 'Weekend shelf' };
+const adoption = { shelf: adoptedShelf, archived: false };
+const adoptChecklist = fn<AdoptChecklist>(async (name) => {
+  if (name.length > 120) {
+    throw new ApplicationError({
+      code: 'invalid_ra_library_shelf',
+      message: 'Choose a shelf name of 1 to 120 characters without control characters',
+    });
+  }
+  return adoption;
+});
+
+const shelfFixture: NonNullable<ApplicationClient['manualShelves']> = {
+  list: async () => ({ shelves: [adoptedShelf], nextAfterShelfId: null }),
+  games: async () => ({
+    shelf: adoptedShelf,
+    games: [{ gameId: 42, title: 'A saved game', inLibrary: true }],
+    nextAfterPosition: null,
+  }),
+};
+
+const adoptionClient: ApplicationClient = {
+  ...desktopFixture,
+  environment: 'fixture',
+  readCapabilities: async () => ({
+    ...(await desktopFixture.readCapabilities()),
+    localInventory: true,
+  }),
+  previewRaChecklistLink: previewChecklist,
+  adoptRaGameChecklist: adoptChecklist,
+  manualShelves: shelfFixture,
+};
+
+export const SaveAPreviewedChecklistAsAManualShelf: Story = {
+  args: { client: adoptionClient },
+  beforeEach: () => {
+    previewChecklist.mockReset();
+    adoptChecklist.mockReset();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const panel = within(await canvas.findByRole('region', { name: 'Preview a checklist link' }));
+    const link = panel.getByRole('textbox', { name: 'RetroAchievements checklist link' });
+    await expect(panel.queryByRole('button', { name: 'Save as a manual shelf' })).toBeNull();
+    link.focus();
+    await userEvent.paste(gameChecklistLink);
+    await userEvent.keyboard('{Enter}');
+    await userEvent.click(await panel.findByRole('button', { name: 'Save as a manual shelf' }));
+    await expect(adoptChecklist).not.toHaveBeenCalled();
+    const name = panel.getByRole('textbox', { name: 'Shelf name' });
+    const save = panel.getByRole('button', { name: 'Save checklist to shelf' });
+    await expect(save).toHaveAttribute('aria-disabled', 'true');
+    name.focus();
+    await userEvent.paste('x'.repeat(121));
+    await userEvent.click(save);
+    await expect(await panel.findByRole('alert')).toHaveTextContent('1 to 120 characters');
+    await expect(name).toHaveAttribute('aria-invalid', 'true');
+    await expect(name).toHaveFocus();
+
+    await userEvent.clear(name);
+    await userEvent.paste(adoptedShelf.name);
+    adoptChecklist.mockRejectedValueOnce(new Error('The workspace could not be saved. Try again.'));
+    await userEvent.click(save);
+    await expect(await panel.findByRole('alert')).toHaveTextContent(
+      'The workspace could not be saved.',
+    );
+    await expect(name).not.toHaveAttribute('aria-invalid');
+    await expect(name).toHaveValue(adoptedShelf.name);
+    let finishSave: (() => void) | undefined;
+    adoptChecklist.mockImplementationOnce(
+      async () =>
+        new Promise((resolve) => {
+          finishSave = () => resolve(adoption);
+        }),
+    );
+    await userEvent.click(save);
+    await expect(name).toHaveAttribute('readonly');
+    await expect(link).toHaveAttribute('readonly');
+    await expect(save).toHaveAttribute('aria-disabled', 'true');
+    await expect(adoptChecklist).toHaveBeenLastCalledWith(adoptedShelf.name, gameChecklistLink);
+    finishSave?.();
+    const open = await panel.findByRole('link', { name: 'Open shelf' });
+    await userEvent.click(open);
+    const shelf = within(await canvas.findByRole('region', { name: adoptedShelf.name }));
+    await expect(await shelf.findByRole('link', { name: 'A saved game' })).toHaveAttribute(
+      'href',
+      '/game/42',
+    );
+  },
+};
+
+export const KeepAchievementChecklistAdoptionUnavailable: Story = {
+  args: { client: adoptionClient },
+  play: async ({ canvas, userEvent }) => {
+    const panel = within(await canvas.findByRole('region', { name: 'Preview a checklist link' }));
+    const input = panel.getByRole('textbox', { name: 'RetroAchievements checklist link' });
+    input.focus();
+    await userEvent.paste(achievementChecklistLink);
+    await userEvent.keyboard('{Enter}');
+    await expect(await panel.findByRole('heading', { name: 'Practice' })).toBeVisible();
+    await expect(panel.queryByRole('button', { name: 'Save as a manual shelf' })).toBeNull();
+  },
+};
+
+export const KeepAnArchivedAdoptionArchived: Story = {
+  args: {
+    client: {
+      ...adoptionClient,
+      adoptRaGameChecklist: async () => ({ shelf: adoptedShelf, archived: true }),
+    },
+  },
+  play: async ({ canvas, userEvent }) => {
+    const panel = within(await canvas.findByRole('region', { name: 'Preview a checklist link' }));
+    const link = panel.getByRole('textbox', { name: 'RetroAchievements checklist link' });
+    link.focus();
+    await userEvent.paste(gameChecklistLink);
+    await userEvent.keyboard('{Enter}');
+    await userEvent.click(await panel.findByRole('button', { name: 'Save as a manual shelf' }));
+    const name = panel.getByRole('textbox', { name: 'Shelf name' });
+    name.focus();
+    await userEvent.paste(adoptedShelf.name);
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await panel.findByText(/Checklist already saved to the archived shelf/),
+    ).toHaveTextContent(adoptedShelf.name);
+    await expect(panel.queryByRole('link', { name: 'Open shelf' })).not.toBeInTheDocument();
+  },
+};
+
+let finishLeavingSave: (() => void) | undefined;
+let shelfCommitted = false;
+
+export const RefreshOpenManualShelvesAfterAdoption: Story = {
+  args: {
+    client: {
+      ...adoptionClient,
+      adoptRaGameChecklist: async () =>
+        new Promise((resolve) => {
+          finishLeavingSave = () => {
+            shelfCommitted = true;
+            resolve(adoption);
+          };
+        }),
+      manualShelves: {
+        ...shelfFixture,
+        list: async () => ({
+          shelves: shelfCommitted ? [adoptedShelf] : [],
+          nextAfterShelfId: null,
+        }),
+      },
+    },
+  },
+  beforeEach: () => {
+    shelfCommitted = false;
+    finishLeavingSave = undefined;
+  },
+  play: async ({ canvas, userEvent }) => {
+    const panel = within(await canvas.findByRole('region', { name: 'Preview a checklist link' }));
+    const link = panel.getByRole('textbox', { name: 'RetroAchievements checklist link' });
+    link.focus();
+    await userEvent.paste(gameChecklistLink);
+    await userEvent.keyboard('{Enter}');
+    await userEvent.click(await panel.findByRole('button', { name: 'Save as a manual shelf' }));
+    const name = panel.getByRole('textbox', { name: 'Shelf name' });
+    name.focus();
+    await userEvent.paste(adoptedShelf.name);
+    await userEvent.keyboard('{Enter}');
+    await expect(await panel.findByRole('button', { name: 'Saving shelf…' })).toBeVisible();
+    await userEvent.click(canvas.getByRole('link', { name: /^Library$/ }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'Manual shelves' }));
+    await expect(await canvas.findByText('No saved manual shelves.')).toBeVisible();
+    finishLeavingSave?.();
+    await expect(await canvas.findByRole('button', { name: adoptedShelf.name })).toBeVisible();
+  },
+};
+
 export const ChangePreferredLaunchModeWhileSignedOut: Story = {
   args: {
     client: {

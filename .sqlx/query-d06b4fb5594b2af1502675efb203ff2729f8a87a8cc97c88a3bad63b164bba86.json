@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT archived FROM ra_library_shelves WHERE shelf_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "archived",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_library_shelves",
+            "name": "archived"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d06b4fb5594b2af1502675efb203ff2729f8a87a8cc97c88a3bad63b164bba86"
+}

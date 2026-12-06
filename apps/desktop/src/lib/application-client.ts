@@ -40,6 +40,7 @@ import {
   ppssppPlay,
   previewRaChecklistLink,
   checkRaChecklistSavedRoutes,
+  adoptRaGameChecklist,
   publicCatalog,
   raContentAdvisories,
   raPlayerGoal,
@@ -143,6 +144,7 @@ export interface ApplicationClient {
   readonly retroAchievementsSets: typeof retroAchievementsSets | null;
   readonly previewRaChecklistLink: typeof previewRaChecklistLink | null;
   readonly checkRaChecklistSavedRoutes: typeof checkRaChecklistSavedRoutes | null;
+  readonly adoptRaGameChecklist: typeof adoptRaGameChecklist | null;
   readonly raContentAdvisories: typeof raContentAdvisories | null;
   readonly raPlayerGoal: typeof raPlayerGoal | null;
   readonly savedRaGoals: typeof savedRaGoals | null;
@@ -247,6 +249,7 @@ const nativeClient: ApplicationClient = {
   retroAchievementsSets,
   previewRaChecklistLink,
   checkRaChecklistSavedRoutes,
+  adoptRaGameChecklist,
   raContentAdvisories,
   raPlayerGoal,
   savedRaGoals,
@@ -388,6 +391,7 @@ export function createFixtureClient(
     retroAchievementsSets: null,
     previewRaChecklistLink: null,
     checkRaChecklistSavedRoutes: null,
+    adoptRaGameChecklist: null,
     raContentAdvisories: null,
     raPlayerGoal: null,
     savedRaGoals: null,

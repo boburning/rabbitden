@@ -92,6 +92,17 @@ impl Library {
         name: &str,
         link: &str,
     ) -> Result<RaAdoptedGameChecklist> {
+        self.adopt_ra_game_checklist_with_archive_state(name, link)
+            .await
+            .map(|(adoption, _)| adoption)
+    }
+
+    /// Return the saved adoption and whether the shelf is archived in the same transaction.
+    pub async fn adopt_ra_game_checklist_with_archive_state(
+        &self,
+        name: &str,
+        link: &str,
+    ) -> Result<(RaAdoptedGameChecklist, bool)> {
         let name = validated_shelf_name(name)?;
         let preview = preview_game_checklist(link)?;
 
@@ -107,8 +118,16 @@ impl Library {
         .await?;
         if let Some(existing) = existing {
             let shelf = read_shelf(&mut write, &existing.shelf_id).await?;
+            let archived = sqlx::query_scalar!(
+                "SELECT archived FROM ra_library_shelves WHERE shelf_id = ?",
+                existing.shelf_id,
+            )
+            .fetch_one(&mut *write)
+            .await?
+                != 0;
+            let adoption = existing.into_adoption(shelf, NonZeroU32::MIN)?;
             write.commit().await?;
-            return existing.into_adoption(shelf, NonZeroU32::MIN);
+            return Ok((adoption, archived));
         }
 
         let (contents, members) =
@@ -139,13 +158,16 @@ impl Library {
         .execute(&mut *write)
         .await?;
         write.commit().await?;
-        Ok(RaAdoptedGameChecklist {
-            shelf,
-            revision: NonZeroU32::MIN,
-            source_url: preview.source_url,
-            adopted_at,
-            contents,
-        })
+        Ok((
+            RaAdoptedGameChecklist {
+                shelf,
+                revision: NonZeroU32::MIN,
+                source_url: preview.source_url,
+                adopted_at,
+                contents,
+            },
+            false,
+        ))
     }
 
     /// Read the current pin or one earlier public revision.
