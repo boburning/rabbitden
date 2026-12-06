@@ -1712,6 +1712,20 @@ input[type='search']::-webkit-search-cancel-button {
 .ra-working-on-entries li + li {
   margin-block-start: 8px;
 }
+.ra-working-on-add form {
+  display: grid;
+  gap: 4px;
+  margin-block-start: 8px;
+}
+.ra-working-on-add-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.ra-working-on-add-fields input {
+  inline-size: min(100%, 13ch);
+}
 .ra-game-set-choice {
   display: grid;
   gap: 4px;

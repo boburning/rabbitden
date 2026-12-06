@@ -10,6 +10,7 @@ use std::{collections::HashSet, num::NonZeroU32};
 mod notes;
 pub use notes::RaWorkingOnNoteSave;
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RaWorkingOnAdd {
@@ -201,8 +202,38 @@ impl Library {
         set_id: NonZeroU32,
         achievement_id: NonZeroU32,
     ) -> Result<RaWorkingOnAdd> {
+        self.add_working_on(account, None, game_id, set_id, achievement_id)
+            .await
+    }
+
+    /// Add only for the profile that remains selected at the start of the write.
+    pub async fn add_selected_ra_working_on(
+        &self,
+        expected_account: &str,
+        game_id: NonZeroU32,
+        set_id: NonZeroU32,
+        achievement_id: NonZeroU32,
+    ) -> Result<RaWorkingOnAdd> {
+        self.add_working_on(
+            None,
+            Some(expected_account),
+            game_id,
+            set_id,
+            achievement_id,
+        )
+        .await
+    }
+
+    async fn add_working_on(
+        &self,
+        account: Option<&str>,
+        expected_account: Option<&str>,
+        game_id: NonZeroU32,
+        set_id: NonZeroU32,
+        achievement_id: NonZeroU32,
+    ) -> Result<RaWorkingOnAdd> {
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        let account = saved_account(&mut write, account).await?;
+        let account = working_on_account(&mut write, account, expected_account).await?;
         let game = i64::from(game_id.get());
         let set = i64::from(set_id.get());
         let achievement = i64::from(achievement_id.get());
