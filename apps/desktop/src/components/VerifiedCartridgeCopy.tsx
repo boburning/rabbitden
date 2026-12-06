@@ -26,6 +26,7 @@ function mediumName(extension: string) {
   if (extension === 'cas') return 'cassette image';
   if (extension === 'tvc') return 'Elektor TVC program';
   if (extension === 'uze') return 'Uzebox package';
+  if (extension === 'arduboy') return 'Arduboy package';
   return ['fds', 'd88', 'dsk', 'po', '2mg'].includes(extension) ? 'disk image' : 'cartridge copy';
 }
 
@@ -45,6 +46,11 @@ function saveStatus(result: SaveResult, extension: string, system: string) {
         return result.reason.state === 'unsupported_format'
           ? `Choose a raw .${extension} file.`
           : `Could not read a supported ${medium} from this file.`;
+      }
+      if (extension === 'arduboy') {
+        return result.reason.state === 'unsupported_format'
+          ? 'Choose a native .arduboy package.'
+          : 'Could not read a supported Arduboy package from this file.';
       }
       if (medium === 'cassette image') {
         return result.reason.state === 'unsupported_format'
@@ -173,7 +179,8 @@ export function VerifiedCartridgeCopy({
     | 'duck'
     | 'neo'
     | 'tvc'
-    | 'uze';
+    | 'uze'
+    | 'arduboy';
   fileName: string;
   service: VerifiedCartridgeCopyClient;
   exportReceipt?: ExportPreparedCopyReceiptClient | undefined;
@@ -190,6 +197,7 @@ export function VerifiedCartridgeCopy({
     sv: 'Watara Supervision',
     pce: 'PC Engine HuCard',
     duck: 'Mega Duck',
+    arduboy: 'Arduboy',
     neo: 'consolidated Neo Geo',
     gb: 'Game Boy',
     gbc: 'Game Boy Color',

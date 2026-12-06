@@ -2,7 +2,7 @@ use super::{
     super::{CartridgeProbe, CartridgeRead, computed_cartridge_hash, write_ra_observation},
     ArchiveReadLimits, CartridgeSystem, Library, PreparationSourceFormat, ProbeSource, Result,
     apple2_desktop_extension, desktop_nintendo_ds_extension, matches_extension, probe_source,
-    read_cartridge_source, selected_listing, verified_seekable_cartridge,
+    read_cartridge_source, selected_listing, verified_arduboy_package, verified_seekable_cartridge,
 };
 use crate::{
     Availability, Compatibility, Error, LibraryEntry, inventory, jobs,
@@ -104,13 +104,15 @@ impl Library {
             | CartridgeSystem::ChannelF
             | CartridgeSystem::Supervision
             | CartridgeSystem::ElektorTvc
-            | CartridgeSystem::Uzebox),
+            | CartridgeSystem::Uzebox
+            | CartridgeSystem::Arduboy),
         ) = CartridgeSystem::for_system(request.system_id).filter(|cartridge| {
             desktop
                 || (!cartridge.is_dedicated_desktop_image()
                     && !matches!(
                         cartridge,
-                        CartridgeSystem::VirtualBoy
+                        CartridgeSystem::Arduboy
+                            | CartridgeSystem::VirtualBoy
                             | CartridgeSystem::Msx
                             | CartridgeSystem::PokemonMini
                             | CartridgeSystem::NintendoDs
@@ -120,10 +122,17 @@ impl Library {
         else {
             return Ok(Outcome::OutputChanged);
         };
-        let raw_copy = requires_identical_raw_source(cartridge, desktop);
-        let verify_original = desktop || raw_copy;
-        // These raw operations preserve the complete image, including any optional header.
-        if raw_copy && request.output_sha256 != request.source_sha256 {
+        let format = if matches!(cartridge, CartridgeSystem::Arduboy) {
+            PreparationSourceFormat::ArduboyPackage
+        } else if requires_identical_raw_source(cartridge, desktop) {
+            PreparationSourceFormat::Raw
+        } else {
+            PreparationSourceFormat::Auto
+        };
+        let identical_copy = format != PreparationSourceFormat::Auto;
+        let verify_original = desktop || identical_copy;
+        // These operations preserve the complete image, including package metadata and headers.
+        if identical_copy && request.output_sha256 != request.source_sha256 {
             return Ok(Outcome::OutputChanged);
         }
         let limits = self
@@ -166,7 +175,9 @@ impl Library {
         }) {
             return Ok(Outcome::LocationOccupied);
         }
-        let valid_extension = if matches!(cartridge, CartridgeSystem::Msx) {
+        let valid_extension = if format == PreparationSourceFormat::ArduboyPackage {
+            matches_extension(&request.output, "arduboy")
+        } else if matches!(cartridge, CartridgeSystem::Msx) {
             matches_extension(&request.output, "cas")
         } else if let Some(extension) = desktop_nintendo_ds_extension(cartridge) {
             matches_extension(&request.output, extension)
@@ -183,15 +194,12 @@ impl Library {
             let Ok(expected_bytes) = u64::try_from(source.size_bytes) else {
                 return Ok(Outcome::SourceChanged);
             };
-            if raw_copy
+            if identical_copy
                 && (expected_bytes != u64::from(request.output_bytes)
-                    || !matches!(
-                        PreparationSourceFormat::for_reviewed_copy(
-                            request.system_id,
-                            Path::new(&source.relative_path)
-                        ),
-                        Some(PreparationSourceFormat::Raw)
-                    ))
+                    || PreparationSourceFormat::for_reviewed_copy(
+                        request.system_id,
+                        Path::new(&source.relative_path),
+                    ) != Some(format))
             {
                 return Ok(Outcome::SourceChanged);
             }
@@ -227,7 +235,7 @@ impl Library {
         };
         let ra_hash = request.ra_hash.clone();
         let Some(verified) = tokio::task::spawn_blocking(move || {
-            verify_output(output, target, cartridge, limits, &ra_hash, raw_copy)
+            verify_output(output, target, cartridge, limits, &ra_hash, format)
         })
         .await??
         else {
@@ -351,7 +359,7 @@ fn verify_output(
     cartridge: CartridgeSystem,
     limits: ArchiveReadLimits,
     expected_ra_hash: &str,
-    require_raw: bool,
+    format: PreparationSourceFormat,
 ) -> Result<Option<VerifiedOutput>> {
     if !output_has_receipt_path(&output) {
         return Ok(None);
@@ -366,12 +374,17 @@ fn verify_output(
             return Ok(None);
         };
         (extension, hash, true)
+    } else if format == PreparationSourceFormat::ArduboyPackage {
+        let Ok((_, hash)) = verified_arduboy_package(&target, limits)? else {
+            return Ok(None);
+        };
+        ("arduboy", hash, false)
     } else {
         let Ok(bytes) = read_cartridge_source(&target, limits)? else {
             return Ok(None);
         };
         let raw_input = PreparationSourceFormat::Raw.accepts(&bytes);
-        if require_raw && !raw_input {
+        if format == PreparationSourceFormat::Raw && !raw_input {
             return Ok(None);
         }
         let extension = cartridge.prepared_extension(&bytes);
