@@ -1,6 +1,129 @@
 use serde_json::{Value, json};
 use std::process::Command;
 
+#[test]
+fn qualifies_an_achievement_checklist_against_only_the_saved_set() {
+    let temp = tempfile::tempdir().unwrap();
+    let workspace = temp.path().join("unused");
+    let capture = temp.path().join("set.html");
+    let link = "https://retroachievements.org/user/Example/achievement-checklist?list=First:42,8,42%7CLater:9,8";
+    let write = |count, achievements: Value| {
+        let page = json!({
+            "component": "game/[game]",
+            "url": "/game/81?set=789",
+            "props": {
+                "game": {
+                    "id":81, "title":"Fixture", "system":{"id":4,"name":"Game Boy"},
+                    "achievementsPublished": 6, "releases": [],
+                    "gameAchievementSets": [{
+                        "id":456,
+                        "achievementSet":{"id":789,"achievementsPublished":count,"achievements":achievements}
+                    }]
+                },
+                "backingGame":{"id":193}, "initialView":"achievements",
+                "isViewingPublishedAchievements":true, "targetAchievementSetId":789,
+                "selectableGameAchievementSets":[
+                    {"id":456,"type":"bonus","achievementSet":{"id":789,"achievementsPublished":count}}
+                ]
+            }
+        });
+        std::fs::write(&capture, format!(
+            r#"<head><link rel="canonical" href="https://retroachievements.org/game/81">
+            <link rel="canonical" href="https://retroachievements.org/game/81?set=789" data-inertia></head>
+            <script data-page="app" type="application/json">{page}</script>"#
+        )).unwrap();
+    };
+    let run = |url: &str, extra: &[&str], structured| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_raden"));
+        command.arg("--data-dir").arg(&workspace);
+        if structured {
+            command.arg("--json");
+        }
+        command
+            .args(["preview-ra-checklist", url])
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+    let path = capture.to_str().unwrap();
+    let source = [
+        "--saved-set-page",
+        path,
+        "--captured-at",
+        "2026-01-01T00:00:00Z",
+    ];
+    write(
+        3,
+        json!([{"id":9},{"id":42,"title":"ignored-spoiler"},{"id":7}]),
+    );
+    let expected = run(link, &[], true);
+    assert!(expected.status.success(), "{expected:?}");
+    let expected: Value = serde_json::from_slice(&expected.stdout).unwrap();
+    let review = run(link, &source, true);
+    assert!(review.status.success(), "{review:?}");
+    let review = String::from_utf8(review.stdout).unwrap();
+    assert!(!review.contains("ignored-spoiler"));
+    let review: Value = serde_json::from_str(&review).unwrap();
+    for field in ["kind", "sourceUrl", "targetAccount", "groups"] {
+        assert_eq!(review[field], expected[field]);
+    }
+    let evidence = &review["savedSet"];
+    assert_eq!(evidence["state"], "complete");
+    assert_eq!(evidence["gameId"], 81);
+    assert_eq!(evidence["setId"], 789);
+    assert_eq!(evidence["backingGameId"], 193);
+    assert_eq!(
+        evidence["sourceUrl"],
+        "https://retroachievements.org/game/81?set=789"
+    );
+    assert_eq!(evidence["pageSha256"].as_str().unwrap().len(), 64);
+    assert_eq!(evidence["matchedAchievementIds"], json!([42, 9]));
+    assert_eq!(evidence["absentAchievementIds"], json!([8]));
+    let plain = run(link, &source, false);
+    assert!(plain.status.success(), "{plain:?}");
+    let plain = String::from_utf8(plain.stdout).unwrap();
+    assert!(plain.contains("Saved set 789 for game 81 (backing game 193)"));
+    assert!(plain.contains("IDs in this saved set · [42, 9]"));
+    assert!(plain.contains("IDs absent from this saved set · [8]"));
+    assert!(plain.contains("Player progress is unverified."));
+
+    write(3, json!([{"id":42}]));
+    let unavailable = run(link, &source, true);
+    assert!(unavailable.status.success(), "{unavailable:?}");
+    let unavailable: Value = serde_json::from_slice(&unavailable.stdout).unwrap();
+    assert_eq!(unavailable["savedSet"]["state"], "capture_unavailable");
+    assert!(
+        unavailable["savedSet"]
+            .get("absentAchievementIds")
+            .is_none()
+    );
+    assert!(
+        unavailable["savedSet"]
+            .get("matchedAchievementIds")
+            .is_none()
+    );
+
+    write(0, json!([]));
+    let empty = run(link, &source, true);
+    assert!(empty.status.success(), "{empty:?}");
+    let empty: Value = serde_json::from_slice(&empty.stdout).unwrap();
+    assert_eq!(empty["savedSet"]["matchedAchievementIds"], json!([]));
+    assert_eq!(empty["savedSet"]["absentAchievementIds"], json!([42, 8, 9]));
+    let bad_kind = run(
+        "https://retroachievements.org/user/Example/game-checklist?list=81",
+        &source,
+        true,
+    );
+    assert!(!bad_kind.status.success(), "{bad_kind:?}");
+    let error: Value = serde_json::from_slice(&bad_kind.stdout).unwrap();
+    assert_eq!(error["error"]["code"], "invalid_ra_checklist_link");
+    assert_eq!(
+        run(link, &["--saved-set-page", path], true).status.code(),
+        Some(2)
+    );
+    assert!(!workspace.exists());
+}
+
 #[tokio::test]
 async fn checklist_comparison_uses_an_existing_workspace_without_migrating_it() {
     use sqlx::{SqlitePool, migrate::Migrator, sqlite::SqliteConnectOptions};

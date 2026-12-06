@@ -8,6 +8,14 @@ use std::{
 };
 use url::Url;
 
+#[cfg(feature = "ra-public-html")]
+mod achievement_set_evidence;
+#[cfg(feature = "ra-public-html")]
+pub use achievement_set_evidence::{
+    RaAchievementChecklistSetEvidence, RaAchievementChecklistSetMatches,
+    RaAchievementChecklistSetReview, preview_ra_achievement_checklist_in_saved_set,
+};
+
 const MAX_LINK_BYTES: usize = 64 * 1024;
 const MAX_SELECTION_BYTES: u64 = 1024 * 1024;
 const CHOOSE_LINK: &str = "Choose a RetroAchievements game or achievement checklist link";

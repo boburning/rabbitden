@@ -91,6 +91,11 @@ pub use error::{Error, ErrorCode, RaWebApiFailure, Result};
 #[cfg(feature = "ra-web-api")]
 pub use game_artwork::{GameIcon, GameIconMode, GameIconState};
 pub use model::*;
+#[cfg(feature = "ra-public-html")]
+pub use ra_checklist::{
+    RaAchievementChecklistSetEvidence, RaAchievementChecklistSetMatches,
+    RaAchievementChecklistSetReview, preview_ra_achievement_checklist_in_saved_set,
+};
 pub use ra_checklist::{
     RaChecklistGroup, RaChecklistKind, RaChecklistPreview, RaChecklistReference,
     export_ra_checklist_link, preview_ra_checklist,

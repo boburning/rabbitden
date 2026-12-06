@@ -348,6 +348,17 @@ enum Command {
         /// Read saved public evidence about exact game and set pairs.
         #[arg(long)]
         saved_set_routes: bool,
+        /// Compare an achievement checklist with a saved selected-set page.
+        #[arg(
+            long,
+            value_name = "HTML",
+            requires = "captured_at",
+            conflicts_with = "saved_set_routes"
+        )]
+        saved_set_page: Option<PathBuf>,
+        /// When you saved the selected-set page, including the time zone.
+        #[arg(long, value_name = "TIMESTAMP", requires = "saved_set_page")]
+        captured_at: Option<String>,
     },
     /// Inspect a saved public RetroAchievements game page.
     InspectRaGameOverview {
@@ -1324,7 +1335,23 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::PreviewRaChecklist {
             url,
             saved_set_routes,
+            saved_set_page,
+            captured_at,
         } => {
+            if let (Some(page), Some(captured_at)) = (saved_set_page, captured_at.as_deref()) {
+                let review = rabbitden_core::preview_ra_achievement_checklist_in_saved_set(
+                    url,
+                    page,
+                    captured_at,
+                )
+                .await?;
+                if args.json {
+                    emit_json(&review)?;
+                } else {
+                    print_achievement_checklist_set_review(&review);
+                }
+                return Ok(0);
+            }
             let preview = rabbitden_core::preview_ra_checklist(url)?;
             let routes = if *saved_set_routes {
                 let location = match &args.data_dir {
@@ -3438,6 +3465,19 @@ fn print_ra_checklist(
     preview: &rabbitden_core::RaChecklistPreview,
     routes: Option<&[rabbitden_core::RaChecklistSavedSetRoute]>,
 ) {
+    let status = if routes.is_some() {
+        "Preview with saved set-route evidence. Player progress is unverified."
+    } else {
+        "Preview of the link’s list. Identity and progress are unverified."
+    };
+    print_ra_checklist_definition(preview, routes, status);
+}
+
+fn print_ra_checklist_definition(
+    preview: &rabbitden_core::RaChecklistPreview,
+    routes: Option<&[rabbitden_core::RaChecklistSavedSetRoute]>,
+    status: &str,
+) {
     use rabbitden_core::{RaChecklistKind as Kind, RaChecklistReference as Reference};
     let saved = routes.map(|routes| {
         routes
@@ -3451,11 +3491,7 @@ fn print_ra_checklist(
         Kind::Achievement => "Achievement checklist",
     };
     println!("{label} for {}", terminal_label(&preview.target_account));
-    if saved.is_some() {
-        println!("Preview with saved set-route evidence. Player progress is unverified.");
-    } else {
-        println!("Preview of the link’s list. Identity and progress are unverified.");
-    }
+    println!("{status}");
     for group in &preview.groups {
         let ambiguous = group.ambiguous_set_ids();
         println!();
@@ -3481,6 +3517,35 @@ fn print_ra_checklist(
                 _ => String::new(),
             };
             println!("- {}{description}", checklist_reference_label(reference));
+        }
+    }
+}
+
+fn print_achievement_checklist_set_review(
+    review: &rabbitden_core::RaAchievementChecklistSetReview,
+) {
+    use rabbitden_core::RaAchievementChecklistSetMatches as Matches;
+    print_ra_checklist_definition(
+        &review.preview,
+        None,
+        "Preview with a saved selected-set capture. Player progress is unverified.",
+    );
+    let set = &review.saved_set;
+    println!(
+        "\nSaved set {} for game {} (backing game {})",
+        set.set_id, set.game_id, set.backing_game_id,
+    );
+    println!("Captured {} from {}", set.captured_at, set.source_url);
+    match &set.membership {
+        Matches::CaptureUnavailable => {
+            println!("Published achievement membership is unavailable in this capture.")
+        }
+        Matches::Complete {
+            matched_achievement_ids,
+            absent_achievement_ids,
+        } => {
+            println!("IDs in this saved set · {matched_achievement_ids:?}");
+            println!("IDs absent from this saved set · {absent_achievement_ids:?}");
         }
     }
 }
