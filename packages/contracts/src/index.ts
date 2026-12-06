@@ -32,6 +32,7 @@ export type Capabilities = {
 	verifiedSega32xAndSg1000Copy: boolean,
 	verifiedAtariCopy: boolean,
 	verifiedPocketAndWonderswanCopy: boolean,
+	verifiedVirtualBoyAndPokemonMiniCopy: boolean,
 	verifiedFamicomDiskCopy: boolean,
 	creatorStudio: boolean,
 	offlineProxy: boolean,

@@ -639,6 +639,7 @@ fn get_capabilities() -> Capabilities {
         verified_sega_32x_and_sg1000_copy: cartridge_patch::supported(),
         verified_atari_copy: cartridge_patch::supported(),
         verified_pocket_and_wonderswan_copy: cartridge_patch::supported(),
+        verified_virtual_boy_and_pokemon_mini_copy: cartridge_patch::supported(),
         verified_famicom_disk_copy: cartridge_patch::supported(),
         ..capabilities()
     }
@@ -1281,6 +1282,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             cartridge_patch::save_verified_sega_32x_or_sg1000_copy,
             cartridge_patch::save_verified_atari_copy,
             cartridge_patch::save_verified_pocket_or_wonderswan_copy,
+            cartridge_patch::save_verified_virtual_boy_or_pokemon_mini_copy,
             cartridge_patch::save_verified_famicom_disk_copy,
             ppsspp_play::get_ppsspp_package_path,
             ppsspp_play::save_ppsspp_package_path,

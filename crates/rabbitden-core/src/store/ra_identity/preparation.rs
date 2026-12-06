@@ -3,9 +3,10 @@ use super::{
     ArchiveReadLimits, CartridgeSystem, FAMICOM_DISK_SYSTEM_ID, GAME_BOY_ADVANCE_SYSTEM_ID,
     GAME_BOY_COLOR_SYSTEM_ID, GAME_BOY_SYSTEM_ID, GAME_GEAR_SYSTEM_ID, MASTER_SYSTEM_ID,
     MEGA_DRIVE_SYSTEM_ID, NEO_GEO_POCKET_SYSTEM_ID, NES_SYSTEM_ID, NINTENDO64_SYSTEM_ID,
-    ProbeSource, RaHashStatus, SEGA32X_SYSTEM_ID, SG1000_SYSTEM_ID, SNES_SYSTEM_ID,
-    WONDERSWAN_SYSTEM_ID, archive, decode_verified_cartridge, probe_source, read_cartridge_source,
-    selected_listing, verified_seekable_cartridge,
+    POKEMON_MINI_SYSTEM_ID, ProbeSource, RaHashStatus, SEGA32X_SYSTEM_ID, SG1000_SYSTEM_ID,
+    SNES_SYSTEM_ID, VIRTUAL_BOY_SYSTEM_ID, WONDERSWAN_SYSTEM_ID, archive,
+    decode_verified_cartridge, probe_source, read_cartridge_source, selected_listing,
+    verified_seekable_cartridge,
 };
 use crate::{
     Error, Library, RaListingMatch, Result,
@@ -217,6 +218,7 @@ impl PreparationSourceFormat {
             ATARI_JAGUAR_SYSTEM_ID => Some(&["jag", "j64"]),
             NEO_GEO_POCKET_SYSTEM_ID => Some(&["ngp", "ngc", "ngpc"]),
             WONDERSWAN_SYSTEM_ID => Some(&["ws", "wsc"]),
+            VIRTUAL_BOY_SYSTEM_ID => Some(&["vb", "vboy"]),
             _ => None,
         };
         if let Some(extensions) = raw_extensions {
@@ -234,6 +236,7 @@ impl PreparationSourceFormat {
             ATARI7800_SYSTEM_ID => Some("a78"),
             ATARI_LYNX_SYSTEM_ID => Some("lnx"),
             FAMICOM_DISK_SYSTEM_ID => Some("fds"),
+            POKEMON_MINI_SYSTEM_ID => Some("min"),
             _ => None,
         } {
             return matches_extension(path, extension).then_some(Self::Raw);
@@ -538,6 +541,32 @@ impl Library {
         let system_id = match extension {
             "ngp" => NEO_GEO_POCKET_SYSTEM_ID,
             "ws" => WONDERSWAN_SYSTEM_ID,
+            _ => return Ok(rejected(RaHashStatus::UnsupportedSystem)),
+        };
+        self.prepare_reviewed_cartridge_copy(
+            copy_id,
+            system_id,
+            source_sha256,
+            page_game_id,
+            listing_capture_sha256,
+            output,
+        )
+        .await
+    }
+
+    /// Prepare a separate Virtual Boy or Pokémon Mini cartridge using its checked bytes.
+    pub async fn prepare_reviewed_virtual_boy_or_pokemon_mini_copy(
+        &self,
+        extension: &str,
+        copy_id: &str,
+        source_sha256: String,
+        page_game_id: u32,
+        listing_capture_sha256: String,
+        output: &Path,
+    ) -> Result<RaPreparation> {
+        let system_id = match extension {
+            "vb" => VIRTUAL_BOY_SYSTEM_ID,
+            "min" => POKEMON_MINI_SYSTEM_ID,
             _ => return Ok(rejected(RaHashStatus::UnsupportedSystem)),
         };
         self.prepare_reviewed_cartridge_copy(
@@ -1521,7 +1550,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn prepares_and_reopens_verified_raw_sega_and_atari_cartridges() {
+    async fn prepares_and_reopens_verified_raw_cartridges() {
         let temp = tempfile::tempdir().unwrap();
         let games = temp.path().join("cartridges");
         fs::create_dir(&games).unwrap();
@@ -1557,6 +1586,13 @@ mod tests {
         let mut jaguar = vec![0; 0x2002];
         jaguar[0x400..0x408].copy_from_slice(&[4, 4, 4, 4, 0, 0x80, 0x20, 0]);
         jaguar[0x2000..].copy_from_slice(&[0x60, 0xfe]);
+        let mut virtual_boy = vec![0; 256];
+        virtual_boy[0] = 0x53;
+        virtual_boy[255] = 0x37;
+        let mut pokemon_mini = vec![0; 0x21d0 + 17];
+        pokemon_mini[0x2100..0x2102].copy_from_slice(b"MN");
+        pokemon_mini[0x21a4..0x21ac].copy_from_slice(b"NINTENDO");
+        *pokemon_mini.last_mut().unwrap() = 0x37;
         for (system, extension, image, page, hash) in [
             (
                 MASTER_SYSTEM_ID,
@@ -1614,11 +1650,25 @@ mod tests {
                 7784,
                 "6c40ea77621e4d8910adcc8befd754a0",
             ),
+            (
+                VIRTUAL_BOY_SYSTEM_ID,
+                "vb",
+                virtual_boy,
+                7928,
+                "1b99837ba8caf204a887a40b44523c0c",
+            ),
+            (
+                POKEMON_MINI_SYSTEM_ID,
+                "min",
+                pokemon_mini,
+                7924,
+                "dd199f2ef9317cf96dead84dcd5ccb15",
+            ),
         ] {
-            let source_suffix = if system == ATARI_JAGUAR_SYSTEM_ID {
-                "J64".into()
-            } else {
-                extension.to_ascii_uppercase()
+            let source_suffix = match system {
+                ATARI_JAGUAR_SYSTEM_ID => "J64".into(),
+                VIRTUAL_BOY_SYSTEM_ID => "VBOY".into(),
+                _ => extension.to_ascii_uppercase(),
             };
             let name = format!("Source.{source_suffix}");
             let atari = matches!(
@@ -1682,6 +1732,17 @@ mod tests {
                 } else if matches!(system, SEGA32X_SYSTEM_ID | SG1000_SYSTEM_ID) {
                     library
                         .prepare_reviewed_sega_32x_or_sg1000_copy(
+                            extension,
+                            &entry.id,
+                            source_sha256,
+                            page,
+                            capture_sha256,
+                            &output,
+                        )
+                        .await
+                } else if matches!(system, VIRTUAL_BOY_SYSTEM_ID | POKEMON_MINI_SYSTEM_ID) {
+                    library
+                        .prepare_reviewed_virtual_boy_or_pokemon_mini_copy(
                             extension,
                             &entry.id,
                             source_sha256,

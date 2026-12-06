@@ -76,6 +76,8 @@ import {
   verifiedAtariJaguarCopy,
   verifiedNeoGeoPocketCopy,
   verifiedWonderSwanCopy,
+  verifiedVirtualBoyCopy,
+  verifiedPokemonMiniCopy,
   verifiedFamicomDiskCopy,
   watchScanUpdates,
   workspaceRecovery,
@@ -122,6 +124,8 @@ export interface ApplicationClient {
   readonly verifiedAtariJaguarCopy: typeof verifiedAtariJaguarCopy | null;
   readonly verifiedNeoGeoPocketCopy: typeof verifiedNeoGeoPocketCopy | null;
   readonly verifiedWonderSwanCopy: typeof verifiedWonderSwanCopy | null;
+  readonly verifiedVirtualBoyCopy: typeof verifiedVirtualBoyCopy | null;
+  readonly verifiedPokemonMiniCopy: typeof verifiedPokemonMiniCopy | null;
   readonly verifiedFamicomDiskCopy: typeof verifiedFamicomDiskCopy | null;
   readonly locateCartridge: typeof locateCartridge | null;
   readonly reviewDiscPlaylist: typeof reviewDiscPlaylist | null;
@@ -189,6 +193,8 @@ const nativeClient: ApplicationClient = {
   verifiedAtariJaguarCopy,
   verifiedNeoGeoPocketCopy,
   verifiedWonderSwanCopy,
+  verifiedVirtualBoyCopy,
+  verifiedPokemonMiniCopy,
   verifiedFamicomDiskCopy,
   locateCartridge,
   reviewDiscPlaylist,
@@ -238,6 +244,7 @@ const previewCapabilities: Capabilities = {
   verifiedSega32xAndSg1000Copy: false,
   verifiedAtariCopy: false,
   verifiedPocketAndWonderswanCopy: false,
+  verifiedVirtualBoyAndPokemonMiniCopy: false,
   verifiedFamicomDiskCopy: false,
   creatorStudio: false,
   offlineProxy: false,
@@ -288,6 +295,8 @@ export function createFixtureClient(
     verifiedAtariJaguarCopy: null,
     verifiedNeoGeoPocketCopy: null,
     verifiedWonderSwanCopy: null,
+    verifiedVirtualBoyCopy: null,
+    verifiedPokemonMiniCopy: null,
     verifiedFamicomDiskCopy: null,
     locateCartridge: null,
     reviewDiscPlaylist: null,
