@@ -369,6 +369,8 @@ In desktop **Library**, open **Manual shelves** and choose an active shelf. Its 
 
 Choose **Archived shelves** from Manual shelves to browse archived shelves. Use **Restore** beside a shelf to make it active with its saved name, games, notes and checklist history. Choose **Open restored shelf** from the receipt to browse its games.
 
+On an active shelf, choose **Archive shelf** to move it into the archived list. The receipt offers **View archived shelves**, where the same shelf is available to restore.
+
 Use `raden ra-library-shelf remove <shelf-id> <game-id>` to remove a shelf entry. Adding the same game again restores its earlier position. You can also remove a game from the wider Library and keep its entry on the shelf. The shelf identifies that game as removed from Library. Shelf entries describe your choices and carry no file or emulator readiness.
 
 Use `raden ra-library-shelf move <shelf-id> <game-id> earlier` or `later` to move a visible game past its neighbor. After editing the order, start `show <shelf-id>` at the first page. Removed shelf entries retain their saved positions.
