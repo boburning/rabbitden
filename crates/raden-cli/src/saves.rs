@@ -1,6 +1,131 @@
 use super::{Command, emit_json};
 use rabbitden_core::{LibraryLocation, Result, SaveRestore};
 use std::path::Path;
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+use {
+    clap::{Args, Subcommand, ValueEnum},
+    rabbitden_core::RetroArchRecoveryKind,
+    std::path::PathBuf,
+};
+
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+#[derive(Subcommand)]
+pub(super) enum RecoveryCommand {
+    /// List verified recovery files for this copy and fingerprint.
+    List {
+        #[command(flatten)]
+        scope: RecoveryScope,
+    },
+    /// Verify a listed recovery file again and write a separate copy.
+    Export {
+        #[command(flatten)]
+        scope: RecoveryScope,
+        /// File shown by the recovery list.
+        selected: PathBuf,
+        /// Unused output path.
+        output: PathBuf,
+    },
+}
+
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+#[derive(Args)]
+pub(super) struct RecoveryScope {
+    /// Logical copy ID from the RetroArch session.
+    copy_id: String,
+    /// Source SHA-256 from that session.
+    #[arg(long)]
+    source_sha256: String,
+    /// Kind of file that RetroArch kept.
+    #[arg(long, value_enum)]
+    kind: RecoveryKind,
+}
+
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+#[derive(Clone, Copy, ValueEnum)]
+enum RecoveryKind {
+    CartridgeSave,
+    Checkpoint,
+}
+
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+impl From<RecoveryKind> for RetroArchRecoveryKind {
+    fn from(kind: RecoveryKind) -> Self {
+        match kind {
+            RecoveryKind::CartridgeSave => Self::CartridgeSave,
+            RecoveryKind::Checkpoint => Self::Checkpoint,
+        }
+    }
+}
+
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+pub(super) async fn recover(
+    location: LibraryLocation,
+    command: &RecoveryCommand,
+    json: bool,
+) -> Result<u8> {
+    match command {
+        RecoveryCommand::List { scope } => {
+            let found = rabbitden_core::read_retroarch_recovery_files(
+                location,
+                scope.copy_id.clone(),
+                scope.source_sha256.clone(),
+                scope.kind.into(),
+            )
+            .await?;
+            if json {
+                emit_json(&found)?;
+            } else {
+                if found.files.is_empty() {
+                    println!("No verified recovery files returned for this copy and fingerprint.");
+                }
+                for file in found.files {
+                    println!(
+                        "{} ({} bytes) · SHA-256 {}",
+                        rabbitden_core::display_path(&file.path),
+                        file.size_bytes,
+                        file.saved_sha256,
+                    );
+                }
+                if found.changed > 0 || found.unreadable > 0 {
+                    eprintln!(
+                        "{} files failed their saved fingerprint check. {} files could not be read.",
+                        found.changed, found.unreadable,
+                    );
+                }
+                if found.truncated {
+                    eprintln!("The recovery file list is incomplete.");
+                }
+            }
+            Ok(0)
+        }
+        RecoveryCommand::Export {
+            scope,
+            selected,
+            output,
+        } => {
+            let saved = rabbitden_core::export_retroarch_recovery_file(
+                location,
+                scope.copy_id.clone(),
+                scope.source_sha256.clone(),
+                scope.kind.into(),
+                selected.clone(),
+                output.clone(),
+            )
+            .await?;
+            if json {
+                emit_json(&saved)?;
+            } else {
+                print_file_write(
+                    "Exported to",
+                    &saved.output,
+                    &saved.sha256,
+                    saved.directory_sync_error.as_deref(),
+                );
+            }
+            Ok(u8::from(saved.directory_sync_error.is_some()))
+        }
+    }
+}
 
 pub(super) async fn run(location: LibraryLocation, command: Command, json: bool) -> Result<u8> {
     match command {
@@ -126,13 +251,20 @@ fn print_restore_result(result: SaveRestore, json: bool, action: &str) -> Result
     if json {
         emit_json(&result)?;
     } else {
-        println!("{action} {}", rabbitden_core::display_path(&result.output));
-        println!("SHA-256 {}", result.sha256);
-        if let Some(error) = &result.directory_sync_error {
-            eprintln!(
-                "The file was created. The operating system could not sync its folder. {error}"
-            );
-        }
+        print_file_write(
+            action,
+            &result.output,
+            &result.sha256,
+            result.directory_sync_error.as_deref(),
+        );
     }
     Ok(u8::from(result.directory_sync_error.is_some()))
+}
+
+fn print_file_write(action: &str, output: &str, sha256: &str, sync_error: Option<&str>) {
+    println!("{action} {}", rabbitden_core::display_path(output));
+    println!("SHA-256 {sha256}");
+    if let Some(error) = sync_error {
+        eprintln!("The file was created. The operating system could not sync its folder. {error}");
+    }
 }

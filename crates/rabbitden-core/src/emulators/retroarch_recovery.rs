@@ -1,4 +1,4 @@
-use crate::{Channel, Result};
+use crate::{LibraryLocation, Result};
 use serde::{Deserialize, Serialize};
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
@@ -30,19 +30,21 @@ pub struct RetroArchRecoveryFiles {
 
 /// Read retained recovery files for one exact library copy and source fingerprint.
 pub async fn read_retroarch_recovery_files(
-    channel: Channel,
+    location: LibraryLocation,
     copy_id: String,
     source_sha256: String,
     kind: RetroArchRecoveryKind,
 ) -> Result<RetroArchRecoveryFiles> {
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
-        tokio::task::spawn_blocking(move || native::read(channel, &copy_id, &source_sha256, kind))
-            .await?
+        tokio::task::spawn_blocking(move || {
+            native::read(&resolve_location(location)?, &copy_id, &source_sha256, kind)
+        })
+        .await?
     }
     #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     {
-        let _ = (channel, copy_id, source_sha256, kind);
+        let _ = (location, copy_id, source_sha256, kind);
         Ok(RetroArchRecoveryFiles::default())
     }
 }
@@ -50,7 +52,7 @@ pub async fn read_retroarch_recovery_files(
 /// Verify and export a retained save or checkpoint without removing it from recovery.
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub async fn export_retroarch_recovery_file(
-    channel: Channel,
+    location: LibraryLocation,
     copy_id: String,
     source_sha256: String,
     kind: RetroArchRecoveryKind,
@@ -59,7 +61,7 @@ pub async fn export_retroarch_recovery_file(
 ) -> Result<crate::SaveFileExport> {
     tokio::task::spawn_blocking(move || {
         native::export(
-            channel,
+            &resolve_location(location)?,
             &copy_id,
             &source_sha256,
             kind,
@@ -68,6 +70,26 @@ pub async fn export_retroarch_recovery_file(
         )
     })
     .await?
+}
+
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+fn resolve_location(location: LibraryLocation) -> Result<LibraryLocation> {
+    match location {
+        LibraryLocation::Explicit(path) => std::fs::canonicalize(&path)
+            .map(LibraryLocation::Explicit)
+            .map_err(|error| crate::backup::file_error(&path, error)),
+        LibraryLocation::Channel(_) => Ok(location),
+    }
+}
+
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+fn workspace_files(location: &LibraryLocation) -> Result<[std::path::PathBuf; 6]> {
+    Ok(match location {
+        LibraryLocation::Channel(channel) => {
+            crate::paths::workspace_files(&channel.checked_database_path()?)
+        }
+        LibraryLocation::Explicit(database) => crate::paths::workspace_files(database),
+    })
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -105,11 +127,10 @@ fn recovery_scope(copy_id: &str, source_sha256: &str, kind: RetroArchRecoveryKin
 mod windows {
     use super::*;
     use crate::{
-        Error,
+        Channel, Error,
         backup::file_error,
-        channel::WindowsChannelDirectory,
+        channel::{WindowsChannelDirectory, open_retroarch_cache},
         fingerprint::{LocalFingerprint, fingerprint_copy, fingerprint_reader},
-        paths::workspace_files,
         store::{SaveFileExport, export_verified_recovery_save},
     };
     use rabbitden_windows_process::hold_recovery_directory;
@@ -138,12 +159,12 @@ mod windows {
     }
 
     pub(super) fn read(
-        channel: Channel,
+        location: &LibraryLocation,
         copy_id: &str,
         source_sha256: &str,
         kind: RetroArchRecoveryKind,
     ) -> Result<RetroArchRecoveryFiles> {
-        let Some(cache) = channel.open_local_cache()? else {
+        let Some(cache) = open_retroarch_cache(location)? else {
             return Ok(RetroArchRecoveryFiles::default());
         };
         let Some(folder) = recovery_folder(&cache, copy_id, source_sha256, kind, false)? else {
@@ -155,7 +176,7 @@ mod windows {
     }
 
     pub(super) fn export(
-        channel: Channel,
+        location: &LibraryLocation,
         copy_id: &str,
         source_sha256: &str,
         kind: RetroArchRecoveryKind,
@@ -175,14 +196,15 @@ mod windows {
             .and_then(OsStr::to_str)
             .ok_or_else(invalid_selection)?;
         let checksum = recovery_checksum(name, kind).ok_or_else(invalid_selection)?;
-        let cache = channel.open_local_cache()?.ok_or_else(invalid_selection)?;
+        let cache = open_retroarch_cache(location)?.ok_or_else(invalid_selection)?;
         let folder = recovery_folder(&cache, copy_id, source_sha256, kind, false)?
             .ok_or_else(invalid_selection)?;
         let source = folder.path.join(name);
-        if source != selected {
+        let plain = source.to_str().map(crate::display_path);
+        if source != selected && !plain.is_some_and(|path| Path::new(&*path) == selected) {
             return Err(invalid_selection());
         }
-        let reserved = workspace_files(&channel.checked_database_path()?);
+        let reserved = workspace_files(location)?;
         export_verified_recovery_save(&source, &reserved, checksum, destination)
     }
 

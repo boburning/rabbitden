@@ -628,6 +628,10 @@ In Windows Library, open **Cartridge saves** in the verified copy's details. Cho
 
 On Windows x64 and with the verified Linux x64 Game Boy or NES/Famicom setup, reopen the same Library copy to recover a cartridge save after a workspace write fails. The copy can be missing from disk. Open **Save recovery files**, select **Export recovery save**, and choose a new `.srm` file. RAbbitDen checks the recovered file again and leaves it in place. If its bytes changed, the export stops. An emulator session is needed to check whether the save loads.
 
+On Windows or Linux x64, use `raden retroarch-recovery list <copy-id> --source-sha256 <source-sha256> --kind checkpoint` to find verified checkpoints kept after a workspace write fails. Use `--kind cartridge-save` for battery saves. Use the session's copy ID, source fingerprint and workspace options, including the same `--data-dir` if you selected one. The list reads the recovery cache and reports files that could not be read or verified.
+
+Run `raden retroarch-recovery export <copy-id> <recovery-file> <new-file> --source-sha256 <source-sha256> --kind checkpoint` to check a listed file again and write a separate copy. Choose an unused output path in an existing folder. The export keeps the recovery file in place. Add `--json` to get the size, SHA-256 and output path.
+
 On Windows, if both the database write and the recovery copy fail, RADen can keep the verified save or checkpoint in the private session folder. The receipt reports the original failure and the retained path when available. Later session cleanup leaves that retained file in place.
 
 If RAbbitDen retains a checkpoint in the private cache after a workspace write fails on Windows x64 or on the verified Linux x86-64 Game Boy or NES/Famicom setup, reopen the same copy from Game or Library. If the cartridge is missing, reopen its entry in Library. Open **Checkpoint**, then **Checkpoint recovery files**. Select **Export recovery checkpoint** and choose a new `.state.auto` file. The app checks the bytes again before export and keeps the retained checkpoint. The exported file stays separate from saved checkpoints used by **Continue playing**.

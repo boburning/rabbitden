@@ -211,18 +211,33 @@ pub(crate) fn workspace_scope_digest(path: &Path) -> String {
 }
 
 #[cfg(windows)]
+fn explicit_retroarch_cache_directory(database: &Path) -> Result<PathBuf> {
+    let (base, workspace) = explicit_retroarch_cache(database)?;
+    Ok(base.join(RETROARCH_WORKSPACE_NAMESPACE).join(workspace))
+}
+
+#[cfg(windows)]
 pub(crate) fn hold_retroarch_cache(
     channel: Option<Channel>,
     database: &Path,
 ) -> Result<WindowsChannelDirectory> {
     match channel {
         Some(channel) => channel.hold_local_cache(),
-        None => {
-            let (base, workspace) = explicit_retroarch_cache(database)?;
-            hold_channel_directory(
-                &base.join(RETROARCH_WORKSPACE_NAMESPACE).join(workspace),
-                true,
-            )
+        None => hold_channel_directory(&explicit_retroarch_cache_directory(database)?, true),
+    }
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub(crate) fn open_retroarch_cache(
+    location: &LibraryLocation,
+) -> Result<Option<WindowsChannelDirectory>> {
+    match location {
+        LibraryLocation::Channel(channel) => channel.open_local_cache(),
+        LibraryLocation::Explicit(database) => {
+            match hold_channel_directory(&explicit_retroarch_cache_directory(database)?, false) {
+                Err(Error::Io { source, .. }) if path_missing(&source) => Ok(None),
+                result => result.map(Some),
+            }
         }
     }
 }
