@@ -5,6 +5,7 @@ use serde::Serialize;
 const IMG_EXTENSIONS: [&str; 8] = ["img", "imG", "iMg", "iMG", "Img", "ImG", "IMg", "IMG"];
 const SUB_EXTENSIONS: [&str; 8] = ["sub", "suB", "sUb", "sUB", "Sub", "SuB", "SUb", "SUB"];
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscCcdReview {
@@ -15,6 +16,7 @@ pub struct DiscCcdReview {
     pub subchannel: DiscCcdSidecar,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscCcdSidecar {
@@ -22,6 +24,7 @@ pub struct DiscCcdSidecar {
     pub files: Vec<DiscCcdFile>,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscCcdFile {
@@ -38,8 +41,30 @@ impl Library {
         copy_id: &str,
         verify_files: bool,
     ) -> Result<DiscCcdReview> {
+        self.review_disc_ccd(copy_id, None, verify_files).await
+    }
+
+    /// Inspect the selected CloneCD control file and optionally verify its indexed sidecars.
+    pub async fn inspect_selected_disc_ccd(
+        &self,
+        copy_id: &str,
+        source_sha256: &str,
+        verify_files: bool,
+    ) -> Result<DiscCcdReview> {
+        self.review_disc_ccd(copy_id, Some(source_sha256), verify_files)
+            .await
+    }
+
+    async fn review_disc_ccd(
+        &self,
+        copy_id: &str,
+        source_sha256: Option<&str>,
+        verify_files: bool,
+    ) -> Result<DiscCcdReview> {
         let kind = DiscManifestKind::Ccd;
-        let (manifest, bytes) = self.read_disc_manifest(copy_id, kind).await?;
+        let (manifest, bytes) = self
+            .read_selected_disc_manifest(copy_id, kind, source_sha256)
+            .await?;
         let version = control_version(&bytes)?;
         let (stem, _) = manifest
             .source
@@ -210,5 +235,25 @@ mod tests {
                 .await,
             Err(crate::Error::InvalidEmulatorContent(_))
         ));
+        fs::write(
+            &control,
+            b"[CloneCD]\r\nVersion=2\r\n\r\n[Disc]\r\nTocEntries=4\r\n",
+        )
+        .unwrap();
+        library.scan(&games).await.unwrap();
+        assert!(matches!(
+            library
+                .inspect_selected_disc_ccd(&entry.id, &entry.sha256, true)
+                .await,
+            Err(crate::Error::InvalidEmulatorContent(message)) if message.contains("Rescan")
+        ));
+        assert_eq!(
+            library
+                .inspect_disc_ccd(&entry.id, true)
+                .await
+                .unwrap()
+                .version,
+            2
+        );
     }
 }

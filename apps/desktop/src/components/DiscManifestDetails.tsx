@@ -12,6 +12,7 @@ import { ApplicationError, errorMessage } from '../lib/errors';
 import type {
   ChdParentComparisonClient,
   CueSheetReviewClient,
+  DiscCcdReviewClient,
   DiscChdReviewClient,
   DiscGdiReviewClient,
   DiscPbpReviewClient,
@@ -57,12 +58,18 @@ const manifestNames = {
     title: 'TOC file',
     verify: { action: 'Verify track files', pending: 'Verifying TOC track files…' },
   },
+  ccd: {
+    subject: 'CloneCD file',
+    title: 'CloneCD image',
+    verify: { action: 'Verify image files', pending: 'Verifying CloneCD image files…' },
+  },
 } as const;
 
 type ReviewResult = NonNullable<
   Awaited<
     ReturnType<
       | CueSheetReviewClient
+      | DiscCcdReviewClient
       | DiscChdReviewClient
       | DiscGdiReviewClient
       | DiscPbpReviewClient
@@ -245,6 +252,44 @@ function ChdHeader({ result }: { result: NonNullable<Awaited<ReturnType<DiscChdR
   );
 }
 
+function CloneCdFiles({
+  result,
+}: {
+  result: NonNullable<Awaited<ReturnType<DiscCcdReviewClient>>>;
+}) {
+  const sidecars = [
+    { label: 'Disc data', ...result.data },
+    { label: 'Subchannel data', ...result.subchannel },
+  ];
+  return (
+    <dl className="detail-facts">
+      {sidecars.map(({ label, expectedPath, files }) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd>
+            {files.length === 0 ? (
+              <>
+                <p className="path-text">{expectedPath}</p>
+                <p>No matching file in the saved inventory.</p>
+              </>
+            ) : (
+              <ul aria-label={label} className="grid list-disc gap-2 pl-4">
+                {files.map((file) => (
+                  <li key={file.relativePath}>
+                    <p className="path-text">{file.relativePath}</p>
+                    <p>{referenceStatus[file.reference.state]}</p>
+                    {file.verification && <p>File {verificationStatus[file.verification]}</p>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 export function DiscManifestDetails({
   clientId,
   entry,
@@ -317,6 +362,8 @@ export function DiscManifestDetails({
     } else if ('discHeaderOffsets' in result) {
       const count = result.discHeaderOffsets.length;
       status = `${count} declared ${count === 1 ? 'disc' : 'discs'} in the verified file.`;
+    } else if ('subchannel' in result) {
+      status = `CloneCD version ${result.version}.`;
     } else {
       status = `CHD v${result.version} header from the verified file.`;
     }
@@ -376,6 +423,7 @@ export function DiscManifestDetails({
           ))}
         </ol>
       )}
+      {result && 'subchannel' in result && <CloneCdFiles result={result} />}
       {result && 'logicalBytes' in result && (
         <>
           <ChdHeader result={result} />
