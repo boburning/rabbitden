@@ -798,6 +798,8 @@ Add `--saved-set-routes` to read the selected workspace in read-only mode. RADen
 
 For an achievement checklist, add `--saved-set-page <page.html> --captured-at <timestamp>` with one signed-out selected-set capture. The report keeps the original checklist and lists each distinct ID once in matching or absent results when the saved published membership is complete. An absent ID is absent from that captured set. Use `--json` to include the parent, backing game, selected set and capture checksum in `savedSet`. A partial capture leaves membership unavailable. This preview works offline and leaves the workspace and player progress untouched.
 
+If the selected set is already saved in the workspace, use `raden preview-ra-checklist '<achievement link>' --saved-set <game-id> <set-id>`. RADen reads only that exact saved parent and set, keeping membership unavailable when the capture is partial. A complete empty set reports every distinct checklist ID as absent from its saved capture. With `--json`, `savedSet: null` means the exact route is missing. The preview preserves the link’s headings, repeated references and target account.
+
 ### Adopt a RetroAchievements game checklist
 
 Run `raden preview-ra-checklist '<link>' --saved-set-routes` to review the link and any saved game/set evidence. To keep it in a new manual shelf, run `raden ra-library-shelf adopt-checklist "My shelf" '<link>'`. RADen adds active saved Library games in their first listed order, with one entry per game. A game/set reference uses its verified backing game when available in Library. Unresolved references and games outside Library stay in the source record. References to different parents of the same set within a group stay unresolved.

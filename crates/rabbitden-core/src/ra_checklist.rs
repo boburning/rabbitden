@@ -8,12 +8,15 @@ use std::{
 };
 use url::Url;
 
-#[cfg(feature = "ra-public-html")]
 mod achievement_set_evidence;
 #[cfg(feature = "ra-public-html")]
 pub use achievement_set_evidence::{
-    RaAchievementChecklistSetEvidence, RaAchievementChecklistSetMatches,
-    RaAchievementChecklistSetReview, preview_ra_achievement_checklist_in_saved_set,
+    RaAchievementChecklistSetEvidence, RaAchievementChecklistSetReview,
+    preview_ra_achievement_checklist_in_saved_set,
+};
+pub use achievement_set_evidence::{
+    RaAchievementChecklistSetMatches, RaSavedAchievementChecklistSetEvidence,
+    RaSavedAchievementChecklistSetReview,
 };
 
 const MAX_LINK_BYTES: usize = 64 * 1024;

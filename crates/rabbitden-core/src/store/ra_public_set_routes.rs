@@ -47,7 +47,7 @@ pub struct RaSavedPublicSetRoute {
 }
 
 impl RaSavedPublicSetRoute {
-    pub(super) fn has_observed_backing_game(&self) -> bool {
+    pub(crate) fn has_observed_backing_game(&self) -> bool {
         // A selected page can fall back to its parent when the backing game is unavailable.
         self.backing_game_id != self.game_id
             || self
