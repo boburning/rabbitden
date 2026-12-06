@@ -168,6 +168,48 @@ impl Channel {
     }
 }
 
+#[cfg(any(windows, all(target_os = "linux", target_arch = "x86_64")))]
+pub(crate) const RETROARCH_WORKSPACE_NAMESPACE: &str =
+    "io.github.boburning.rabbitden.retroarch-workspaces";
+
+/// The user-local cache base and the stable key for an already opened database.
+#[cfg(any(windows, all(target_os = "linux", target_arch = "x86_64")))]
+pub(crate) fn explicit_retroarch_cache(database: &Path) -> Result<(PathBuf, String)> {
+    let base = BaseDirs::new().ok_or(Error::DataDirectoryUnavailable)?;
+    Ok((
+        base.cache_dir().to_owned(),
+        workspace_scope_digest(database),
+    ))
+}
+
+#[cfg(any(
+    feature = "native-credentials",
+    windows,
+    all(target_os = "linux", target_arch = "x86_64")
+))]
+pub(crate) fn workspace_scope_digest(path: &Path) -> String {
+    use sha2::{Digest, Sha256};
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        hex::encode(Sha256::digest(path.as_os_str().as_bytes()))
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        let mut digest = Sha256::new();
+        for unit in path.as_os_str().encode_wide() {
+            digest.update(unit.to_le_bytes());
+        }
+        hex::encode(digest.finalize())
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        hex::encode(Sha256::digest(path.as_os_str().as_encoded_bytes()))
+    }
+}
+
 #[cfg(windows)]
 pub(crate) fn hold_retroarch_cache(
     channel: Option<Channel>,
@@ -176,8 +218,11 @@ pub(crate) fn hold_retroarch_cache(
     match channel {
         Some(channel) => channel.hold_local_cache(),
         None => {
-            let workspace = database.parent().ok_or(Error::DataDirectoryUnavailable)?;
-            hold_channel_directory(&workspace.join("cache"), true)
+            let (base, workspace) = explicit_retroarch_cache(database)?;
+            hold_channel_directory(
+                &base.join(RETROARCH_WORKSPACE_NAMESPACE).join(workspace),
+                true,
+            )
         }
     }
 }

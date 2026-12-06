@@ -31,8 +31,12 @@ pub(crate) async fn retain(
     tokio::task::spawn_blocking(move || {
         let scope = recovery_scope(&copy_id, &source_sha256, kind);
         let Some(channel) = channel else {
-            let workspace = database.parent().ok_or(Error::DataDirectoryUnavailable)?;
-            return retain_at(workspace, &["cache", &scope], &content, &fingerprint, kind);
+            use crate::channel::{RETROARCH_WORKSPACE_NAMESPACE, explicit_retroarch_cache};
+
+            let (root, workspace) = explicit_retroarch_cache(&database)?;
+            fs::create_dir_all(&root).map_err(|error| file_error(&root, error))?;
+            let parts = [RETROARCH_WORKSPACE_NAMESPACE, &workspace, &scope];
+            return retain_at(&root, parts, &content, &fingerprint, kind);
         };
         let directories = channel
             .directories()
@@ -44,18 +48,18 @@ pub(crate) async fn retain(
             .ok_or(Error::DataDirectoryUnavailable)?;
         let parts = [channel.application_id(), "cache", &scope];
         fs::create_dir_all(root).map_err(|error| file_error(root, error))?;
-        retain_at(root, &parts, &content, &fingerprint, kind)
+        retain_at(root, parts, &content, &fingerprint, kind)
     })
     .await?
 }
 
-fn open_scope(root: &Path, parts: &[&str], create: bool) -> io::Result<Dir> {
+fn open_scope(root: &Path, parts: [&str; 3], create: bool) -> io::Result<Dir> {
     let mut directory = Dir::open_ambient_dir(root, ambient_authority())?;
     let owner = rustix::process::geteuid().as_raw();
     check_directory(&directory, owner, 0o022)?;
     let mut options = DirBuilder::new();
     options.mode(0o700);
-    for (index, part) in parts.iter().copied().enumerate() {
+    for (index, part) in parts.into_iter().enumerate() {
         if create {
             match directory.create_dir_with(part, &options) {
                 Ok(()) => (),
@@ -109,7 +113,7 @@ fn existing_scope(
         .ok_or(Error::DataDirectoryUnavailable)?;
     let scope = recovery_scope(copy_id, source_sha256, kind);
     let display = paths.cache.join(&scope);
-    match open_scope(root, &[channel.application_id(), "cache", &scope], false) {
+    match open_scope(root, [channel.application_id(), "cache", &scope], false) {
         Ok(directory) => Ok(Some((display, directory))),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(file_error(&display, error)),
@@ -193,13 +197,13 @@ fn export_from_scope(
 
 fn retain_at(
     root: &Path,
-    parts: &[&str],
+    parts: [&str; 3],
     content: &[u8],
     fingerprint: &LocalFingerprint,
     kind: RetroArchRecoveryKind,
 ) -> Result<String> {
     let display = parts
-        .iter()
+        .into_iter()
         .fold(root.to_owned(), |path, part| path.join(part));
     let directory = open_scope(root, parts, true).map_err(|error| file_error(&display, error))?;
     let identity = directory_identity(&directory).map_err(|error| file_error(&display, error))?;
@@ -299,13 +303,13 @@ mod tests {
         for path in [root.path(), &channel, &cache] {
             fs::set_permissions(path, fs::Permissions::from_mode(0o775)).unwrap();
             assert_eq!(
-                open_scope(root.path(), &parts, true).unwrap_err().kind(),
+                open_scope(root.path(), parts, true).unwrap_err().kind(),
                 io::ErrorKind::PermissionDenied
             );
             assert!(!scope.exists());
             fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
         }
-        assert!(open_scope(root.path(), &parts, true).is_ok());
+        assert!(open_scope(root.path(), parts, true).is_ok());
     }
 
     #[test]
@@ -319,7 +323,7 @@ mod tests {
         let checkpoint_scope = recovery_scope("copy", "source", checkpoint_kind);
         let save = retain_at(
             root.path(),
-            &["channel", "cache", &save_scope],
+            ["channel", "cache", &save_scope],
             content,
             &fingerprint,
             save_kind,
@@ -327,7 +331,7 @@ mod tests {
         .unwrap();
         let checkpoint = retain_at(
             root.path(),
-            &["channel", "cache", &checkpoint_scope],
+            ["channel", "cache", &checkpoint_scope],
             content,
             &fingerprint,
             checkpoint_kind,
@@ -355,10 +359,10 @@ mod tests {
             let content = b"verified recovery file";
             let fingerprint = fingerprint_reader(content.as_slice(), None, || Ok(())).unwrap();
             let parts = ["channel", "cache", "selected-scope"];
-            let retained = retain_at(root.path(), &parts, content, &fingerprint, kind).unwrap();
+            let retained = retain_at(root.path(), parts, content, &fingerprint, kind).unwrap();
             let retained = Path::new(&retained);
             let display = retained.parent().unwrap();
-            let scope = open_scope(root.path(), &parts, false).unwrap();
+            let scope = open_scope(root.path(), parts, false).unwrap();
             let list = |kind| {
                 reader::read(&directory_path(&scope), display, |name| {
                     recovery_checksum(name, kind)
@@ -409,7 +413,7 @@ mod tests {
             let fingerprint = fingerprint_reader(content.as_slice(), None, || Ok(())).unwrap();
             let retained = retain_at(
                 root.path(),
-                &["channel", "cache", "scope"],
+                ["channel", "cache", "scope"],
                 content,
                 &fingerprint,
                 RetroArchRecoveryKind::Checkpoint,
@@ -445,6 +449,46 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn explicit_recovery_uses_the_opened_path_after_workspace_replacement() {
+        use crate::channel::{RETROARCH_WORKSPACE_NAMESPACE, explicit_retroarch_cache};
+
+        let root = tempfile::tempdir().unwrap();
+        let selected = root.path().join("selected");
+        let other = root.path().join("other");
+        fs::create_dir(&selected).unwrap();
+        fs::create_dir(&other).unwrap();
+        let database = fs::canonicalize(&selected).unwrap().join("library.sqlite3");
+        let (base, key) = explicit_retroarch_cache(&database).unwrap();
+        let cache = base.join(RETROARCH_WORKSPACE_NAMESPACE).join(key);
+
+        fs::rename(&selected, root.path().join("moved")).unwrap();
+        std::os::unix::fs::symlink(&other, &selected).unwrap();
+        let content = b"captured checkpoint";
+        let fingerprint = fingerprint_reader(content.as_slice(), None, || Ok(())).unwrap();
+        let retained = PathBuf::from(
+            retain(
+                None,
+                &database,
+                "copy".into(),
+                "source".into(),
+                content.to_vec(),
+                fingerprint,
+                RetroArchRecoveryKind::Checkpoint,
+            )
+            .await
+            .unwrap(),
+        );
+        assert!(
+            fs::canonicalize(&retained)
+                .unwrap()
+                .starts_with(fs::canonicalize(&cache).unwrap())
+        );
+        assert_eq!(fs::read(&retained).unwrap(), content);
+        assert!(fs::read_dir(&other).unwrap().next().is_none());
+        fs::remove_dir_all(cache).unwrap();
+    }
+
     #[test]
     fn keeps_a_verified_private_checkpoint_and_preserves_occupied_bytes() {
         let root = tempfile::tempdir().unwrap();
@@ -452,16 +496,16 @@ mod tests {
         let fingerprint = fingerprint_reader(content.as_slice(), None, || Ok(())).unwrap();
         let parts = ["channel", "cache", "checkpoint-scope"];
         let kind = RetroArchRecoveryKind::Checkpoint;
-        let target = retain_at(root.path(), &parts, content, &fingerprint, kind).unwrap();
+        let target = retain_at(root.path(), parts, content, &fingerprint, kind).unwrap();
         let file = Path::new(&target);
         assert_eq!(fs::read(file).unwrap(), content);
         assert_eq!(file.metadata().unwrap().mode() & 0o077, 0);
         assert_eq!(
-            retain_at(root.path(), &parts, content, &fingerprint, kind).unwrap(),
+            retain_at(root.path(), parts, content, &fingerprint, kind).unwrap(),
             target
         );
         fs::write(file, b"occupied").unwrap();
-        assert!(retain_at(root.path(), &parts, content, &fingerprint, kind).is_err());
+        assert!(retain_at(root.path(), parts, content, &fingerprint, kind).is_err());
         assert_eq!(fs::read(file).unwrap(), b"occupied");
     }
 
@@ -475,7 +519,7 @@ mod tests {
         assert!(
             retain_at(
                 root.path(),
-                &["channel", "cache", "scope"],
+                ["channel", "cache", "scope"],
                 content,
                 &fingerprint,
                 RetroArchRecoveryKind::Checkpoint,

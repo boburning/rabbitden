@@ -1,5 +1,5 @@
+use crate::channel::workspace_scope_digest;
 use crate::{Error, LibraryLocation, RaCredentialStatus, Result};
-use sha2::{Digest, Sha256};
 use std::path::Path;
 use zeroize::Zeroizing;
 
@@ -100,27 +100,6 @@ impl RaCredentialStore {
 
 fn valid_key(key: &[u8]) -> bool {
     !key.is_empty() && key.len() <= WEB_API_KEY_MAX_BYTES && key.iter().all(u8::is_ascii_graphic)
-}
-
-fn workspace_scope_digest(path: &Path) -> String {
-    #[cfg(unix)]
-    {
-        use std::os::unix::ffi::OsStrExt;
-        hex::encode(Sha256::digest(path.as_os_str().as_bytes()))
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::ffi::OsStrExt;
-        let mut digest = Sha256::new();
-        for unit in path.as_os_str().encode_wide() {
-            digest.update(unit.to_le_bytes());
-        }
-        hex::encode(digest.finalize())
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        hex::encode(Sha256::digest(path.as_os_str().as_encoded_bytes()))
-    }
 }
 
 #[cfg(not(target_os = "macos"))]
