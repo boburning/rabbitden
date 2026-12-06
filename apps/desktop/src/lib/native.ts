@@ -734,6 +734,8 @@ async function choosePpssppPackage(format: PpssppPackage) {
 }
 
 export const ppssppPlay = {
+  checkHomebrew: async (copyId: string, sourceSha256: string) =>
+    unwrapCommand(await commands.checkPspHomebrew(copyId, sourceSha256)),
   readSavedPackage: async () => unwrapCommand(await commands.getPpssppPackagePath()),
   chooseAndSavePackage: async (format: PpssppPackage) => {
     const path = await choosePpssppPackage(format);
