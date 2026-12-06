@@ -4,6 +4,7 @@ use super::{
 };
 use crate::{Error, Library, LibraryLocation, Result, schema};
 use serde::{Deserialize, Serialize};
+use sqlx::SqliteConnection;
 use std::{collections::HashSet, num::NonZeroU32};
 
 mod notes;
@@ -103,12 +104,8 @@ impl LibraryLocation {
             ));
         }
 
-        let account_ulid = saved_account(&mut read, account).await?;
-        if expected_selected_account.is_some_and(|expected| expected != account_ulid) {
-            return Err(Error::InvalidRaAccountIdentifier(
-                "The selected RetroAchievements profile changed. Reopen Working on.",
-            ));
-        }
+        let account_ulid =
+            working_on_account(&mut read, account, expected_selected_account).await?;
         let after_position = match cursor {
             None => 0,
             Some(cursor) => {
@@ -253,8 +250,38 @@ impl Library {
         set_id: NonZeroU32,
         achievement_id: NonZeroU32,
     ) -> Result<bool> {
+        self.remove_working_on(account, None, game_id, set_id, achievement_id)
+            .await
+    }
+
+    /// Remove only from the profile that remains selected at the start of the write.
+    pub async fn remove_selected_ra_working_on(
+        &self,
+        expected_account: &str,
+        game_id: NonZeroU32,
+        set_id: NonZeroU32,
+        achievement_id: NonZeroU32,
+    ) -> Result<bool> {
+        self.remove_working_on(
+            None,
+            Some(expected_account),
+            game_id,
+            set_id,
+            achievement_id,
+        )
+        .await
+    }
+
+    async fn remove_working_on(
+        &self,
+        account: Option<&str>,
+        expected_account: Option<&str>,
+        game_id: NonZeroU32,
+        set_id: NonZeroU32,
+        achievement_id: NonZeroU32,
+    ) -> Result<bool> {
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        let account = saved_account(&mut write, account).await?;
+        let account = working_on_account(&mut write, account, expected_account).await?;
         let game = i64::from(game_id.get());
         let set = i64::from(set_id.get());
         let achievement = i64::from(achievement_id.get());
@@ -273,4 +300,18 @@ impl Library {
         write.commit().await?;
         Ok(removed)
     }
+}
+
+async fn working_on_account(
+    connection: &mut SqliteConnection,
+    account: Option<&str>,
+    expected: Option<&str>,
+) -> Result<String> {
+    let account = saved_account(connection, account).await?;
+    if expected.is_some_and(|expected| expected != account) {
+        return Err(Error::InvalidRaAccountIdentifier(
+            "The selected RetroAchievements profile changed. Reopen Working on.",
+        ));
+    }
+    Ok(account)
 }
