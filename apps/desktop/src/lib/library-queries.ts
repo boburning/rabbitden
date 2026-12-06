@@ -420,6 +420,7 @@ export type RaContentAdvisoriesClient = NonNullable<ApplicationClient['raContent
 export type LaunchModeClient = NonNullable<ApplicationClient['launchModePreference']>;
 export type RaPlayerGoalClient = NonNullable<ApplicationClient['raPlayerGoal']>;
 export type RaWorkingOnClient = NonNullable<ApplicationClient['raWorkingOn']>;
+export type RaWorkingOnNotesClient = NonNullable<ApplicationClient['raWorkingOnNotes']>;
 export type RaProfileClient = NonNullable<ApplicationClient['retroAchievementsProfiles']>;
 
 export const raSelectedProfileQueryOptions = (clientId: string, service: RaProfileClient) =>

@@ -42,6 +42,7 @@ import {
   raContentAdvisories,
   raPlayerGoal,
   raWorkingOn,
+  raWorkingOnNotes,
   rebindRoot,
   folderWatch,
   reconcileFolders,
@@ -138,6 +139,7 @@ export interface ApplicationClient {
   readonly raContentAdvisories: typeof raContentAdvisories | null;
   readonly raPlayerGoal: typeof raPlayerGoal | null;
   readonly raWorkingOn: typeof raWorkingOn | null;
+  readonly raWorkingOnNotes: typeof raWorkingOnNotes | null;
   readonly retroArchSetup: typeof retroArchSetup | null;
   readonly ppssppPlay: typeof ppssppPlay | null;
   readonly nesPatchPreparation: typeof nesPatchPreparation | null;
@@ -237,6 +239,7 @@ const nativeClient: ApplicationClient = {
   raContentAdvisories,
   raPlayerGoal,
   raWorkingOn,
+  raWorkingOnNotes,
   retroArchSetup,
   ppssppPlay,
   nesPatchPreparation,
@@ -373,6 +376,7 @@ export function createFixtureClient(
     raContentAdvisories: null,
     raPlayerGoal: null,
     raWorkingOn: null,
+    raWorkingOnNotes: null,
     retroArchSetup: null,
     ppssppPlay: null,
     nesPatchPreparation: null,
