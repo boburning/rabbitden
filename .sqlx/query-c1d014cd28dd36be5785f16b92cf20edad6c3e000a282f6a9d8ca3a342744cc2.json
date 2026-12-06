@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT achievement_groups FROM ra_public_set_routes WHERE game_id = ? AND set_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "achievement_groups",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_public_set_routes",
+            "name": "achievement_groups"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "c1d014cd28dd36be5785f16b92cf20edad6c3e000a282f6a9d8ca3a342744cc2"
+}

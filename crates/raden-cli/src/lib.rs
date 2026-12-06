@@ -260,6 +260,11 @@ enum RaPublicSetRouteCommand {
         game_id: NonZeroU32,
         set_id: NonZeroU32,
     },
+    /// Read official Achievement Groups from one saved parent game and set route.
+    Groups {
+        game_id: NonZeroU32,
+        set_id: NonZeroU32,
+    },
     /// List the saved parent game and set routes for a backing game.
     Backing {
         backing_game_id: NonZeroU32,
@@ -1448,22 +1453,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     println!("Published achievement IDs are unavailable in this capture.");
                 }
                 if let Some(grouping) = report.achievement_groups {
-                    if grouping.groups.is_empty() {
-                        println!("The saved published set has no Achievement Groups.");
-                    } else {
-                        println!("Achievement Groups");
-                        for group in grouping.groups {
-                            println!(
-                                "  {} · {} published",
-                                terminal_label(&group.label),
-                                group.published_achievement_ids.len(),
-                            );
-                        }
-                        println!(
-                            "  {} published outside a group",
-                            grouping.ungrouped_achievement_ids.len(),
-                        );
-                    }
+                    print_public_achievement_groups(&grouping);
                 } else {
                     println!("Achievement Groups are unavailable in this capture.");
                 }
@@ -1943,6 +1933,27 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         return Ok(0);
     }
+    if let Command::RaPublicSetRoute {
+        command: RaPublicSetRouteCommand::Groups { game_id, set_id },
+    } = &args.command
+    {
+        let evidence = location
+            .ra_saved_public_set_groups(*game_id, *set_id)
+            .await?;
+        if args.json {
+            emit_json(&evidence)?;
+        } else if let Some(evidence) = evidence {
+            print_public_set_route(&evidence.route);
+            if let Some(grouping) = evidence.achievement_groups {
+                print_public_achievement_groups(&grouping);
+            } else {
+                println!("Achievement Groups are unavailable in this saved capture.");
+            }
+        } else {
+            println!("No route is saved for game {game_id} and set {set_id}.");
+        }
+        return Ok(0);
+    }
     if let Command::RaWorkingOn(request) = &args.command {
         return ra_working_on::run(&location, request, args.json).await;
     }
@@ -2119,8 +2130,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             Ok(0)
         }
         Command::RaPublicSetRoute { command } => match command {
-            RaPublicSetRouteCommand::Achievements { .. } => {
-                unreachable!("published membership reads an existing workspace")
+            RaPublicSetRouteCommand::Achievements { .. }
+            | RaPublicSetRouteCommand::Groups { .. } => {
+                unreachable!("published set evidence reads an existing workspace")
             }
             RaPublicSetRouteCommand::Exact { game_id, set_id } => {
                 let route = library
@@ -3712,6 +3724,26 @@ fn print_public_game_overview(game: rabbitden_core::RaPublicGameOverview) {
             membership.published_achievements
         );
     }
+}
+
+fn print_public_achievement_groups(grouping: &rabbitden_core::RaPublicAchievementGroups) {
+    if grouping.groups.is_empty() {
+        println!("The saved published set has no Achievement Groups.");
+        return;
+    }
+
+    println!("Achievement Groups");
+    for group in &grouping.groups {
+        println!(
+            "  {} · {} published",
+            terminal_label(&group.label),
+            group.published_achievement_ids.len(),
+        );
+    }
+    println!(
+        "  {} published outside a group",
+        grouping.ungrouped_achievement_ids.len(),
+    );
 }
 
 fn print_public_set_route(route: &rabbitden_core::RaSavedPublicSetRoute) {

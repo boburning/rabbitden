@@ -174,8 +174,9 @@ pub use store::{
     RaSavedPublicCatalog,
 };
 pub use store::{
-    RaChecklistSavedSetRoute, RaPublicGameSetMembership, RaPublicSetRoutePage,
-    RaSavedPublicSetAchievements, RaSavedPublicSetRoute, RaWorkingOnAdd, RaWorkingOnEntry,
+    RaChecklistSavedSetRoute, RaPublicAchievementGroup, RaPublicAchievementGroups,
+    RaPublicGameSetMembership, RaPublicSetRoutePage, RaSavedPublicSetAchievements,
+    RaSavedPublicSetGroups, RaSavedPublicSetRoute, RaWorkingOnAdd, RaWorkingOnEntry,
     RaWorkingOnNoteSave, RaWorkingOnPage,
 };
 #[cfg(feature = "ra-public-html")]
@@ -189,8 +190,6 @@ pub use store::{
     RaPreparationBatchVerificationOutcome, verify_ra_preparation_batch,
     verify_ra_preparation_batch_from,
 };
-#[cfg(feature = "ra-public-html")]
-pub use store::{RaPublicAchievementGroup, RaPublicAchievementGroups};
 #[cfg(feature = "ra-public-html")]
 pub use store::{
     RaPublicGameAdvisory, RaPublicGameAdvisoryKind, RaPublicGameCredit, RaPublicGameCreditRole,

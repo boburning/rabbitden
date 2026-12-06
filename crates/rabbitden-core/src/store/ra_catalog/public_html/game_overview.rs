@@ -18,9 +18,8 @@ use credits::PageCredits;
 mod set_achievements;
 pub use credits::{RaPublicGameCredit, RaPublicGameCreditRole};
 use set_achievements::LoadedGameSets;
-pub use set_achievements::{RaPublicAchievementGroup, RaPublicAchievementGroups};
 
-use crate::RaPublicGameSetMembership;
+use crate::{RaPublicAchievementGroups, RaPublicGameSetMembership};
 
 const EPILEPSY_WARNING_HUB_ID: u64 = 25577;
 

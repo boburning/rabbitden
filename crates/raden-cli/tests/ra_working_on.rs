@@ -46,7 +46,10 @@ async fn isolates_ordered_objectives_and_restores_them_when_source_membership_is
             "title": "Bonus", "publishedAchievements": ids.as_array().unwrap().len()
         }]);
         sqlx::query(
-            "INSERT INTO ra_public_set_routes VALUES (
+            "INSERT INTO ra_public_set_routes (
+                game_id, set_id, backing_game_id, system_id, game_title, source_url, captured_at,
+                page_sha256, memberships, published_achievement_ids
+            ) VALUES (
                 42, ?, 43, 4, 'Game', 'https://retroachievements.org/game/42',
                 '2026-01-01T00:00:00Z', ?, ?, ?
             )",

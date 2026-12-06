@@ -3,7 +3,7 @@ use std::{fs, process::Command};
 use tempfile::TempDir;
 
 #[tokio::test]
-async fn retains_published_membership_with_the_exact_saved_capture() {
+async fn retains_published_membership_and_groups_with_the_exact_saved_capture() {
     use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 
     let temp = TempDir::new().unwrap();
@@ -21,6 +21,7 @@ async fn retains_published_membership_with_the_exact_saved_capture() {
     };
     let run = |args: &[&str], expected| run_at("workspace", args, expected);
     let read = |game| run(&["ra-public-set-route", "achievements", game, "789"], 0);
+    let read_groups = |game| run(&["ra-public-set-route", "groups", game, "789"], 0);
     let import = |when, expected| {
         run(
             &[
@@ -32,7 +33,7 @@ async fn retains_published_membership_with_the_exact_saved_capture() {
             expected,
         )
     };
-    let write = |game_id: u32, count, achievements: Value| {
+    let write = |game_id: u32, count, achievements: Value, groups: Value| {
         let route = format!("/game/{game_id}?set=789");
         let relationship = game_id + 500;
         let page = json!({
@@ -42,7 +43,8 @@ async fn retains_published_membership_with_the_exact_saved_capture() {
                     "id":game_id, "title":"Fixture", "system":{"id":4,"name":"Game Boy"},
                     "achievementsPublished":4, "releases":[],
                     "gameAchievementSets":[{"id":relationship,
-                        "achievementSet":{"id":789,"achievementsPublished":count,"achievements":achievements}}]
+                        "achievementSet":{"id":789,"achievementsPublished":count,"achievements":achievements,
+                                          "achievementGroups":groups}}]
                 },
                 "initialView":"achievements","isViewingPublishedAchievements":true,
                 "targetAchievementSetId":789,"backingGame":{"id":193},
@@ -64,24 +66,46 @@ async fn retains_published_membership_with_the_exact_saved_capture() {
         run(&["ra-public-set-route", "achievements", "81", "789"], 1)["error"]["code"],
         "filesystem_error"
     );
+    assert_eq!(
+        run(&["ra-public-set-route", "groups", "81", "789"], 1)["error"]["code"],
+        "filesystem_error"
+    );
     assert!(!workspace.exists());
 
-    write(81, 2, json!([{"id":42},{"id":7}]));
+    let published = json!([{"id":42,"groupId":11},{"id":7}]);
+    let groups = json!([{"id":11,"label":"Fixture chapter","orderColumn":0,"achievementCount":1}]);
+    let expected_groups = json!({
+        "groups":[{"groupId":11,"label":"Fixture chapter","order":0,"publishedAchievementIds":[42]}],
+        "ungroupedAchievementIds":[7]
+    });
+    write(81, 2, published.clone(), groups.clone());
     let baseline = import("2026-01-01T00:00:00Z", 0);
     let original = read("81");
     assert_eq!(original["publishedAchievementIds"], json!([42, 7]));
     assert_eq!(original["pageSha256"], baseline["route"]["pageSha256"]);
     assert_eq!(original["backingGameId"], 193);
     assert!(read("82").is_null());
+    assert!(read_groups("82").is_null());
+    assert_eq!(read_groups("81")["achievementGroups"], expected_groups);
     let database = workspace.join("library.sqlite3");
     let before = fs::read(&database).unwrap();
     assert_eq!(read("81"), original);
+    assert_eq!(read_groups("81")["pageSha256"], original["pageSha256"]);
     assert_eq!(fs::read(&database).unwrap(), before);
 
     let mut db = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&database))
         .await
         .unwrap();
-    sqlx::query("UPDATE ra_public_set_routes SET published_achievement_ids = NULL")
+    sqlx::query("UPDATE ra_public_set_routes SET achievement_groups = NULL")
+        .execute(&mut db)
+        .await
+        .unwrap();
+    assert!(read_groups("81")["achievementGroups"].is_null());
+    let group_backfill = import("2026-01-05T00:00:00Z", 0);
+    assert_eq!(group_backfill["updated"], true);
+    assert_eq!(group_backfill["route"], baseline["route"]);
+    assert_eq!(read_groups("81")["achievementGroups"], expected_groups);
+    sqlx::query("UPDATE ra_public_set_routes SET published_achievement_ids = NULL, achievement_groups = NULL")
         .execute(&mut db)
         .await
         .unwrap();
@@ -91,25 +115,52 @@ async fn retains_published_membership_with_the_exact_saved_capture() {
     assert_eq!(upgraded["updated"], true);
     assert_eq!(upgraded["route"], baseline["route"]);
     assert_eq!(read("81"), original);
+    assert_eq!(read_groups("81")["achievementGroups"], expected_groups);
     assert_eq!(import("2026-01-05T00:00:00Z", 0)["updated"], false);
 
-    write(82, 0, json!([]));
+    write(82, 0, json!([]), json!([]));
     import("2026-01-01T00:00:00Z", 0);
     assert_eq!(read("82")["publishedAchievementIds"], json!([]));
-    assert_eq!(read("81"), original);
+    assert_eq!(
+        read_groups("82")["achievementGroups"],
+        json!({"groups":[],"ungroupedAchievementIds":[]})
+    );
+    assert_eq!(read_groups("81")["achievementGroups"], expected_groups);
 
-    write(81, 2, json!([{"id":42}]));
+    write(81, 2, published.clone(), Value::Null);
     import("2026-01-02T00:00:00Z", 0);
+    assert!(read_groups("81")["achievementGroups"].is_null());
+    assert_eq!(read("81")["publishedAchievementIds"], json!([42, 7]));
+
+    write(81, 2, json!([{"id":42}]), groups.clone());
+    import("2026-01-03T00:00:00Z", 0);
     let incomplete = read("81");
     assert!(incomplete["publishedAchievementIds"].is_null());
     assert_ne!(incomplete["pageSha256"], original["pageSha256"]);
-    write(81, 2, json!([{"id":42},{"id":7}]));
+    write(81, 2, published, groups);
     import("2026-01-01T00:00:00Z", 1);
     assert_eq!(read("81"), incomplete);
-    import("2026-01-03T00:00:00Z", 0);
+    assert!(read_groups("81")["achievementGroups"].is_null());
+    import("2026-01-04T00:00:00Z", 0);
     let current = read("81");
     assert_eq!(current["publishedAchievementIds"], json!([42, 7]));
+    let saved_groups = read_groups("81");
+    assert_eq!(saved_groups["achievementGroups"], expected_groups);
     run(&["backup-workspace", "saved.sqlite3"], 0);
+    let mut db = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&database))
+        .await
+        .unwrap();
+    sqlx::query("UPDATE ra_public_set_routes SET achievement_groups = ? WHERE game_id = 81")
+        .bind(json!({"groups": [], "ungroupedAchievementIds": [7]}).to_string())
+        .execute(&mut db)
+        .await
+        .unwrap();
+    db.close().await.unwrap();
+    assert_eq!(
+        run(&["ra-public-set-route", "groups", "81", "789"], 1)["error"]["code"],
+        "invalid_stored_data"
+    );
+    assert_eq!(read("81"), current);
     fs::create_dir(temp.path().join("restored")).unwrap();
     let plan = run(&["preview-restore", "saved.sqlite3", "restored"], 0);
     run(
@@ -129,6 +180,14 @@ async fn retains_published_membership_with_the_exact_saved_capture() {
             0
         ),
         current
+    );
+    assert_eq!(
+        run_at(
+            "restored",
+            &["ra-public-set-route", "groups", "81", "789"],
+            0
+        ),
+        saved_groups
     );
 }
 
