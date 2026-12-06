@@ -2,11 +2,11 @@ use super::{
     ATARI_JAGUAR_SYSTEM_ID, ATARI_LYNX_SYSTEM_ID, ATARI2600_SYSTEM_ID, ATARI7800_SYSTEM_ID,
     ArchiveReadLimits, CartridgeSystem, FAMICOM_DISK_SYSTEM_ID, GAME_BOY_ADVANCE_SYSTEM_ID,
     GAME_BOY_COLOR_SYSTEM_ID, GAME_BOY_SYSTEM_ID, GAME_GEAR_SYSTEM_ID, MASTER_SYSTEM_ID,
-    MEGA_DRIVE_SYSTEM_ID, NEO_GEO_POCKET_SYSTEM_ID, NES_SYSTEM_ID, NINTENDO64_SYSTEM_ID,
-    POKEMON_MINI_SYSTEM_ID, ProbeSource, RaHashStatus, SEGA32X_SYSTEM_ID, SG1000_SYSTEM_ID,
-    SNES_SYSTEM_ID, VIRTUAL_BOY_SYSTEM_ID, WONDERSWAN_SYSTEM_ID, archive,
-    decode_verified_cartridge, probe_source, read_cartridge_source, selected_listing,
-    verified_seekable_cartridge,
+    MEGA_DRIVE_SYSTEM_ID, NEO_GEO_POCKET_SYSTEM_ID, NES_SYSTEM_ID, NINTENDO_DS_SYSTEM_ID,
+    NINTENDO_DSI_SYSTEM_ID, NINTENDO64_SYSTEM_ID, POKEMON_MINI_SYSTEM_ID, ProbeSource,
+    RaHashStatus, SEGA32X_SYSTEM_ID, SG1000_SYSTEM_ID, SNES_SYSTEM_ID, VIRTUAL_BOY_SYSTEM_ID,
+    WONDERSWAN_SYSTEM_ID, archive, decode_verified_cartridge, probe_source, read_cartridge_source,
+    selected_listing, verified_seekable_cartridge,
 };
 use crate::{
     Error, Library, RaListingMatch, Result,
@@ -212,6 +212,15 @@ impl PreparationSourceFormat {
         }
         if system_id == NINTENDO64_SYSTEM_ID {
             return CartridgeSystem::Nintendo64
+                .extensions()
+                .iter()
+                .any(|extension| matches_extension(path, extension))
+                .then_some(Self::Raw);
+        }
+        if let Some(cartridge) = CartridgeSystem::for_system(system_id)
+            .filter(|system| system.nintendo_ds_mode().is_some())
+        {
+            return cartridge
                 .extensions()
                 .iter()
                 .any(|extension| matches_extension(path, extension))
@@ -619,6 +628,32 @@ impl Library {
         .await
     }
 
+    /// Prepare the checked DS or DSi image without changing its bytes.
+    pub async fn prepare_reviewed_nintendo_ds_copy(
+        &self,
+        dsi: bool,
+        copy_id: &str,
+        source_sha256: String,
+        page_game_id: u32,
+        listing_capture_sha256: String,
+        output: &Path,
+    ) -> Result<RaPreparation> {
+        let system_id = if dsi {
+            NINTENDO_DSI_SYSTEM_ID
+        } else {
+            NINTENDO_DS_SYSTEM_ID
+        };
+        self.prepare_reviewed_cartridge_copy(
+            copy_id,
+            system_id,
+            source_sha256,
+            page_game_id,
+            listing_capture_sha256,
+            output,
+        )
+        .await
+    }
+
     /// Prepare a separate Virtual Boy or Pokémon Mini cartridge using its checked bytes.
     pub async fn prepare_reviewed_virtual_boy_or_pokemon_mini_copy(
         &self,
@@ -980,9 +1015,21 @@ impl Library {
         let Some(cartridge) = CartridgeSystem::for_system(system_id) else {
             return Ok(rejected(RaHashStatus::UnsupportedSystem));
         };
-        let uses_verified_output_extension = matches!(selection, PreparationSource::Reviewed(_))
-            && matches!(system_id, NEO_GEO_POCKET_SYSTEM_ID | WONDERSWAN_SYSTEM_ID);
-        if !uses_verified_output_extension
+        let reviewed = matches!(selection, PreparationSource::Reviewed(_));
+        let desktop_ds_extension = if reviewed {
+            desktop_nintendo_ds_extension(cartridge)
+        } else {
+            None
+        };
+        if let Some(expected) = desktop_ds_extension
+            && !matches_extension(&output, expected)
+        {
+            return Ok(RaPreparation::InvalidOutputExtension { expected });
+        }
+        let uses_verified_output_extension =
+            reviewed && matches!(system_id, NEO_GEO_POCKET_SYSTEM_ID | WONDERSWAN_SYSTEM_ID);
+        if desktop_ds_extension.is_none()
+            && !uses_verified_output_extension
             && let Some(refusal) = invalid_requested_output(&output, cartridge)
         {
             return Ok(refusal);
@@ -1003,20 +1050,19 @@ impl Library {
         let limits = self.ra_read_limits.resolve(defaults);
         let (source, verified) = tokio::task::spawn_blocking(move || {
             let verified = if let Some(dsi) = seekable_mode {
-                verified_seekable_cartridge(
-                    &source,
-                    cartridge,
-                    dsi,
-                    limits,
-                    super::CartridgeRead::RawOrArchive,
-                )?
-                .map(|(file, ra_hash)| VerifiedImage {
-                    bytes: PreparedBytes::Seekable(file),
-                    ra_hash,
-                    extension: cartridge.extension(),
-                    patch: None,
-                })
-                .map_err(rejected)
+                let input = if matches!(format, PreparationSourceFormat::Raw) {
+                    super::CartridgeRead::RawOnly
+                } else {
+                    super::CartridgeRead::RawOrArchive
+                };
+                verified_seekable_cartridge(&source, cartridge, dsi, limits, input)?
+                    .map(|(file, ra_hash)| VerifiedImage {
+                        bytes: PreparedBytes::Seekable(file),
+                        ra_hash,
+                        extension: desktop_ds_extension.unwrap_or_else(|| cartridge.extension()),
+                        patch: None,
+                    })
+                    .map_err(rejected)
             } else {
                 let verified = match (verified_image(&source, cartridge, limits, format)?, patch) {
                     (Ok(verified), Some(patch)) => apply_patch(verified, cartridge, patch, limits)?,
@@ -1150,6 +1196,14 @@ impl Library {
             Err(Error::LibraryChanged) => Ok(rejected(RaHashStatus::CopyChanged)),
             Err(error) => Err(error),
         }
+    }
+}
+
+fn desktop_nintendo_ds_extension(cartridge: CartridgeSystem) -> Option<&'static str> {
+    match cartridge {
+        CartridgeSystem::NintendoDs => Some("nds"),
+        CartridgeSystem::NintendoDsi => Some("dsi"),
+        _ => None,
     }
 }
 

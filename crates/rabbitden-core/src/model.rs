@@ -398,6 +398,7 @@ pub struct Capabilities {
     pub verified_atari_copy: bool,
     pub verified_pocket_and_wonderswan_copy: bool,
     pub verified_virtual_boy_and_pokemon_mini_copy: bool,
+    pub verified_nintendo_ds_copy: bool,
     pub verified_famicom_disk_copy: bool,
     pub creator_studio: bool,
     pub offline_proxy: bool,

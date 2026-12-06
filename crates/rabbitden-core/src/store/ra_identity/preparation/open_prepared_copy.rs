@@ -1,7 +1,8 @@
 use super::{
-    super::{computed_cartridge_hash, write_ra_observation},
+    super::{CartridgeRead, computed_cartridge_hash, write_ra_observation},
     ArchiveReadLimits, CartridgeSystem, Library, PreparationSourceFormat, ProbeSource,
-    RaHashStatus, Result, matches_extension, probe_source, read_cartridge_source, selected_listing,
+    RaHashStatus, Result, desktop_nintendo_ds_extension, matches_extension, probe_source,
+    read_cartridge_source, selected_listing, verified_seekable_cartridge,
 };
 use crate::{
     Availability, Compatibility, Error, LibraryEntry, inventory, jobs,
@@ -86,6 +87,8 @@ impl Library {
             | CartridgeSystem::FamicomDisk
             | CartridgeSystem::Nintendo64
             | CartridgeSystem::Snes
+            | CartridgeSystem::NintendoDs
+            | CartridgeSystem::NintendoDsi
             | CartridgeSystem::GameBoy
             | CartridgeSystem::GameBoyColor
             | CartridgeSystem::GameBoyAdvance),
@@ -93,7 +96,10 @@ impl Library {
             desktop
                 || !matches!(
                     cartridge,
-                    CartridgeSystem::VirtualBoy | CartridgeSystem::PokemonMini
+                    CartridgeSystem::VirtualBoy
+                        | CartridgeSystem::PokemonMini
+                        | CartridgeSystem::NintendoDs
+                        | CartridgeSystem::NintendoDsi
                 )
         })
         else {
@@ -145,12 +151,15 @@ impl Library {
         }) {
             return Ok(Outcome::LocationOccupied);
         }
-        if !cartridge
-            .output_extensions()
-            .iter()
-            .any(|extension| matches_extension(&request.output, extension))
-            || workspace_files(&self.database_path).contains(&request.output)
-        {
+        let valid_extension = if let Some(extension) = desktop_nintendo_ds_extension(cartridge) {
+            matches_extension(&request.output, extension)
+        } else {
+            cartridge
+                .output_extensions()
+                .iter()
+                .any(|extension| matches_extension(&request.output, extension))
+        };
+        if !valid_extension || workspace_files(&self.database_path).contains(&request.output) {
             return Ok(Outcome::OutputChanged);
         }
         let source_observation = if verify_original {
@@ -306,6 +315,8 @@ fn requires_identical_raw_source(cartridge: CartridgeSystem, desktop: bool) -> b
                 | CartridgeSystem::Snes
                 | CartridgeSystem::VirtualBoy
                 | CartridgeSystem::PokemonMini
+                | CartridgeSystem::NintendoDs
+                | CartridgeSystem::NintendoDsi
         ))
 }
 
@@ -320,18 +331,31 @@ fn verify_output(
     if !output_has_receipt_path(&output) {
         return Ok(None);
     }
-    let Ok(bytes) = read_cartridge_source(&target, limits)? else {
-        return Ok(None);
-    };
-    if require_raw && !PreparationSourceFormat::Raw.accepts(&bytes) {
-        return Ok(None);
-    }
-    let extension = cartridge.prepared_extension(&bytes);
-    if !matches_extension(&output, extension) {
-        return Ok(None);
-    }
-    let Ok(ra_hash) = cartridge.hash(&bytes) else {
-        return Ok(None);
+    let (extension, ra_hash) = if let (Some(dsi), Some(extension)) = (
+        cartridge.nintendo_ds_mode(),
+        desktop_nintendo_ds_extension(cartridge),
+    ) {
+        let Ok((_image, hash)) =
+            verified_seekable_cartridge(&target, cartridge, dsi, limits, CartridgeRead::RawOnly)?
+        else {
+            return Ok(None);
+        };
+        (extension, hash)
+    } else {
+        let Ok(bytes) = read_cartridge_source(&target, limits)? else {
+            return Ok(None);
+        };
+        if require_raw && !PreparationSourceFormat::Raw.accepts(&bytes) {
+            return Ok(None);
+        }
+        let extension = cartridge.prepared_extension(&bytes);
+        if !matches_extension(&output, extension) {
+            return Ok(None);
+        }
+        let Ok(hash) = cartridge.hash(&bytes) else {
+            return Ok(None);
+        };
+        (extension, hash)
     };
     if ra_hash != expected_ra_hash {
         return Ok(None);

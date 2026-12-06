@@ -353,6 +353,173 @@ async fn reviewed_game_boy_color_copy_reopens_as_its_own_library_entry() {
     }
 }
 
+fn nintendo_ds_images() -> (Vec<u8>, Vec<u8>) {
+    let mut nds = vec![0; 0x20b];
+    for (offset, value) in [
+        (0x20, 0x200_u32),
+        (0x2c, 4),
+        (0x30, 0x204),
+        (0x3c, 4),
+        (0x68, 0x208),
+    ] {
+        nds[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    nds[0x200..].copy_from_slice(b"ARM9ARM7ICO");
+    let mut dsi = nds.clone();
+    dsi.resize(0x214, 0);
+    dsi[0x12] = 2;
+    for (offset, value) in [(0x1c0, 0x20c_u32), (0x1cc, 4), (0x1d0, 0x210), (0x1dc, 4)] {
+        dsi[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    dsi[0x20c..].copy_from_slice(b"TWL9TWL7");
+    (nds, dsi)
+}
+
+#[tokio::test]
+async fn saves_and_reopens_desktop_nintendo_ds_and_dsi_without_changing_originals() {
+    use crate::{RaPreparation, RaPreparedCopyOpen, RaPreparedCopyOpenRequest};
+    use sha2::{Digest, Sha256};
+
+    let temp = tempfile::tempdir().unwrap();
+    let games = temp.path().join("games");
+    fs::create_dir(&games).unwrap();
+    let (_, dual) = nintendo_ds_images();
+    let source = games.join("Dual.NDS");
+    let ids = games.join("Dual.IDS");
+    let wrapped = games.join("Wrapped.NDS");
+    let save = games.join("Dual.srm");
+    fs::write(&source, &dual).unwrap();
+    fs::write(&ids, &dual).unwrap();
+    fs::write(&wrapped, zip(&[("Dual.nds", &dual)])).unwrap();
+    fs::write(&save, b"adjacent save").unwrap();
+
+    let library = Library::open(temp.path().join("library.sqlite3"))
+        .await
+        .unwrap();
+    library.scan(&games).await.unwrap();
+    let entries = library.snapshot().await.unwrap().entries;
+    let entry = |name| entries.iter().find(|file| file.file_name == name).unwrap();
+    let raw = entry("Dual.NDS");
+    let capture = temp.path().join("capture.json");
+    for (system, cartridge, dsi, extension, page) in [
+        (18, CartridgeSystem::NintendoDs, false, "nds", 170),
+        (78, CartridgeSystem::NintendoDsi, true, "dsi", 171),
+    ] {
+        let identity_hash = hash(cartridge, &dual);
+        let capture_bytes = serde_json::json!({
+            "formatVersion": 1, "systemId": system, "pageGameId": page,
+            "sourceUrl": format!("https://retroachievements.org/game/{page}/hashes"),
+            "title": "Synthetic dual-mode cartridge", "capturedAt": "2026-01-01T00:00:00Z",
+            "listedHashCount": 1, "hashes": [{"md5": identity_hash, "labels": []}],
+        })
+        .to_string();
+        fs::write(&capture, &capture_bytes).unwrap();
+        library.import_ra_capture(&capture).await.unwrap();
+        let capture_sha = hex::encode(Sha256::digest(capture_bytes));
+        let output = games.join(format!("Separate.{extension}"));
+
+        let disguised = entry("Wrapped.NDS");
+        assert!(matches!(
+            library
+                .prepare_reviewed_nintendo_ds_copy(
+                    dsi,
+                    &disguised.id,
+                    disguised.sha256.clone(),
+                    page,
+                    capture_sha.clone(),
+                    &output
+                )
+                .await
+                .unwrap(),
+            RaPreparation::CopyRejected {
+                reason: RaHashStatus::UnsupportedFormat
+            }
+        ));
+        assert!(!output.exists());
+        if dsi {
+            assert!(matches!(
+                library
+                    .prepare_reviewed_nintendo_ds_copy(
+                        true,
+                        &entry("Dual.IDS").id,
+                        raw.sha256.clone(),
+                        page,
+                        capture_sha.clone(),
+                        &games.join("Wrong.nds")
+                    )
+                    .await
+                    .unwrap(),
+                RaPreparation::InvalidOutputExtension { expected: "dsi" }
+            ));
+        }
+
+        let RaPreparation::Prepared { copy } = library
+            .prepare_reviewed_nintendo_ds_copy(
+                dsi,
+                &raw.id,
+                raw.sha256.clone(),
+                page,
+                capture_sha.clone(),
+                &output,
+            )
+            .await
+            .unwrap()
+        else {
+            panic!("Expected a separate raw output");
+        };
+        assert_eq!(copy.system_id, system);
+        assert_eq!(copy.source_sha256, copy.output_sha256);
+        assert_eq!(fs::read(&output).unwrap(), dual);
+        let request = || RaPreparedCopyOpenRequest {
+            source_copy_id: raw.id.clone(),
+            source_sha256: raw.sha256.clone(),
+            output: output.clone(),
+            output_sha256: copy.output_sha256.clone(),
+            output_bytes: u32::try_from(copy.output_bytes).unwrap(),
+            ra_hash: copy.ra_hash.clone(),
+            system_id: system,
+            page_game_id: page,
+            listing_capture_sha256: capture_sha.clone(),
+        };
+        assert!(matches!(
+            library.open_prepared_ra_copy(request()).await.unwrap(),
+            RaPreparedCopyOpen::OutputChanged
+        ));
+        let mut changed = dual.clone();
+        changed[0x180] ^= 1;
+        fs::write(&source, changed).unwrap();
+        assert!(matches!(
+            library
+                .open_desktop_prepared_ra_copy(request())
+                .await
+                .unwrap(),
+            RaPreparedCopyOpen::SourceChanged
+        ));
+        fs::write(&source, &dual).unwrap();
+        let RaPreparedCopyOpen::Opened { entry: opened } = library
+            .open_desktop_prepared_ra_copy(request())
+            .await
+            .unwrap()
+        else {
+            panic!("Expected to open a physically independent verified copy");
+        };
+        assert_ne!(opened.id, raw.id);
+        assert_eq!(opened.sha256, raw.sha256);
+        assert_eq!(
+            library
+                .ra_identity(&opened.id, system)
+                .await
+                .unwrap()
+                .observation
+                .unwrap()
+                .ra_hash,
+            copy.ra_hash
+        );
+    }
+    assert_eq!(fs::read(source).unwrap(), dual);
+    assert_eq!(fs::read(save).unwrap(), b"adjacent save");
+}
+
 const APPLE2_CATALOG_START: usize = 17 * 16 * 256;
 
 fn apple2_prodos_disk() -> Vec<u8> {
@@ -2897,24 +3064,7 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     let mut jaguar = vec![0; 0x2002];
     jaguar[0x400..0x408].copy_from_slice(&[4, 4, 4, 4, 0, 0x80, 0x20, 0]);
     jaguar[0x2000..].copy_from_slice(&[0x60, 0xfe]);
-    let mut nds = vec![0; 0x20b];
-    for (offset, value) in [
-        (0x20, 0x200_u32),
-        (0x2c, 4),
-        (0x30, 0x204),
-        (0x3c, 4),
-        (0x68, 0x208),
-    ] {
-        nds[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
-    }
-    nds[0x200..].copy_from_slice(b"ARM9ARM7ICO");
-    let mut dsi = nds.clone();
-    dsi.resize(0x214, 0);
-    dsi[0x12] = 2;
-    for (offset, value) in [(0x1c0, 0x20c_u32), (0x1cc, 4), (0x1d0, 0x210), (0x1dc, 4)] {
-        dsi[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
-    }
-    dsi[0x20c..].copy_from_slice(b"TWL9TWL7");
+    let (nds, dsi) = nintendo_ds_images();
     let mut sg1000 = vec![0; 48 * 1024];
     sg1000[0] = 0x53;
     *sg1000.last_mut().unwrap() = 0x37;

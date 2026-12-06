@@ -41,7 +41,7 @@ function saveStatus(result: SaveResult, extension: string, system: string) {
         return 'Choose a raw Super Nintendo cartridge in .sfc or .smc format.';
       if (
         result.reason.state === 'unsupported_format' &&
-        ['sms', 'gg', '32x', 'sg', 'a26', 'a78', 'lnx', 'min'].includes(extension)
+        ['sms', 'gg', '32x', 'sg', 'a26', 'a78', 'lnx', 'min', 'nds'].includes(extension)
       )
         return `Choose a raw ${system} cartridge in .${extension} format.`;
       if (result.reason.state === 'unsupported_format' && extension === 'jag')
@@ -52,6 +52,8 @@ function saveStatus(result: SaveResult, extension: string, system: string) {
         return 'Choose a raw WonderSwan cartridge in .ws or .wsc format.';
       if (result.reason.state === 'unsupported_format' && extension === 'vb')
         return 'Choose a raw Virtual Boy cartridge in .vb or .vboy format.';
+      if (result.reason.state === 'unsupported_format' && extension === 'dsi')
+        return 'Choose a raw Nintendo DSi cartridge in .nds, .dsi, or .ids format.';
       if (result.reason.state === 'unsupported_format' && extension === 'gba')
         return 'Choose a .gba cartridge or a ZIP containing one .gba cartridge.';
       if (result.reason.state === 'unsupported_format' && extension !== 'nes')
@@ -110,7 +112,9 @@ export function VerifiedCartridgeCopy({
     | 'ws'
     | 'vb'
     | 'min'
-    | 'fds';
+    | 'fds'
+    | 'nds'
+    | 'dsi';
   fileName: string;
   service: VerifiedCartridgeCopyClient;
   onOpened: (entry: LibraryEntry) => void;
@@ -118,6 +122,8 @@ export function VerifiedCartridgeCopy({
   const cache = useQueryClient();
   const system = {
     nes: 'NES',
+    nds: 'Nintendo DS',
+    dsi: 'Nintendo DSi',
     gb: 'Game Boy',
     gbc: 'Game Boy Color',
     gba: 'Game Boy Advance',

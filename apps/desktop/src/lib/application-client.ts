@@ -78,6 +78,8 @@ import {
   verifiedWonderSwanCopy,
   verifiedVirtualBoyCopy,
   verifiedPokemonMiniCopy,
+  verifiedNintendoDsCopy,
+  verifiedNintendoDsiCopy,
   verifiedFamicomDiskCopy,
   watchScanUpdates,
   workspaceRecovery,
@@ -126,6 +128,8 @@ export interface ApplicationClient {
   readonly verifiedWonderSwanCopy: typeof verifiedWonderSwanCopy | null;
   readonly verifiedVirtualBoyCopy: typeof verifiedVirtualBoyCopy | null;
   readonly verifiedPokemonMiniCopy: typeof verifiedPokemonMiniCopy | null;
+  readonly verifiedNintendoDsCopy: typeof verifiedNintendoDsCopy | null;
+  readonly verifiedNintendoDsiCopy: typeof verifiedNintendoDsiCopy | null;
   readonly verifiedFamicomDiskCopy: typeof verifiedFamicomDiskCopy | null;
   readonly locateCartridge: typeof locateCartridge | null;
   readonly reviewDiscPlaylist: typeof reviewDiscPlaylist | null;
@@ -195,6 +199,8 @@ const nativeClient: ApplicationClient = {
   verifiedWonderSwanCopy,
   verifiedVirtualBoyCopy,
   verifiedPokemonMiniCopy,
+  verifiedNintendoDsCopy,
+  verifiedNintendoDsiCopy,
   verifiedFamicomDiskCopy,
   locateCartridge,
   reviewDiscPlaylist,
@@ -245,6 +251,7 @@ const previewCapabilities: Capabilities = {
   verifiedAtariCopy: false,
   verifiedPocketAndWonderswanCopy: false,
   verifiedVirtualBoyAndPokemonMiniCopy: false,
+  verifiedNintendoDsCopy: false,
   verifiedFamicomDiskCopy: false,
   creatorStudio: false,
   offlineProxy: false,
@@ -297,6 +304,8 @@ export function createFixtureClient(
     verifiedWonderSwanCopy: null,
     verifiedVirtualBoyCopy: null,
     verifiedPokemonMiniCopy: null,
+    verifiedNintendoDsCopy: null,
+    verifiedNintendoDsiCopy: null,
     verifiedFamicomDiskCopy: null,
     locateCartridge: null,
     reviewDiscPlaylist: null,
