@@ -473,6 +473,10 @@ const cartridgeCopyFormats = {
   gg: 'Game Gear cartridge',
   '32x': 'Sega 32X cartridge',
   sg: 'SG-1000 cartridge',
+  a26: 'Atari 2600 cartridge',
+  a78: 'Atari 7800 cartridge',
+  lnx: 'Atari Lynx cartridge',
+  jag: 'Atari Jaguar cartridge',
   fds: 'Famicom Disk System disk image',
 };
 
@@ -565,6 +569,16 @@ function verifiedSega32XOrSg1000Copy(extension: '32x' | 'sg') {
 
 export const verifiedSega32XCopy = verifiedSega32XOrSg1000Copy('32x');
 export const verifiedSg1000Copy = verifiedSega32XOrSg1000Copy('sg');
+function verifiedAtariCopy(extension: 'a26' | 'a78' | 'lnx' | 'jag') {
+  return verifiedCopyService(extension, (...args) =>
+    commands.saveVerifiedAtariCopy(extension, ...args),
+  );
+}
+
+export const verifiedAtari2600Copy = verifiedAtariCopy('a26');
+export const verifiedAtari7800Copy = verifiedAtariCopy('a78');
+export const verifiedAtariLynxCopy = verifiedAtariCopy('lnx');
+export const verifiedAtariJaguarCopy = verifiedAtariCopy('jag');
 export const verifiedFamicomDiskCopy = verifiedCopyService(
   'fds',
   commands.saveVerifiedFamicomDiskCopy,

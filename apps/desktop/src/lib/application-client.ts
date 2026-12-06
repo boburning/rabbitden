@@ -70,6 +70,10 @@ import {
   verifiedGameGearCopy,
   verifiedSega32XCopy,
   verifiedSg1000Copy,
+  verifiedAtari2600Copy,
+  verifiedAtari7800Copy,
+  verifiedAtariLynxCopy,
+  verifiedAtariJaguarCopy,
   verifiedFamicomDiskCopy,
   watchScanUpdates,
   workspaceRecovery,
@@ -110,6 +114,10 @@ export interface ApplicationClient {
   readonly verifiedGameGearCopy: typeof verifiedGameGearCopy | null;
   readonly verifiedSega32XCopy: typeof verifiedSega32XCopy | null;
   readonly verifiedSg1000Copy: typeof verifiedSg1000Copy | null;
+  readonly verifiedAtari2600Copy: typeof verifiedAtari2600Copy | null;
+  readonly verifiedAtari7800Copy: typeof verifiedAtari7800Copy | null;
+  readonly verifiedAtariLynxCopy: typeof verifiedAtariLynxCopy | null;
+  readonly verifiedAtariJaguarCopy: typeof verifiedAtariJaguarCopy | null;
   readonly verifiedFamicomDiskCopy: typeof verifiedFamicomDiskCopy | null;
   readonly locateCartridge: typeof locateCartridge | null;
   readonly reviewDiscPlaylist: typeof reviewDiscPlaylist | null;
@@ -171,6 +179,10 @@ const nativeClient: ApplicationClient = {
   verifiedGameGearCopy,
   verifiedSega32XCopy,
   verifiedSg1000Copy,
+  verifiedAtari2600Copy,
+  verifiedAtari7800Copy,
+  verifiedAtariLynxCopy,
+  verifiedAtariJaguarCopy,
   verifiedFamicomDiskCopy,
   locateCartridge,
   reviewDiscPlaylist,
@@ -218,6 +230,7 @@ const previewCapabilities: Capabilities = {
   verifiedMegaDriveCopy: false,
   verifiedMasterSystemAndGameGearCopy: false,
   verifiedSega32xAndSg1000Copy: false,
+  verifiedAtariCopy: false,
   verifiedFamicomDiskCopy: false,
   creatorStudio: false,
   offlineProxy: false,
@@ -262,6 +275,10 @@ export function createFixtureClient(
     verifiedGameGearCopy: null,
     verifiedSega32XCopy: null,
     verifiedSg1000Copy: null,
+    verifiedAtari2600Copy: null,
+    verifiedAtari7800Copy: null,
+    verifiedAtariLynxCopy: null,
+    verifiedAtariJaguarCopy: null,
     verifiedFamicomDiskCopy: null,
     locateCartridge: null,
     reviewDiscPlaylist: null,

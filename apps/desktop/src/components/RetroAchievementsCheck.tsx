@@ -125,13 +125,25 @@ export function RetroAchievementsCheck(
   const gameBoyCopies = capabilities.data?.verifiedGameBoyCopy;
   const { extension, systemName, copyService } = (
     {
-      [ATARI_2600_SYSTEM_ID]: { extension: 'a26', systemName: 'Atari 2600', copyService: false },
-      [ATARI_7800_SYSTEM_ID]: { extension: 'a78', systemName: 'Atari 7800', copyService: false },
-      [ATARI_LYNX_SYSTEM_ID]: { extension: 'lnx', systemName: 'Atari Lynx', copyService: false },
+      [ATARI_2600_SYSTEM_ID]: {
+        extension: 'a26',
+        systemName: 'Atari 2600',
+        copyService: capabilities.data?.verifiedAtariCopy && client.verifiedAtari2600Copy,
+      },
+      [ATARI_7800_SYSTEM_ID]: {
+        extension: 'a78',
+        systemName: 'Atari 7800',
+        copyService: capabilities.data?.verifiedAtariCopy && client.verifiedAtari7800Copy,
+      },
+      [ATARI_LYNX_SYSTEM_ID]: {
+        extension: 'lnx',
+        systemName: 'Atari Lynx',
+        copyService: capabilities.data?.verifiedAtariCopy && client.verifiedAtariLynxCopy,
+      },
       [ATARI_JAGUAR_SYSTEM_ID]: {
         extension: 'jag',
         systemName: 'Atari Jaguar',
-        copyService: false,
+        copyService: capabilities.data?.verifiedAtariCopy && client.verifiedAtariJaguarCopy,
       },
       [FAMICOM_DISK_SYSTEM_ID]: {
         extension: 'fds',

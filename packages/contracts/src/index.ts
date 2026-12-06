@@ -30,6 +30,7 @@ export type Capabilities = {
 	verifiedMegaDriveCopy: boolean,
 	verifiedMasterSystemAndGameGearCopy: boolean,
 	verifiedSega32xAndSg1000Copy: boolean,
+	verifiedAtariCopy: boolean,
 	verifiedFamicomDiskCopy: boolean,
 	creatorStudio: boolean,
 	offlineProxy: boolean,

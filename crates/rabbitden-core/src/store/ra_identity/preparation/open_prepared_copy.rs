@@ -59,6 +59,10 @@ impl Library {
             | CartridgeSystem::GameGear
             | CartridgeSystem::Sega32x
             | CartridgeSystem::Sg1000
+            | CartridgeSystem::Atari2600
+            | CartridgeSystem::Atari7800
+            | CartridgeSystem::AtariLynx
+            | CartridgeSystem::AtariJaguar
             | CartridgeSystem::FamicomDisk
             | CartridgeSystem::Nintendo64
             | CartridgeSystem::Snes
@@ -69,12 +73,9 @@ impl Library {
         else {
             return Ok(Outcome::OutputChanged);
         };
-        let raw_sega_copy = matches!(
-            cartridge,
-            CartridgeSystem::Sega32x | CartridgeSystem::Sg1000
-        );
+        let verify_original = requires_current_raw_source(cartridge);
         // These raw operations preserve the complete image, including any optional header.
-        if (raw_sega_copy || matches!(cartridge, CartridgeSystem::FamicomDisk))
+        if (verify_original || matches!(cartridge, CartridgeSystem::FamicomDisk))
             && request.output_sha256 != request.source_sha256
         {
             return Ok(Outcome::OutputChanged);
@@ -127,8 +128,16 @@ impl Library {
         {
             return Ok(Outcome::OutputChanged);
         }
-        let source_observation = if raw_sega_copy {
-            if source.size_bytes != i64::from(request.output_bytes) {
+        let source_observation = if verify_original {
+            if source.size_bytes != i64::from(request.output_bytes)
+                || !matches!(
+                    PreparationSourceFormat::for_reviewed_copy(
+                        request.system_id,
+                        Path::new(&source.relative_path)
+                    ),
+                    Some(PreparationSourceFormat::Raw)
+                )
+            {
                 return Ok(Outcome::SourceChanged);
             }
             let selected = source.clone();
@@ -167,13 +176,20 @@ impl Library {
         else {
             return Ok(Outcome::OutputChanged);
         };
+        // The prepared file must remain an independent copy even if a replacement
+        // points at the same bytes through a different directory entry.
+        if let Some(original) = &source_observation
+            && original.file_identity()? == verified.observation.file_identity()?
+        {
+            return Ok(Outcome::OutputChanged);
+        }
         let current_id = existing.as_ref().map_or("", |entry| entry.id.as_str());
         if location_is_occupied(&self.pool, &verified.location, current_id).await? {
             return Ok(Outcome::LocationOccupied);
         }
 
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        if raw_sega_copy
+        if verify_original
             && probe_source(&mut write, &request.source_copy_id)
                 .await?
                 .as_ref()
@@ -237,6 +253,18 @@ fn output_has_receipt_path(path: &Path) -> bool {
     fs::canonicalize(path).is_ok_and(|resolved| resolved == path)
 }
 
+fn requires_current_raw_source(cartridge: CartridgeSystem) -> bool {
+    matches!(
+        cartridge,
+        CartridgeSystem::Sega32x
+            | CartridgeSystem::Sg1000
+            | CartridgeSystem::Atari2600
+            | CartridgeSystem::Atari7800
+            | CartridgeSystem::AtariLynx
+            | CartridgeSystem::AtariJaguar
+    )
+}
+
 fn verify_output(
     output: PathBuf,
     target: ProbeSource,
@@ -250,11 +278,7 @@ fn verify_output(
     let Ok(bytes) = read_cartridge_source(&target, limits)? else {
         return Ok(None);
     };
-    if matches!(
-        cartridge,
-        CartridgeSystem::Sega32x | CartridgeSystem::Sg1000
-    ) && !PreparationSourceFormat::Raw.accepts(&bytes)
-    {
+    if requires_current_raw_source(cartridge) && !PreparationSourceFormat::Raw.accepts(&bytes) {
         return Ok(None);
     }
     let extension = cartridge.prepared_extension(&bytes);

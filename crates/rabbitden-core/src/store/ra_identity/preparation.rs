@@ -1,4 +1,5 @@
 use super::{
+    ATARI_JAGUAR_SYSTEM_ID, ATARI_LYNX_SYSTEM_ID, ATARI2600_SYSTEM_ID, ATARI7800_SYSTEM_ID,
     ArchiveReadLimits, CartridgeSystem, FAMICOM_DISK_SYSTEM_ID, GAME_BOY_ADVANCE_SYSTEM_ID,
     GAME_BOY_COLOR_SYSTEM_ID, GAME_BOY_SYSTEM_ID, GAME_GEAR_SYSTEM_ID, MASTER_SYSTEM_ID,
     MEGA_DRIVE_SYSTEM_ID, NES_SYSTEM_ID, NINTENDO64_SYSTEM_ID, ProbeSource, RaHashStatus,
@@ -211,11 +212,18 @@ impl PreparationSourceFormat {
             return (matches_extension(path, "sfc") || matches_extension(path, "smc"))
                 .then_some(Self::Raw);
         }
+        if system_id == ATARI_JAGUAR_SYSTEM_ID {
+            return (matches_extension(path, "jag") || matches_extension(path, "j64"))
+                .then_some(Self::Raw);
+        }
         if let Some(extension) = match system_id {
             MASTER_SYSTEM_ID => Some("sms"),
             GAME_GEAR_SYSTEM_ID => Some("gg"),
             SEGA32X_SYSTEM_ID => Some("32x"),
             SG1000_SYSTEM_ID => Some("sg"),
+            ATARI2600_SYSTEM_ID => Some("a26"),
+            ATARI7800_SYSTEM_ID => Some("a78"),
+            ATARI_LYNX_SYSTEM_ID => Some("lnx"),
             FAMICOM_DISK_SYSTEM_ID => Some("fds"),
             _ => None,
         } {
@@ -467,6 +475,34 @@ impl Library {
         let system_id = match extension {
             "32x" => SEGA32X_SYSTEM_ID,
             "sg" => SG1000_SYSTEM_ID,
+            _ => return Ok(rejected(RaHashStatus::UnsupportedSystem)),
+        };
+        self.prepare_reviewed_cartridge_copy(
+            copy_id,
+            system_id,
+            source_sha256,
+            page_game_id,
+            listing_capture_sha256,
+            output,
+        )
+        .await
+    }
+
+    /// Prepare a separate Atari cartridge using the exact checked source and listing.
+    pub async fn prepare_reviewed_atari_copy(
+        &self,
+        extension: &str,
+        copy_id: &str,
+        source_sha256: String,
+        page_game_id: u32,
+        listing_capture_sha256: String,
+        output: &Path,
+    ) -> Result<RaPreparation> {
+        let system_id = match extension {
+            "a26" => ATARI2600_SYSTEM_ID,
+            "a78" => ATARI7800_SYSTEM_ID,
+            "lnx" => ATARI_LYNX_SYSTEM_ID,
+            "jag" => ATARI_JAGUAR_SYSTEM_ID,
             _ => return Ok(rejected(RaHashStatus::UnsupportedSystem)),
         };
         self.prepare_reviewed_cartridge_copy(
@@ -1259,7 +1295,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn prepares_and_reopens_verified_raw_sega_cartridges() {
+    async fn prepares_and_reopens_verified_raw_sega_and_atari_cartridges() {
         let temp = tempfile::tempdir().unwrap();
         let games = temp.path().join("cartridges");
         fs::create_dir(&games).unwrap();
@@ -1280,6 +1316,21 @@ mod tests {
         let mut sg_1000 = vec![0; 48 * 1024];
         sg_1000[0] = 0x53;
         sg_1000[48 * 1024 - 1] = 0x37;
+        let mut atari_2600 = vec![0; 2048];
+        atari_2600[2047] = 0x37;
+        let mut atari_7800 = vec![0; 128 + 16_384];
+        atari_7800[0] = 4;
+        atari_7800[1..10].copy_from_slice(b"ATARI7800");
+        atari_7800[49..53].copy_from_slice(&16_384_u32.to_be_bytes());
+        *atari_7800.last_mut().unwrap() = 0x37;
+        let mut lynx = vec![0; 64 + 8192];
+        lynx[..4].copy_from_slice(b"LYNX");
+        lynx[4..6].copy_from_slice(&0x100_u16.to_le_bytes());
+        lynx[8..10].copy_from_slice(&1_u16.to_le_bytes());
+        *lynx.last_mut().unwrap() = 0x37;
+        let mut jaguar = vec![0; 0x2002];
+        jaguar[0x400..0x408].copy_from_slice(&[4, 4, 4, 4, 0, 0x80, 0x20, 0]);
+        jaguar[0x2000..].copy_from_slice(&[0x60, 0xfe]);
         for (system, extension, image, page, hash) in [
             (
                 MASTER_SYSTEM_ID,
@@ -1309,9 +1360,52 @@ mod tests {
                 7780,
                 "90b763c7bbf9589bd38591e632aca039",
             ),
+            (
+                ATARI2600_SYSTEM_ID,
+                "a26",
+                atari_2600,
+                7781,
+                "2beb5fe27ab9d9a46c780205cd9e0ed5",
+            ),
+            (
+                ATARI7800_SYSTEM_ID,
+                "a78",
+                atari_7800,
+                7782,
+                "2d1097ba543b867831ec3f5d27e77082",
+            ),
+            (
+                ATARI_LYNX_SYSTEM_ID,
+                "lnx",
+                lynx,
+                7783,
+                "fe3e7bed36541ddb0458a75a8e923063",
+            ),
+            (
+                ATARI_JAGUAR_SYSTEM_ID,
+                "jag",
+                jaguar,
+                7784,
+                "6c40ea77621e4d8910adcc8befd754a0",
+            ),
         ] {
-            let name = format!("Source.{}", extension.to_ascii_uppercase());
+            let source_suffix = if system == ATARI_JAGUAR_SYSTEM_ID {
+                "J64".into()
+            } else {
+                extension.to_ascii_uppercase()
+            };
+            let name = format!("Source.{source_suffix}");
+            let atari = matches!(
+                system,
+                ATARI2600_SYSTEM_ID
+                    | ATARI7800_SYSTEM_ID
+                    | ATARI_LYNX_SYSTEM_ID
+                    | ATARI_JAGUAR_SYSTEM_ID
+            );
             fs::write(games.join(&name), &image).unwrap();
+            if system == ATARI_JAGUAR_SYSTEM_ID {
+                fs::write(games.join("Generic.rom"), &image).unwrap();
+            }
             let disguised = format!("Archive.{extension}");
             let mut zip = zip::ZipWriter::new(fs::File::create(games.join(&disguised)).unwrap());
             zip.start_file(&name, zip::write::SimpleFileOptions::default())
@@ -1348,7 +1442,18 @@ mod tests {
                 let entry = if use_archive { archive } else { source };
                 let source_sha256 = entry.sha256.clone();
                 let capture_sha256 = capture.capture_sha256.clone();
-                if matches!(system, SEGA32X_SYSTEM_ID | SG1000_SYSTEM_ID) {
+                if atari {
+                    library
+                        .prepare_reviewed_atari_copy(
+                            extension,
+                            &entry.id,
+                            source_sha256,
+                            page,
+                            capture_sha256,
+                            &output,
+                        )
+                        .await
+                } else if matches!(system, SEGA32X_SYSTEM_ID | SG1000_SYSTEM_ID) {
                     library
                         .prepare_reviewed_sega_32x_or_sg1000_copy(
                             extension,
@@ -1405,10 +1510,19 @@ mod tests {
                 page_game_id: copy.listing.page_game_id,
                 listing_capture_sha256: copy.listing.capture_sha256.clone(),
             };
-            if matches!(system, SEGA32X_SYSTEM_ID | SG1000_SYSTEM_ID) {
+            if atari || matches!(system, SEGA32X_SYSTEM_ID | SG1000_SYSTEM_ID) {
                 let source_path = games.join(&name);
                 let mut changed = image.clone();
-                changed[1] ^= 1;
+                let header_offset = match system {
+                    ATARI7800_SYSTEM_ID => Some(17),
+                    ATARI_LYNX_SYSTEM_ID => Some(10),
+                    _ => None,
+                };
+                changed[header_offset.unwrap_or(1)] ^= 1;
+                if header_offset.is_some() {
+                    let cartridge = CartridgeSystem::for_system(system).unwrap();
+                    assert_eq!(cartridge.hash(&changed).as_deref(), Ok(hash));
+                }
                 fs::write(&source_path, changed).unwrap();
                 assert!(matches!(
                     library.open_prepared_ra_copy(open_request()).await.unwrap(),
@@ -1425,6 +1539,54 @@ mod tests {
                 );
                 assert_eq!(fs::read(&output).unwrap(), image);
                 fs::write(source_path, &image).unwrap();
+            }
+            if system == ATARI_JAGUAR_SYSTEM_ID {
+                let read_inventory = || {
+                    library.library_page(crate::LibraryPageRequest {
+                        root_id: None,
+                        availability: None,
+                        query: None,
+                        page_size: 50,
+                        cursor: None,
+                    })
+                };
+                let before = read_inventory().await.unwrap();
+                let generic = before
+                    .entries
+                    .iter()
+                    .find(|entry| entry.file_name == "Generic.rom")
+                    .unwrap();
+                assert_eq!(generic.sha256, source.sha256);
+                assert!(matches!(
+                    library
+                        .open_prepared_ra_copy(RaPreparedCopyOpenRequest {
+                            source_copy_id: generic.id.clone(),
+                            ..open_request()
+                        })
+                        .await
+                        .unwrap(),
+                    RaPreparedCopyOpen::SourceChanged
+                ));
+                assert_eq!(before.revision, read_inventory().await.unwrap().revision);
+                fs::remove_file(&output).unwrap();
+                fs::hard_link(games.join(&name), &output).unwrap();
+                assert!(matches!(
+                    library.open_prepared_ra_copy(open_request()).await.unwrap(),
+                    RaPreparedCopyOpen::OutputChanged
+                ));
+                let after = read_inventory().await.unwrap();
+                assert_eq!(before.revision, after.revision);
+                assert_eq!(before.entries.len(), after.entries.len());
+                assert!(
+                    after
+                        .entries
+                        .iter()
+                        .all(|entry| Path::new(&entry.path) != output)
+                );
+                assert_eq!(fs::read(&output).unwrap(), image);
+                assert_eq!(fs::read(games.join(&name)).unwrap(), image);
+                fs::remove_file(&output).unwrap();
+                fs::write(&output, &image).unwrap();
             }
             let RaPreparedCopyOpen::Opened { entry } =
                 library.open_prepared_ra_copy(open_request()).await.unwrap()
