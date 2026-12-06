@@ -139,6 +139,13 @@ _State label_: Mastered.
 A profile award that RetroAchievements grants for game progress, such as **Completion** or **Mastery**.
 _Also called_: Badge in the profile-award context.
 
+**User award**:
+An award RetroAchievements records for an account. Categories include game milestones, events, playtesting, contributions and other site recognition. Its kind, date and visibility come from the source.
+
+**Event award**:
+An award RetroAchievements grants for meeting an event's requirements, sometimes at a specified tier.
+_Distinguish from_: A pinned personal goal, an ordinary game unlock or an unsubmitted checklist.
+
 **User game progress**:
 Progress reported by RetroAchievements for a **RetroAchievements account** and **Game**, including unlocks and any reported **Game award**. Saved progress describes the source at its retrieval time.
 
@@ -152,7 +159,7 @@ _Distinguish from_: An **Achievement unlock**.
 **Rich Presence**:
 A description of the player's current activity in a **Game**, derived from game state.
 
-Sources: [Official glossary](https://docs.retroachievements.org/general/glossary.html), [FAQ](https://docs.retroachievements.org/general/faq.html), [How RA Works](https://docs.retroachievements.org/general/how-ra-works.html), [Progression and Win Condition Guidelines](https://docs.retroachievements.org/guidelines/content/progression-and-win-condition-guidelines.html), [User Game Progress API](https://api-docs.retroachievements.org/v1/get-game-info-and-user-progress.html), and [RAbbitDen's progress workflow](docs/DEVELOPMENT.md#read-progress-for-one-retroachievements-game).
+Sources: [Official glossary](https://docs.retroachievements.org/general/glossary.html), [FAQ](https://docs.retroachievements.org/general/faq.html), [How RA Works](https://docs.retroachievements.org/general/how-ra-works.html), [Progression and Win Condition Guidelines](https://docs.retroachievements.org/guidelines/content/progression-and-win-condition-guidelines.html), [User Game Progress API](https://api-docs.retroachievements.org/v1/get-game-info-and-user-progress.html), [RA award kinds](https://github.com/RetroAchievements/RAWeb/blob/dc90e4cef79229cb442e015a6a272853cb71b2f8/app/Api/V2/UserAwards/UserAwardKind.php), [event awards](https://github.com/RetroAchievements/RAWeb/blob/dc90e4cef79229cb442e015a6a272853cb71b2f8/app/Api/V2/EventAwards/EventAwardResource.php), and [RAbbitDen's progress workflow](docs/DEVELOPMENT.md#read-progress-for-one-retroachievements-game).
 
 ### Game files and compatibility
 
@@ -225,10 +232,19 @@ _Repository wording_: Account profile.
 **Selected account**:
 The **RetroAchievements account** chosen as a **Workspace**'s default for progress reads and refreshes. This selection is separate from emulator sign-in and ownership of the **Web API key**.
 
+**Connected account**:
+The **RetroAchievements account** that authorized a supported RAbbitDen connection. It can differ from the selected or viewed profile and from the emulator's signed-in account.
+
+**OAuth grant**:
+Permission an account gives an application to use specified capabilities. The permitted scopes and grant lifetime limit that access; expiry or revocation can end it.
+
 **Web API key**:
 A private credential used to request data from the RetroAchievements Web API. Saving the key locally does not establish that it is valid or that an emulator is signed in.
 
-Sources: [User Profile API](https://api-docs.retroachievements.org/v1/get-user-profile.html), [Web API access](https://api-docs.retroachievements.org/getting-started.html), and RAbbitDen's [account and session model](docs/INTEGRATIONS.md#account-and-session-model) and [profile workflow](docs/DEVELOPMENT.md#read-a-retroachievements-account-profile).
+**Set request**:
+A request on RetroAchievements for a game to receive an achievement set. A request does not establish a development claim or promise a release.
+
+Sources: [User Profile API](https://api-docs.retroachievements.org/v1/get-user-profile.html), [Web API access](https://api-docs.retroachievements.org/getting-started.html), [Set Requests API](https://api-docs.retroachievements.org/v1/get-user-set-requests.html), and RAbbitDen's [account and session model](docs/INTEGRATIONS.md#account-and-session-model), [access qualification](docs/INTEGRATIONS.md#ra-participation-api-reference--2026-12-05) and [profile workflow](docs/DEVELOPMENT.md#read-a-retroachievements-account-profile).
 
 ### Emulators and play sessions
 
@@ -355,8 +371,11 @@ _Distinguish from_: Personal play notes or comments in application source code.
 A record in RetroAchievements' Claims System that declares work on an **Achievement set** or set revision.
 _Distinguish from_: A local Studio project or a RAbbitDen GitHub issue assignment.
 
+**Want to Develop**:
+A RetroAchievements list of games a user is interested in creating achievements for. An entry does not establish a **Claim** or create a local **Studio project**.
+
 **Ticket**:
-A RetroAchievements bug report about an **Achievement**.
+A RetroAchievements bug report about an **Achievement** or **Leaderboard**.
 _Distinguish from_: A RAbbitDen GitHub issue.
 
 **RAbbitDen Studio**:
@@ -366,6 +385,6 @@ _Also called_: Creator Studio as a functional label.
 **Studio project**:
 A local authoring project containing achievement work and its supporting material. It does not itself establish a **Claim** or an official release.
 
-Sources: [Official glossary](https://docs.retroachievements.org/general/glossary.html), [How RA Works](https://docs.retroachievements.org/general/how-ra-works.html), [Code Notes](https://docs.retroachievements.org/guidelines/content/code-notes.html), [Claims System](https://docs.retroachievements.org/guidelines/developers/claims-system.html), and [RAbbitDen's creator contract](docs/WORKFLOW-CONTRACTS.md#wf-08--creator-entry-learning-and-evidence).
+Sources: [Official glossary](https://docs.retroachievements.org/general/glossary.html), [How RA Works](https://docs.retroachievements.org/general/how-ra-works.html), [Code Notes](https://docs.retroachievements.org/guidelines/content/code-notes.html), [Claims System](https://docs.retroachievements.org/guidelines/developers/claims-system.html), [Developer welcome](https://docs.retroachievements.org/developer-docs/developer-welcome.html), [RA ticket resource](https://github.com/RetroAchievements/RAWeb/blob/dc90e4cef79229cb442e015a6a272853cb71b2f8/app/Api/V2/Tickets/TicketResource.php), and RAbbitDen's [creator contract](docs/WORKFLOW-CONTRACTS.md#wf-08--creator-entry-learning-and-evidence) and [participation workflow](docs/WORKFLOW-CONTRACTS.md#wf-13--ra-account-participation-and-support-follow-through).
 
-Official terminology checked on 2026-12-03.
+Official terminology checked on 2026-12-03. Award, account access, set request, Want to Develop and ticket definitions were refined against the dated source review on 2026-12-05.
