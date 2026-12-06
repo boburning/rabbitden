@@ -53,7 +53,7 @@ impl Library {
         self.open_prepared_copy(request, false).await
     }
 
-    /// Open a desktop preparation receipt, checking original bytes for raw-copy routes.
+    /// Open a desktop preparation receipt after checking its original and separate output.
     pub async fn open_desktop_prepared_ra_copy(
         &self,
         request: RaPreparedCopyOpenRequest,
@@ -91,9 +91,10 @@ impl Library {
         else {
             return Ok(Outcome::OutputChanged);
         };
-        let verify_original = requires_current_raw_source(cartridge, desktop);
+        let raw_copy = requires_identical_raw_source(cartridge, desktop);
+        let verify_original = desktop || raw_copy;
         // These raw operations preserve the complete image, including any optional header.
-        if verify_original && request.output_sha256 != request.source_sha256 {
+        if raw_copy && request.output_sha256 != request.source_sha256 {
             return Ok(Outcome::OutputChanged);
         }
         let limits = self
@@ -145,19 +146,25 @@ impl Library {
             return Ok(Outcome::OutputChanged);
         }
         let source_observation = if verify_original {
-            if source.size_bytes != i64::from(request.output_bytes)
-                || !matches!(
-                    PreparationSourceFormat::for_reviewed_copy(
-                        request.system_id,
-                        Path::new(&source.relative_path)
-                    ),
-                    Some(PreparationSourceFormat::Raw)
-                )
+            let Ok(expected_bytes) = u64::try_from(source.size_bytes) else {
+                return Ok(Outcome::SourceChanged);
+            };
+            if raw_copy
+                && (expected_bytes != u64::from(request.output_bytes)
+                    || !matches!(
+                        PreparationSourceFormat::for_reviewed_copy(
+                            request.system_id,
+                            Path::new(&source.relative_path)
+                        ),
+                        Some(PreparationSourceFormat::Raw)
+                    ))
             {
                 return Ok(Outcome::SourceChanged);
             }
+            if expected_bytes > limits.source_bytes {
+                return Ok(Outcome::ReadLimitExceeded);
+            }
             let selected = source.clone();
-            let expected_bytes = u64::from(request.output_bytes);
             match tokio::task::spawn_blocking(move || {
                 observe_verified_copy(
                     Path::new(&selected.locator),
@@ -186,7 +193,7 @@ impl Library {
         };
         let ra_hash = request.ra_hash.clone();
         let Some(verified) = tokio::task::spawn_blocking(move || {
-            verify_output(output, target, cartridge, limits, &ra_hash, verify_original)
+            verify_output(output, target, cartridge, limits, &ra_hash, raw_copy)
         })
         .await??
         else {
@@ -269,7 +276,7 @@ fn output_has_receipt_path(path: &Path) -> bool {
     fs::canonicalize(path).is_ok_and(|resolved| resolved == path)
 }
 
-fn requires_current_raw_source(cartridge: CartridgeSystem, desktop: bool) -> bool {
+fn requires_identical_raw_source(cartridge: CartridgeSystem, desktop: bool) -> bool {
     matches!(
         cartridge,
         CartridgeSystem::Sega32x
@@ -422,19 +429,32 @@ mod tests {
         fs::write(&output, &bytes).unwrap();
         assert!(matches!(
             library
-                .open_prepared_ra_copy(request(listing.capture_sha256.clone()))
+                .open_desktop_prepared_ra_copy(request(listing.capture_sha256.clone()))
                 .await
                 .unwrap(),
             RaPreparedCopyOpen::OutputChanged
         ));
         fs::write(&output, &prepared).unwrap();
+        let mut changed = bytes.clone();
+        changed[18] ^= 1;
+        fs::write(&original, changed).unwrap();
+        assert!(matches!(
+            library
+                .open_desktop_prepared_ra_copy(request(listing.capture_sha256.clone()))
+                .await
+                .unwrap(),
+            RaPreparedCopyOpen::SourceChanged
+        ));
+        assert_eq!(library.library_overview().await.unwrap().revision, revision);
+        assert_eq!(fs::read(&output).unwrap(), prepared);
+        fs::write(&original, &bytes).unwrap();
         let moved = output.with_file_name("moving.nes");
         let uppercase = output.with_file_name("PREPARED.NES");
         fs::rename(&output, &moved).unwrap();
         fs::rename(&moved, &uppercase).unwrap();
         assert!(matches!(
             library
-                .open_prepared_ra_copy(request(listing.capture_sha256.clone()))
+                .open_desktop_prepared_ra_copy(request(listing.capture_sha256.clone()))
                 .await
                 .unwrap(),
             RaPreparedCopyOpen::OutputChanged
@@ -449,14 +469,14 @@ mod tests {
             });
         assert!(matches!(
             limited
-                .open_prepared_ra_copy(request(listing.capture_sha256.clone()))
+                .open_desktop_prepared_ra_copy(request(listing.capture_sha256.clone()))
                 .await
                 .unwrap(),
             RaPreparedCopyOpen::ReadLimitExceeded
         ));
         assert!(matches!(
             library
-                .open_prepared_ra_copy(request("0".repeat(64)))
+                .open_desktop_prepared_ra_copy(request("0".repeat(64)))
                 .await
                 .unwrap(),
             RaPreparedCopyOpen::ListingChanged
@@ -465,7 +485,7 @@ mod tests {
         assert_eq!(library.library_overview().await.unwrap().revision, revision);
 
         let RaPreparedCopyOpen::Opened { entry } = library
-            .open_prepared_ra_copy(request(listing.capture_sha256.clone()))
+            .open_desktop_prepared_ra_copy(request(listing.capture_sha256.clone()))
             .await
             .unwrap()
         else {
@@ -479,7 +499,7 @@ mod tests {
         ));
         library.scan(&games).await.unwrap();
         assert!(matches!(
-            library.open_prepared_ra_copy(request(listing.capture_sha256)).await.unwrap(),
+            library.open_desktop_prepared_ra_copy(request(listing.capture_sha256)).await.unwrap(),
             RaPreparedCopyOpen::Opened { entry: current } if current.id == entry.id
         ));
         let page = library
