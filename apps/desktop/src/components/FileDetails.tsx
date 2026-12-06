@@ -131,11 +131,14 @@ export function FileDetails({
   const ppsspp = client.ppssppPlay;
   const capabilities = useQuery(capabilitiesQueryOptions(client));
   const extension = entry.extension?.toLowerCase();
-  const pspHomebrew = useQuery(pspHomebrewCheckOptions(client.id, entry.id, entry.sha256));
+  const pspSourceFormat = extension === 'zip' ? 'zip' : 'pbp';
+  const pspHomebrew = useQuery(
+    pspHomebrewCheckOptions(client.id, entry.id, entry.sha256, pspSourceFormat),
+  );
   const checkedPsp =
     extension === 'pbp' &&
     entry.availability === 'present' &&
-    pspHomebrew.data?.sha256 === entry.sha256;
+    pspHomebrew.data?.receipt?.homebrewSha256 === entry.sha256;
   const discReview = {
     m3u: client.reviewDiscPlaylist,
     cue: client.reviewCueSheet,
@@ -157,6 +160,7 @@ export function FileDetails({
     client.environment !== 'native' || capabilities.data?.localInventory === true;
   const review = canUseDesktopActions && manifestKind ? discReview[manifestKind] : null;
   const [playStationPbpVerified, setPlayStationPbpVerified] = useState(false);
+  const [pspZipOpen, setPspZipOpen] = useState(false);
   const desktopFileCheck = desktopCheckSystems.find(({ extensions }) =>
     extensions.some((candidate) => candidate === extension),
   );
@@ -217,6 +221,22 @@ export function FileDetails({
         onOpened={openPrepared}
       />
     ) : null;
+  const pspPlay =
+    ppsspp &&
+    data.ppssppPackage &&
+    entry.availability === 'present' &&
+    (extension === 'zip' || (extension === 'pbp' && !playStationPbpVerified)) ? (
+      <PpssppPlay
+        key={`${entry.id}:${entry.sha256}:${pspSourceFormat}`}
+        clientId={client.id}
+        service={ppsspp}
+        format={data.ppssppPackage}
+        copyId={entry.id}
+        sourceSha256={entry.sha256}
+        sourceFormat={pspSourceFormat}
+        checkOutcome={pspHomebrew.data ?? null}
+      />
+    ) : null;
   return (
     <aside ref={panel} className="file-details" aria-label="Selected file details" tabIndex={-1}>
       <div className="detail-heading">
@@ -250,21 +270,18 @@ export function FileDetails({
             onRelinked={onRelinked}
           />
         )}
-      {!playStationPbpVerified &&
-        ppsspp &&
-        data.ppssppPackage &&
-        entry.availability === 'present' &&
-        extension === 'pbp' && (
-          <PpssppPlay
-            key={`${entry.id}:${entry.sha256}`}
-            clientId={client.id}
-            service={ppsspp}
-            format={data.ppssppPackage}
-            copyId={entry.id}
-            sourceSha256={entry.sha256}
-            checkOutcome={pspHomebrew.data ?? null}
-          />
-        )}
+      {extension === 'zip' && pspPlay ? (
+        <details
+          className="detail-section"
+          open={pspZipOpen}
+          onToggle={(event) => setPspZipOpen(event.currentTarget.open)}
+        >
+          <summary>PSP homebrew in ZIP</summary>
+          {pspZipOpen && pspPlay}
+        </details>
+      ) : (
+        pspPlay
+      )}
       {review && manifestKind ? (
         !checkedPsp && (
           <DiscManifestDetails
