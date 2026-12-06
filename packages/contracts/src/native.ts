@@ -58,6 +58,8 @@ export const commands = {
 	checkRaChecklistSavedRoutes: (link: string, offset: number, pageSize: number, options?: InvokeOptions) => typedError<RaChecklistPageSetRoute[], CommandError_Serialize>(__TAURI_INVOKE("check_ra_checklist_saved_routes", { link, offset, pageSize }, options)),
 	adoptRaGameChecklist: (name: string, link: string, options?: InvokeOptions) => typedError<ChecklistShelfAdoption, CommandError_Serialize>(__TAURI_INVOKE("adopt_ra_game_checklist", { name, link }, options)),
 	getRaShelfChecklistSource: (shelfId: string, revision: number | null, offset: number, options?: InvokeOptions) => typedError<RaChecklistSourcePage_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_shelf_checklist_source", { shelfId, revision, offset }, options)),
+	compareRaShelfChecklistRevision: (shelfId: string, link: string, options?: InvokeOptions) => typedError<RaGameChecklistComparison_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("compare_ra_shelf_checklist_revision", { shelfId, link }, options)),
+	adoptRaShelfChecklistRevision: (shelfId: string, link: string, reviewedToken: string, options?: InvokeOptions) => typedError<ChecklistShelfRevision, CommandError_Serialize>(__TAURI_INVOKE("adopt_ra_shelf_checklist_revision", { shelfId, link, reviewedToken }, options)),
 	refreshRaGameSets: (gameId: number, options?: InvokeOptions) => typedError<RaGameSets_Serialize, CommandError_Serialize>(__TAURI_INVOKE("refresh_ra_game_sets", { gameId }, options)),
 	getRaSavedSetAdvisories: (gameId: number, setId: number, options?: InvokeOptions) => typedError<SavedSetAdvisories_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_set_advisories", { gameId, setId }, options)),
 	getRaSavedArtworkAdvisories: (gameId: number, options?: InvokeOptions) => typedError<RaSavedArtworkAdvisory[], CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_artwork_advisories", { gameId }, options)),
@@ -372,6 +374,11 @@ export type ChecklistLinkPreview_Serialize = {
 export type ChecklistShelfAdoption = {
 	shelf: RaLibraryShelf,
 	archived: boolean,
+};
+
+export type ChecklistShelfRevision = {
+	revision: number,
+	updated: boolean,
 };
 
 export type CommandError = CommandError_Serialize | CommandError_Deserialize;
@@ -1137,6 +1144,25 @@ export type RaChecklistPageSetRoute = {
 
 export type RaChecklistPageSetRouteStatus = { kind: "saved"; backingGameId: number; capturedAt: string } | { kind: "no_saved_route" } | { kind: "ambiguous_group" };
 
+/**  The public structure encoded in an official link before identity or progress lookup. */
+export type RaChecklistPreview = RaChecklistPreview_Serialize | RaChecklistPreview_Deserialize;
+
+/**  The public structure encoded in an official link before identity or progress lookup. */
+export type RaChecklistPreview_Deserialize = {
+	kind: RaChecklistKind,
+	sourceUrl: string,
+	targetAccount: string,
+	groups: RaChecklistGroup_Deserialize[],
+};
+
+/**  The public structure encoded in an official link before identity or progress lookup. */
+export type RaChecklistPreview_Serialize = {
+	kind: RaChecklistKind,
+	sourceUrl: string,
+	targetAccount: string,
+	groups: RaChecklistGroup_Serialize[],
+};
+
 export type RaChecklistReference = { kind: "game"; gameId: number } | { kind: "game_set"; gameId: number; setId: number } | { kind: "achievement"; achievementId: number };
 
 export type RaChecklistSourceBacking = {
@@ -1194,6 +1220,33 @@ export type RaChecklistSourcePage_Serialize = {
 
 /**  The local credential slot can hold a key before any server request uses it. */
 export type RaCredentialStatus = "absent" | "stored";
+
+/**  Compare two public definitions without moving the shelf's pin. */
+export type RaGameChecklistComparison = RaGameChecklistComparison_Serialize | RaGameChecklistComparison_Deserialize;
+
+/**  Compare two public definitions without moving the shelf's pin. */
+export type RaGameChecklistComparison_Deserialize = {
+	pinnedRevision: number,
+	pinnedRevisionToken: string,
+	pinned: RaChecklistPreview_Deserialize,
+	candidate: RaChecklistPreview_Deserialize,
+	targetAccountChanged: boolean,
+	orderedGroupsChanged: boolean,
+	addedReferences: RaChecklistReference[],
+	absentReferences: RaChecklistReference[],
+};
+
+/**  Compare two public definitions without moving the shelf's pin. */
+export type RaGameChecklistComparison_Serialize = {
+	pinnedRevision: number,
+	pinnedRevisionToken: string,
+	pinned: RaChecklistPreview_Serialize,
+	candidate: RaChecklistPreview_Serialize,
+	targetAccountChanged: boolean,
+	orderedGroupsChanged: boolean,
+	addedReferences: RaChecklistReference[],
+	absentReferences: RaChecklistReference[],
+};
 
 export type RaGameOwner = RaGameOwner_Serialize | RaGameOwner_Deserialize;
 

@@ -5,7 +5,11 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } 
 import { Button } from '@/components/ui/button';
 
 import { ApplicationError, errorMessage } from '../lib/errors';
-import { applicationKeys, type ManualShelvesClient } from '../lib/library-queries';
+import {
+  applicationKeys,
+  type ManualShelvesClient,
+  type ShelfChecklistRevisionClient,
+} from '../lib/library-queries';
 import { validateLibrarySearch } from '../lib/library-search';
 import { LibraryPageNavigation } from './LibraryPageNavigation';
 import { ManualShelfChecklistSource } from './ManualShelfChecklistSource';
@@ -18,6 +22,7 @@ const library = getRouteApi('/library');
 type Props = {
   clientId: string;
   service: ManualShelvesClient;
+  revisions: ShelfChecklistRevisionClient | null;
 };
 type ShelfPage = Awaited<ReturnType<ManualShelvesClient['list']>>;
 type ShelfGamePage = Awaited<ReturnType<ManualShelvesClient['games']>>;
@@ -105,7 +110,7 @@ export function ManualLibraryShelves(props: Props) {
   );
 }
 
-function ShelfBrowser({ clientId, service, shelf }: Props & { shelf: string }) {
+function ShelfBrowser({ clientId, service, revisions, shelf }: Props & { shelf: string }) {
   const router = useRouter();
   const navigate = library.useNavigate();
   const headingId = useId();
@@ -394,6 +399,7 @@ function ShelfBrowser({ clientId, service, shelf }: Props & { shelf: string }) {
             clientId={clientId}
             shelfId={shelf}
             read={service.checklistSource}
+            revisions={revisions}
           />
         </div>
       )}

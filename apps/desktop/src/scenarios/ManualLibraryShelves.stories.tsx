@@ -1191,3 +1191,129 @@ export const HoldsRestoreWhileAShelfGameMoveIsPending: Story = {
     await waitFor(() => expect(restore).not.toHaveAttribute('aria-disabled', 'true'));
   },
 };
+
+type ChecklistRevisionService = NonNullable<ApplicationClient['shelfChecklistRevisions']>;
+const originalShelfLink =
+  'https://retroachievements.org/user/Example/game-checklist?list=Start:9172';
+const firstProposal = 'https://retroachievements.org/user/Example/game-checklist?list=Next:228';
+const reviewedProposal =
+  'https://retroachievements.org/user/Example/game-checklist?list=Weekend:228';
+const originalReference = { kind: 'game' as const, gameId: 9172 };
+const proposedReference = { kind: 'game' as const, gameId: 228 };
+const revisionToken = (revision: number) => String(revision).repeat(64);
+const compareShelfRevision = fn<ChecklistRevisionService['compare']>(async (_shelfId, link) => ({
+  pinnedRevision: latestChecklistRevision,
+  pinnedRevisionToken: revisionToken(latestChecklistRevision),
+  pinned: {
+    kind: 'game',
+    sourceUrl: originalShelfLink,
+    targetAccount: 'Example',
+    groups: [{ heading: 'Start', references: [originalReference] }],
+  },
+  candidate: {
+    kind: 'game',
+    sourceUrl: link,
+    targetAccount: 'Example',
+    groups:
+      link === firstProposal
+        ? [
+            {
+              heading: null,
+              references: Array.from({ length: 31 }, (_, index) => ({
+                kind: 'game' as const,
+                gameId: 4000 + index,
+              })),
+            },
+            { heading: null, references: [proposedReference] },
+          ]
+        : [{ heading: 'Weekend', references: [proposedReference] }],
+  },
+  targetAccountChanged: false,
+  orderedGroupsChanged: true,
+  addedReferences: [proposedReference],
+  absentReferences: [originalReference],
+}));
+const adoptShelfRevision = fn<ChecklistRevisionService['adopt']>(async () => {
+  const revision = latestChecklistRevision + 1;
+  latestChecklistRevision = revision + 1;
+  return { updated: true, revision };
+});
+
+export const AdoptsOnlyTheComparedChecklistRevision: Story = {
+  args: {
+    initialEntry: `/library?manualShelf="${featured.shelfId}"`,
+    client: {
+      ...client,
+      manualShelves: { ...activeShelfService, checklistSource: readChecklistSource },
+      shelfChecklistRevisions: { compare: compareShelfRevision, adopt: adoptShelfRevision },
+    },
+  },
+  beforeEach: () => {
+    latestChecklistRevision = 2;
+    sourceShelfArchived = false;
+    readChecklistSource.mockReset();
+    compareShelfRevision.mockClear();
+    adoptShelfRevision.mockClear();
+    adoptShelfRevision.mockImplementationOnce(async () => {
+      latestChecklistRevision++;
+      throw new ApplicationError({
+        code: 'invalid_ra_library_shelf',
+        message:
+          'The pinned checklist changed. Compare the proposed link again before adopting it.',
+      });
+    });
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'View saved checklist' }));
+    const source = within(await canvas.findByRole('region', { name: 'Saved checklist source' }));
+    await userEvent.click(await source.findByRole('button', { name: 'Review new checklist link' }));
+    const review = within(await source.findByRole('region', { name: 'Review checklist revision' }));
+    const link = review.getByRole('textbox', { name: 'Proposed RetroAchievements checklist link' });
+    await expect(link).toHaveFocus();
+    await userEvent.type(link, firstProposal);
+    await userEvent.click(review.getByRole('button', { name: 'Compare link' }));
+    await expect(await review.findByText('Compared with pinned revision 2.')).toBeVisible();
+    await userEvent.click(review.getByText('Absent references'));
+    const absent = within(review.getByRole('list', { name: 'Absent references' }));
+    await expect(absent.getByText('Game 9172')).toBeVisible();
+    await userEvent.click(review.getByText('Proposed definition'));
+    const proposed = within(review.getByRole('list', { name: 'Proposed definition' }));
+    await expect(proposed.getByText('Group 1', { exact: true })).toBeVisible();
+    await userEvent.click(review.getByRole('button', { name: 'Next page' }));
+    await expect(proposed.getByText('Group 1 (continued)')).toBeVisible();
+    await expect(proposed.getByText('Group 2', { exact: true })).toBeVisible();
+    await userEvent.clear(link);
+    await userEvent.type(link, reviewedProposal);
+    await expect(review.queryByRole('button', { name: 'Adopt reviewed checklist' })).toBeNull();
+    await expect(adoptShelfRevision).not.toHaveBeenCalled();
+
+    await userEvent.click(review.getByRole('button', { name: 'Compare link' }));
+    await userEvent.click(await review.findByRole('button', { name: 'Adopt reviewed checklist' }));
+    await expect(await review.findByRole('alert')).toHaveTextContent(
+      'The pinned checklist changed.',
+    );
+    await expect(adoptShelfRevision).toHaveBeenLastCalledWith(
+      featured.shelfId,
+      reviewedProposal,
+      revisionToken(2),
+    );
+    await expect(review.getByRole('button', { name: 'Adopt reviewed checklist' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+
+    await userEvent.click(review.getByRole('button', { name: 'Compare link' }));
+    await expect(await review.findByText('Compared with pinned revision 3.')).toBeVisible();
+    await userEvent.click(review.getByRole('button', { name: 'Adopt reviewed checklist' }));
+    await expect(await review.findByText('Checklist revision 4 adopted.')).toHaveFocus();
+    await waitFor(() =>
+      expect(readChecklistSource).toHaveBeenLastCalledWith(featured.shelfId, 4, 0),
+    );
+    await expect(source.getByText(/Revision 4.*1–30 of 32/)).toBeVisible();
+    await expect(adoptShelfRevision).toHaveBeenLastCalledWith(
+      featured.shelfId,
+      reviewedProposal,
+      revisionToken(3),
+    );
+  },
+};

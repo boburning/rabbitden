@@ -7,27 +7,15 @@ import { Input } from '@/components/ui/input';
 import { LibraryPageNavigation } from '../components/LibraryPageNavigation';
 import type { ApplicationClient } from '../lib/application-client';
 import { ApplicationError, errorMessage } from '../lib/errors';
-import { formatDate } from '../lib/format';
+import { formatChecklistReference, formatDate } from '../lib/format';
 import { RetroAchievementsChecklistAdoption } from './RetroAchievementsChecklistAdoption';
 
 type PreviewLink = NonNullable<ApplicationClient['previewRaChecklistLink']>;
 type CheckRoutes = NonNullable<ApplicationClient['checkRaChecklistSavedRoutes']>;
 type AdoptChecklist = NonNullable<ApplicationClient['adoptRaGameChecklist']>;
 type Preview = Awaited<ReturnType<PreviewLink>>;
-type Reference = Preview['groups'][number]['references'][number];
 type RouteStatus = Awaited<ReturnType<CheckRoutes>>[number]['status'];
 const PAGE_SIZE = 30;
-
-function referenceLabel(reference: Reference) {
-  switch (reference.kind) {
-    case 'game':
-      return `Game ${reference.gameId}`;
-    case 'game_set':
-      return `Game ${reference.gameId} · Set ${reference.setId}`;
-    case 'achievement':
-      return `Achievement ${reference.achievementId}`;
-  }
-}
 
 export function RetroAchievementsChecklistPreview({
   preview,
@@ -217,7 +205,7 @@ function ChecklistPage({
           <ol start={first + 1}>
             {references.map((reference, position) => (
               <li key={first + position}>
-                {referenceLabel(reference)}
+                {formatChecklistReference(reference)}
                 <ChecklistRouteStatus status={statuses.get(pageIndex + position)} />
               </li>
             ))}
