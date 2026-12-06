@@ -1973,7 +1973,8 @@ async fn msx_reader_change_requires_rechecking_old_mixed_archive_observations_an
 }
 
 #[tokio::test]
-async fn desktop_elektor_and_uzebox_checks_require_complete_raw_media() {
+async fn desktop_elektor_and_uzebox_checks_and_preparation_require_complete_raw_media() {
+    use crate::{RaPreparation, RaPreparedCopyOpen, RaPreparedCopyOpenRequest};
     let temp = tempfile::tempdir().unwrap();
     let games = temp.path().join("games");
     fs::create_dir(&games).unwrap();
@@ -2013,7 +2014,37 @@ async fn desktop_elektor_and_uzebox_checks_require_complete_raw_media() {
     let entries = library.snapshot().await.unwrap().entries;
     let entry = |name: &str| entries.iter().find(|file| file.file_name == name).unwrap();
 
-    for (name, system, _, expected) in cases {
+    let mut captures = std::collections::HashMap::new();
+    for system in [75, 80] {
+        let page = 8800 + system;
+        let hashes: Vec<_> = cases
+            .iter()
+            .filter(|(_, case_system, _, _)| *case_system == system)
+            .map(|(_, _, _, md5)| serde_json::json!({"md5": md5, "labels": []}))
+            .collect();
+        let path = temp.path().join(format!("listing-{system}.json"));
+        fs::write(
+            &path,
+            serde_json::json!({
+                "formatVersion": 2, "systemId": system, "pageGameId": page,
+                "sourceUrl": format!("https://retroachievements.org/game/{page}/hashes"),
+                "title": "Synthetic game", "capturedAt": "2026-01-01T00:00:00Z",
+                "listedHashCount": hashes.len(), "hashes": hashes,
+            })
+            .to_string(),
+        )
+        .unwrap();
+        captures.insert(
+            system,
+            library
+                .import_ra_capture(&path)
+                .await
+                .unwrap()
+                .capture_sha256,
+        );
+    }
+
+    for (name, system, bytes, expected) in cases {
         let raw = entry(name);
         let result = library
             .identify_desktop_ra_copy(&raw.id, *system)
@@ -2049,6 +2080,77 @@ async fn desktop_elektor_and_uzebox_checks_require_complete_raw_media() {
             .unwrap();
         assert_eq!(retained.ra_hash, explicit.ra_hash, "{name}");
         assert!(!retained.raw_input, "{name}");
+
+        let extension = if *system == 75 { "tvc" } else { "uze" };
+        let page_game_id = 8800 + *system;
+        let capture = captures.get(system).unwrap();
+        let output = games.join(format!("Prepared-{name}"));
+        let result = library
+            .prepare_reviewed_dedicated_desktop_copy(
+                extension,
+                &wrapped.id,
+                wrapped.sha256.clone(),
+                page_game_id,
+                capture.clone(),
+                &output,
+            )
+            .await
+            .unwrap();
+        assert!(matches!(
+            result,
+            RaPreparation::CopyRejected {
+                reason: RaHashStatus::UnsupportedFormat
+            }
+        ));
+        assert!(!output.exists());
+        let RaPreparation::Prepared { copy } = library
+            .prepare_reviewed_dedicated_desktop_copy(
+                extension,
+                &raw.id,
+                raw.sha256.clone(),
+                page_game_id,
+                capture.clone(),
+                &output,
+            )
+            .await
+            .unwrap()
+        else {
+            panic!("Expected a verified copy of {name}");
+        };
+        assert_eq!(fs::read(&output).unwrap(), *bytes);
+        assert_eq!(copy.ra_hash, *expected);
+        let request = || RaPreparedCopyOpenRequest {
+            source_copy_id: raw.id.clone(),
+            source_sha256: copy.source_sha256.clone(),
+            output: copy.output.clone(),
+            output_sha256: copy.output_sha256.clone(),
+            output_bytes: u32::try_from(copy.output_bytes).unwrap(),
+            ra_hash: copy.ra_hash.clone(),
+            system_id: *system,
+            page_game_id,
+            listing_capture_sha256: capture.clone(),
+        };
+        let mut changed = bytes.to_vec();
+        *changed.last_mut().unwrap() ^= 1;
+        fs::write(&output, changed).unwrap();
+        assert!(matches!(
+            library
+                .open_desktop_prepared_ra_copy(request())
+                .await
+                .unwrap(),
+            RaPreparedCopyOpen::OutputChanged
+        ));
+        fs::write(&output, bytes).unwrap();
+        let RaPreparedCopyOpen::Opened { entry } = library
+            .open_desktop_prepared_ra_copy(request())
+            .await
+            .unwrap()
+        else {
+            panic!("Expected a separate Library copy of {name}");
+        };
+        assert_ne!(entry.id, raw.id);
+        assert_eq!(entry.sha256, raw.sha256);
+        assert_eq!(fs::read(games.join(name)).unwrap(), *bytes);
     }
     for (name, system) in [("Incomplete.TVC", 75), ("Incomplete.UZE", 80)] {
         let result = library

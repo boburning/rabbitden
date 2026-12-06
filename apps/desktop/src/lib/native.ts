@@ -614,6 +614,8 @@ const cartridgeCopyFormats = {
   min: 'Pokémon Mini cartridge',
   fds: 'Famicom Disk System disk image',
   d88: 'PC-8000 / PC-8800 disk image',
+  tvc: 'Elektor TVC program',
+  uze: 'Uzebox package',
   dsk: 'Amstrad CPC disk image',
   po: 'Apple II ProDOS disk image',
   '2mg': 'Apple II 2IMG disk image',
@@ -631,7 +633,9 @@ function chooseCartridgeCopyDestination(
         ? 'Save prepared cassette image'
         : ['fds', 'd88', 'dsk', 'po', '2mg'].includes(extension)
           ? 'Save prepared disk image'
-          : 'Save prepared cartridge',
+          : extension === 'tvc' || extension === 'uze'
+            ? `Save prepared ${cartridgeCopyFormats[extension]}`
+            : 'Save prepared cartridge',
     defaultPath,
     filters: [
       {
@@ -775,6 +779,12 @@ export const verifiedAmstradCpcDiskCopy = verifiedCopyService('dsk', (...args) =
 );
 export const verifiedPc8800DiskCopy = verifiedCopyService('d88', (...args) =>
   commands.saveVerifiedDedicatedCartridgeCopy('d88', ...args),
+);
+export const verifiedElektorTvcCopy = verifiedCopyService('tvc', (...args) =>
+  commands.saveVerifiedDedicatedCartridgeCopy('tvc', ...args),
+);
+export const verifiedUzeboxCopy = verifiedCopyService('uze', (...args) =>
+  commands.saveVerifiedDedicatedCartridgeCopy('uze', ...args),
 );
 export const verifiedMegaDuckCopy = verifiedCopyService('duck', (...args) =>
   commands.saveVerifiedDedicatedCartridgeCopy('duck', ...args),

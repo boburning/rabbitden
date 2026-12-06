@@ -91,6 +91,8 @@ import {
   verifyPreparedCopyReceipt,
   verifiedFamicomDiskCopy,
   verifiedPc8800DiskCopy,
+  verifiedElektorTvcCopy,
+  verifiedUzeboxCopy,
   verifiedAmstradCpcDiskCopy,
   verifiedApple2ProDosCopy,
   verifiedApple2ContainerCopy,
@@ -166,6 +168,8 @@ export interface ApplicationClient {
   readonly exportPreparedCopyReceipt?: typeof exportPreparedCopyReceipt;
   readonly verifyPreparedCopyReceipt?: typeof verifyPreparedCopyReceipt;
   readonly verifiedFamicomDiskCopy: typeof verifiedFamicomDiskCopy | null;
+  readonly verifiedElektorTvcCopy: typeof verifiedElektorTvcCopy | null;
+  readonly verifiedUzeboxCopy: typeof verifiedUzeboxCopy | null;
   readonly verifiedPc8800DiskCopy: typeof verifiedPc8800DiskCopy | null;
   readonly verifiedAmstradCpcDiskCopy: typeof verifiedAmstradCpcDiskCopy | null;
   readonly verifiedApple2ProDosCopy: typeof verifiedApple2ProDosCopy | null;
@@ -254,6 +258,8 @@ const nativeClient: ApplicationClient = {
   verifyPreparedCopyReceipt,
   verifiedFamicomDiskCopy,
   verifiedPc8800DiskCopy,
+  verifiedElektorTvcCopy,
+  verifiedUzeboxCopy,
   verifiedAmstradCpcDiskCopy,
   verifiedApple2ProDosCopy,
   verifiedApple2ContainerCopy,
@@ -390,6 +396,8 @@ export function createFixtureClient(
     verifiedNintendoDsiCopy: null,
     verifiedFamicomDiskCopy: null,
     verifiedPc8800DiskCopy: null,
+    verifiedElektorTvcCopy: null,
+    verifiedUzeboxCopy: null,
     verifiedAmstradCpcDiskCopy: null,
     verifiedApple2ProDosCopy: null,
     verifiedApple2ContainerCopy: null,

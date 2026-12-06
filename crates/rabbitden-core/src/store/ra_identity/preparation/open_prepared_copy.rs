@@ -102,7 +102,9 @@ impl Library {
             | CartridgeSystem::ColecoVision
             | CartridgeSystem::Vectrex
             | CartridgeSystem::ChannelF
-            | CartridgeSystem::Supervision),
+            | CartridgeSystem::Supervision
+            | CartridgeSystem::ElektorTvc
+            | CartridgeSystem::Uzebox),
         ) = CartridgeSystem::for_system(request.system_id).filter(|cartridge| {
             desktop
                 || (!cartridge.is_dedicated_desktop_image()
