@@ -44,7 +44,7 @@ const client: ApplicationClient = {
   ...fixture,
   environment: 'fixture',
   readCapabilities: async () => ({ ...(await fixture.readCapabilities()), localInventory: true }),
-  manualShelves: { list, games, restore: async () => false },
+  manualShelves: { list, games, restore: async () => false, checklistSource: async () => null },
 };
 
 let history = createMemoryHistory({ initialEntries: ['/library'] });
@@ -122,7 +122,7 @@ export const KeepInventoryAndShelfPagingIndependent: Story = {
   args: {
     client: {
       ...createPagedLibraryScenario(),
-      manualShelves: { list, games, restore: async () => false },
+      manualShelves: { list, games, restore: async () => false, checklistSource: async () => null },
     },
   },
   play: async ({ canvas, userEvent }) => {
@@ -185,6 +185,7 @@ const archiveClient: ApplicationClient = {
       nextAfterPosition: null,
     }),
     restore: restoreArchive,
+    checklistSource: async () => null,
   },
 };
 
@@ -236,5 +237,100 @@ export const RestoreAnArchivedManualShelf: Story = {
     await expect(shelf.getByText('Removed from Library')).toBeVisible();
     await userEvent.click(shelf.getByRole('button', { name: 'All shelves' }));
     await expect(await canvas.findByRole('button', { name: archivedShelf.name })).toBeVisible();
+  },
+};
+
+let latestChecklistRevision = 2;
+let sourceShelfArchived = false;
+const readChecklistSource = fn<Shelves['checklistSource']>(async (_shelfId, revision, offset) => {
+  if (sourceShelfArchived) {
+    throw new ApplicationError({
+      code: 'invalid_ra_library_shelf',
+      message: 'This shelf could not be found in the selected workspace',
+    });
+  }
+  const resolvedRevision = revision ?? latestChecklistRevision;
+  const entry = {
+    reference: { kind: 'game_set' as const, gameId: 724, setId: 4827 },
+    backing: { gameId: 11632, capturedAt: '2026-12-06T16:00:00Z' },
+    includedWhenSaved: false,
+  };
+  return {
+    revision: resolvedRevision,
+    targetAccount: 'Example',
+    savedAt: '2026-12-06T17:00:00Z',
+    referenceCount: 32,
+    groups: [
+      {
+        heading: resolvedRevision === 2 ? 'Original chapter' : 'Updated chapter',
+        firstPosition: offset + 1,
+        entries: Array.from({ length: offset === 0 ? 30 : 2 }, () => entry),
+      },
+    ],
+    nextOffset: offset === 0 ? 30 : null,
+  };
+});
+
+export const BrowseThePinnedChecklistSourceFromAShelf: Story = {
+  args: {
+    client: {
+      ...createPagedLibraryScenario(),
+      manualShelves: {
+        list,
+        games,
+        restore: async () => false,
+        checklistSource: readChecklistSource,
+      },
+    },
+  },
+  beforeEach: () => {
+    latestChecklistRevision = 2;
+    sourceShelfArchived = false;
+    readChecklistSource.mockReset();
+    readChecklistSource.mockRejectedValueOnce(new Error('The checklist read was interrupted.'));
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Manual shelves' }));
+    await userEvent.click(await canvas.findByRole('button', { name: featured.name }));
+    const shelf = within(await canvas.findByRole('region', { name: featured.name }));
+    const open = shelf.getByRole('button', { name: 'View saved checklist' });
+    await expect(readChecklistSource).not.toHaveBeenCalled();
+    await userEvent.click(open);
+    let checklist = within(await shelf.findByRole('region', { name: 'Saved checklist source' }));
+    await expect(await checklist.findByRole('alert')).toHaveTextContent(
+      'The checklist read was interrupted.',
+    );
+    await userEvent.click(checklist.getByRole('button', { name: 'Retry saved checklist' }));
+    await expect(await checklist.findByRole('status')).toHaveTextContent(/Revision 2.*1–30 of 32/);
+    await expect(checklist.getByRole('heading', { name: 'Saved checklist source' })).toHaveFocus();
+    await expect(checklist.getAllByRole('listitem')).toHaveLength(30);
+    await expect(checklist.getAllByText(/Backing game 11632/)).toHaveLength(30);
+    await expect(shelf.getByRole('link', { name: 'Retained shelf entry' })).toBeVisible();
+
+    latestChecklistRevision = 3;
+    await userEvent.click(canvas.getByRole('button', { name: 'Refresh library' }));
+    await waitFor(() =>
+      expect(readChecklistSource).toHaveBeenLastCalledWith(featured.shelfId, 2, 0),
+    );
+    await expect(await checklist.findByRole('status')).toHaveTextContent(/Revision 2.*1–30 of 32/);
+    await userEvent.click(checklist.getByRole('button', { name: 'Next page' }));
+    await expect(await checklist.findByRole('status')).toHaveTextContent(/Revision 2.*31–32 of 32/);
+    await expect(readChecklistSource).toHaveBeenLastCalledWith(featured.shelfId, 2, 30);
+    await expect(checklist.getByRole('list')).toHaveAttribute('start', '31');
+    await expect(checklist.getByRole('heading', { name: 'Original chapter' })).toBeVisible();
+    await expect(checklist.getAllByRole('listitem')).toHaveLength(2);
+
+    await userEvent.click(open);
+    await userEvent.click(open);
+    checklist = within(await shelf.findByRole('region', { name: 'Saved checklist source' }));
+    await expect(await checklist.findByRole('status')).toHaveTextContent(/Revision 3.*1–30 of 32/);
+    await expect(checklist.getByRole('heading', { name: 'Updated chapter' })).toBeVisible();
+    await expect(readChecklistSource).toHaveBeenLastCalledWith(featured.shelfId, null, 0);
+    sourceShelfArchived = true;
+    await userEvent.click(checklist.getByRole('button', { name: 'Next page' }));
+    await expect(await checklist.findByRole('alert')).toHaveTextContent(
+      'This shelf could not be found',
+    );
+    await expect(checklist.queryByRole('list')).not.toBeInTheDocument();
   },
 };

@@ -97,8 +97,8 @@ pub use ra_catalog::{RaPublicSystemCatalogPage, RaPublicSystemGame};
 #[cfg(feature = "ra-public-html")]
 pub use ra_checklist_adoption::{
     RaAdoptedChecklistContents, RaAdoptedChecklistEntry, RaAdoptedChecklistGroup,
-    RaAdoptedChecklistSet, RaAdoptedGameChecklist, RaGameChecklistComparison,
-    RaGameChecklistRevisionAdoption,
+    RaAdoptedChecklistSet, RaAdoptedGameChecklist, RaChecklistSourcePage,
+    RaGameChecklistComparison, RaGameChecklistRevisionAdoption,
 };
 pub use ra_game_index::{
     RaCopyGameSets, RaGameIndexImport, RaGameOwner, RaGameOwnership, RaOwnerState, RaSavedGame,

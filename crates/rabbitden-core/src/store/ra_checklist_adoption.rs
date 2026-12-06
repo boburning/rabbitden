@@ -17,8 +17,10 @@ use std::{
 };
 
 mod revisions;
+mod source_page;
 pub use revisions::RaGameChecklistRevisionAdoption;
 use revisions::{CHECKLIST_REVISION_SCHEMA_VERSION, read_checklist_pin};
+pub use source_page::RaChecklistSourcePage;
 
 const CHECKLIST_ADOPTION_SCHEMA_VERSION: i64 = 55;
 

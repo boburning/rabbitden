@@ -1790,6 +1790,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             ra_checklist::preview_ra_checklist_link,
             ra_checklist::check_ra_checklist_saved_routes,
             ra_checklist_adoption::adopt_ra_game_checklist,
+            ra_checklist_adoption::get_ra_shelf_checklist_source,
             ra_sets::refresh_ra_game_sets,
             ra_sets::get_ra_saved_set_advisories,
             ra_sets::get_ra_saved_artwork_advisories,
