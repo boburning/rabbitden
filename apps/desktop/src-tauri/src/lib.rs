@@ -1784,6 +1784,8 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             refresh_ra_game_progress,
             ra_sets::get_ra_game_sets,
             ra_sets::refresh_ra_game_sets,
+            ra_sets::get_ra_saved_set_advisories,
+            ra_sets::get_ra_saved_artwork_advisories,
             ra_player_goal::get_ra_player_goal,
             ra_player_goal::get_ra_player_goal_assessment,
             ra_player_goal::save_ra_player_goal,

@@ -168,6 +168,8 @@ export const OpenAnUnavailableGameByItsSavedCatalogId: Story = {
     await userEvent.keyboard('{Enter}');
     await expect(await canvas.findByText('RetroAchievements game 82')).toBeVisible();
     await expect(await canvas.findByText('No saved game matches this ID.')).toBeVisible();
+    await expect(canvas.getByText('https://retroachievements.org/game/82')).toBeVisible();
+    await expect(canvas.getByRole('button', { name: 'Copy official game link' })).toBeVisible();
     await expect(canvas.getByRole('link', { name: 'Open Library' })).toBeVisible();
   },
 };

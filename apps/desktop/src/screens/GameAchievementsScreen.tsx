@@ -4,8 +4,12 @@ import { useId, useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
 
-import { CachedGameIcon } from '../components/CachedGameIcon';
 import { GameAchievementSets } from '../components/GameAchievementSets';
+import {
+  GameAdvisoryArtwork,
+  GameContentAdvisories,
+  OfficialGameDestination,
+} from '../components/GameContentAdvisories';
 import { GameFinishGoal } from '../components/GameFinishGoal';
 import { GameLibraryMembership } from '../components/GameLibraryMembership';
 import { GameRetroArchPlay } from '../components/GameRetroArchPlay';
@@ -19,6 +23,9 @@ import {
   applicationKeys,
   capabilitiesQueryOptions,
   retroArchPlayProfile,
+  savedRaArtworkAdvisoriesQueryOptions,
+  savedRaContentAdvisoriesQueryOptions,
+  useGameAchievementSets,
 } from '../lib/library-queries';
 
 export function GameAchievementsScreen() {
@@ -42,8 +49,43 @@ export function GameAchievementsScreen() {
     retry: false,
   });
   const game = result.data;
+  const setView = useGameAchievementSets(
+    client.id,
+    client.retroAchievementsSets,
+    game?.gameId ?? null,
+    library.overview.revision,
+    set,
+  );
+  const viewedSetId = setView.viewedSet?.setId;
+  const advisoryService = client.raContentAdvisories;
+  const advisories = useQuery(
+    savedRaContentAdvisoriesQueryOptions(
+      client.id,
+      advisoryService,
+      game?.gameId ?? null,
+      viewedSetId,
+      library.overview.revision,
+    ),
+  );
+  const artworkAdvisories = useQuery(
+    savedRaArtworkAdvisoriesQueryOptions(
+      client.id,
+      advisoryService,
+      game?.gameId ?? null,
+      library.overview.revision,
+    ),
+  );
+  const openingAdvisories =
+    advisoryService !== null &&
+    ((setView.canReadSets && setView.result.isPending) ||
+      (viewedSetId !== undefined && advisories.isPending));
+  const openingArtwork = Boolean(advisoryService && game && artworkAdvisories.isPending);
+  const knownArtworkAdvisory =
+    Boolean(artworkAdvisories.data?.length) ||
+    Boolean(advisories.data?.advisories?.some((notice) => notice.gameId === gameId));
+  const guardArtwork = knownArtworkAdvisory || artworkAdvisories.isError;
   const iconSource =
-    game && game.gameId === gameId && library.canScan
+    game && game.gameId === gameId && library.canScan && !openingAdvisories && !openingArtwork
       ? client.cachedGamePageIconUrl?.(game.gameId)
       : undefined;
   const indexed = game?.source.kind === 'game_index' ? game.source : null;
@@ -72,17 +114,31 @@ export function GameAchievementsScreen() {
   return (
     <div className="ra-game-workspace">
       <header className="page-heading">
-        <div className="ra-game-title">
-          {gameId !== null && (
-            <CachedGameIcon key={`${gameId}:${iconSource ?? ''}`} src={iconSource} />
-          )}
-          <div>
-            <h1 ref={heading} tabIndex={-1}>
-              {game?.title ?? 'Game achievements'}
-            </h1>
-            {gameId !== null && <p>RetroAchievements game {gameId}</p>}
+        {gameId === null ? (
+          <h1 ref={heading} tabIndex={-1}>
+            Game achievements
+          </h1>
+        ) : (
+          <div className="ra-game-title">
+            <div>
+              <h1 ref={heading} tabIndex={-1}>
+                {game?.title ?? 'Game achievements'}
+              </h1>
+              <p>RetroAchievements game {gameId}</p>
+            </div>
+            <GameAdvisoryArtwork
+              key={JSON.stringify([
+                gameId,
+                viewedSetId,
+                advisories.data?.pageSha256,
+                artworkAdvisories.data?.map((item) => item.pageSha256),
+                artworkAdvisories.isError,
+              ])}
+              guarded={guardArtwork}
+              source={iconSource}
+            />
           </div>
-        </div>
+        )}
       </header>
       {gameId === null ? (
         <p>Open a game using its RetroAchievements game ID.</p>
@@ -113,6 +169,9 @@ export function GameAchievementsScreen() {
           </Button>
         </div>
       )}
+      {gameId !== null && !game && (!service || !result.isPending) && (
+        <OfficialGameDestination gameId={gameId} setId={undefined} />
+      )}
       {game && service && (
         <>
           {capabilities.data?.localInventory && client.savedGameMembership && (
@@ -139,11 +198,24 @@ export function GameAchievementsScreen() {
           </h2>
           <GameAchievementSets
             key={game.gameId}
-            gameId={game.gameId}
-            clientId={client.id}
-            service={client.retroAchievementsSets}
-            revision={library.overview.revision}
-            requestedSet={set}
+            view={setView}
+            advisories={
+              advisoryService && (
+                <GameContentAdvisories
+                  key={`${game.gameId}:${viewedSetId}`}
+                  gameId={game.gameId}
+                  setId={viewedSetId}
+                  evidence={advisories.data}
+                  artwork={artworkAdvisories.data}
+                  opening={openingAdvisories || openingArtwork}
+                  error={advisories.error ?? artworkAdvisories.error}
+                  reload={() => {
+                    if (viewedSetId !== undefined && advisories.isError) void advisories.refetch();
+                    if (artworkAdvisories.isError) void artworkAdvisories.refetch();
+                  }}
+                />
+              )
+            }
             {...(workingOn && profiles
               ? {
                   renderWorkingOn: (setId) => (

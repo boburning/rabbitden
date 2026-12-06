@@ -5756,6 +5756,121 @@ export const LinuxGamePlaysFromAnEarlierNesCartridgeSave: Story = {
 
 const gamePageIcon =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGMIWV36HwAFPwJ0Tt/fmAAAAABJRU5ErkJggg==';
+
+type AdvisoryClient = NonNullable<ApplicationClient['raContentAdvisories']>;
+const readSavedAdvisories = fn<AdvisoryClient['read']>(async (gameId, setId) =>
+  setId === 71
+    ? {
+        backingGameId: gameId + 10,
+        capturedAt: observedAt,
+        pageSha256: '4'.repeat(64),
+        advisories: [
+          {
+            kind: 'mature_content',
+            gameId: gameId + 10,
+            officialUrl: 'https://retroachievements.org/hub/7869',
+          },
+          {
+            kind: 'photosensitive_epilepsy_warning',
+            gameId,
+            officialUrl: 'https://retroachievements.org/hub/25577',
+          },
+        ],
+      }
+    : null,
+);
+const readArtworkAdvisories = fn<AdvisoryClient['readArtwork']>(async (gameId) => [
+  {
+    sourceGameId: gameId,
+    setId: 71,
+    capturedAt: observedAt,
+    pageSha256: '4'.repeat(64),
+    notice: {
+      kind: 'photosensitive_epilepsy_warning',
+      gameId,
+      officialUrl: 'https://retroachievements.org/hub/25577',
+    },
+  },
+]);
+
+export const GameShowsSavedContentAdvisoriesForTheViewedSet: Story = {
+  args: {
+    initialEntry: `/game/${owningGameId}?set=71`,
+    client: {
+      ...gamePageClient,
+      cachedGamePageIconUrl: () => gamePageIcon,
+      retroAchievementsSets: { read: async (gameId) => setCapture(gameId), refresh: refreshSets },
+      raContentAdvisories: {
+        read: readSavedAdvisories,
+        readArtwork: readArtworkAdvisories,
+      },
+    },
+  },
+  beforeEach: () => {
+    readSavedAdvisories.mockReset();
+    readArtworkAdvisories.mockReset();
+    readArtworkAdvisories.mockRejectedValueOnce(new Error('The artwork advisory read failed.'));
+  },
+  play: async ({ canvas, userEvent }) => {
+    const title = await canvas.findByRole('heading', { level: 1, name: indexedGame.title });
+    const artwork = () => title.closest('.ra-game-title')?.querySelector('.cached-game-icon img');
+    const notices = () => within(canvas.getByRole('region', { name: 'Content advisories' }));
+    await expect(
+      await canvas.findByText(`Mature Content · Game ${owningGameId + 10}`),
+    ).toBeVisible();
+    await expect(
+      notices().getByText(`Photosensitive Epilepsy Warning · Game ${owningGameId}`),
+    ).toBeVisible();
+    await expect(notices().getByText(/Set 71 · Backing game/)).toBeVisible();
+    await expect(
+      notices().getByText(`https://retroachievements.org/game/${owningGameId}?set=71`),
+    ).toBeVisible();
+    await expect(readSavedAdvisories).toHaveBeenLastCalledWith(owningGameId, 71);
+    await expect(artwork()).toBeNull();
+    const reveal = canvas.getByRole('button', { name: 'Reveal artwork' });
+    reveal.focus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(artwork()).toBeVisible());
+    await expect(reveal).toHaveFocus();
+    await expect(reveal).toHaveAttribute('aria-expanded', 'true');
+    await userEvent.keyboard('{Enter}');
+    await expect(artwork()).toBeNull();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(artwork()).toBeVisible());
+
+    readSavedAdvisories.mockRejectedValueOnce(new Error('The local advisory read failed.'));
+    const viewSet = canvas.getByRole('combobox', { name: 'View set' });
+    await userEvent.selectOptions(viewSet, '');
+    await expect(await canvas.findByText(/The local advisory read failed/)).toBeVisible();
+    const retry = await canvas.findByRole('button', { name: 'Retry advisories' });
+    await expect(notices().queryByText(/Mature Content/)).not.toBeInTheDocument();
+    await expect(artwork()).toBeNull();
+    await expect(canvas.getByRole('button', { name: 'Reveal artwork' })).toBeVisible();
+    retry.focus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(retry).not.toBeInTheDocument());
+    await expect(notices().getByRole('heading')).toHaveFocus();
+    await expect(notices().getByText('Saved advisory information is unavailable.')).toBeVisible();
+    await expect(
+      notices().getByText(`https://retroachievements.org/game/${owningGameId}?set=70`),
+    ).toBeVisible();
+    await expect(readSavedAdvisories).toHaveBeenLastCalledWith(owningGameId, 70);
+    await expect(notices().getByText('Saved advisories for this game’s artwork')).toBeVisible();
+    await expect(
+      notices().getByText(`Photosensitive Epilepsy Warning · Game ${owningGameId} · Set 71 ·`, {
+        exact: false,
+      }),
+    ).toBeVisible();
+    await expect(artwork()).toBeNull();
+    await userEvent.click(canvas.getByRole('button', { name: 'Reveal artwork' }));
+    await waitFor(() => expect(artwork()).toBeVisible());
+
+    await userEvent.selectOptions(viewSet, '71');
+    await expect(await canvas.findByRole('button', { name: 'Reveal artwork' })).toBeVisible();
+    await expect(artwork()).toBeNull();
+  },
+};
+
 const secondArtworkGame = owningGameId + 1;
 const artworkHistory = () =>
   createMemoryHistory({
@@ -5770,6 +5885,7 @@ export const GamePageKeepsTheArtworkSlotWhenTheNextGameHasNoIcon: Story = {
       ...gamePageClient,
       cachedGamePageIconUrl: (gameId) =>
         gameId === owningGameId ? gamePageIcon : 'data:image/png;base64,invalid',
+      raContentAdvisories: { read: async () => null, readArtwork: async () => [] },
       retroAchievements: {
         ...gamePageClient.retroAchievements,
         readSavedGame: async (gameId) => ({

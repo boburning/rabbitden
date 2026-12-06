@@ -473,6 +473,7 @@ fn saves_distinct_parent_routes_and_preserves_them_through_workspace_replacement
 
 #[tokio::test]
 async fn keeps_positive_advisories_with_their_exact_route_and_game_scope() {
+    use rabbitden_core::LibraryLocation;
     use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 
     let temp = TempDir::new().unwrap();
@@ -566,8 +567,36 @@ async fn keeps_positive_advisories_with_their_exact_route_and_game_scope() {
         ])
     );
     assert!(read("193").is_null());
-
     let database = workspace.join("library.sqlite3");
+    let artwork = LibraryLocation::Explicit(database.clone());
+    let parent = 81_u32.try_into().unwrap();
+    let notices = artwork
+        .ra_saved_public_artwork_advisories(parent)
+        .await
+        .unwrap();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].source_game_id, 81);
+    assert_eq!(notices[0].set_id, 789);
+    assert_eq!(notices[0].page_sha256, original["pageSha256"]);
+    assert_eq!(
+        serde_json::to_value(&notices[0].notice).unwrap(),
+        expected_warning
+    );
+    let backing = 193_u32.try_into().unwrap();
+    let notices = artwork
+        .ra_saved_public_artwork_advisories(backing)
+        .await
+        .unwrap();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].source_game_id, 81);
+    assert_eq!(notices[0].set_id, 789);
+    assert_eq!(notices[0].notice.game_id, 193);
+    assert_eq!(notices[0].page_sha256, original["pageSha256"]);
+    assert_eq!(
+        serde_json::to_value(&notices[0].notice).unwrap(),
+        original["advisories"][0]
+    );
+
     let mut db = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&database))
         .await
         .unwrap();
@@ -615,6 +644,13 @@ async fn keeps_positive_advisories_with_their_exact_route_and_game_scope() {
     let unknown = read("81");
     assert!(unknown["advisories"].is_null());
     assert_ne!(unknown["pageSha256"], original["pageSha256"]);
+    assert!(
+        artwork
+            .ra_saved_public_artwork_advisories(parent)
+            .await
+            .unwrap()
+            .is_empty()
+    );
 
     fs::create_dir(temp.path().join("restored")).unwrap();
     let plan = run(

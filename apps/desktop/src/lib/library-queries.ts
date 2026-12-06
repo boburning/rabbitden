@@ -63,7 +63,7 @@ export const applicationKeys = {
     [...applicationKeys.raChecks(clientId), 'selected-account-progress'] as const,
   raSelectedProfile: (clientId: string) =>
     [...applicationKeys.raChecks(clientId), 'selected-profile'] as const,
-  raGameSets: (clientId: string, gameId: number) =>
+  raGameSets: (clientId: string, gameId: number | null) =>
     [...applicationKeys.raChecks(clientId), 'game-sets', gameId] as const,
   allIssues: (clientId: string) => [...applicationKeys.all(clientId), 'scan-issues'] as const,
   issues: (clientId: string, request: ScanIssuePageRequest) =>
@@ -416,6 +416,7 @@ export const capabilitiesQueryOptions = (client: ApplicationClient) =>
   });
 
 export type RetroAchievementsSetsClient = NonNullable<ApplicationClient['retroAchievementsSets']>;
+export type RaContentAdvisoriesClient = NonNullable<ApplicationClient['raContentAdvisories']>;
 export type LaunchModeClient = NonNullable<ApplicationClient['launchModePreference']>;
 export type RaPlayerGoalClient = NonNullable<ApplicationClient['raPlayerGoal']>;
 export type RaWorkingOnClient = NonNullable<ApplicationClient['raWorkingOn']>;
@@ -451,12 +452,68 @@ export const raWorkingOnPageQueryOptions = (
 export function savedRetroAchievementsSetsQueryOptions(
   clientId: string,
   service: RetroAchievementsSetsClient | null,
-  gameId: number,
+  gameId: number | null,
   revision: string,
 ) {
   return queryOptions({
     queryKey: [...applicationKeys.raGameSets(clientId, gameId), revision] as const,
-    queryFn: service ? () => service.read(gameId) : skipToken,
+    queryFn: service && gameId !== null ? () => service.read(gameId) : skipToken,
+    networkMode: 'always',
+    retry: false,
+  });
+}
+
+export function useGameAchievementSets(
+  clientId: string,
+  service: RetroAchievementsSetsClient | null,
+  gameId: number | null,
+  revision: string,
+  requestedSet: number | null | undefined,
+) {
+  const result = useQuery(
+    savedRetroAchievementsSetsQueryOptions(clientId, service, gameId, revision),
+  );
+  const catalog = result.data;
+  const sets = catalog?.sets.filter((set) => !set.kind.startsWith('planned_'));
+  const selected = sets?.find((set) => set.setId === requestedSet);
+  const additionalSet = selected?.kind === 'base' ? undefined : selected;
+  const baseSets = sets?.filter((set) => set.kind === 'base');
+  const viewedSet = selected ?? (baseSets?.length === 1 ? baseSets[0] : undefined);
+  const canReadSets = service !== null && gameId !== null;
+  const openingSet = requestedSet !== undefined && canReadSets && result.isPending;
+  const fallback = requestedSet !== undefined && !openingSet && !selected;
+  return { result, catalog, sets, additionalSet, viewedSet, openingSet, fallback, canReadSets };
+}
+
+export function savedRaContentAdvisoriesQueryOptions(
+  clientId: string,
+  service: RaContentAdvisoriesClient | null,
+  gameId: number | null,
+  setId: number | undefined,
+  revision: string,
+) {
+  return queryOptions({
+    queryKey: [...applicationKeys.raChecks(clientId), 'set-advisories', gameId, setId, revision],
+    queryFn:
+      service && gameId !== null && setId !== undefined
+        ? () => service.read(gameId, setId)
+        : skipToken,
+    gcTime: 0,
+    networkMode: 'always',
+    retry: false,
+  });
+}
+
+export function savedRaArtworkAdvisoriesQueryOptions(
+  clientId: string,
+  service: RaContentAdvisoriesClient | null,
+  gameId: number | null,
+  revision: string,
+) {
+  return queryOptions({
+    queryKey: [...applicationKeys.raChecks(clientId), 'artwork-advisories', gameId, revision],
+    queryFn: service && gameId !== null ? () => service.readArtwork(gameId) : skipToken,
+    gcTime: 0,
     networkMode: 'always',
     retry: false,
   });

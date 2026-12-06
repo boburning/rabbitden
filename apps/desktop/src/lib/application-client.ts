@@ -39,6 +39,7 @@ import {
   portableFolders,
   ppssppPlay,
   publicCatalog,
+  raContentAdvisories,
   raPlayerGoal,
   raWorkingOn,
   rebindRoot,
@@ -134,6 +135,7 @@ export interface ApplicationClient {
   readonly launchModePreference: typeof launchModePreference | null;
   readonly retroAchievementsProfiles: typeof retroAchievementsProfiles | null;
   readonly retroAchievementsSets: typeof retroAchievementsSets | null;
+  readonly raContentAdvisories: typeof raContentAdvisories | null;
   readonly raPlayerGoal: typeof raPlayerGoal | null;
   readonly raWorkingOn: typeof raWorkingOn | null;
   readonly retroArchSetup: typeof retroArchSetup | null;
@@ -232,6 +234,7 @@ const nativeClient: ApplicationClient = {
   launchModePreference,
   retroAchievementsProfiles,
   retroAchievementsSets,
+  raContentAdvisories,
   raPlayerGoal,
   raWorkingOn,
   retroArchSetup,
@@ -367,6 +370,7 @@ export function createFixtureClient(
     launchModePreference: null,
     retroAchievementsProfiles: null,
     retroAchievementsSets: null,
+    raContentAdvisories: null,
     raPlayerGoal: null,
     raWorkingOn: null,
     retroArchSetup: null,
