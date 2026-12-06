@@ -1,5 +1,5 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useId, useRef, useState } from 'react';
+import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
@@ -12,6 +12,7 @@ import {
   savedRetroAchievementsSetsQueryOptions,
   type RaPlayerGoalClient,
   type RaProfileClient,
+  type SavedRaGoalsClient,
   type RetroAchievementsSetsClient,
 } from '../lib/library-queries';
 import { GameFinishGoalProgress } from './GameFinishGoalProgress';
@@ -19,6 +20,8 @@ import { GameFinishGoalProgress } from './GameFinishGoalProgress';
 type Kind = Parameters<RaPlayerGoalClient['save']>[3];
 type Mode = Parameters<RaPlayerGoalClient['save']>[4];
 type GoalDraft = { setId: number | null; kind: Kind | ''; mode: Mode };
+type GoalChoice = { setId: number; kind: Kind; mode: Mode };
+type SavedGoalPage = Awaited<ReturnType<SavedRaGoalsClient['page']>>;
 
 function profileChanged(error: unknown) {
   return error instanceof ApplicationError && error.code === 'invalid_ra_account_identifier';
@@ -39,9 +42,9 @@ export function GameFinishGoal({ profiles, ...props }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const cache = useQueryClient();
   const profile = useQuery(raSelectedProfileQueryOptions(props.clientId, profiles));
-  function focusHeading() {
+  const focusHeading = useCallback(() => {
     heading.current?.focus();
-  }
+  }, []);
   async function reloadProfile() {
     focusHeading();
     await Promise.all([
@@ -117,6 +120,11 @@ function FinishGoalEditor({
   const cache = useQueryClient();
   const profileKey = applicationKeys.raSelectedProfile(clientId);
   const [draft, setDraft] = useState<GoalDraft | null>(null);
+  const [clearTarget, setClearTarget] = useState<GoalChoice | null>(null);
+  const confirmation = useRef<HTMLDivElement>(null);
+  const clearTrigger = useRef<HTMLButtonElement>(null);
+  const keepGoal = useRef<HTMLButtonElement>(null);
+  const restoreClearFocus = useRef(false);
   const setsOptions = savedRetroAchievementsSetsQueryOptions(clientId, sets, gameId, revision);
   const catalog = useQuery(setsOptions);
   const available = (catalog.data?.sets ?? []).filter(
@@ -138,7 +146,7 @@ function FinishGoalEditor({
   });
   const write = useMutation({
     mutationKey: goalScope,
-    mutationFn: (goal: { setId: number; kind: Kind; mode: Mode }) =>
+    mutationFn: (goal: GoalChoice) =>
       service.save(gameId, accountUlid, goal.setId, goal.kind, goal.mode),
     networkMode: 'always',
     retry: false,
@@ -158,6 +166,41 @@ function FinishGoalEditor({
       }
     },
   });
+  const clear = useMutation({
+    mutationKey: goalScope,
+    mutationFn: ({ setId, kind, mode }: GoalChoice) =>
+      service.clear(gameId, accountUlid, setId, kind, mode),
+    networkMode: 'always',
+    retry: false,
+    gcTime: 0,
+    onError: (error) => {
+      if (profileChanged(error)) {
+        setClearTarget(null);
+        void reloadSelectedProfile();
+      }
+    },
+    onSuccess: async (result) => {
+      const reads = { queryKey: goalScope };
+      await cache.cancelQueries(reads);
+      if (confirmation.current?.contains(document.activeElement)) focusHeading();
+      setClearTarget(null);
+      if (result !== 'goal_changed') {
+        const pages = { queryKey: applicationKeys.savedRaGoals(clientId, accountUlid) };
+        const assessments = {
+          queryKey: [...applicationKeys.raGoalAssessments(clientId), gameId, accountUlid],
+        };
+        await Promise.all([cache.cancelQueries(pages), cache.cancelQueries(assessments)]);
+        cache.setQueriesData(reads, null);
+        cache.setQueriesData<SavedGoalPage>(pages, (page) =>
+          page ? { ...page, goals: page.goals.filter((entry) => entry.gameId !== gameId) } : page,
+        );
+        setDraft(null);
+        void cache.invalidateQueries(pages);
+        void cache.invalidateQueries(assessments);
+      }
+      await cache.invalidateQueries(reads);
+    },
+  });
   const busy = useIsMutating({ mutationKey: goalScope, exact: true }) > 0;
   const goal = saved.data;
   const savedGoalSet = available.find((set) => set.setId === goal?.setId);
@@ -168,10 +211,26 @@ function FinishGoalEditor({
   const changed =
     !goal || goal.setId !== choice.setId || goal.kind !== choice.kind || goal.mode !== mode;
   const canSave = Boolean(
-    target && choice.kind && changed && saved.isSuccess && !catalog.isError && profileReady,
+    target &&
+    choice.kind &&
+    changed &&
+    saved.isSuccess &&
+    !catalog.isError &&
+    profileReady &&
+    !clearTarget,
   );
   const loading = saved.isPending || (sets !== null && catalog.isPending);
   const readError = saved.error ?? catalog.error;
+
+  useLayoutEffect(() => {
+    if (clearTarget) {
+      keepGoal.current?.focus();
+    } else if (restoreClearFocus.current) {
+      restoreClearFocus.current = false;
+      if (clearTrigger.current) clearTrigger.current.focus();
+      else focusHeading();
+    }
+  }, [clearTarget, focusHeading]);
 
   function edit(next: GoalDraft) {
     if (cache.isMutating({ mutationKey: goalScope, exact: true })) return;
@@ -207,7 +266,17 @@ function FinishGoalEditor({
         {!loading && !readError && !available.length && (
           <p>No saved sets are available for a finish goal.</p>
         )}
-        {busy && <p>Saving the finish goal…</p>}
+        {busy && (
+          <p>{clear.isPending ? 'Clearing the finish goal…' : 'Updating the finish goal…'}</p>
+        )}
+        {!busy && clear.isError && (
+          <p>Couldn’t clear the finish goal. {errorMessage(clear.error)}</p>
+        )}
+        {!busy && clear.data === 'cleared' && <p>Finish goal cleared.</p>}
+        {!busy && clear.data === 'already_clear' && <p>The finish goal was already cleared.</p>}
+        {!busy && clear.data === 'goal_changed' && (
+          <p>The saved finish goal changed. Review the current goal before clearing it.</p>
+        )}
         {!busy && write.isError && (
           <p>Couldn’t save the finish goal. {errorMessage(write.error)}</p>
         )}
@@ -229,6 +298,60 @@ function FinishGoalEditor({
         >
           Reload finish goal
         </Button>
+      )}
+      {clearTarget ? (
+        <div ref={confirmation} className="ra-setup-form">
+          <p>Clear the saved finish goal for this game?</p>
+          <div className="ra-check-actions">
+            <Button
+              ref={keepGoal}
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={busy}
+              focusableWhenDisabled
+              onClick={() => {
+                if (cache.isMutating({ mutationKey: goalScope, exact: true })) return;
+                restoreClearFocus.current = true;
+                setClearTarget(null);
+                clear.reset();
+              }}
+            >
+              Keep goal
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={busy || !profileReady || !saved.isSuccess}
+              focusableWhenDisabled
+              onClick={() => {
+                if (cache.isMutating({ mutationKey: goalScope, exact: true })) return;
+                write.reset();
+                clear.mutate(clearTarget);
+              }}
+            >
+              Clear goal
+            </Button>
+          </div>
+        </div>
+      ) : (
+        goal && (
+          <Button
+            ref={clearTrigger}
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={busy || !profileReady || !saved.isSuccess}
+            focusableWhenDisabled
+            onClick={() => {
+              clear.reset();
+              setClearTarget({ setId: goal.setId, kind: goal.kind, mode: goal.mode });
+            }}
+          >
+            Clear finish goal
+          </Button>
+        )
       )}
       {goal?.targetAvailable && (
         <GameFinishGoalProgress
@@ -278,6 +401,7 @@ function FinishGoalEditor({
               cache.isMutating({ mutationKey: goalScope, exact: true })
             )
               return;
+            clear.reset();
             write.mutate({ setId: target.setId, kind: choice.kind, mode });
           }}
         >

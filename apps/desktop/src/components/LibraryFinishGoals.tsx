@@ -150,7 +150,7 @@ function GoalPage({
   const [reloadingProfile, setReloadingProfile] = useState(false);
   const after = cursors[index] ?? null;
   const result = useQuery({
-    queryKey: [...applicationKeys.raChecks(clientId), 'saved-goal-page', accountUlid, after],
+    queryKey: [...applicationKeys.savedRaGoals(clientId, accountUlid), after],
     queryFn: () => service.page(accountUlid, after),
     gcTime: 0,
     networkMode: 'always',

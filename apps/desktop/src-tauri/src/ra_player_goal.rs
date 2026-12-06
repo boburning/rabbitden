@@ -1,7 +1,7 @@
 use super::{AppState, CommandError};
 use rabbitden_core::{
-    ErrorCode, Library, PlayMode, RaPlayerGoal, RaPlayerGoalAssessment, RaPlayerGoalKind,
-    RaPlayerGoalPage, RaPlayerGoalSave, capabilities,
+    ErrorCode, Library, PlayMode, RaPlayerGoal, RaPlayerGoalAssessment, RaPlayerGoalClear,
+    RaPlayerGoalKind, RaPlayerGoalPage, RaPlayerGoalSave, capabilities,
 };
 use std::num::NonZeroU32;
 use tauri::State;
@@ -80,6 +80,23 @@ pub(super) async fn save_ra_player_goal(
     desktop_library(&state)
         .await?
         .save_selected_ra_player_goal(&account_ulid, game_id, set_id, kind, mode)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn clear_ra_player_goal(
+    game_id: NonZeroU32,
+    account_ulid: String,
+    set_id: NonZeroU32,
+    kind: RaPlayerGoalKind,
+    mode: PlayMode,
+    state: State<'_, AppState>,
+) -> Result<RaPlayerGoalClear, CommandError> {
+    desktop_library(&state)
+        .await?
+        .clear_selected_ra_player_goal(&account_ulid, game_id, set_id, kind, mode)
         .await
         .map_err(CommandError::inventory)
 }

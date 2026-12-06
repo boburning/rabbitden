@@ -955,6 +955,8 @@ On Game, use **Play plan** with a selected saved profile. Choose a published ach
 
 Run `raden ra-goal <game-id>` to read the selected account's goal. Choose a published set ID from `raden ra-game-sets <game-id>`. Use `raden ra-goal <game-id> beat <set-id> --mode casual` or choose `hardcore` for Beat. Use `complete <set-id>` for a Casual-inclusive completion goal or `master <set-id>` for a Hardcore mastery goal. Pass `--account <ULID>` before the goal action to use a different saved profile.
 
+On the desktop **Game** page, choose **Clear finish goal** and confirm **Clear goal** to remove that saved goal. The action can clear a goal with an unavailable set. A different saved profile or a changed goal requires reviewing the current goal again.
+
 The goal belongs to the account, game and exact set. Its mode stays independent of the launch preference. If an updated catalog removes the set or marks it unavailable, RADen keeps the goal and reports the unavailable target. A later catalog that lists the same published set makes the target available again. You can also choose another set or run `raden ra-goal <game-id> clear`. Saving a goal records your intention. Milestone completion uses its own sourced progress.
 
 The desktop Game Play plan shows remaining work against the saved goal, including its own mode and set. Open **Saved evidence** to see the capture dates, or **Reload goal progress** to read the current workspace again. A satisfied Base goal opens all achievements. For a satisfied additional set, the plan opens the exact set summary and includes its official page address under **Saved evidence**.
