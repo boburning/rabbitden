@@ -87,7 +87,7 @@ pub use game_artwork::{GameIcon, GameIconMode, GameIconState};
 pub use model::*;
 pub use ra_checklist::{
     RaChecklistGroup, RaChecklistKind, RaChecklistPreview, RaChecklistReference,
-    preview_ra_checklist,
+    export_ra_checklist_link, preview_ra_checklist,
 };
 #[cfg(feature = "ra-web-api")]
 pub use ra_web_api::RaWebApi;

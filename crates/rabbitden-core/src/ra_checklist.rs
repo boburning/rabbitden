@@ -1,23 +1,26 @@
-use crate::{Error, Result};
+use crate::{Error, Result, backup::file_error, paths::open_no_follow};
 use percent_encoding::percent_decode_str;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use std::{collections::HashMap, io::Read, path::Path};
 use url::Url;
 
 const MAX_LINK_BYTES: usize = 64 * 1024;
+const MAX_SELECTION_BYTES: u64 = 1024 * 1024;
 const CHOOSE_LINK: &str = "Choose a RetroAchievements game or achievement checklist link";
 const CHOOSE_LIST: &str =
     "Choose a checklist link with one list parameter containing at least one item";
 const INVALID_REFERENCE: &str = "The checklist contains an invalid game, set or achievement ID";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RaChecklistKind {
     Game,
     Achievement,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(
+    deny_unknown_fields,
     tag = "kind",
     rename_all = "snake_case",
     rename_all_fields = "camelCase"
@@ -28,7 +31,8 @@ pub enum RaChecklistReference {
     Achievement { achievement_id: u32 },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct RaChecklistGroup {
     pub heading: Option<String>,
     pub references: Vec<RaChecklistReference>,
@@ -42,6 +46,128 @@ pub struct RaChecklistPreview {
     pub source_url: String,
     pub target_account: String,
     pub groups: Vec<RaChecklistGroup>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RaChecklistSelection {
+    kind: RaChecklistKind,
+    target_account: String,
+    groups: Vec<RaChecklistGroup>,
+}
+
+/// Encode only the explicit public checklist selection and verify its round trip.
+pub async fn export_ra_checklist_link(path: impl AsRef<Path>) -> Result<RaChecklistPreview> {
+    let path = path.as_ref().to_owned();
+    tokio::task::spawn_blocking(move || {
+        let selected_path = std::fs::canonicalize(&path).map_err(|error| file_error(&path, error))?;
+        let file = open_no_follow(&selected_path).map_err(|error| file_error(&path, error))?;
+        let metadata = file.metadata().map_err(|error| file_error(&path, error))?;
+        if !metadata.is_file() {
+            return Err(invalid("Choose a regular JSON checklist selection file"));
+        }
+        let mut bytes = Vec::new();
+        file.take(MAX_SELECTION_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|error| file_error(&path, error))?;
+        if bytes.len() as u64 > MAX_SELECTION_BYTES {
+            return Err(invalid("The checklist selection file exceeds 1 MiB"));
+        }
+        let selection: RaChecklistSelection = serde_json::from_slice(&bytes).map_err(|_| {
+            invalid("Choose a JSON selection containing only the checklist kind, target account, headings and references")
+        })?;
+        encode_checklist(selection)
+    })
+    .await?
+}
+
+fn encode_checklist(selection: RaChecklistSelection) -> Result<RaChecklistPreview> {
+    let RaChecklistSelection {
+        kind,
+        target_account,
+        groups,
+    } = selection;
+    if !(1..=20).contains(&target_account.len())
+        || !target_account
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    {
+        return Err(invalid(
+            "Choose a RetroAchievements username with 1 to 20 ASCII letters, digits or underscores",
+        ));
+    }
+    let route = match kind {
+        RaChecklistKind::Game => "game-checklist",
+        RaChecklistKind::Achievement => "achievement-checklist",
+    };
+    let sections = groups
+        .iter()
+        .map(|group| encode_group(kind, group))
+        .collect::<Result<Vec<_>>>()?;
+    let mut url = Url::parse("https://retroachievements.org").map_err(|_| invalid(CHOOSE_LINK))?;
+    url.path_segments_mut()
+        .map_err(|_| invalid(CHOOSE_LINK))?
+        .push("user")
+        .push(&target_account)
+        .push(route);
+    // RAWeb trims the entire query value before parsing. Its checklist parsers
+    // skip empty groups, so a leading delimiter preserves the first heading.
+    let list = format!("|{}", sections.join("|"));
+    url.query_pairs_mut().append_pair("list", &list);
+
+    let preview = preview_ra_checklist(url.as_str())?;
+    if preview.kind != kind || preview.target_account != target_account || preview.groups != groups
+    {
+        return Err(invalid(
+            "The selection could not be represented as a RetroAchievements checklist link",
+        ));
+    }
+    Ok(preview)
+}
+
+fn encode_group(kind: RaChecklistKind, group: &RaChecklistGroup) -> Result<String> {
+    if group.references.is_empty() {
+        return Err(invalid("Each checklist group needs at least one reference"));
+    }
+    if group.heading.as_ref().is_some_and(|heading| {
+        heading.is_empty() || heading.contains('|') || heading.chars().any(char::is_control)
+    }) {
+        return Err(invalid(
+            "Use a nonempty heading without pipes or control characters, or choose no heading",
+        ));
+    }
+    let mut parents_by_set = HashMap::new();
+    let ids = group
+        .references
+        .iter()
+        .map(|reference| match (kind, reference) {
+            (RaChecklistKind::Game, RaChecklistReference::Game { game_id }) => {
+                Ok(game_id.to_string())
+            }
+            (RaChecklistKind::Game, RaChecklistReference::GameSet { game_id, set_id }) => {
+                // RAWeb resolves a set using only the last parent named in the group.
+                if parents_by_set
+                    .insert(*set_id, *game_id)
+                    .is_some_and(|parent| parent != *game_id)
+                {
+                    return Err(invalid(
+                        "Put game references for different parents of the same set in separate checklist groups",
+                    ));
+                }
+                Ok(format!("{game_id}-{set_id}"))
+            }
+            (
+                RaChecklistKind::Achievement,
+                RaChecklistReference::Achievement { achievement_id },
+            ) => Ok(achievement_id.to_string()),
+            _ => Err(invalid("Choose references that match the checklist kind")),
+        })
+        .collect::<Result<Vec<_>>>()?
+        .join(",");
+    Ok(match &group.heading {
+        Some(heading) => format!("{heading}:{ids}"),
+        None => ids,
+    })
 }
 
 /// Read an official checklist link without retrieving it or looking up its account.

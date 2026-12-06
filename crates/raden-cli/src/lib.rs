@@ -999,6 +999,11 @@ enum Command {
     LibraryOverview,
     /// Write a private local recovery backup to a new file.
     BackupWorkspace { destination: PathBuf },
+    /// Produce an official checklist link from an explicit selection and preview its public contents.
+    ExportRaChecklistLink {
+        /// JSON file containing the checklist kind, target account, headings and chosen references.
+        selection: PathBuf,
+    },
     /// Verify a local workspace backup and show its origin and inventory counts.
     InspectBackup { path: PathBuf },
     /// Export desktop folder and copy identities without device paths or scan results.
@@ -1227,6 +1232,17 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 Resume::Report(report.clone())
             };
             return cartridge_batch::verify(request, previous, ra_read_limits, args.json).await;
+        }
+        Command::ExportRaChecklistLink { selection } => {
+            let preview = rabbitden_core::export_ra_checklist_link(selection).await?;
+            if args.json {
+                emit_json(&preview)?;
+            } else {
+                print_ra_checklist(&preview, None);
+                println!("\nShare link");
+                println!("{}", preview.source_url);
+            }
+            return Ok(0);
         }
         Command::VerifyPreparedCopy { receipt, output } => {
             use rabbitden_core::RaPreparedVerificationState as State;
@@ -3187,6 +3203,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         | Command::VerifyRestoredSave { .. }
         | Command::CopyRestoredSave { .. } => {
             unreachable!("receipt verification uses explicit paths")
+        }
+        Command::ExportRaChecklistLink { .. } => {
+            unreachable!("checklist export uses an explicit selection")
         }
         Command::InspectRetroarch { .. }
         | Command::PreviewRaChecklist { .. }
