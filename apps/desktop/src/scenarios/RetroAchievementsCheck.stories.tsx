@@ -2724,7 +2724,11 @@ export const GameReadsWorkingOnForTheViewedSetAndProfile: Story = {
         find: async () => goalProfile,
         select: async () => goalProfile,
       },
-      raWorkingOn: { read: readWorkingOn, remove: async () => false },
+      raWorkingOn: {
+        read: readWorkingOn,
+        remove: async () => false,
+        add: async () => 'membership_unavailable',
+      },
     },
   },
   beforeEach: () => {
@@ -2821,7 +2825,11 @@ export const GameRemovesAnObjectiveFromTheExactWorkingOnPage: Story = {
         find: async () => goalProfile,
         select: async () => goalProfile,
       },
-      raWorkingOn: { read: readWorkingOnRemoval, remove: removeWorkingOnObjective },
+      raWorkingOn: {
+        read: readWorkingOnRemoval,
+        remove: removeWorkingOnObjective,
+        add: async () => 'membership_unavailable',
+      },
     },
   },
   beforeEach: () => {
@@ -2918,6 +2926,139 @@ export const GameRemovesAnObjectiveFromTheExactWorkingOnPage: Story = {
     await expect(await plan.findByText('No saved objectives for this set.')).toBeVisible();
     await expect(heading).toHaveFocus();
     await expect(readWorkingOnRemoval).toHaveBeenLastCalledWith(owningGameId, 71, other, null);
+  },
+};
+
+const addedWorkingOnObjectives = new Set<number>();
+const readWorkingOnAddition = fn<WorkingOnClient['read']>(async (gameId, setId, account) => ({
+  gameId,
+  setId,
+  accountUlid: account,
+  entries:
+    account === accountUlid && setId === 70
+      ? [...addedWorkingOnObjectives].map((achievementId) => ({
+          achievementId,
+          publishedInSavedSet: true,
+        }))
+      : [],
+  nextCursor: null,
+}));
+const addWorkingOnObjective = fn<WorkingOnClient['add']>(async (_, setId, __, achievementId) => {
+  if (setId !== 70) return 'membership_unavailable';
+  if (achievementId !== 7003 && achievementId !== 7005) return 'achievement_not_published';
+  if (addedWorkingOnObjectives.has(achievementId)) return 'already_added';
+  addedWorkingOnObjectives.add(achievementId);
+  return 'added';
+});
+
+export const GameAddsAnObjectiveToTheViewedWorkingOnSet: Story = {
+  args: {
+    initialEntry: `/game/${owningGameId}`,
+    client: {
+      ...gamePageClient,
+      retroAchievementsSets: { read: async (gameId) => setCapture(gameId), refresh: refreshSets },
+      retroAchievementsProfiles: {
+        selected: workingOnProfile,
+        find: async () => goalProfile,
+        select: async () => goalProfile,
+      },
+      raWorkingOn: {
+        read: readWorkingOnAddition,
+        remove: async () => false,
+        add: addWorkingOnObjective,
+      },
+    },
+  },
+  beforeEach: () => {
+    addedWorkingOnObjectives.clear();
+    workingOnProfile.mockReset();
+    readWorkingOnAddition.mockReset();
+    addWorkingOnObjective.mockReset();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const plan = within(await canvas.findByRole('region', { name: 'Working on' }));
+    await expect(await plan.findByText('No saved objectives for this set.')).toBeVisible();
+    const openAdd = async () => {
+      await userEvent.click(plan.getByText('Add by achievement ID'));
+      return plan.getByRole('textbox', { name: 'Achievement ID' });
+    };
+    const field = await openAdd();
+    await userEvent.type(field, 'abc{Enter}');
+    await expect(plan.getByText('Enter a valid achievement ID.')).toBeVisible();
+    await expect(addWorkingOnObjective).not.toHaveBeenCalled();
+    await userEvent.clear(field);
+    await userEvent.paste('00000070034');
+    await expect(field).toHaveValue('00000070034');
+    await userEvent.keyboard('{Enter}');
+    await expect(addWorkingOnObjective).not.toHaveBeenCalled();
+    await userEvent.clear(field);
+    await userEvent.type(field, '7004{Enter}');
+    await expect(
+      await plan.findByText('Achievement 7004 is absent from the saved published set.'),
+    ).toBeVisible();
+    await expect(field).toHaveValue('7004');
+
+    addWorkingOnObjective.mockRejectedValueOnce(new Error('The objective write failed.'));
+    await userEvent.clear(field);
+    await userEvent.type(field, '7003{Enter}');
+    await expect(await plan.findByText(/The objective write failed/)).toBeVisible();
+    await expect(field).toHaveFocus();
+    await expect(field).toHaveValue('7003');
+    await userEvent.keyboard('{Enter}');
+    await expect(await plan.findByText('Added achievement 7003 to Working on.')).toBeVisible();
+    await expect(plan.getByText('Achievement 7003', { exact: true })).toBeVisible();
+    await expect(addWorkingOnObjective).toHaveBeenLastCalledWith(
+      owningGameId,
+      70,
+      accountUlid,
+      7003,
+    );
+    await expect(field).toHaveValue('');
+    await userEvent.type(field, '7003{Enter}');
+    await expect(await plan.findByText('Achievement 7003 is already in Working on.')).toBeVisible();
+    await expect(plan.getAllByText('Achievement 7003', { exact: true })).toHaveLength(1);
+
+    const viewSet = canvas.getByRole('combobox', { name: 'View set' });
+    await userEvent.selectOptions(viewSet, '71');
+    const otherSetField = await openAdd();
+    await expect(otherSetField).toHaveValue('');
+    await userEvent.type(otherSetField, '7003{Enter}');
+    await expect(
+      await plan.findByText('The saved published achievements for this set are unavailable.'),
+    ).toBeVisible();
+    await expect(addWorkingOnObjective).toHaveBeenLastCalledWith(
+      owningGameId,
+      71,
+      accountUlid,
+      7003,
+    );
+    await expect(plan.queryByText('Achievement 7003', { exact: true })).not.toBeInTheDocument();
+
+    addWorkingOnObjective.mockRejectedValueOnce(
+      new ApplicationError({
+        code: 'invalid_ra_account_identifier',
+        message: 'The selected profile changed.',
+      }),
+    );
+    await userEvent.keyboard('{Enter}');
+    await expect(await plan.findByText(/The selected profile changed/)).toBeVisible();
+    await expect(plan.queryByText('Add by achievement ID')).not.toBeInTheDocument();
+    await expect(plan.getByRole('heading', { name: 'Working on' })).toHaveFocus();
+
+    await userEvent.selectOptions(viewSet, '');
+    await expect(await plan.findByText('Achievement 7003', { exact: true })).toBeVisible();
+    const activeField = await openAdd();
+    readWorkingOnAddition.mockRejectedValueOnce(
+      new ApplicationError({
+        code: 'invalid_ra_account_identifier',
+        message: 'The selected profile changed after saving.',
+      }),
+    );
+    await userEvent.type(activeField, '7005{Enter}');
+    await expect(await plan.findByText(/The selected profile changed after saving/)).toBeVisible();
+    await expect(await plan.findByText('Added achievement 7005 to Working on.')).toBeVisible();
+    await expect(plan.queryByText('Add by achievement ID')).not.toBeInTheDocument();
+    await expect(plan.getByRole('heading', { name: 'Working on' })).toHaveFocus();
   },
 };
 

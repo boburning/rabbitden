@@ -1,9 +1,11 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useId, useRef, useState } from 'react';
+import { useCallback, useId, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 
+import { publicId } from '../lib/discover-search';
 import { ApplicationError, errorMessage } from '../lib/errors';
 import {
   applicationKeys,
@@ -29,6 +31,10 @@ function isProfileError(error: unknown) {
 export function GameWorkingOn({ profiles, ...props }: Props) {
   const heading = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const focusHeading = useCallback(
+    (preventScroll = true) => headingRef.current?.focus({ preventScroll }),
+    [],
+  );
   const cache = useQueryClient();
   const profile = useQuery(raSelectedProfileQueryOptions(props.clientId, profiles));
 
@@ -60,7 +66,7 @@ export function GameWorkingOn({ profiles, ...props }: Props) {
           {...props}
           accountUlid={profile.data.accountUlid}
           displayName={profile.data.displayName}
-          focusHeading={(preventScroll = true) => headingRef.current?.focus({ preventScroll })}
+          focusHeading={focusHeading}
           refreshProfile={async () => {
             const previous = profile.data?.accountUlid;
             const refreshed = await profile.refetch();
@@ -106,6 +112,18 @@ function WorkingOnPage({
     index: 0,
   });
   const [reloading, setReloading] = useState(false);
+  const [draft, setDraft] = useState('');
+  const addId = useId();
+  const addDisclosure = useRef<HTMLDetailsElement | null>(null);
+  const setAddDisclosure = useCallback(
+    (disclosure: HTMLDetailsElement | null) => {
+      if (!disclosure && addDisclosure.current?.contains(document.activeElement)) {
+        focusHeading(false);
+      }
+      addDisclosure.current = disclosure;
+    },
+    [focusHeading],
+  );
   const reloadInProgress = useRef(false);
   const { index, cursors } = pagination;
   const cursor = cursors[index] ?? null;
@@ -120,9 +138,21 @@ function WorkingOnPage({
   );
   const page = useQuery(pageOptions);
   const scope = applicationKeys.raWorkingOn(clientId, gameId, setId, accountUlid);
-  const mutationKey = [...scope, 'remove'] as const;
+  const addition = useMutation({
+    mutationKey: [...scope, 'add'],
+    mutationFn: (achievementId: number) => service.add(gameId, setId, accountUlid, achievementId),
+    networkMode: 'always',
+    retry: false,
+    onSuccess: async (result) => {
+      if (result === 'added' || result === 'already_added') {
+        await cache.cancelQueries({ queryKey: scope });
+        await cache.invalidateQueries({ queryKey: scope });
+        if (result === 'added') setDraft('');
+      }
+    },
+  });
   const removal = useMutation({
-    mutationKey,
+    mutationKey: [...scope, 'remove'],
     mutationFn: (achievementId: number) =>
       service.remove(gameId, setId, accountUlid, achievementId),
     networkMode: 'always',
@@ -146,14 +176,27 @@ function WorkingOnPage({
       }
     },
   });
-  const busy = useIsMutating({ mutationKey, exact: true }) > 0;
-  const profileChanged = isProfileError(page.error) || isProfileError(removal.error);
+  const busy = useIsMutating({ mutationKey: scope }) > 0;
+  const profileChanged =
+    isProfileError(page.error) || isProfileError(removal.error) || isProfileError(addition.error);
   const data = profileChanged ? undefined : page.data;
   const next = data?.nextCursor;
   const canNavigate = !page.isFetching && !profileChanged && !busy && !reloading;
+  const addAchievement = publicId(draft.trim());
+
+  function mutationBlocked() {
+    return reloadInProgress.current || cache.isMutating({ mutationKey: scope }) !== 0;
+  }
+
+  function add() {
+    if (addAchievement === undefined || mutationBlocked()) return;
+    removal.reset();
+    addition.mutate(addAchievement);
+  }
 
   function remove(achievementId: number, button: HTMLElement) {
-    if (reloadInProgress.current || cache.isMutating({ mutationKey, exact: true })) return;
+    if (mutationBlocked()) return;
+    addition.reset();
     const hadFocus = document.activeElement === button;
     const restoreFocus = () => {
       if (
@@ -172,13 +215,14 @@ function WorkingOnPage({
   }
 
   async function reload(button: HTMLElement) {
-    if (reloadInProgress.current || cache.isMutating({ mutationKey, exact: true })) return;
+    if (mutationBlocked()) return;
     reloadInProgress.current = true;
     setReloading(true);
     const hadFocus = document.activeElement === button;
     try {
       if ((await refreshProfile()) === accountUlid) {
         removal.reset();
+        addition.reset();
         await page.refetch();
       } else if (
         hadFocus &&
@@ -218,6 +262,20 @@ function WorkingOnPage({
           {removal.data
             ? `Removed achievement ${removal.variables} from Working on.`
             : `Achievement ${removal.variables} is already absent from Working on.`}
+        </p>
+      )}
+      {addition.isError && (
+        <p role="status">Couldn’t add the objective. {errorMessage(addition.error)}</p>
+      )}
+      {addition.isSuccess && (
+        <p role="status">
+          {addition.data === 'added' && `Added achievement ${addition.variables} to Working on.`}
+          {addition.data === 'already_added' &&
+            `Achievement ${addition.variables} is already in Working on.`}
+          {addition.data === 'membership_unavailable' &&
+            'The saved published achievements for this set are unavailable.'}
+          {addition.data === 'achievement_not_published' &&
+            `Achievement ${addition.variables} is absent from the saved published set.`}
         </p>
       )}
       {data?.entries.length ? (
@@ -269,6 +327,42 @@ function WorkingOnPage({
               : undefined
           }
         />
+      )}
+      {!profileChanged && (
+        <details ref={setAddDisclosure} className="ra-working-on-add">
+          <summary>Add by achievement ID</summary>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              add();
+            }}
+          >
+            <label htmlFor={addId}>Achievement ID</label>
+            <div className="ra-working-on-add-fields">
+              <Input
+                id={addId}
+                inputMode="numeric"
+                value={draft}
+                readOnly={busy || reloading}
+                onChange={(event) => {
+                  if (mutationBlocked()) return;
+                  setDraft(event.currentTarget.value);
+                  addition.reset();
+                }}
+              />
+              <Button
+                type="submit"
+                variant="secondary"
+                size="sm"
+                disabled={!canNavigate || addAchievement === undefined}
+                focusableWhenDisabled
+              >
+                {addition.isPending ? 'Adding…' : 'Add to Working on'}
+              </Button>
+            </div>
+            {draft && addAchievement === undefined && <p>Enter a valid achievement ID.</p>}
+          </form>
+        </details>
       )}
       <Button
         type="button"
