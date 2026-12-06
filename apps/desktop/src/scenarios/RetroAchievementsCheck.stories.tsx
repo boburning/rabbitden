@@ -5361,6 +5361,99 @@ const linuxGameBoyColorPlayClient = {
   },
 } satisfies ApplicationClient;
 
+const colorCheckpointRecoveryFile = {
+  path: '/tmp/RAbbitDen/recovery/retroarch-save-color.state.auto',
+  sizeBytes: 59440,
+  savedSha256: '9'.repeat(64),
+};
+const colorCheckpointExportPath = '/home/player/recovered Moonlit Meadow.state.auto';
+const readColorCheckpointRecovery = fn<
+  NonNullable<ApplicationClient['retroArchSetup']>['readRecovery']
+>(async (id, sha256, kind) => ({
+  files:
+    id === gameBoyColorCopyId &&
+    sha256 === gameBoyColorObservation.fileSha256 &&
+    kind === 'checkpoint'
+      ? [colorCheckpointRecoveryFile]
+      : [],
+  truncated: false,
+  changed: 0,
+  unreadable: 0,
+}));
+const exportColorCheckpointRecovery = fn<
+  NonNullable<ApplicationClient['retroArchSetup']>['exportRecovery']
+>(async () => ({
+  output: colorCheckpointExportPath,
+  sizeBytes: colorCheckpointRecoveryFile.sizeBytes,
+  sha256: colorCheckpointRecoveryFile.savedSha256,
+  directorySyncError: null,
+}));
+
+export const LinuxGameBoyColorExportsACheckpointForAMissingCopy: Story = {
+  args: {
+    client: {
+      ...linuxGameBoyColorPlayClient,
+      readLibraryPage: async (request) => {
+        const page = await linuxGameBoyColorPlayClient.readLibraryPage(request);
+        return {
+          ...page,
+          entries: page.entries.map((entry) =>
+            entry.id === gameBoyColorCopyId ? { ...entry, availability: 'missing' } : entry,
+          ),
+        };
+      },
+      retroArchSetup: {
+        ...linuxGameBoyColorPlayClient.retroArchSetup,
+        readRecovery: readColorCheckpointRecovery,
+        exportRecovery: exportColorCheckpointRecovery,
+      },
+    },
+  },
+  beforeEach: () => {
+    checkGameBoyColor.mockClear();
+    temporaryPlay.mockClear();
+    readColorCheckpointRecovery.mockClear();
+    exportColorCheckpointRecovery.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Moonlit Meadow.gbc' }),
+    );
+    await expect(canvas.getByText('Missing from folder')).toBeVisible();
+    await expect(await canvas.findByRole('button', { name: 'Play temporarily' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    await userEvent.click(canvas.getByText('Checkpoint', { selector: 'summary' }));
+    await userEvent.click(
+      await canvas.findByText('Checkpoint recovery files', { selector: 'summary' }),
+    );
+    const exportFile = canvas.getByRole('button', { name: 'Export recovery checkpoint' });
+    await expect(exportFile).toHaveAccessibleDescription(colorCheckpointRecoveryFile.path);
+    await expect(readColorCheckpointRecovery).toHaveBeenCalledWith(
+      gameBoyColorCopyId,
+      gameBoyColorObservation.fileSha256,
+      'checkpoint',
+    );
+    exportFile.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(exportColorCheckpointRecovery).toHaveBeenCalledWith(
+      gameBoyColorCopyId,
+      gameBoyColorObservation.fileSha256,
+      'checkpoint',
+      colorCheckpointRecoveryFile.path,
+    );
+    await expect(
+      await canvas.findByText(`Exported to ${colorCheckpointExportPath}.`),
+    ).toBeVisible();
+    await expect(exportFile).toHaveFocus();
+    await expect(
+      canvas.queryByRole('button', { name: 'Continue playing' }),
+    ).not.toBeInTheDocument();
+    await expect(temporaryPlay).not.toHaveBeenCalled();
+  },
+};
+
 export const LinuxGameBoyColorTemporaryPlay: Story = {
   args: { client: linuxGameBoyColorPlayClient },
   beforeEach: () => {
@@ -5524,9 +5617,12 @@ export const LinuxGameBoyColorCapturesAndResumesACheckpoint: Story = {
     await userEvent.click(
       await canvas.findByRole('button', { name: 'View details for Moonlit Meadow.gbc' }),
     );
-    await expect(canvas.queryByText('Checkpoint', { selector: 'summary' })).not.toBeInTheDocument();
+    const checkpoints = await canvas.findByText('Checkpoint', { selector: 'summary' });
+    await userEvent.click(checkpoints);
+    await expect(
+      canvas.queryByRole('checkbox', { name: 'Keep a checkpoint to continue later' }),
+    ).not.toBeInTheDocument();
     await userEvent.click(await canvas.findByRole('button', { name: 'Check file' }));
-    await userEvent.click(await canvas.findByText('Checkpoint', { selector: 'summary' }));
     await userEvent.click(
       canvas.getByRole('checkbox', { name: 'Keep a checkpoint to continue later' }),
     );

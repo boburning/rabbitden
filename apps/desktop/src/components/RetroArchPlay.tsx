@@ -285,7 +285,9 @@ export function RetroArchPlay({
   const checkpointCapture = receipt?.checkpointCapture;
   const reportedCheckpoint =
     checkpointCapture?.state === 'failed' ? checkpointCapture.retainedFile : null;
-  const canExportCheckpoint = surface !== 'home' && !gameBoyColor;
+  const canExportCheckpoint =
+    surface !== 'home' &&
+    (!gameBoyColor || (surface === 'library' && profile === 'linux_game_boy_color'));
   const setupRequired = saved.data === null;
   const needsCopyCheck =
     expectedOwnerGameId !== undefined && gameCopyRefused(launch.data, launch.error);
