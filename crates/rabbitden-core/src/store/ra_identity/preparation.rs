@@ -191,6 +191,13 @@ struct ListingSelection {
     capture_sha256: Option<String>,
 }
 
+enum PreparationSource {
+    Current,
+    Reviewed(String),
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    RawGameBoyColor,
+}
+
 enum PreparationSourceFormat {
     Auto,
     Raw,
@@ -303,9 +310,52 @@ impl Library {
             ListingSelection::current(system_id, page_game_id),
             output,
             None,
-            None,
+            PreparationSource::Current,
         )
         .await
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    pub(crate) async fn prepare_raw_game_boy_color_play(
+        &self,
+        copy_id: &str,
+        page_game_id: u32,
+        output: &Path,
+    ) -> Result<RaPreparation> {
+        self.start_cartridge_preparation(
+            copy_id,
+            ListingSelection::current(GAME_BOY_COLOR_SYSTEM_ID, page_game_id),
+            output,
+            None,
+            PreparationSource::RawGameBoyColor,
+        )
+        .await
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    pub(crate) async fn require_current_game_boy_color_play(
+        read: &mut sqlx::SqliteConnection,
+        copy: &RaPreparedCopy,
+    ) -> Result<()> {
+        let source = probe_source(read, &copy.copy_id).await?;
+        if source.is_none_or(|source| {
+            source.availability != "present"
+                || source.sha256 != copy.source_sha256
+                || !matches_extension(Path::new(&source.relative_path), "gbc")
+        }) {
+            return Err(Error::LibraryChanged);
+        }
+        let listing = selected_listing(
+            read,
+            GAME_BOY_COLOR_SYSTEM_ID,
+            copy.listing.page_game_id,
+            &copy.ra_hash,
+        )
+        .await?;
+        if listing.is_none_or(|listing| listing.capture_sha256 != copy.listing.capture_sha256) {
+            return Err(Error::LibraryChanged);
+        }
+        Ok(())
     }
 
     /// Prepare the exact NES selection and public listing shown before choosing a destination.
@@ -618,7 +668,7 @@ impl Library {
             },
             output,
             None,
-            Some(source_sha256),
+            PreparationSource::Reviewed(source_sha256),
         )
         .await
     }
@@ -637,7 +687,7 @@ impl Library {
             ListingSelection::current(system_id, page_game_id),
             output,
             Some(PatchInput::LocalBps(patch.to_owned())),
-            None,
+            PreparationSource::Current,
         )
         .await
     }
@@ -666,7 +716,7 @@ impl Library {
                 path: patch.to_owned(),
                 source_sha256: source_sha256.to_ascii_lowercase(),
             }),
-            None,
+            PreparationSource::Current,
         )
         .await
     }
@@ -861,7 +911,7 @@ impl Library {
         listing: ListingSelection,
         output: &Path,
         patch: Option<PatchInput>,
-        reviewed_source_sha256: Option<String>,
+        selection: PreparationSource,
     ) -> Result<RaPreparation> {
         let library = self.clone();
         let copy_id = copy_id.to_owned();
@@ -869,7 +919,7 @@ impl Library {
         // Keep the publication guard with the operation if the caller stops waiting.
         tokio::spawn(async move {
             library
-                .prepare_listed_cartridge(copy_id, listing, output, patch, reviewed_source_sha256)
+                .prepare_listed_cartridge(copy_id, listing, output, patch, selection)
                 .await
         })
         .await?
@@ -881,7 +931,7 @@ impl Library {
         listing: ListingSelection,
         output: PathBuf,
         patch: Option<PatchInput>,
-        reviewed_source_sha256: Option<String>,
+        selection: PreparationSource,
     ) -> Result<RaPreparation> {
         let mut read = self.pool.acquire().await?;
         let Some(source) = probe_source(&mut read, &copy_id).await? else {
@@ -890,26 +940,32 @@ impl Library {
         if source.availability != "present" {
             return Ok(rejected(RaHashStatus::CopyUnavailable));
         }
-        if reviewed_source_sha256
-            .as_ref()
-            .is_some_and(|expected| *expected != source.sha256)
-        {
-            return Ok(rejected(RaHashStatus::CopyChanged));
-        }
         let system_id = listing.system_id;
-        let format = if reviewed_source_sha256.is_some() {
-            let path = Path::new(&source.relative_path);
-            let Some(format) = PreparationSourceFormat::for_reviewed_copy(system_id, path) else {
-                return Ok(rejected(RaHashStatus::UnsupportedFormat));
-            };
-            format
-        } else {
-            PreparationSourceFormat::Auto
+        let path = Path::new(&source.relative_path);
+        let format = match &selection {
+            PreparationSource::Current => PreparationSourceFormat::Auto,
+            PreparationSource::Reviewed(expected_sha256) => {
+                if *expected_sha256 != source.sha256 {
+                    return Ok(rejected(RaHashStatus::CopyChanged));
+                }
+                let Some(format) = PreparationSourceFormat::for_reviewed_copy(system_id, path)
+                else {
+                    return Ok(rejected(RaHashStatus::UnsupportedFormat));
+                };
+                format
+            }
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            PreparationSource::RawGameBoyColor => {
+                if !matches_extension(path, "gbc") {
+                    return Ok(rejected(RaHashStatus::UnsupportedFormat));
+                }
+                PreparationSourceFormat::Raw
+            }
         };
         let Some(cartridge) = CartridgeSystem::for_system(system_id) else {
             return Ok(rejected(RaHashStatus::UnsupportedSystem));
         };
-        let uses_verified_output_extension = reviewed_source_sha256.is_some()
+        let uses_verified_output_extension = matches!(selection, PreparationSource::Reviewed(_))
             && matches!(system_id, NEO_GEO_POCKET_SYSTEM_ID | WONDERSWAN_SYSTEM_ID);
         if !uses_verified_output_extension
             && let Some(refusal) = invalid_requested_output(&output, cartridge)

@@ -221,6 +221,8 @@ async fn reviewed_game_boy_color_copy_reopens_as_its_own_library_entry() {
     for (name, bytes) in sources {
         fs::write(games.join(name), bytes).unwrap();
     }
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    fs::write(games.join("wrapped.gbc"), &archive).unwrap();
     let library = Library::open(temp.path().join("library.sqlite3"))
         .await
         .unwrap();
@@ -284,6 +286,58 @@ async fn reviewed_game_boy_color_copy_reopens_as_its_own_library_entry() {
         assert_ne!(reopened.id, entry.id);
         assert_eq!(reopened.sha256, expected);
         assert_eq!(fs::read(games.join(name)).unwrap(), source_bytes);
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        let raw = snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.file_name == "color.gbc")
+            .unwrap();
+        let launch_path = temp.path().join("cartridge.gbc");
+        for name in ["color.zip", "wrapped.gbc"] {
+            let wrapped = snapshot
+                .entries
+                .iter()
+                .find(|entry| entry.file_name == name)
+                .unwrap();
+            assert!(matches!(
+                library
+                    .prepare_raw_game_boy_color_play(&wrapped.id, 99, &launch_path)
+                    .await
+                    .unwrap(),
+                RaPreparation::CopyRejected {
+                    reason: RaHashStatus::UnsupportedFormat
+                }
+            ));
+            assert!(!launch_path.exists());
+        }
+
+        let RaPreparation::Prepared { copy } = library
+            .prepare_raw_game_boy_color_play(&raw.id, 99, &launch_path)
+            .await
+            .unwrap()
+        else {
+            panic!("Expected to prepare the raw cartridge for play");
+        };
+        assert_eq!(copy.system_id, 6);
+        assert_eq!(copy.source_sha256, copy.output_sha256);
+        assert_eq!(fs::read(&launch_path).unwrap(), color);
+        let mut guard = library.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        Library::require_current_game_boy_color_play(&mut guard, &copy)
+            .await
+            .unwrap();
+        guard.rollback().await.unwrap();
+
+        let refreshed = listing.replace("2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z");
+        fs::write(&capture, refreshed).unwrap();
+        library.import_ra_capture(&capture).await.unwrap();
+        let mut guard = library.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        assert!(matches!(
+            Library::require_current_game_boy_color_play(&mut guard, &copy).await,
+            Err(crate::Error::LibraryChanged)
+        ));
     }
 }
 

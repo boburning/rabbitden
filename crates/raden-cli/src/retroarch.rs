@@ -4,6 +4,9 @@ use rabbitden_core::{
     RetroArchSession, RetroArchSessionResult, run_retroarch_probe, run_retroarch_session,
 };
 
+const TEMPORARY_PLAY_NOTICE: &str =
+    "Temporary play discards progress. Close the RetroArch window to end the session.";
+
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use super::LinuxGameBoyFiles;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -92,9 +95,7 @@ pub(super) async fn run(
     if !json {
         match session {
             RetroArchSession::HeadlessProbe => {}
-            RetroArchSession::TemporaryPlay => eprintln!(
-                "Temporary play discards progress. Close the RetroArch window to end the session."
-            ),
+            RetroArchSession::TemporaryPlay => eprintln!("{TEMPORARY_PLAY_NOTICE}"),
             RetroArchSession::RecordLocalSave if selection.input_snapshot_id.is_none() => {
                 eprintln!(
                     "Starts a fresh game. Close RetroArch normally to keep the save it writes."
@@ -136,27 +137,66 @@ pub(super) async fn run(
     } else {
         print(&result);
     }
+    Ok(exit_code(&result, session))
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(super) async fn run_game_boy_color(
+    library: &Library,
+    channel: Channel,
+    selection: RetroArchSelection<'_>,
+    json: bool,
+) -> Result<u8, Error> {
+    let cancelled = interruptions().map_err(|source| Error::Io {
+        path: selection.executable.to_owned(),
+        source,
+    })?;
+    if !json {
+        eprintln!("{TEMPORARY_PLAY_NOTICE}");
+    }
+    let result =
+        rabbitden_core::play_retroarch_game_boy_color(library, channel, selection, cancelled)
+            .await?;
+    if json {
+        #[derive(serde::Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct GameBoyColorResult<'a> {
+            system_id: u32,
+            #[serde(flatten)]
+            result: &'a RetroArchSessionResult,
+        }
+        super::emit_json(&GameBoyColorResult {
+            system_id: 6,
+            result: &result,
+        })?;
+    } else {
+        print(&result);
+    }
+    Ok(exit_code(&result, RetroArchSession::TemporaryPlay))
+}
+
+fn exit_code(result: &RetroArchSessionResult, session: RetroArchSession) -> u8 {
     let saved = matches!(
-        &result,
+        result,
         RetroArchSessionResult::ProcessExited { receipt, .. }
             if matches!(receipt.save_capture, Some(RetroArchSaveCapture::Stored { .. }))
                 || matches!(receipt.checkpoint_capture, Some(RetroArchSaveCapture::Stored { .. }))
     );
     let finalization_failed = matches!(
-        &result,
+        result,
         RetroArchSessionResult::ProcessExited { receipt, .. }
             if receipt.play_record_warning.is_some()
                 || matches!(session, RetroArchSession::TemporaryPlay)
                     && receipt.cleanup_warning.is_some()
     );
-    Ok(u8::from(
+    u8::from(
         !result.completed()
             || finalization_failed
             || matches!(
                 session,
                 RetroArchSession::RecordLocalSave | RetroArchSession::RecordCheckpoint
             ) && !saved,
-    ))
+    )
 }
 
 fn print(result: &RetroArchSessionResult) {

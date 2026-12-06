@@ -226,6 +226,26 @@ pub async fn play_retroarch_game_boy(
     .await
 }
 
+/// Play a verified raw Game Boy Color cartridge in a private Linux x64 session.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub async fn play_retroarch_game_boy_color(
+    library: &Library,
+    channel: Channel,
+    selection: RetroArchSelection<'_>,
+    cancelled: impl Future<Output = ()>,
+) -> Result<RetroArchSessionResult> {
+    run_retroarch_content(
+        library,
+        channel,
+        selection,
+        RetroArchSession::TemporaryPlay,
+        cancelled,
+        None,
+        RetroArchContent::GameBoyColor,
+    )
+    .await
+}
+
 pub async fn run_retroarch_session(
     library: &Library,
     channel: Channel,
@@ -264,6 +284,33 @@ pub(super) async fn run_retroarch_session_tracked(
     cancelled: impl Future<Output = ()>,
     managed: Option<ManagedRetroArchPlay<'_>>,
     probe: Option<RetroArchProbe<'_>>,
+) -> Result<RetroArchSessionResult> {
+    run_retroarch_content(
+        library,
+        channel,
+        selection,
+        session,
+        cancelled,
+        managed,
+        RetroArchContent::Standard(probe),
+    )
+    .await
+}
+
+enum RetroArchContent<'a> {
+    Standard(Option<RetroArchProbe<'a>>),
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    GameBoyColor,
+}
+
+async fn run_retroarch_content(
+    library: &Library,
+    channel: Channel,
+    selection: RetroArchSelection<'_>,
+    session: RetroArchSession,
+    cancelled: impl Future<Output = ()>,
+    managed: Option<ManagedRetroArchPlay<'_>>,
+    content: RetroArchContent<'_>,
 ) -> Result<RetroArchSessionResult> {
     let (active, expected_owner_game_id) = managed.map_or((None, None), |play| {
         (Some(play.active), play.expected_owner_game_id)
@@ -308,10 +355,14 @@ pub(super) async fn run_retroarch_session_tracked(
             "Select a snapshot only when keeping a RetroArch save or checkpoint",
         ));
     }
-    let RetroArchProbe { system, patch } = probe.unwrap_or(RetroArchProbe {
-        system: RetroArchSystem::NesFamicom,
-        patch: None,
-    });
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let game_boy_color = matches!(content, RetroArchContent::GameBoyColor);
+    let (system, patch) = match content {
+        RetroArchContent::Standard(Some(probe)) => (probe.system, probe.patch),
+        RetroArchContent::Standard(None) => (RetroArchSystem::NesFamicom, None),
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        RetroArchContent::GameBoyColor => (RetroArchSystem::GameBoy, None),
+    };
     #[cfg(target_os = "linux")]
     let linux_nes_play = cfg!(target_arch = "x86_64")
         && matches!(system, RetroArchSystem::NesFamicom)
@@ -355,6 +406,12 @@ pub(super) async fn run_retroarch_session_tracked(
         ));
     }
     let (system_id, cartridge_name, expected_core) = system.as_cartridge();
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let cartridge_name = if game_boy_color {
+        "cartridge.gbc"
+    } else {
+        cartridge_name
+    };
     check_core_name(core, expected_core)?;
     let executable = canonical_file(executable)?;
     let core = canonical_file(core)?;
@@ -374,6 +431,7 @@ pub(super) async fn run_retroarch_session_tracked(
     ) || (active.is_some()
         && matches!(session, RetroArchSession::TemporaryPlay))
         || linux_nes_play
+        || game_boy_color
     {
         Some(library.reserve_retroarch_play_order().await?)
     } else {
@@ -401,6 +459,12 @@ pub(super) async fn run_retroarch_session_tracked(
     // The core owns the publication task. Let it settle before removing the workspace.
     let cartridge = directory.join(cartridge_name);
     let preparation = match patch {
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        None if game_boy_color => {
+            library
+                .prepare_raw_game_boy_color_play(copy_id, page_game_id, &cartridge)
+                .await
+        }
         None => {
             library
                 .prepare_ra_copy(copy_id, system_id, page_game_id, &cartridge)
@@ -557,7 +621,7 @@ pub(super) async fn run_retroarch_session_tracked(
             .ok_or(Error::InvalidSaveSnapshot(
                 "The workspace changed while preparing the RetroArch launch",
             ))?;
-        let guard = library
+        let mut guard = library
             .guard_retroarch_launch(
                 order,
                 &scope,
@@ -566,6 +630,9 @@ pub(super) async fn run_retroarch_session_tracked(
                 expected_owner,
             )
             .await?;
+        if game_boy_color {
+            Library::require_current_game_boy_color_play(&mut guard, &copy).await?;
+        }
         Some((staged, save, scope, order, guard))
     } else {
         None
@@ -808,7 +875,10 @@ pub(super) async fn run_retroarch_session_tracked(
                 );
             }
         }
-        if receipt.completed() && receipt.checkpoint_load_confirmed != Some(false) {
+        if !game_boy_color
+            && receipt.completed()
+            && receipt.checkpoint_load_confirmed != Some(false)
+        {
             let record = library
                 .record_last_retroarch_play(
                     &scope,
