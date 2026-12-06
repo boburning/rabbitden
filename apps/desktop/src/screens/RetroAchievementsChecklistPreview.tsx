@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useId, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -7,10 +7,13 @@ import { Input } from '@/components/ui/input';
 import { LibraryPageNavigation } from '../components/LibraryPageNavigation';
 import type { ApplicationClient } from '../lib/application-client';
 import { ApplicationError, errorMessage } from '../lib/errors';
+import { formatDate } from '../lib/format';
 
 type PreviewLink = NonNullable<ApplicationClient['previewRaChecklistLink']>;
+type CheckRoutes = NonNullable<ApplicationClient['checkRaChecklistSavedRoutes']>;
 type Preview = Awaited<ReturnType<PreviewLink>>;
 type Reference = Preview['groups'][number]['references'][number];
+type RouteStatus = Awaited<ReturnType<CheckRoutes>>[number]['status'];
 const PAGE_SIZE = 30;
 
 function referenceLabel(reference: Reference) {
@@ -24,10 +27,17 @@ function referenceLabel(reference: Reference) {
   }
 }
 
-export function RetroAchievementsChecklistPreview({ preview }: { preview: PreviewLink }) {
+export function RetroAchievementsChecklistPreview({
+  preview,
+  checkRoutes,
+}: {
+  preview: PreviewLink;
+  checkRoutes: CheckRoutes | null;
+}) {
   const id = useId();
   const inputId = useId();
   const input = useRef<HTMLInputElement>(null);
+  const submittedLink = useRef('');
   const [hasLink, setHasLink] = useState(false);
   const queryClient = useQueryClient();
   const mutationKey = ['preview-ra-checklist-link', inputId] as const;
@@ -37,7 +47,10 @@ export function RetroAchievementsChecklistPreview({ preview }: { preview: Previe
     retry: false,
     gcTime: 0,
     // A pasted URL may contain private material. Keep it out of cached variables.
-    mutationFn: () => preview(input.current?.value ?? ''),
+    mutationFn: () => {
+      submittedLink.current = input.current?.value ?? '';
+      return preview(submittedLink.current);
+    },
   });
   const invalid =
     result.error instanceof ApplicationError && result.error.code === 'invalid_ra_checklist_link';
@@ -69,6 +82,7 @@ export function RetroAchievementsChecklistPreview({ preview }: { preview: Previe
           aria-describedby={result.isError ? `${inputId}-error` : undefined}
           onChange={(event) => {
             setHasLink(Boolean(event.currentTarget.value.trim()));
+            submittedLink.current = '';
             result.reset();
           }}
         />
@@ -87,33 +101,90 @@ export function RetroAchievementsChecklistPreview({ preview }: { preview: Previe
           {errorMessage(result.error)}
         </p>
       )}
-      {result.isSuccess && <ChecklistPage key={result.submittedAt} preview={result.data} />}
+      {result.isSuccess && (
+        <ChecklistPage
+          key={result.submittedAt}
+          preview={result.data}
+          checkRoutes={
+            checkRoutes && ((offset) => checkRoutes(submittedLink.current, offset, PAGE_SIZE))
+          }
+        />
+      )}
     </section>
   );
 }
 
-function ChecklistPage({ preview }: { preview: Preview }) {
+function ChecklistPage({
+  preview,
+  checkRoutes,
+}: {
+  preview: Preview;
+  checkRoutes: ((offset: number) => ReturnType<CheckRoutes>) | null;
+}) {
   const [page, setPage] = useState(0);
+  const id = useId();
+  const queryClient = useQueryClient();
   const count = preview.groups.reduce((total, group) => total + group.references.length, 0);
   const offset = page * PAGE_SIZE;
   const end = Math.min(count, offset + PAGE_SIZE);
+  const mutationKey = ['check-ra-checklist-saved-routes', id, offset] as const;
+  const checking = useIsMutating({ mutationKey, exact: true }) > 0;
+  const routes = useMutation({
+    mutationKey,
+    mutationFn: (position: number) => checkRoutes?.(position) ?? Promise.resolve([]),
+    networkMode: 'always',
+    retry: false,
+    gcTime: 0,
+  });
+  const statuses = new Map(routes.data?.map(({ pageIndex, status }) => [pageIndex, status]));
   let groupOffset = 0;
   const groups = preview.groups.flatMap((group, index) => {
     const first = Math.max(0, offset - groupOffset);
     const last = Math.min(group.references.length, end - groupOffset);
+    const pageIndex = groupOffset + first - offset;
     groupOffset += group.references.length;
     return first < last
-      ? [{ ...group, index, first, references: group.references.slice(first, last) }]
+      ? [{ ...group, index, first, pageIndex, references: group.references.slice(first, last) }]
       : [];
   });
   const kind = preview.kind === 'game' ? 'Game checklist' : 'Achievement checklist';
+  const hasSetReferences = groups.some((group) =>
+    group.references.some((reference) => reference.kind === 'game_set'),
+  );
+
+  function changePage(next: number) {
+    routes.reset();
+    setPage(next);
+  }
 
   return (
     <div className="ra-checklist-page">
       <p role="status">
         {kind} for <bdi>{preview.targetAccount}</bdi> · {offset + 1}–{end} of {count}
       </p>
-      {groups.map(({ heading, index, first, references }) => (
+      {checkRoutes && hasSetReferences && (
+        <div className="ra-checklist-route-check">
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={checking}
+            focusableWhenDisabled
+            onClick={() => {
+              if (!queryClient.isMutating({ mutationKey, exact: true })) routes.mutate(offset);
+            }}
+          >
+            {checking
+              ? 'Checking saved set routes…'
+              : routes.isError
+                ? 'Retry saved set routes'
+                : 'Check saved set routes on this page'}
+          </Button>
+          {routes.isError && <p role="alert">{errorMessage(routes.error)}</p>}
+          {routes.isSuccess && <p role="status">Checked saved set routes for this page.</p>}
+        </div>
+      )}
+      {groups.map(({ heading, index, first, pageIndex, references }) => (
         <div key={index}>
           {heading && (
             <h3>
@@ -122,7 +193,10 @@ function ChecklistPage({ preview }: { preview: Preview }) {
           )}
           <ol start={first + 1}>
             {references.map((reference, position) => (
-              <li key={first + position}>{referenceLabel(reference)}</li>
+              <li key={first + position}>
+                {referenceLabel(reference)}
+                <ChecklistRouteStatus status={statuses.get(pageIndex + position)} />
+              </li>
             ))}
           </ol>
         </div>
@@ -130,11 +204,29 @@ function ChecklistPage({ preview }: { preview: Preview }) {
       {count > PAGE_SIZE && (
         <LibraryPageNavigation
           label="Checklist pages"
-          first={page > 0 ? () => setPage(0) : undefined}
-          prev={page > 0 ? () => setPage(page - 1) : undefined}
-          next={end < count ? () => setPage(page + 1) : undefined}
+          first={page > 0 ? () => changePage(0) : undefined}
+          prev={page > 0 ? () => changePage(page - 1) : undefined}
+          next={end < count ? () => changePage(page + 1) : undefined}
         />
       )}
     </div>
+  );
+}
+
+function ChecklistRouteStatus({ status }: { status: RouteStatus | undefined }) {
+  if (!status) return null;
+  return (
+    <span className="ra-checklist-route-status">
+      {status.kind === 'saved' ? (
+        <>
+          Saved backing game {status.backingGameId} ·{' '}
+          <time dateTime={status.capturedAt}>{formatDate(status.capturedAt)}</time>
+        </>
+      ) : status.kind === 'ambiguous_group' ? (
+        'This group names more than one game for this set.'
+      ) : (
+        'No saved route for this game and set.'
+      )}
+    </span>
   );
 }

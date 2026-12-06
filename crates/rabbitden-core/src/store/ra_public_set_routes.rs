@@ -7,7 +7,10 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use sqlx::SqliteConnection;
-use std::{collections::HashSet, path::PathBuf};
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+};
 
 #[cfg(feature = "ra-public-html")]
 use std::path::Path;
@@ -71,6 +74,30 @@ pub struct RaChecklistSavedSetRoute {
     pub evidence: Option<RaSavedPublicSetRoute>,
 }
 
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct RaChecklistPageSetRoute {
+    pub page_index: u16,
+    pub status: RaChecklistPageSetRouteStatus,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum RaChecklistPageSetRouteStatus {
+    Saved {
+        backing_game_id: u32,
+        captured_at: String,
+    },
+    NoSavedRoute,
+    AmbiguousGroup,
+}
+
 #[cfg(feature = "ra-public-html")]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -111,6 +138,88 @@ impl LibraryLocation {
             })
             .filter(|pair| seen.insert(*pair))
             .collect();
+        self.read_checklist_set_routes(pairs).await
+    }
+
+    /// Check only the distinct set references needed for the visible page.
+    /// An occurrence can be ambiguous because of another parent outside the page.
+    pub async fn preview_saved_checklist_set_route_page(
+        &self,
+        preview: &RaChecklistPreview,
+        mut offset: u32,
+        page_size: u16,
+    ) -> Result<Vec<RaChecklistPageSetRoute>> {
+        if !(1..=MAX_PAGE_SIZE).contains(&page_size) {
+            return Err(Error::InvalidLibraryPage(
+                "Choose a page size between 1 and 100",
+            ));
+        }
+        let mut remaining = page_size;
+        let mut references = Vec::new();
+        let mut seen = HashSet::new();
+        let mut pairs = Vec::new();
+        for group in &preview.groups {
+            let count = u32::try_from(group.references.len()).map_err(|_| {
+                Error::InvalidLibraryPage("This checklist contains too many references.")
+            })?;
+            if offset >= count {
+                offset -= count;
+                continue;
+            }
+            let visible = group
+                .references
+                .iter()
+                .skip(offset as usize)
+                .take(remaining.into());
+            let ambiguous = group.ambiguous_set_ids();
+            for reference in visible {
+                if let RaChecklistReference::GameSet { game_id, set_id } = *reference {
+                    let pair = (game_id, set_id);
+                    let conflicted = ambiguous.contains(&set_id);
+                    if !conflicted && seen.insert(pair) {
+                        pairs.push(pair);
+                    }
+                    references.push((page_size - remaining, pair, conflicted));
+                }
+                remaining -= 1;
+            }
+            offset = 0;
+            if remaining == 0 {
+                break;
+            }
+        }
+        let evidence: HashMap<_, _> = self
+            .read_checklist_set_routes(pairs)
+            .await?
+            .into_iter()
+            .filter_map(|route| {
+                route
+                    .evidence
+                    .map(|evidence| ((route.game_id, route.set_id), evidence))
+            })
+            .collect();
+        Ok(references
+            .into_iter()
+            .map(|(page_index, pair, conflicted)| {
+                let status = if conflicted {
+                    RaChecklistPageSetRouteStatus::AmbiguousGroup
+                } else if let Some(route) = evidence.get(&pair) {
+                    RaChecklistPageSetRouteStatus::Saved {
+                        backing_game_id: route.backing_game_id,
+                        captured_at: route.captured_at.clone(),
+                    }
+                } else {
+                    RaChecklistPageSetRouteStatus::NoSavedRoute
+                };
+                RaChecklistPageSetRoute { page_index, status }
+            })
+            .collect())
+    }
+
+    async fn read_checklist_set_routes(
+        &self,
+        pairs: Vec<(u32, u32)>,
+    ) -> Result<Vec<RaChecklistSavedSetRoute>> {
         if pairs.is_empty() {
             return Ok(Vec::new());
         }
