@@ -335,14 +335,15 @@ impl Library {
 }
 
 impl LibraryLocation {
-    /// Browse active shelves in an existing workspace without changing it.
-    pub async fn active_ra_library_shelf_page(
+    /// Browse shelves by archive state in an existing workspace without changing it.
+    pub async fn ra_library_shelf_page(
         &self,
         page_size: u16,
         after_shelf_id: Option<&str>,
+        archived: bool,
     ) -> Result<RaLibraryShelfPage> {
         let mut read = self.open_shelf_snapshot().await?;
-        let page = read_shelves(&mut read, page_size, after_shelf_id, false).await?;
+        let page = read_shelves(&mut read, page_size, after_shelf_id, archived).await?;
         read.commit().await?;
         Ok(page)
     }

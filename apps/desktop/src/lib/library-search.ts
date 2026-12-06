@@ -64,11 +64,11 @@ export function validateLibrarySearch(raw: Record<string, unknown>): LibrarySear
   ) {
     search.savedAfter = raw.savedAfter;
   }
-  if (raw.manualShelf === 'all' || isShelfId(raw.manualShelf)) {
+  if (raw.manualShelf === 'all' || raw.manualShelf === 'archived' || isShelfId(raw.manualShelf)) {
     search.manualShelf = raw.manualShelf;
     if (isShelfId(raw.shelfListAfter)) search.shelfListAfter = raw.shelfListAfter;
     if (
-      raw.manualShelf !== 'all' &&
+      isShelfId(raw.manualShelf) &&
       typeof raw.shelfGamesAfter === 'string' &&
       /^[1-9]\d{0,18}$/.test(raw.shelfGamesAfter)
     ) {
