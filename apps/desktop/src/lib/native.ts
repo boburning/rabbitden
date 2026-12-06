@@ -471,6 +471,17 @@ async function openPreparedCartridgeCopy(copy: RaPreparedCopy) {
   });
 }
 
+export async function exportPreparedCopyReceipt(copy: RaPreparedCopy) {
+  const destination = await save({
+    title: 'Export preparation receipt',
+    defaultPath: copy.output + '.receipt.json',
+    filters: [{ name: 'Preparation receipt', extensions: ['json'] }],
+  });
+  if (!destination) return null;
+  const receipt = JSON.stringify({ state: 'prepared', copy }, null, 2) + '\n';
+  return unwrapCommand(await commands.exportPreparedCopyReceipt(receipt, destination));
+}
+
 const cartridgeCopyFormats = {
   nds: 'Nintendo DS cartridge',
   dsi: 'Nintendo DSi cartridge',

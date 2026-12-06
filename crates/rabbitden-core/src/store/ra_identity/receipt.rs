@@ -3,17 +3,18 @@ use super::{
     CartridgeSystem, RaHashStatus, hash_decoded_cartridge, hash_seekable_cartridge,
 };
 use crate::{
-    Error, Result,
-    backup::file_error,
-    paths::open_no_follow,
+    Error, Library, RaListingMatch, Result,
+    backup::{StagedOutput, available_destination, file_error},
+    paths::{open_no_follow, workspace_files},
     scanner::{VerifiedCopyInput, read_verified_copy, snapshot_verified_copy},
 };
 use rabbitden_rcheevos::{VALIDATOR_REVISION, VERSION};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
-    io::{self, Read as _},
-    path::Path,
+    io::{self, Read as _, Write as _},
+    marker::PhantomData,
+    path::{Path, PathBuf},
 };
 
 const MAX_RECEIPT_BYTES: usize = 64 * 1024;
@@ -22,7 +23,7 @@ const MAX_RECEIPT_BYTES: usize = 64 * 1024;
 #[serde(tag = "state", rename_all = "snake_case")]
 enum SavedReceipt {
     Prepared {
-        #[serde(deserialize_with = "read_recorded_cartridge")]
+        #[serde(deserialize_with = "read_receipt_object")]
         copy: RecordedCartridge,
     },
 }
@@ -40,28 +41,86 @@ struct RecordedCartridge {
     validator_version: String,
 }
 
-fn read_recorded_cartridge<'de, D>(decoder: D) -> std::result::Result<RecordedCartridge, D::Error>
+#[derive(Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+enum ExportableReceipt {
+    Prepared {
+        #[serde(deserialize_with = "read_receipt_object")]
+        copy: ExportableCartridge,
+    },
+}
+
+impl ExportableReceipt {
+    fn parse(bytes: &[u8]) -> Result<Self> {
+        check_receipt_size(bytes)?;
+        let mut decoder = serde_json::Deserializer::from_slice(bytes);
+        let invalid_object = |_| invalid("Expected a successful preparation receipt object");
+        let parsed = read_receipt_object(&mut decoder).map_err(invalid_object)?;
+        decoder.end().map_err(invalid_object)?;
+        Ok(parsed)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ExportableCartridge {
+    #[serde(flatten)]
+    recorded: RecordedCartridge,
+    source_sha256: String,
+    output: PathBuf,
+    #[serde(deserialize_with = "read_receipt_object")]
+    listing: RaListingMatch,
+}
+
+impl ExportableCartridge {
+    fn validate(&self) -> Result<()> {
+        recorded_cartridge_system(&self.recorded)?;
+        if !is_hex(&self.source_sha256, 64)
+            || self.output.file_name().is_none()
+            || self.listing.page_game_id == 0
+            || self.listing.title.trim().is_empty()
+            || self.listing.source_url.trim().is_empty()
+            || self.listing.captured_at.trim().is_empty()
+            || !is_hex(&self.listing.capture_sha256, 64)
+            || [
+                &self.recorded.engine_version,
+                &self.recorded.reader_version,
+                &self.recorded.validator_version,
+            ]
+            .iter()
+            .any(|revision| revision.trim().is_empty())
+        {
+            return Err(invalid(
+                "The preparation receipt has incomplete source or listing evidence",
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn read_receipt_object<'de, D, T>(decoder: D) -> std::result::Result<T, D::Error>
 where
     D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
 {
-    struct CopyObject;
+    struct ReceiptObject<T>(PhantomData<T>);
 
-    impl<'de> serde::de::Visitor<'de> for CopyObject {
-        type Value = RecordedCartridge;
+    impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for ReceiptObject<T> {
+        type Value = T;
 
         fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            formatter.write_str("a cartridge receipt object")
+            formatter.write_str("a preparation receipt object")
         }
 
         fn visit_map<A: serde::de::MapAccess<'de>>(
             self,
             fields: A,
         ) -> std::result::Result<Self::Value, A::Error> {
-            RecordedCartridge::deserialize(serde::de::value::MapAccessDeserializer::new(fields))
+            T::deserialize(serde::de::value::MapAccessDeserializer::new(fields))
         }
     }
 
-    decoder.deserialize_map(CopyObject)
+    decoder.deserialize_map(ReceiptObject(PhantomData))
 }
 
 #[derive(Serialize)]
@@ -88,6 +147,57 @@ pub enum RaPreparedVerificationState {
     ReaderChanged,
     IdentityMismatch { expected: String, actual: String },
     UnsupportedCartridge { reason: RaHashStatus },
+}
+
+#[derive(Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct RaPreparedReceiptExport {
+    pub output: PathBuf,
+    pub directory_sync_error: Option<String>,
+}
+
+impl Library {
+    /// Save the full recorded preparation receipt without replacing another file.
+    pub async fn export_prepared_copy_receipt(
+        &self,
+        receipt_json: String,
+        destination: &Path,
+    ) -> Result<RaPreparedReceiptExport> {
+        let destination = destination.to_owned();
+        let database = self.database_path.clone();
+        tokio::task::spawn_blocking(move || {
+            let ExportableReceipt::Prepared { copy } =
+                ExportableReceipt::parse(receipt_json.as_bytes())?;
+            copy.validate()?;
+            if !destination
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
+            {
+                return Err(invalid("Choose a filename ending in .json"));
+            }
+            let output = available_destination(&destination)?;
+            if workspace_files(&database).contains(&output) {
+                return Err(Error::BackupDestinationInUse(output));
+            }
+            if output.to_str().is_none() {
+                return Err(Error::UnsupportedPath(output));
+            }
+            let staged = StagedOutput::new(output.parent().unwrap_or(&output))?;
+            staged
+                .file()
+                .write_all(receipt_json.as_bytes())
+                .map_err(|error| file_error(staged.path(), error))?;
+            let directory_sync_error = staged
+                .publish_with_directory_sync(&output)?
+                .map(|error| error.to_string());
+            Ok(RaPreparedReceiptExport {
+                output,
+                directory_sync_error,
+            })
+        })
+        .await?
+    }
 }
 
 /// Verify a receipt using its system's defaults and the supplied budget overrides.
@@ -120,16 +230,7 @@ fn verify_receipt(
     overrides: ArchiveReadLimitOverrides,
 ) -> Result<RaPreparedVerification> {
     let SavedReceipt::Prepared { copy } = receipt;
-    let Some(cartridge) = CartridgeSystem::for_system(copy.system_id) else {
-        return Err(invalid("Unsupported receipt system"));
-    };
-    if copy.copy_id.is_empty()
-        || copy.output_bytes == 0
-        || !is_hex(&copy.output_sha256, 64)
-        || !is_hex(&copy.ra_hash, 32)
-    {
-        return Err(invalid("The receipt has invalid cartridge evidence"));
-    }
+    let cartridge = recorded_cartridge_system(&copy)?;
     let state = if copy.engine_version != VERSION {
         RaPreparedVerificationState::EngineChanged
     } else if copy.reader_version != cartridge.reader_version()
@@ -146,6 +247,20 @@ fn verify_receipt(
         expected_sha256: copy.output_sha256,
         state,
     })
+}
+
+fn recorded_cartridge_system(copy: &RecordedCartridge) -> Result<CartridgeSystem> {
+    let Some(cartridge) = CartridgeSystem::for_system(copy.system_id) else {
+        return Err(invalid("Unsupported receipt system"));
+    };
+    if copy.copy_id.is_empty()
+        || copy.output_bytes == 0
+        || !is_hex(&copy.output_sha256, 64)
+        || !is_hex(&copy.ra_hash, 32)
+    {
+        return Err(invalid("The receipt has invalid cartridge evidence"));
+    }
+    Ok(cartridge)
 }
 
 fn verify_candidate(
@@ -266,11 +381,20 @@ fn read_receipt(path: &Path) -> Result<SavedReceipt> {
     file.take(MAX_RECEIPT_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|error| file_error(path, error))?;
+    parse_receipt(&bytes)
+}
+
+fn parse_receipt(bytes: &[u8]) -> Result<SavedReceipt> {
+    check_receipt_size(bytes)?;
+    serde_json::from_slice(bytes)
+        .map_err(|_| invalid("Expected a successful RADen preparation receipt"))
+}
+
+fn check_receipt_size(bytes: &[u8]) -> Result<()> {
     if bytes.len() > MAX_RECEIPT_BYTES {
         return Err(invalid("The preparation receipt exceeds 64 KiB"));
     }
-    serde_json::from_slice(&bytes)
-        .map_err(|_| invalid("Expected a successful RADen preparation receipt"))
+    Ok(())
 }
 
 fn is_hex(value: &str, length: usize) -> bool {
@@ -307,6 +431,106 @@ mod tests {
             Err(RaPreparedVerificationState::OutputMissing)
         ));
         assert!(parent.join("prepared.nds").is_file());
+    }
+
+    #[tokio::test]
+    async fn exported_receipt_preserves_evidence_and_never_replaces_a_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let library = Library::open(temp.path().join("library.sqlite3"))
+            .await
+            .unwrap();
+        let receipt = temp.path().join("cartridge.receipt.json");
+        let candidate = temp.path().join("moved.nes");
+        let mut image = vec![0_u8; 16 + 16_384];
+        image[..5].copy_from_slice(b"NES\x1a\x01");
+        fs::write(&candidate, &image).unwrap();
+        let hash = rabbitden_rcheevos::hash_ines(&image).unwrap();
+        let saved = serde_json::to_string_pretty(&serde_json::json!({
+            "state": "prepared",
+            "copy": {
+                "copyId": "synthetic-copy",
+                "systemId": 7,
+                "outputSha256": hex::encode(Sha256::digest(&image)),
+                "outputBytes": image.len(),
+                "raHash": hash,
+                "engineVersion": VERSION,
+                "readerVersion": CartridgeSystem::Nes.reader_version(),
+                "validatorVersion": VALIDATOR_REVISION,
+                "sourceSha256": hex::encode(Sha256::digest(&image)),
+                "output": "original/filename.nes",
+                "listing": {
+                    "pageGameId": 99,
+                    "title": "Synthetic NES cartridge",
+                    "sourceUrl": "https://retroachievements.org/game/99/hashes",
+                    "capturedAt": "2026-01-01T00:00:00Z",
+                    "captureSha256": "ab".repeat(32),
+                    "labels": ["original evidence"]
+                }
+            }
+        }))
+        .unwrap();
+        let invalid_output = temp.path().join("unwritten.json");
+        let mut incomplete: serde_json::Value = serde_json::from_str(&saved).unwrap();
+        incomplete["copy"]
+            .as_object_mut()
+            .unwrap()
+            .remove("sourceSha256");
+        let complete: serde_json::Value = serde_json::from_str(&saved).unwrap();
+        let mut wrong_listing = complete.clone();
+        wrong_listing["copy"]["listing"]["captureSha256"] = serde_json::json!("missing");
+        let mut array_listing = complete.clone();
+        array_listing["copy"]["listing"] = serde_json::json!([
+            99,
+            "Synthetic NES cartridge",
+            "https://retroachievements.org/game/99/hashes",
+            "2026-01-01T00:00:00Z",
+            "ab".repeat(32),
+            ["original evidence"],
+        ]);
+        let array_envelope = serde_json::json!(["prepared", complete["copy"]]);
+        let mut blank_revision = complete.clone();
+        blank_revision["copy"]["readerVersion"] = serde_json::json!(" ");
+        for invalid_json in [
+            "{}".into(),
+            " ".repeat(MAX_RECEIPT_BYTES + 1),
+            incomplete.to_string(),
+            wrong_listing.to_string(),
+            array_listing.to_string(),
+            array_envelope.to_string(),
+            blank_revision.to_string(),
+        ] {
+            assert!(matches!(
+                library
+                    .export_prepared_copy_receipt(invalid_json, &invalid_output)
+                    .await,
+                Err(Error::InvalidStoredValue(_))
+            ));
+        }
+        assert!(!invalid_output.exists());
+
+        let exported = library
+            .export_prepared_copy_receipt(saved.clone(), &receipt)
+            .await
+            .unwrap();
+        assert_eq!(fs::read_to_string(&exported.output).unwrap(), saved);
+        assert!(matches!(
+            library
+                .export_prepared_copy_receipt(saved.clone(), &receipt)
+                .await,
+            Err(Error::BackupDestinationInUse(_))
+        ));
+        assert_eq!(fs::read_to_string(&receipt).unwrap(), saved);
+
+        let verified = verify_prepared_copy_with_limit_overrides(
+            &receipt,
+            &candidate,
+            ArchiveReadLimitOverrides::default(),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            verified.state, RaPreparedVerificationState::Verified { ra_hash } if ra_hash == hash
+        ));
     }
 
     #[tokio::test]

@@ -1342,6 +1342,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             cartridge_patch::save_verified_virtual_boy_or_pokemon_mini_copy,
             cartridge_patch::save_verified_nintendo_ds_copy,
             cartridge_patch::save_verified_dedicated_cartridge_copy,
+            cartridge_patch::export_prepared_copy_receipt,
             cartridge_patch::save_verified_famicom_disk_copy,
             ppsspp_play::get_ppsspp_package_path,
             ppsspp_play::save_ppsspp_package_path,

@@ -1,6 +1,6 @@
 use rabbitden_core::{
     RaCatalogPatchReview, RaCatalogPatchReviewResult, RaNesPatchResult, RaNesPatchReview,
-    RaPreparation, RaPreparedCopyOpen, RaPreparedCopyOpenRequest,
+    RaPreparation, RaPreparedCopyOpen, RaPreparedCopyOpenRequest, RaPreparedReceiptExport,
 };
 use std::path::Path;
 use tauri::State;
@@ -443,6 +443,25 @@ pub(crate) async fn save_verified_famicom_disk_copy(
             listing_capture_sha256,
             Path::new(&destination),
         )
+        .await
+        .map(Some)
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn export_prepared_copy_receipt(
+    state: State<'_, AppState>,
+    receipt_json: String,
+    destination: String,
+) -> Result<Option<RaPreparedReceiptExport>, CommandError> {
+    if !supported() {
+        return Ok(None);
+    }
+    state
+        .library()
+        .await?
+        .export_prepared_copy_receipt(receipt_json, Path::new(&destination))
         .await
         .map(Some)
         .map_err(CommandError::inventory)

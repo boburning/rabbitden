@@ -412,6 +412,8 @@ Run `raden verify-prepared-batch request.json batch.jsonl --from-checkpoint` to 
 
 #### Check a prepared cartridge against its receipt
 
+After saving a verified cartridge in desktop **Library**, select **Export receipt** to save its preparation evidence as a separate JSON file. The export keeps the recorded file fingerprints, system, listing and reader revisions. Choose a new filename. RAbbitDen preserves an existing file at that path. The exported receipt works with RADen even if the prepared copy has moved.
+
 Save a successful `raden prepare-ra-copy --json` result to a file, or save one batch item's `preparation` object. Use `raden verify-prepared-copy <receipt.json> <cartridge>` to compare the selected file with the saved byte count, SHA-256 and RetroAchievements hash. The cartridge can be at a new path, and the original copy or workspace can be offline. The command accepts receipts up to 64 KiB and verifies the raw output, including output prepared from ZIP, 7z or gzip inputs.
 
 The check distinguishes a missing or modified output, a different engine version and a RetroAchievements hash mismatch. It reports the bytes observed during that check and leaves the cartridge and receipt untouched. A local receipt represents the recorded preparation result. Checking whether the listing is current requires a separate catalog lookup. Any later recovery operation must check the file again before modifying it.

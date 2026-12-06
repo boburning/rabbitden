@@ -460,6 +460,7 @@ export function RetroAchievementsCheck(
           extension={extension}
           fileName={request.fileName}
           service={copyService}
+          exportReceipt={client.exportPreparedCopyReceipt}
           onOpened={request.onPreparedOpened}
         />
       )}
