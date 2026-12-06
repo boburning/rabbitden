@@ -266,7 +266,6 @@ pub(super) async fn run_raw(
                 .await?,
         ),
         RawPlay::GameBoyAdvance => {
-            #[cfg(target_os = "linux")]
             let result = if matches!(session, RetroArchSession::RecordCheckpoint) {
                 rabbitden_core::checkpoint_retroarch_game_boy_advance(
                     library, channel, selection, cancelled,
@@ -278,11 +277,6 @@ pub(super) async fn run_raw(
                 )
                 .await?
             };
-            #[cfg(windows)]
-            let result = rabbitden_core::play_retroarch_game_boy_advance(
-                library, channel, selection, cancelled,
-            )
-            .await?;
             (5, result)
         }
     };
