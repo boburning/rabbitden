@@ -1,4 +1,4 @@
-use super::{DiscFileIndex, DiscManifestKind, DiscMemberVerification, DiscReference};
+use super::{DiscFileIndex, DiscManifest, DiscManifestKind, DiscMemberVerification, DiscReference};
 use crate::{Library, Result};
 use serde::Serialize;
 
@@ -41,7 +41,8 @@ impl Library {
         copy_id: &str,
         verify_files: bool,
     ) -> Result<DiscCcdReview> {
-        self.review_disc_ccd(copy_id, None, verify_files).await
+        self.inspect_disc_ccd_selection(copy_id, None, verify_files)
+            .await
     }
 
     /// Inspect the selected CloneCD control file and optionally verify its indexed sidecars.
@@ -51,11 +52,11 @@ impl Library {
         source_sha256: &str,
         verify_files: bool,
     ) -> Result<DiscCcdReview> {
-        self.review_disc_ccd(copy_id, Some(source_sha256), verify_files)
+        self.inspect_disc_ccd_selection(copy_id, Some(source_sha256), verify_files)
             .await
     }
 
-    async fn review_disc_ccd(
+    async fn inspect_disc_ccd_selection(
         &self,
         copy_id: &str,
         source_sha256: Option<&str>,
@@ -65,12 +66,23 @@ impl Library {
         let (manifest, bytes) = self
             .read_selected_disc_manifest(copy_id, kind, source_sha256)
             .await?;
-        let version = control_version(&bytes)?;
+        self.review_disc_ccd(copy_id, &manifest, &bytes, verify_files)
+            .await
+    }
+
+    pub(super) async fn review_disc_ccd(
+        &self,
+        copy_id: &str,
+        manifest: &DiscManifest,
+        bytes: &[u8],
+        verify_files: bool,
+    ) -> Result<DiscCcdReview> {
+        let version = control_version(bytes)?;
         let (stem, _) = manifest
             .source
             .relative_path
             .rsplit_once('.')
-            .ok_or_else(|| kind.error("Choose a CCD file"))?;
+            .ok_or_else(|| manifest.kind.error("Choose a CCD file"))?;
         let data = IMG_EXTENSIONS.map(|extension| format!("{stem}.{extension}"));
         let subchannel = SUB_EXTENSIONS.map(|extension| format!("{stem}.{extension}"));
         let paths = data
@@ -79,11 +91,11 @@ impl Library {
             .map(String::as_str)
             .collect::<Vec<_>>();
         let index = self
-            .disc_file_index(copy_id, &manifest, &paths, verify_files.into())
+            .disc_file_index(copy_id, manifest, &paths, verify_files.into())
             .await?;
         Ok(DiscCcdReview {
             copy_id: copy_id.to_owned(),
-            sha256: manifest.source.sha256,
+            sha256: manifest.source.sha256.clone(),
             version,
             data: sidecar(data, &index),
             subchannel: sidecar(subchannel, &index),

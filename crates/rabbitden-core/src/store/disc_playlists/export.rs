@@ -57,7 +57,9 @@ impl Library {
                     source.availability == "present" && disc_format(&source.relative_path)
                 })
                 .ok_or_else(|| {
-                    invalid("Choose present CUE, GDI, TOC, or CHD copies from the desktop library")
+                    invalid(
+                        "Choose present CCD, CUE, GDI, TOC or CHD copies from the desktop library",
+                    )
                 })?;
             selected.push((id, source));
         }
