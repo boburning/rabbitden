@@ -418,6 +418,7 @@ export type RetroAchievementsSetsClient = NonNullable<ApplicationClient['retroAc
 export type RaContentAdvisoriesClient = NonNullable<ApplicationClient['raContentAdvisories']>;
 export type LaunchModeClient = NonNullable<ApplicationClient['launchModePreference']>;
 export type RaPlayerGoalClient = NonNullable<ApplicationClient['raPlayerGoal']>;
+export type SavedRaGoalsClient = NonNullable<ApplicationClient['savedRaGoals']>;
 export type RaWorkingOnClient = NonNullable<ApplicationClient['raWorkingOn']>;
 export type RaWorkingOnNotesClient = NonNullable<ApplicationClient['raWorkingOnNotes']>;
 export type RaProfileClient = NonNullable<ApplicationClient['retroAchievementsProfiles']>;

@@ -58,6 +58,7 @@ export const commands = {
 	getRaSavedSetAdvisories: (gameId: number, setId: number, options?: InvokeOptions) => typedError<SavedSetAdvisories_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_set_advisories", { gameId, setId }, options)),
 	getRaSavedArtworkAdvisories: (gameId: number, options?: InvokeOptions) => typedError<RaSavedArtworkAdvisory[], CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_artwork_advisories", { gameId }, options)),
 	getRaPlayerGoal: (gameId: number, accountUlid: string, options?: InvokeOptions) => typedError<RaPlayerGoal | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_player_goal", { gameId, accountUlid }, options)),
+	getRaPlayerGoalPage: (accountUlid: string, afterGameId: number | null, pageSize: number, options?: InvokeOptions) => typedError<RaPlayerGoalPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_player_goal_page", { accountUlid, afterGameId, pageSize }, options)),
 	getRaPlayerGoalAssessment: (gameId: number, accountUlid: string, options?: InvokeOptions) => typedError<RaPlayerGoalAssessment_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_player_goal_assessment", { gameId, accountUlid }, options)),
 	saveRaPlayerGoal: (gameId: number, accountUlid: string, setId: number, kind: RaPlayerGoalKind, mode: PlayMode, options?: InvokeOptions) => typedError<RaPlayerGoalSave, CommandError_Serialize>(__TAURI_INVOKE("save_ra_player_goal", { gameId, accountUlid, setId, kind, mode }, options)),
 	getRaWorkingOnPage: (gameId: number, setId: number, accountUlid: string, pageSize: number, cursor: string | null, options?: InvokeOptions) => typedError<RaWorkingOnPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_working_on_page", { gameId, setId, accountUlid, pageSize, cursor }, options)),
@@ -1337,6 +1338,30 @@ export type RaPlayerGoalAssessment_Serialize = { state: "no_goal" } | { state: "
 export type RaPlayerGoalEvidenceGap = "target_unavailable" | "published_membership_unavailable" | "backing_game_unavailable" | "progress_details_unavailable" | "published_membership_mismatch" | "published_catalog_mismatch" | "unlock_counts_mismatch" | "achievement_types_unavailable" | "no_beat_requirements";
 
 export type RaPlayerGoalKind = "beat" | "complete" | "master";
+
+export type RaPlayerGoalPage = RaPlayerGoalPage_Serialize | RaPlayerGoalPage_Deserialize;
+
+export type RaPlayerGoalPageEntry = RaPlayerGoalPageEntry_Serialize | RaPlayerGoalPageEntry_Deserialize;
+
+export type RaPlayerGoalPageEntry_Deserialize = {
+	title?: string | null,
+} & RaPlayerGoal;
+
+export type RaPlayerGoalPageEntry_Serialize = {
+	title: string | null,
+} & RaPlayerGoal;
+
+export type RaPlayerGoalPage_Deserialize = {
+	accountUlid: string,
+	goals: RaPlayerGoalPageEntry_Deserialize[],
+	nextAfterGameId?: number | null,
+};
+
+export type RaPlayerGoalPage_Serialize = {
+	accountUlid: string,
+	goals: RaPlayerGoalPageEntry_Serialize[],
+	nextAfterGameId: number | null,
+};
 
 export type RaPlayerGoalSave = { state: "saved"; goal: RaPlayerGoal } | { state: "target_unavailable" } | { state: "invalid_goal_mode" };
 

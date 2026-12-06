@@ -934,6 +934,11 @@ export const raContentAdvisories = {
     unwrapCommand(await commands.getRaSavedArtworkAdvisories(gameId)),
 };
 
+export const savedRaGoals = {
+  page: async (accountUlid: string, afterGameId: number | null) =>
+    unwrapCommand(await commands.getRaPlayerGoalPage(accountUlid, afterGameId, 20)),
+};
+
 export const raPlayerGoal = {
   assess: async (gameId: number, accountUlid: string) =>
     unwrapCommand(await commands.getRaPlayerGoalAssessment(gameId, accountUlid)),

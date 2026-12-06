@@ -8,6 +8,7 @@ import { errorMessage } from '../lib/errors';
 import { folderName, plural } from '../lib/format';
 import type { LibrarySearch } from '../lib/library-search';
 import { EmptyLibrary } from './EmptyLibrary';
+import { LibraryFinishGoals } from './LibraryFinishGoals';
 import { LibraryInventory } from './LibraryInventory';
 import { SavedLibraryGames } from './SavedLibraryGames';
 import { VerifyPreparationReceipt } from './VerifyPreparationReceipt';
@@ -55,6 +56,13 @@ export function LibraryView({ search, onSearchChange }: Props) {
       </header>
       {canScan && client.verifyPreparedCopyReceipt && (
         <VerifyPreparationReceipt verify={client.verifyPreparedCopyReceipt} />
+      )}
+      {canScan && !search.folder && client.savedRaGoals && client.retroAchievementsProfiles && (
+        <LibraryFinishGoals
+          clientId={client.id}
+          profiles={client.retroAchievementsProfiles}
+          service={client.savedRaGoals}
+        />
       )}
       {canScan && !search.folder && client.savedLibraryGames && (
         <SavedLibraryGames clientId={client.id} service={client.savedLibraryGames} />

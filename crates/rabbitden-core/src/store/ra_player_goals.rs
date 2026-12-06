@@ -69,6 +69,7 @@ pub enum RaPlayerGoalSave {
     InvalidGoalMode,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RaPlayerGoalPage {
@@ -77,6 +78,7 @@ pub struct RaPlayerGoalPage {
     pub next_after_game_id: Option<NonZeroU32>,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 pub struct RaPlayerGoalPageEntry {
     pub title: Option<String>,
@@ -131,6 +133,28 @@ impl LibraryLocation {
         after: Option<NonZeroU32>,
         limit: u16,
     ) -> Result<RaPlayerGoalPage> {
+        self.read_player_goal_page(account, None, after, limit)
+            .await
+    }
+
+    /// Browse goals only for the profile still selected in the workspace.
+    pub async fn ra_selected_player_goal_page(
+        &self,
+        expected_account: &str,
+        after: Option<NonZeroU32>,
+        limit: u16,
+    ) -> Result<RaPlayerGoalPage> {
+        self.read_player_goal_page(None, Some(expected_account), after, limit)
+            .await
+    }
+
+    async fn read_player_goal_page(
+        &self,
+        account: Option<&str>,
+        expected_account: Option<&str>,
+        after: Option<NonZeroU32>,
+        limit: u16,
+    ) -> Result<RaPlayerGoalPage> {
         let account = account.map(validate_account).transpose()?;
         let limit = limit.clamp(1, 100);
         let size = i64::from(limit) + 1;
@@ -162,6 +186,11 @@ impl LibraryLocation {
         if normalize_ulid(&account_ulid).as_deref() != Some(account_ulid.as_str()) {
             return Err(Error::InvalidStoredValue(
                 "Invalid saved RetroAchievements profile identifier".into(),
+            ));
+        }
+        if expected_account.is_some_and(|expected| expected != account_ulid) {
+            return Err(Error::InvalidRaAccountIdentifier(
+                "The selected RetroAchievements profile changed. Reopen saved finish goals.",
             ));
         }
         require_saved_account(&mut read, &account_ulid).await?;

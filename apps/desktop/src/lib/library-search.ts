@@ -17,11 +17,19 @@ interface LibraryPageHistory {
   previous: readonly (string | null)[];
 }
 
+export interface LibraryGoalReturn {
+  accountUlid: string;
+  gameId: number;
+  cursors: readonly (number | null)[];
+  index: number;
+}
+
 declare module '@tanstack/react-router' {
   interface HistoryState {
     libraryPages?: LibraryPageHistory;
     savedLibraryPages?: { cursor: number; query?: string; previous: readonly (number | null)[] };
     savedLibraryGameOrigin?: number;
+    libraryGoalReturn?: LibraryGoalReturn;
     librarySelectedCopy?: Pick<LibraryEntry, 'id' | 'sha256'>;
   }
 }

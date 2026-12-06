@@ -935,6 +935,8 @@ Run `raden ra-goal <game-id> remaining` to assess that goal offline. The saved s
 
 Run `raden ra-goals` to browse saved finish goals for the selected profile across games. Pass `--account <ULID>` to browse another saved profile. Use `--limit` to choose a page size and pass the last page's continuation ID to `--after`. The offline page includes unavailable sets and games with no installed copy. A game title appears when there is one matching row in your saved game index.
 
+On desktop, open **Saved finish goals** in your Library to browse the selected profile’s goals. Each entry shows the goal’s set and mode. Open a game from this list to view its saved set.
+
 ### Keep local Working on objectives
 
 Use `raden ra-working-on <game-id> <set-id> list` to read the selected saved profile's objectives in the order you added them. Use `add <achievement-id>` or `remove <achievement-id>` after the set ID to change the list. Put `--account <ULID>` before the action to work with a different saved profile. Reuse `--cursor` with the same profile, game and set to continue a list page.

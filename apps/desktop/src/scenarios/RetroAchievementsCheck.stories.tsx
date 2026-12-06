@@ -3244,6 +3244,140 @@ export const GameEditsOnePrivateWorkingOnNote: Story = {
   },
 };
 
+type SavedGoals = NonNullable<ApplicationClient['savedRaGoals']>;
+let goalBrowserHistory = createMemoryHistory({ initialEntries: ['/library'] });
+let notifyGoalScanCompleted: (() => void) | undefined;
+const readLibraryFinishGoals = fn<SavedGoals['page']>(async (account, after) => ({
+  accountUlid: account,
+  goals:
+    account !== accountUlid
+      ? []
+      : [
+          {
+            accountUlid: account,
+            gameId: after === null ? owningGameId - 1 : owningGameId,
+            setId: after === null ? 69 : 71,
+            kind: after === null ? 'master' : 'beat',
+            mode: after === null ? 'hardcore' : 'casual',
+            targetAvailable: after !== null,
+            title: after === null ? null : indexedGame.title,
+          },
+        ],
+  nextAfterGameId: account === accountUlid && after === null ? owningGameId - 1 : null,
+}));
+
+export const LibraryBrowsesTheSelectedProfilesFinishGoals: Story = {
+  args: {
+    initialEntry: '/library',
+    client: {
+      ...gamePageClient,
+      savedRaGoals: { page: readLibraryFinishGoals },
+      watchScanUpdates: async (listener) => {
+        notifyGoalScanCompleted = () => listener(null);
+        return () => {
+          notifyGoalScanCompleted = undefined;
+        };
+      },
+      retroAchievementsSets: { read: async (gameId) => setCapture(gameId), refresh: refreshSets },
+      retroAchievementsProfiles: {
+        selected: workingOnProfile,
+        find: async () => goalProfile,
+        select: async () => goalProfile,
+      },
+    },
+  },
+  render: (args) => <ApplicationScenario {...args} history={goalBrowserHistory} />,
+  beforeEach: () => {
+    goalBrowserHistory = createMemoryHistory({ initialEntries: ['/library'] });
+    readLibraryFinishGoals.mockReset();
+    workingOnProfile.mockReset();
+    readSavedGame.mockReset();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const disclosure = await canvas.findByRole('button', { name: 'Saved finish goals' });
+    await expect(readLibraryFinishGoals).not.toHaveBeenCalled();
+    disclosure.focus();
+    await userEvent.keyboard('{Enter}');
+    const goals = within(await canvas.findByRole('region', { name: 'Finish goals' }));
+    const fallback = await goals.findByRole('link', {
+      name: `RetroAchievements game ${owningGameId - 1}`,
+    });
+    await expect(fallback).toHaveAttribute('href', `/game/${owningGameId - 1}?set=69`);
+    await expect(
+      goals.getByText('Master · Hardcore · Set 69 · Saved set unavailable'),
+    ).toBeVisible();
+    await expect(readLibraryFinishGoals).toHaveBeenLastCalledWith(accountUlid, null);
+
+    const next = goals.getByRole('button', { name: 'Next page' });
+    next.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await goals.findByText('Beat · Casual · Set 71')).toBeVisible();
+    await expect(readLibraryFinishGoals).toHaveBeenLastCalledWith(accountUlid, owningGameId - 1);
+    await expect(next).toHaveFocus();
+    const previous = goals.getByRole('button', { name: 'Previous page' });
+    previous.focus();
+    readLibraryFinishGoals.mockRejectedValueOnce(
+      new ApplicationError({
+        code: 'invalid_ra_account_identifier',
+        message: 'The selected RetroAchievements profile changed.',
+      }),
+    );
+    await userEvent.keyboard('{Enter}');
+    const retry = await goals.findByRole('button', { name: 'Reload goal profile' });
+    await expect(goals.queryByRole('link', { name: indexedGame.title })).not.toBeInTheDocument();
+    const other = '00000000000000000000000ABD';
+    workingOnProfile.mockResolvedValue({
+      ...goalProfile,
+      accountUlid: other,
+      displayName: 'Different fixture profile',
+    });
+    await userEvent.click(retry);
+    await expect(await goals.findByText('No saved finish goals.')).toBeVisible();
+    await expect(readLibraryFinishGoals).toHaveBeenLastCalledWith(other, null);
+    await expect(goals.getByRole('heading', { name: 'Finish goals' })).toHaveFocus();
+
+    readLibraryFinishGoals.mockRejectedValueOnce(new Error('The saved goals read failed.'));
+    await waitFor(() => expect(notifyGoalScanCompleted).toBeDefined());
+    notifyGoalScanCompleted?.();
+    await expect(await goals.findByText(/The saved goals read failed/)).toBeVisible();
+    await expect(goals.queryByText('No saved finish goals.')).not.toBeInTheDocument();
+
+    workingOnProfile.mockResolvedValue(goalProfile);
+    await userEvent.click(disclosure);
+    await waitFor(() =>
+      expect(canvas.queryByRole('region', { name: 'Finish goals' })).not.toBeInTheDocument(),
+    );
+    await userEvent.click(disclosure);
+    const reopened = within(await canvas.findByRole('region', { name: 'Finish goals' }));
+    const more = await reopened.findByRole('button', { name: 'Next page' });
+    await userEvent.click(more);
+    const game = await reopened.findByRole('link', { name: indexedGame.title });
+    await expect(game).toHaveAttribute('href', `/game/${owningGameId}?set=71`);
+    game.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await canvas.findByRole('heading', { name: indexedGame.title, level: 1 }),
+    ).toBeVisible();
+    await expect(canvas.getByRole('combobox', { name: 'View set' })).toHaveValue('71');
+
+    goalBrowserHistory.back();
+    const returned = within(await canvas.findByRole('region', { name: 'Finish goals' }));
+    const origin = await returned.findByRole('link', { name: indexedGame.title });
+    await waitFor(() => expect(origin).toHaveFocus());
+    await expect(returned.getByText('Beat · Casual · Set 71')).toBeVisible();
+    await expect(goalBrowserHistory.location.state.libraryGoalReturn).toBeUndefined();
+    const reopenedDisclosure = canvas.getByRole('button', { name: 'Saved finish goals' });
+    await userEvent.click(reopenedDisclosure);
+    goalBrowserHistory.push('/home');
+    await waitFor(() => expect(reopenedDisclosure).not.toBeInTheDocument());
+    goalBrowserHistory.back();
+    await expect(await canvas.findByRole('button', { name: 'Saved finish goals' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+  },
+};
+
 const refreshedDateSource = {
   ...dateSource,
   fetchedAt: '2026-12-04T23:08:12Z',

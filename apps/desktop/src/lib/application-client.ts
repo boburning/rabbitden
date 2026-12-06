@@ -41,6 +41,7 @@ import {
   publicCatalog,
   raContentAdvisories,
   raPlayerGoal,
+  savedRaGoals,
   raWorkingOn,
   raWorkingOnNotes,
   rebindRoot,
@@ -138,6 +139,7 @@ export interface ApplicationClient {
   readonly retroAchievementsSets: typeof retroAchievementsSets | null;
   readonly raContentAdvisories: typeof raContentAdvisories | null;
   readonly raPlayerGoal: typeof raPlayerGoal | null;
+  readonly savedRaGoals: typeof savedRaGoals | null;
   readonly raWorkingOn: typeof raWorkingOn | null;
   readonly raWorkingOnNotes: typeof raWorkingOnNotes | null;
   readonly retroArchSetup: typeof retroArchSetup | null;
@@ -238,6 +240,7 @@ const nativeClient: ApplicationClient = {
   retroAchievementsSets,
   raContentAdvisories,
   raPlayerGoal,
+  savedRaGoals,
   raWorkingOn,
   raWorkingOnNotes,
   retroArchSetup,
@@ -375,6 +378,7 @@ export function createFixtureClient(
     retroAchievementsSets: null,
     raContentAdvisories: null,
     raPlayerGoal: null,
+    savedRaGoals: null,
     raWorkingOn: null,
     raWorkingOnNotes: null,
     retroArchSetup: null,
