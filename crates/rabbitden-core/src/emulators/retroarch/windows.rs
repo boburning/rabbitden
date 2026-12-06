@@ -54,7 +54,9 @@ pub(crate) fn known_save_context(
 ) -> bool {
     let system = match context.system_id {
         super::NES_FAMICOM_SYSTEM_ID => RetroArchSystem::NesFamicom,
-        super::GAME_BOY_SYSTEM_ID => RetroArchSystem::GameBoy,
+        super::GAME_BOY_SYSTEM_ID | crate::store::GAME_BOY_COLOR_SYSTEM_ID => {
+            RetroArchSystem::GameBoy
+        }
         _ => return false,
     };
     known_session_context(context, page_game_id, ra_hash, system) && context.format == "srm"
@@ -67,15 +69,44 @@ fn known_session_context(
     ra_hash: &str,
     system: RetroArchSystem,
 ) -> bool {
-    let (system_id, _, _) = system.as_cartridge();
-    context.system_id == system_id
-        && context.page_game_id == page_game_id
+    context.page_game_id == page_game_id
         && context.ra_hash == ra_hash
         && context.retroarch_version == RETROARCH_VERSION
         && context.executable_sha256 == RETROARCH_SHA256
         && context.core_sha256 == qualified_core_sha256(system)
         && context.account_observed.is_none()
         && context.mode_observed.is_none()
+}
+
+#[cfg(all(test, target_arch = "x86_64"))]
+#[test]
+fn game_boy_color_save_requires_the_qualified_gambatte_context() {
+    let mut context = crate::RetroArchSaveContext {
+        system_id: crate::store::GAME_BOY_COLOR_SYSTEM_ID,
+        page_game_id: 7,
+        ra_hash: "color hash".into(),
+        listing_capture_sha256: "listing fingerprint".into(),
+        content_sha256: "cartridge fingerprint".into(),
+        retroarch_version: RETROARCH_VERSION.into(),
+        executable_sha256: RETROARCH_SHA256.into(),
+        core_sha256: GAMBATTE_SHA256.into(),
+        format: "srm".into(),
+        account_observed: None,
+        mode_observed: None,
+        input_snapshot_id: None,
+    };
+    assert!(known_save_context(&context, 7, "color hash"));
+    assert!(!known_save_context(&context, 8, "color hash"));
+    context.core_sha256 = FCEUMM_SHA256.into();
+    assert!(!known_save_context(&context, 7, "color hash"));
+    context.core_sha256 = GAMBATTE_SHA256.into();
+    context.format = super::super::retroarch_session::CHECKPOINT_FORMAT.into();
+    assert!(!checkpoint::known_checkpoint_context(
+        &context,
+        7,
+        "color hash",
+        RetroArchSystem::GameBoy,
+    ));
 }
 
 fn qualified_core_sha256(system: RetroArchSystem) -> &'static str {
@@ -121,11 +152,11 @@ impl RetroArchBinaryFingerprints {
 pub(super) async fn capture_save(
     library: &crate::Library,
     channel: crate::Channel,
-    directory: &Path,
     receipt: &crate::RetroArchSessionReceipt,
     log: &[u8],
     context: crate::RetroArchSaveContext,
-    expected_bytes: Option<u64>,
+    file: crate::emulators::retroarch_session::RetroArchSaveFile<'_>,
+    order: Option<i64>,
 ) -> crate::RetroArchSaveCapture {
     use crate::RetroArchSaveCapture;
 
@@ -139,18 +170,14 @@ pub(super) async fn capture_save(
     if !save_reported {
         return RetroArchSaveCapture::NoSaveReported;
     }
-    let save = directory.join(CARTRIDGE_SAVE);
     match library
         .snapshot_retroarch_save(
             channel,
             &receipt.copy_id,
             &receipt.source_sha256,
-            crate::emulators::retroarch_session::RetroArchSaveFile {
-                path: &save,
-                expected_bytes,
-            },
+            file,
             context,
-            None,
+            order,
         )
         .await
     {

@@ -711,18 +711,12 @@ enum Command {
     PlayRetroarchGameBoyColor {
         #[command(flatten)]
         selection: RetroArchArguments,
-        /// Keep a battery save with the verified Linux x64 Gambatte setup.
-        #[cfg(target_os = "linux")]
+        /// Keep a battery save with the verified x64 Gambatte setup.
         #[arg(long)]
         keep_local_save: bool,
         /// Load a saved snapshot for this Game Boy Color copy and emulator setup.
-        #[cfg(target_os = "linux")]
-        #[arg(
-            long,
-            requires = "keep_local_save",
-            conflicts_with = "keep_checkpoint",
-            value_name = "SNAPSHOT_ID"
-        )]
+        #[arg(long, requires = "keep_local_save", value_name = "SNAPSHOT_ID")]
+        #[cfg_attr(target_os = "linux", arg(conflicts_with = "keep_checkpoint"))]
         use_snapshot: Option<String>,
         /// Keep a checkpoint with the verified Linux x64 Gambatte setup.
         #[cfg(target_os = "linux")]
@@ -2637,9 +2631,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
         Command::PlayRetroarchGameBoyColor {
             selection,
-            #[cfg(target_os = "linux")]
             keep_local_save,
-            #[cfg(target_os = "linux")]
             use_snapshot,
             #[cfg(target_os = "linux")]
             keep_checkpoint,
@@ -2659,7 +2651,11 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 false => (RetroArchSession::TemporaryPlay, None),
             };
             #[cfg(windows)]
-            let (session, input_snapshot_id) = (RetroArchSession::TemporaryPlay, None);
+            let (session, input_snapshot_id) = if keep_local_save {
+                (RetroArchSession::RecordLocalSave, use_snapshot.as_deref())
+            } else {
+                (RetroArchSession::TemporaryPlay, None)
+            };
             retroarch::run_game_boy_color(
                 &library,
                 channel.unwrap_or(Channel::Stable),

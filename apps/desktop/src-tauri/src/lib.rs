@@ -1588,16 +1588,15 @@ async fn play_retroarch(
         expected_owner_game_id,
     };
     if let Some(capture) = raw_listing_capture_sha256 {
-        let temporary =
-            matches!(session, RetroArchSession::TemporaryPlay) && input_snapshot_id.is_none();
-        let retain_progress = cfg!(target_os = "linux")
-            && matches!(
-                session,
-                RetroArchSession::RecordLocalSave | RetroArchSession::RecordCheckpoint
-            );
+        let supported_session = match session {
+            RetroArchSession::TemporaryPlay => input_snapshot_id.is_none(),
+            RetroArchSession::RecordLocalSave => true,
+            RetroArchSession::RecordCheckpoint => cfg!(target_os = "linux"),
+            RetroArchSession::HeadlessProbe => false,
+        };
         if !capabilities().retroarch_game_boy_color_temporary_play
             || !matches!(system, RetroArchSystem::GameBoy)
-            || !(temporary || retain_progress)
+            || !supported_session
         {
             return Ok(RetroArchPlayResult::UnsupportedPlatform);
         }

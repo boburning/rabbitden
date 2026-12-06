@@ -344,12 +344,10 @@ pub(super) async fn run_game_boy_color_session(
     managed: Option<ManagedRetroArchPlay<'_>>,
     listing_capture_sha256: Option<&str>,
 ) -> Result<RetroArchSessionResult> {
-    if !(matches!(session, RetroArchSession::TemporaryPlay)
-        || cfg!(target_os = "linux")
-            && matches!(
-                session,
-                RetroArchSession::RecordLocalSave | RetroArchSession::RecordCheckpoint
-            ))
+    if !(matches!(
+        session,
+        RetroArchSession::TemporaryPlay | RetroArchSession::RecordLocalSave
+    ) || cfg!(target_os = "linux") && matches!(session, RetroArchSession::RecordCheckpoint))
     {
         return Err(Error::InvalidEmulatorInstallation(
             "This Game Boy Color setup does not support the requested session",
@@ -1124,11 +1122,18 @@ async fn run_retroarch_content(
                 windows::capture_save(
                     library,
                     channel,
-                    &directory,
                     &receipt,
                     &log,
                     context,
-                    expected_bytes,
+                    super::retroarch_session::RetroArchSaveFile {
+                        path: &directory.join(windows::CARTRIDGE_SAVE),
+                        expected_bytes,
+                    },
+                    play_order
+                        .as_ref()
+                        .filter(|_| game_boy_color)
+                        .and_then(|order| order.as_ref().ok())
+                        .copied(),
                 )
                 .await,
             );

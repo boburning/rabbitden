@@ -7,6 +7,7 @@ pub(crate) fn known_checkpoint_context(
     ra_hash: &str,
     system: RetroArchSystem,
 ) -> bool {
-    super::known_session_context(context, page_game_id, ra_hash, system)
+    context.system_id == system.system_id()
+        && super::known_session_context(context, page_game_id, ra_hash, system)
         && context.format == CHECKPOINT_FORMAT
 }

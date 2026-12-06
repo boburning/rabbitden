@@ -5845,7 +5845,7 @@ export const LinuxGameBoyColorCapturesAndResumesACheckpoint: Story = {
   },
 };
 
-export const WindowsGameBoyColorReturnsToItsWindow: Story = {
+export const WindowsGameBoyColorReturnsToItsWindowAndReopensTheSelectedSave: Story = {
   args: {
     client: {
       ...temporaryPlayClient,
@@ -5863,7 +5863,12 @@ export const WindowsGameBoyColorReturnsToItsWindow: Story = {
           ownership: { state: 'hash_unavailable' },
         }),
       },
-      retroArchSetup: { ...temporaryPlayClient.retroArchSetup, readActiveWindow, returnToWindow },
+      retroArchSetup: {
+        ...temporaryPlayClient.retroArchSetup,
+        readActiveWindow,
+        returnToWindow,
+        readHistory: readColorSaves,
+      },
     },
   },
   beforeEach: () => {
@@ -5872,6 +5877,7 @@ export const WindowsGameBoyColorReturnsToItsWindow: Story = {
     temporaryPlay.mockClear();
     readActiveWindow.mockClear();
     returnToWindow.mockClear();
+    readColorSaves.mockClear();
   },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(
@@ -5880,7 +5886,9 @@ export const WindowsGameBoyColorReturnsToItsWindow: Story = {
     await userEvent.click(await canvas.findByRole('button', { name: 'Check file' }));
     const play = await canvas.findByRole('button', { name: 'Play temporarily' });
     await waitFor(() => expect(play).not.toHaveAttribute('aria-disabled', 'true'));
-    await expect(canvas.queryByText('Keep a new cartridge save')).not.toBeInTheDocument();
+    const keep = canvas.getByRole('checkbox', { name: 'Keep a new cartridge save' });
+    await expect(keep).not.toBeChecked();
+    await expect(readColorSaves).not.toHaveBeenCalled();
     await expect(canvas.queryByText('Checkpoint', { selector: 'summary' })).not.toBeInTheDocument();
     await expect(
       canvas.getByText(/Cartridge saves from this session are temporary\./),
@@ -5926,6 +5934,72 @@ export const WindowsGameBoyColorReturnsToItsWindow: Story = {
     }
     await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
     await expect(play).toHaveAccessibleName('Play temporarily');
+    await userEvent.click(keep);
+    const choice = await canvas.findByRole('combobox', { name: 'Start with' });
+    await userEvent.selectOptions(choice, colorSnapshot.id);
+    const resume = canvas.getByRole('button', { name: 'Play from selected save' });
+    resume.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(temporaryPlay).toHaveBeenLastCalledWith(
+      gameBoyColorCopyId,
+      gameBoyColorObservation.fileSha256,
+      gameBoyColorIdentity.listing.pageGameId,
+      'record_local_save',
+      colorSnapshot.id,
+      'game_boy',
+      null,
+      gameBoyColorIdentity.listing.captureSha256,
+    );
+    await expect(canvas.queryByText('Checkpoint', { selector: 'summary' })).not.toBeInTheDocument();
+  },
+};
+
+export const WindowsGameBoyColorExportsARetainedSaveForAMissingCopy: Story = {
+  args: {
+    client: {
+      ...temporaryPlayClient,
+      readCapabilities: async () => ({
+        ...(await temporaryPlayClient.readCapabilities()),
+        retroarchGameBoyColorTemporaryPlay: true,
+      }),
+      readLibraryPage: async (request) => {
+        const page = await temporaryPlayClient.readLibraryPage(request);
+        return {
+          ...page,
+          entries: page.entries.map((entry) =>
+            entry.id === gameBoyColorCopyId ? { ...entry, availability: 'missing' } : entry,
+          ),
+        };
+      },
+    },
+  },
+  beforeEach: () => {
+    readRecovery.mockReset();
+    exportRecovery.mockReset();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Moonlit Meadow.gbc' }),
+    );
+    await expect(canvas.getByText('Missing from folder')).toBeVisible();
+    await userEvent.click(await canvas.findByText('Save recovery files', { selector: 'summary' }));
+    const action = canvas.getByRole('button', { name: 'Export recovery save' });
+    await expect(action).toHaveAccessibleDescription(recoveryPath);
+    await expect(readRecovery).toHaveBeenCalledWith(
+      gameBoyColorCopyId,
+      gameBoyColorObservation.fileSha256,
+      'cartridge_save',
+    );
+    action.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(exportRecovery).toHaveBeenCalledWith(
+      gameBoyColorCopyId,
+      gameBoyColorObservation.fileSha256,
+      'cartridge_save',
+      recoveryPath,
+    );
+    await expect(await canvas.findByText(`Exported to ${recoveredSavePath}.`)).toBeVisible();
+    await expect(action).toHaveFocus();
   },
 };
 
@@ -6006,7 +6080,9 @@ export const GameBoyColorTemporaryPlayFromTheOwningGame: Story = {
         }),
     );
     await expect(await canvas.findByText(target.fileName)).toBeVisible();
-    await expect(canvas.queryByText('Keep a new cartridge save')).not.toBeInTheDocument();
+    await expect(
+      canvas.getByRole('checkbox', { name: 'Keep a new cartridge save' }),
+    ).not.toBeChecked();
     await expect(canvas.queryByText('Checkpoint', { selector: 'summary' })).not.toBeInTheDocument();
     const action = await canvas.findByRole('button', { name: 'Play temporarily' });
     action.focus();
