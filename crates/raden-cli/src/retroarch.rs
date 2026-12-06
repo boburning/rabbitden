@@ -261,7 +261,6 @@ pub(super) async fn run_raw(
     }
     let (system_id, result) = match system {
         RawPlay::SuperNintendo => {
-            #[cfg(windows)]
             let result = if matches!(session, RetroArchSession::RecordCheckpoint) {
                 rabbitden_core::checkpoint_retroarch_super_nintendo(
                     library, channel, selection, cancelled,
@@ -273,11 +272,6 @@ pub(super) async fn run_raw(
                 )
                 .await?
             };
-            #[cfg(target_os = "linux")]
-            let result = rabbitden_core::play_retroarch_super_nintendo(
-                library, channel, selection, cancelled,
-            )
-            .await?;
             (3, result)
         }
         RawPlay::GameBoyAdvance => {

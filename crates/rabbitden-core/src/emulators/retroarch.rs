@@ -321,8 +321,8 @@ pub async fn play_retroarch_game_boy_advance(
     .await
 }
 
-/// Keep a checkpoint from a verified raw Super Nintendo cartridge on Windows x64.
-#[cfg(all(windows, target_arch = "x86_64"))]
+/// Keep a checkpoint from a verified raw Super Nintendo cartridge on Linux or Windows x64.
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub async fn checkpoint_retroarch_super_nintendo(
     library: &Library,
     channel: Option<Channel>,
@@ -775,8 +775,8 @@ pub(super) async fn run_retroarch_content(
         _ => "",
     };
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let core_metadata = if save_checkpoint && matches!(profile, CartridgeProfile::GameBoyAdvance) {
-        linux::installation::stage_mgba_checkpoint_info(&directory)?
+    let core_metadata = if save_checkpoint {
+        linux::installation::stage_raw_checkpoint_info(&directory, profile)?
     } else {
         ""
     };
