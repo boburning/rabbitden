@@ -285,6 +285,10 @@ pub async fn play_saved_retroarch_game_boy_color(
         else {
             return Ok(RetroArchPlayResult::SetupRequired);
         };
+        #[cfg(target_os = "linux")]
+        let cancelled = active.cancelled();
+        #[cfg(windows)]
+        let cancelled = std::future::pending();
         let result = super::retroarch::run_game_boy_color_session(
             library,
             channel,
@@ -296,7 +300,7 @@ pub async fn play_saved_retroarch_game_boy_color(
                 core: Path::new(&files.core),
                 input_snapshot_id: None,
             },
-            active.cancelled(),
+            cancelled,
             Some(active),
             Some(listing_capture_sha256),
         )
