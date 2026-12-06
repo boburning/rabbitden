@@ -530,6 +530,73 @@ async fn saves_and_reopens_desktop_nintendo_ds_and_dsi_without_changing_original
     assert_eq!(fs::read(save).unwrap(), b"adjacent save");
 }
 
+#[tokio::test]
+async fn dedicated_desktop_checks_refuse_wrong_suffix_and_archives() {
+    let temp = tempfile::tempdir().unwrap();
+    let games = temp.path().join("games");
+    fs::create_dir(&games).unwrap();
+    let mut pce = vec![0x5a; 512];
+    pce.extend(std::iter::repeat_n(0x37, 8192));
+    let mut duck = vec![0; 10_923];
+    duck[..3].copy_from_slice(&[0xc3, 0, 1]);
+    duck[0x100] = 0xc9;
+    duck[10_922] = 0x57;
+    let mut neo = vec![0; 4096];
+    neo[..4].copy_from_slice(b"NEO\x01");
+    neo[4..8].copy_from_slice(&16_u32.to_le_bytes());
+    neo[24..28].copy_from_slice(&16_u32.to_le_bytes());
+    neo.extend_from_slice(b"Neo Geo program, tiles and sound");
+    let cases = [
+        ("Orbit.PCE", "Orbit.bin", "Wrapped.PCE", 8, pce),
+        ("Garden.DUCK", "Garden.bin", "Wrapped.DUCK", 69, duck),
+        ("Trail.NEO", "Trail.bin", "Wrapped.NEO", 27, neo),
+    ];
+    let library = Library::open(temp.path().join("library.sqlite3"))
+        .await
+        .unwrap();
+    for (raw, wrong, wrapped, _, image) in &cases {
+        fs::write(games.join(raw), image).unwrap();
+        fs::write(games.join(wrong), image).unwrap();
+        fs::write(games.join(wrapped), zip(&[(raw, image)])).unwrap();
+    }
+    library.scan(&games).await.unwrap();
+    let entries = library.snapshot().await.unwrap().entries;
+    let entry = |name| {
+        entries
+            .iter()
+            .find(|entry| entry.file_name == name)
+            .unwrap()
+    };
+    for (raw, wrong, wrapped, system, image) in cases {
+        let identified = library
+            .identify_desktop_ra_copy(&entry(raw).id, system)
+            .await
+            .unwrap();
+        let observation = identified.identity.unwrap().observation.unwrap();
+        assert_eq!(observation.file_sha256, entry(raw).sha256);
+        for name in [wrong, wrapped] {
+            let refusal = library
+                .identify_desktop_ra_copy(&entry(name).id, system)
+                .await
+                .unwrap();
+            assert!(matches!(
+                refusal.probe.result,
+                RaHashStatus::UnsupportedFormat
+            ));
+            assert!(refusal.identity.is_none());
+        }
+        let verified = library
+            .identify_ra_copy(&entry(wrapped).id, system)
+            .await
+            .unwrap();
+        assert_eq!(
+            verified.identity.unwrap().observation.unwrap().ra_hash,
+            observation.ra_hash
+        );
+        assert_eq!(fs::read(games.join(raw)).unwrap(), image);
+    }
+}
+
 const APPLE2_CATALOG_START: usize = 17 * 16 * 256;
 
 fn apple2_prodos_disk() -> Vec<u8> {

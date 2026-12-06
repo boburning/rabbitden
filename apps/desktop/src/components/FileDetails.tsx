@@ -23,6 +23,9 @@ import {
   MASTER_SYSTEM_ID,
   type LocateCartridgeClient,
   MEGA_DRIVE_SYSTEM_ID,
+  MEGA_DUCK_SYSTEM_ID,
+  NEO_GEO_CARTRIDGE_SYSTEM_ID,
+  PC_ENGINE_SYSTEM_ID,
   NEO_GEO_POCKET_SYSTEM_ID,
   NES_FAMICOM_SYSTEM_ID,
   NINTENDO_64_SYSTEM_ID,
@@ -93,6 +96,9 @@ const desktopCheckSystems = [
   { id: POKEMON_MINI_SYSTEM_ID, name: 'Pokémon Mini', extensions: ['min'], locate: true },
   { id: NINTENDO_DS_SYSTEM_ID, name: 'Nintendo DS', extensions: ['nds'], locate: true },
   { id: NINTENDO_DSI_SYSTEM_ID, name: 'Nintendo DSi', extensions: ['dsi', 'ids'], locate: true },
+  { id: PC_ENGINE_SYSTEM_ID, name: 'PC Engine', extensions: ['pce'], locate: false },
+  { id: MEGA_DUCK_SYSTEM_ID, name: 'Mega Duck', extensions: ['duck'], locate: false },
+  { id: NEO_GEO_CARTRIDGE_SYSTEM_ID, name: 'Neo Geo', extensions: ['neo'], locate: false },
 ] as const;
 
 export function FileDetails({

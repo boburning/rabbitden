@@ -22,6 +22,9 @@ import {
   ATARI_LYNX_SYSTEM_ID,
   NEO_GEO_POCKET_SYSTEM_ID,
   POKEMON_MINI_SYSTEM_ID,
+  PC_ENGINE_SYSTEM_ID,
+  MEGA_DUCK_SYSTEM_ID,
+  NEO_GEO_CARTRIDGE_SYSTEM_ID,
   VIRTUAL_BOY_SYSTEM_ID,
   WONDERSWAN_SYSTEM_ID,
   GAME_BOY_ADVANCE_SYSTEM_ID,
@@ -232,6 +235,21 @@ export function RetroAchievementsCheck(
         extension: 'gbc',
         systemName: 'Game Boy Color',
         copyService: gameBoyCopies && client.verifiedGameBoyColorCopy,
+      },
+      [PC_ENGINE_SYSTEM_ID]: {
+        extension: 'pce',
+        systemName: 'PC Engine',
+        copyService: false,
+      },
+      [MEGA_DUCK_SYSTEM_ID]: {
+        extension: 'duck',
+        systemName: 'Mega Duck',
+        copyService: false,
+      },
+      [NEO_GEO_CARTRIDGE_SYSTEM_ID]: {
+        extension: 'neo',
+        systemName: 'Neo Geo',
+        copyService: false,
       },
       [NINTENDO_DS_SYSTEM_ID]: {
         extension: 'nds',
