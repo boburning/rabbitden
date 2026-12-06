@@ -80,9 +80,10 @@
 }
 
 /* Keep native High Contrast in control. Components use real outlines/borders.
- * Selection and primary hover/press use Highlight text and lines on Canvas:
- * Chromium's Canvas readability backplate hides HighlightText on a Highlight
- * fill, and these colors never opt out of forced-color adjustment. */
+ * Selection and primary hover/press use Highlight text and lines on Canvas.
+ * In WebView2, Chromium's Canvas readability backplate made HighlightText on a
+ * Highlight fill unreadable. These colors never opt out of forced-color
+ * adjustment. */
 @media (forced-colors: active) {
   :root:has(> head > meta[name='color-scheme'][content]) {
     color-scheme: light dark;

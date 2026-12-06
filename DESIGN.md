@@ -116,7 +116,7 @@ Selected surfaces use neutral text and neutral underlined links. Dark source blu
 
 **Increase contrast** is a device preference in **Appearance**. It strengthens secondary text, links, focus outlines, and control boundaries in either color scheme. The palette also applies these colors when the system requests more contrast. Windows High Contrast takes precedence over both preferences.
 
-Windows High Contrast uses system colors. Selection and primary hover or press states use `Highlight` text and lines on `Canvas`, with a wider line than an ordinary boundary. Chromium draws a `Canvas` readability backplate behind forced text, which hides `HighlightText` on a `Highlight` fill. Focus inside a selected row uses `Highlight`. Application colors never disable the browser's forced-color adjustment. Success/error panels use the neutral surface so the foreground status tokens keep their measured contrast in both themes.
+Windows High Contrast uses system colors. Selection uses `Highlight` text and a line wider than an ordinary boundary on `Canvas`. Primary hover or press uses `Highlight` text and border on `Canvas`. In WebView2, Chromium drew a `Canvas` readability backplate behind forced text, so `HighlightText` on a `Highlight` fill appeared on `Canvas` and could disappear. `Highlight` on `Canvas` stays readable with or without a backplate. Application colors never disable the browser's forced-color adjustment. Success/error panels use the neutral surface so the foreground status tokens keep their measured contrast in both themes.
 
 ### Palette references
 
