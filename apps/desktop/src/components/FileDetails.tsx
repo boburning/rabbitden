@@ -88,7 +88,7 @@ const desktopCheckSystems = [
   { id: SEGA_32X_SYSTEM_ID, name: 'Sega 32X', extensions: ['32x'], locate: true },
   { id: SG_1000_SYSTEM_ID, name: 'SG-1000', extensions: ['sg'], locate: true },
   { id: FAMICOM_DISK_SYSTEM_ID, name: 'Famicom Disk System', extensions: ['fds'], locate: true },
-  { id: PC_8800_SYSTEM_ID, name: 'PC-8000 / PC-8800', extensions: ['d88'], locate: false },
+  { id: PC_8800_SYSTEM_ID, name: 'PC-8000 / PC-8800', extensions: ['d88'], locate: true },
   { id: ATARI_2600_SYSTEM_ID, name: 'Atari 2600', extensions: ['a26'], locate: true },
   { id: ATARI_7800_SYSTEM_ID, name: 'Atari 7800', extensions: ['a78'], locate: true },
   { id: ATARI_LYNX_SYSTEM_ID, name: 'Atari Lynx', extensions: ['lnx'], locate: true },
@@ -424,7 +424,7 @@ function LocateCartridge({
   const pspZip = extension === 'zip';
   const medium = pspZip
     ? 'PSP homebrew ZIP'
-    : extension === 'fds'
+    : extension === 'fds' || extension === 'd88'
       ? 'disk image'
       : extension === 'pbp'
         ? 'file'

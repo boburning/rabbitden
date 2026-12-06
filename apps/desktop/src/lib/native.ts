@@ -292,7 +292,12 @@ export async function chooseFolder(title = 'Add a folder to RAbbitDen'): Promise
 }
 
 export async function locateCartridge(copyId: string, sourceSha256: string, extension: string) {
-  const medium = extension === 'fds' ? 'disk image' : extension === 'pbp' ? 'file' : 'cartridge';
+  const medium =
+    extension === 'fds' || extension === 'd88'
+      ? 'disk image'
+      : extension === 'pbp'
+        ? 'file'
+        : 'cartridge';
   const path = await open({
     title: extension === 'zip' ? 'Locate PSP homebrew ZIP' : `Locate .${extension} ${medium}`,
     directory: false,
