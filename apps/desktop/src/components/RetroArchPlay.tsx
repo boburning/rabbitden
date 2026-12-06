@@ -116,6 +116,13 @@ export function RetroArchPlay({
     networkMode: 'always',
     retry: false,
   });
+  const exportSaveReceipt = useMutation({
+    mutationKey: [...saveFileKey, 'receipt'],
+    mutationFn: (request: Parameters<RetroArchSetupClient['exportSaveReceipt']>) =>
+      service.exportSaveReceipt(...request),
+    networkMode: 'always',
+    retry: false,
+  });
   const compareSave = useMutation({
     mutationKey: [...saveFileKey, 'compare'],
     mutationFn: (request: Parameters<RetroArchSetupClient['compareSave']>) =>
@@ -297,7 +304,13 @@ export function RetroArchPlay({
     request[3] === raHash &&
     request[4] === selectedSave?.id;
   const sameExport = matchesSelectedSave(exportSave.variables);
+  const sameReceipt = matchesSelectedSave(exportSaveReceipt.variables);
   const sameComparison = matchesSelectedSave(compareSave.variables);
+  const canExportReceipt =
+    surface === 'library' &&
+    sameExport &&
+    exportSave.data &&
+    exportSave.data.snapshotId === selectedSave?.id;
   const lastReturn = returnToWindow.variables;
   const sameWindow =
     canReturn &&
@@ -513,6 +526,7 @@ export function RetroArchPlay({
                 focusableWhenDisabled
                 onClick={() => {
                   if (!selectedSave || queryClient.isMutating({ mutationKey: saveFileKey })) return;
+                  exportSaveReceipt.reset();
                   exportSave.mutate([
                     copyId,
                     sourceSha256,
@@ -525,6 +539,28 @@ export function RetroArchPlay({
               >
                 Export selected save
               </Button>
+              {canExportReceipt && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={pending || saveFileBusy || history.isRefetchError}
+                  focusableWhenDisabled
+                  onClick={() => {
+                    if (!selectedSave || queryClient.isMutating({ mutationKey: saveFileKey }))
+                      return;
+                    exportSaveReceipt.mutate([
+                      copyId,
+                      sourceSha256,
+                      pageGameId,
+                      raHash,
+                      selectedSave.id,
+                    ]);
+                  }}
+                >
+                  Export save handoff receipt
+                </Button>
+              )}
               {surface === 'library' && (
                 <Button
                   type="button"
@@ -555,6 +591,22 @@ export function RetroArchPlay({
                   <p>
                     Saved to {exportSave.data.output}.
                     {exportSave.data.directorySyncError && ' Could not confirm the folder update.'}
+                  </p>
+                )}
+                {sameReceipt && exportSaveReceipt.isPending && <p>Exporting save receipt…</p>}
+                {sameReceipt && exportSaveReceipt.isError && (
+                  <p>
+                    {exportSaveReceipt.error instanceof ApplicationError &&
+                    exportSaveReceipt.error.code === 'backup_destination_in_use'
+                      ? 'Choose a new file. The selected destination is in use.'
+                      : errorMessage(exportSaveReceipt.error)}
+                  </p>
+                )}
+                {sameReceipt && exportSaveReceipt.data && (
+                  <p>
+                    Saved receipt to {exportSaveReceipt.data.output}.
+                    {exportSaveReceipt.data.directorySyncError &&
+                      ' Could not confirm the folder update.'}
                   </p>
                 )}
                 {sameComparison && compareSave.isPending && <p>Opening the local save…</p>}

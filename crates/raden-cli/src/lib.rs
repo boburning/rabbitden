@@ -769,7 +769,7 @@ enum Command {
     CompareSaveSnapshot { snapshot_id: String, path: PathBuf },
     /// Verify and compare two saved snapshots.
     CompareSaveSnapshots { first_id: String, second_id: String },
-    /// Verify a received save against the receipt from `restore-save-snapshot --json`.
+    /// Verify a received save against a RAbbitDen handoff or restore receipt.
     VerifyRestoredSave { receipt: PathBuf, save: PathBuf },
     /// Verify a received save against a restore receipt and write it to an unused path.
     CopyRestoredSave {

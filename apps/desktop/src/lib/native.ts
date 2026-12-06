@@ -398,6 +398,30 @@ export const retroArchSetup = {
       ),
     );
   },
+  exportSaveReceipt: async (
+    copyId: string,
+    sourceSha256: string,
+    pageGameId: number,
+    raHash: string,
+    snapshotId: string,
+  ) => {
+    const destination = await save({
+      title: 'Export save handoff receipt',
+      defaultPath: 'cartridge-save.receipt.json',
+      filters: [{ name: 'Save handoff receipt', extensions: ['json'] }],
+    });
+    if (!destination) return null;
+    return unwrapCommand(
+      await commands.exportRetroarchSaveReceipt(
+        copyId,
+        sourceSha256,
+        pageGameId,
+        raHash,
+        snapshotId,
+        destination,
+      ),
+    );
+  },
   compareSave: async (
     copyId: string,
     sourceSha256: string,

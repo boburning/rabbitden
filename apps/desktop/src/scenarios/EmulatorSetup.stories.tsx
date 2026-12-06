@@ -58,6 +58,7 @@ function setupFixture(profile: RetroArchSetupProfile = 'windows_portable'): Appl
       readGamePlayTargets: async () => [],
       returnToWindow: async () => 'unavailable',
       exportSave: async () => null,
+      exportSaveReceipt: async () => null,
       exportRecovery: async () => null,
       compareSave: async () => null,
       selectFile: async (kind, system) => {

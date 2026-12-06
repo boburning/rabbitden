@@ -514,6 +514,7 @@ const temporaryPlayClient = {
     readGamePlayTargets: async () => [],
     returnToWindow: async () => 'unavailable',
     exportSave: async () => null,
+    exportSaveReceipt: async () => null,
     exportRecovery,
     compareSave: async () => null,
     readSaved: async () => ({
@@ -3348,6 +3349,16 @@ const exportSave = fn<NonNullable<ApplicationClient['retroArchSetup']>['exportSa
   directorySyncError: null,
 }));
 
+const exportedSaveReceiptPath = 'C:\\Example\\save.receipt.json';
+const exportSaveReceipt = fn<NonNullable<ApplicationClient['retroArchSetup']>['exportSaveReceipt']>(
+  async () => ({
+    output: exportedSaveReceiptPath,
+    sizeBytes: 180,
+    sha256: '2'.repeat(64),
+    directorySyncError: null,
+  }),
+);
+
 export const ExportSaveWithoutEmulatorSetup: Story = {
   args: {
     client: {
@@ -3357,11 +3368,13 @@ export const ExportSaveWithoutEmulatorSetup: Story = {
         readSaved: async () => null,
         readHistory: async () => ({ snapshots: [cartridgeSave], nextBefore: null }),
         exportSave,
+        exportSaveReceipt,
       },
     },
   },
   beforeEach: () => {
     exportSave.mockClear();
+    exportSaveReceipt.mockClear();
     temporaryPlay.mockClear();
   },
   play: async ({ canvas, userEvent }) => {
@@ -3373,6 +3386,8 @@ export const ExportSaveWithoutEmulatorSetup: Story = {
     const select = await canvas.findByRole('combobox', { name: 'Cartridge save' });
     await userEvent.selectOptions(select, inputSaveId);
     const action = canvas.getByRole('button', { name: 'Export selected save' });
+    const receiptName = 'Export save handoff receipt';
+    await expect(canvas.queryByRole('button', { name: receiptName })).not.toBeInTheDocument();
     await expect(
       canvas.getByRole('checkbox', { name: 'Keep a new cartridge save' }),
     ).not.toBeChecked();
@@ -3388,6 +3403,24 @@ export const ExportSaveWithoutEmulatorSetup: Story = {
       observation.raHash,
       inputSaveId,
       cartridgeSave.fileName,
+    );
+    const receiptAction = await canvas.findByRole('button', { name: receiptName });
+    exportSaveReceipt.mockResolvedValueOnce(null);
+    await userEvent.click(receiptAction);
+    await expect(canvas.queryByText(/Saved receipt to/)).not.toBeInTheDocument();
+    await waitFor(() => expect(receiptAction).not.toHaveAttribute('aria-disabled', 'true'));
+    receiptAction.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await canvas.findByText('Saved receipt to ' + exportedSaveReceiptPath + '.'),
+    ).toBeVisible();
+    await expect(receiptAction).toHaveFocus();
+    await expect(exportSaveReceipt).toHaveBeenLastCalledWith(
+      copyId,
+      observation.fileSha256,
+      compatible.listing.pageGameId,
+      observation.raHash,
+      inputSaveId,
     );
     await expect(temporaryPlay).not.toHaveBeenCalled();
   },
