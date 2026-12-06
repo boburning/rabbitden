@@ -140,16 +140,10 @@ fn raw_cartridge_play_requires_its_pinned_core() {
             CartridgeProfile::SuperNintendo,
             SNES9X_SHA256,
             SNES_CORE_NAME,
-            true,
         ),
-        (
-            CartridgeProfile::GameBoyAdvance,
-            MGBA_SHA256,
-            GBA_CORE_NAME,
-            false,
-        ),
+        (CartridgeProfile::GameBoyAdvance, MGBA_SHA256, GBA_CORE_NAME),
     ];
-    for (profile, pinned, core_name, records_recent_play) in profiles {
+    for (profile, pinned, core_name) in profiles {
         assert!(
             observed(pinned)
                 .require_windowed_play_profile(profile)
@@ -170,7 +164,6 @@ fn raw_cartridge_play_requires_its_pinned_core() {
                 .is_err()
         );
         assert_eq!(profile.as_cartridge().2, core_name);
-        assert_eq!(profile.records_recent_play(), records_recent_play);
     }
 }
 

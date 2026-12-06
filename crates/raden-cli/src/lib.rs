@@ -802,13 +802,21 @@ enum Command {
         )]
         use_checkpoint: Option<String>,
     },
-    /// Play a verified raw Super Nintendo cartridge temporarily on Linux x64 X11 or Windows x64.
+    /// Play a verified raw Super Nintendo cartridge on Linux x64 X11 or Windows x64.
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     PlayRetroarchSuperNintendo {
         #[command(flatten)]
         copy: RetroArchCopyArguments,
         #[command(flatten)]
         files: RetroArchPathArguments,
+        /// Keep a checkpoint with the verified Windows x64 Snes9x setup.
+        #[cfg(windows)]
+        #[arg(long)]
+        keep_checkpoint: bool,
+        /// Continue from an exact checkpoint for this copy and emulator build.
+        #[cfg(windows)]
+        #[arg(long, requires = "keep_checkpoint", value_name = "SNAPSHOT_ID")]
+        use_checkpoint: Option<String>,
     },
     /// Play a verified raw Game Boy Advance cartridge on Linux x64 X11 or Windows x64.
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
@@ -3086,14 +3094,29 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             .await
         }
         #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-        Command::PlayRetroarchSuperNintendo { copy, .. } => {
+        Command::PlayRetroarchSuperNintendo {
+            copy,
+            #[cfg(windows)]
+            keep_checkpoint,
+            #[cfg(windows)]
+            use_checkpoint,
+            ..
+        } => {
+            #[cfg(windows)]
+            let (session, checkpoint) = if keep_checkpoint {
+                (RetroArchSession::RecordCheckpoint, use_checkpoint)
+            } else {
+                (RetroArchSession::TemporaryPlay, None)
+            };
+            #[cfg(target_os = "linux")]
+            let (session, checkpoint) = (RetroArchSession::TemporaryPlay, None::<String>);
             run_raw_play(
                 &library,
                 channel,
                 &copy,
                 raw_play.as_ref(),
-                RetroArchSession::TemporaryPlay,
-                None,
+                session,
+                checkpoint.as_deref(),
                 args.json,
             )
             .await

@@ -319,6 +319,26 @@ pub async fn play_retroarch_game_boy_advance(
     .await
 }
 
+/// Keep a checkpoint from a verified raw Super Nintendo cartridge on Windows x64.
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub async fn checkpoint_retroarch_super_nintendo(
+    library: &Library,
+    channel: Option<Channel>,
+    selection: RetroArchSelection<'_>,
+    cancelled: impl Future<Output = ()>,
+) -> Result<RetroArchSessionResult> {
+    run_retroarch_content(
+        library,
+        channel,
+        selection,
+        RetroArchSession::RecordCheckpoint,
+        cancelled,
+        None,
+        RetroArchContent::Raw(RawCartridge::SuperNintendo, None),
+    )
+    .await
+}
+
 /// Keep a checkpoint from a verified raw Game Boy Advance cartridge on Linux or Windows x64.
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub async fn checkpoint_retroarch_game_boy_advance(
@@ -437,6 +457,17 @@ pub(super) enum RetroArchContent<'a> {
     Raw(RawCartridge, Option<&'a str>),
 }
 
+/// Windows raw cartridges support temporary play and checkpoints. Their
+/// pinned cores declare deterministic save states; cartridge saves are not
+/// qualified on Windows.
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn windows_raw_session_supported(session: RetroArchSession) -> bool {
+    matches!(
+        session,
+        RetroArchSession::TemporaryPlay | RetroArchSession::RecordCheckpoint
+    )
+}
+
 pub(super) async fn run_retroarch_content(
     library: &Library,
     channel: Option<Channel>,
@@ -553,16 +584,7 @@ pub(super) async fn run_retroarch_content(
         ));
     }
     #[cfg(all(windows, target_arch = "x86_64"))]
-    if raw_profile
-        && !matches!(session, RetroArchSession::TemporaryPlay)
-        && !matches!(
-            (profile, session),
-            (
-                CartridgeProfile::GameBoyAdvance,
-                RetroArchSession::RecordCheckpoint
-            )
-        )
-    {
+    if raw_profile && !windows_raw_session_supported(session) {
         return Err(Error::InvalidEmulatorInstallation(
             "This Windows emulator setup does not support the requested play mode",
         ));

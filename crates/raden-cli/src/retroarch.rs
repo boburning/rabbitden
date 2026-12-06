@@ -260,11 +260,26 @@ pub(super) async fn run_raw(
         print_play_notice(session, selection.input_snapshot_id);
     }
     let (system_id, result) = match system {
-        RawPlay::SuperNintendo => (
-            3,
-            rabbitden_core::play_retroarch_super_nintendo(library, channel, selection, cancelled)
-                .await?,
-        ),
+        RawPlay::SuperNintendo => {
+            #[cfg(windows)]
+            let result = if matches!(session, RetroArchSession::RecordCheckpoint) {
+                rabbitden_core::checkpoint_retroarch_super_nintendo(
+                    library, channel, selection, cancelled,
+                )
+                .await?
+            } else {
+                rabbitden_core::play_retroarch_super_nintendo(
+                    library, channel, selection, cancelled,
+                )
+                .await?
+            };
+            #[cfg(target_os = "linux")]
+            let result = rabbitden_core::play_retroarch_super_nintendo(
+                library, channel, selection, cancelled,
+            )
+            .await?;
+            (3, result)
+        }
         RawPlay::GameBoyAdvance => {
             let result = if matches!(session, RetroArchSession::RecordCheckpoint) {
                 rabbitden_core::checkpoint_retroarch_game_boy_advance(
