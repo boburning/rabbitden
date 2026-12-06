@@ -158,7 +158,13 @@ impl Library {
             .ok_or(Error::ScanInProgress)?;
         let mut read = self.pool.acquire().await?;
         if let Some(fingerprint) = receipt_fingerprint
-            && !known_prepared_receipt(&mut read, &request, fingerprint).await?
+            && !known_prepared_receipt(
+                &mut read,
+                &request.source_copy_id,
+                &request.output,
+                fingerprint,
+            )
+            .await?
         {
             return Ok(Outcome::ReceiptNotRecorded);
         }
@@ -269,13 +275,23 @@ impl Library {
             return Ok(Outcome::OutputChanged);
         }
         let current_id = existing.as_ref().map_or("", |entry| entry.id.as_str());
-        if location_is_occupied(&self.pool, &verified.location, current_id).await? {
+        let occupied = {
+            let mut read = self.pool.acquire().await?;
+            location_is_occupied(&mut read, &verified.location, current_id).await?
+        };
+        if occupied {
             return Ok(Outcome::LocationOccupied);
         }
 
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         if let Some(fingerprint) = receipt_fingerprint
-            && !known_prepared_receipt(&mut write, &request, fingerprint).await?
+            && !known_prepared_receipt(
+                &mut write,
+                &request.source_copy_id,
+                &request.output,
+                fingerprint,
+            )
+            .await?
         {
             return Ok(Outcome::ReceiptNotRecorded);
         }

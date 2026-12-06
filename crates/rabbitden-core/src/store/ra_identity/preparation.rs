@@ -17,6 +17,7 @@ use crate::{
     Error, Library, RaListingMatch, Result,
     backup::{StagedOutput, available_destination, file_error},
     fingerprint::{fingerprint_copy, fingerprint_reader},
+    paths::try_claim_scan,
     scanner::{ScanRoot, observe_verified_copy, open_current_copy_root},
 };
 use rabbitden_rcheevos::{VALIDATOR_REVISION, VERSION};
@@ -27,11 +28,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
-mod batch_recovery;
 mod bps;
 mod ips;
 mod open_prepared_copy;
 mod patch;
+mod recovery;
 mod reviewed_catalog_patch;
 mod reviewed_nes_patch;
 
@@ -39,8 +40,8 @@ pub(super) fn valid_ips_source_sha256(digest: &str) -> bool {
     digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-pub(super) use batch_recovery::BatchRecovery;
 pub use open_prepared_copy::{RaPreparedCopyOpen, RaPreparedCopyOpenRequest};
+pub(super) use recovery::PreparationRecovery;
 pub use reviewed_catalog_patch::{RaCatalogPatchReview, RaCatalogPatchReviewResult};
 pub use reviewed_nes_patch::{RaNesPatchResult, RaNesPatchReview};
 
@@ -205,7 +206,7 @@ struct ListingSelection {
 enum PreparationSource {
     Current,
     Reviewed(String),
-    Recovery(Box<BatchRecovery>),
+    Recovery(Box<PreparationRecovery>),
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     RawRetroArch,
 }
@@ -342,7 +343,7 @@ struct CatalogPreparation<'a> {
     source_sha256: Option<&'a str>,
     cartridge: CartridgeSystem,
     listing: ListingSelection,
-    recovery: Option<BatchRecovery>,
+    recovery: Option<PreparationRecovery>,
 }
 
 impl Library {
@@ -1070,6 +1071,19 @@ impl Library {
         patch: Option<PatchInput>,
         selection: PreparationSource,
     ) -> Result<RaPreparation> {
+        // Keep staged rebuild files outside concurrent inventory observations.
+        let _inventory = if let PreparationSource::Recovery(recovery) = &selection
+            && recovery.is_workspace_rebuild()
+        {
+            let database = self.database_path.clone();
+            Some(
+                tokio::task::spawn_blocking(move || try_claim_scan(&database))
+                    .await??
+                    .ok_or(Error::ScanInProgress)?,
+            )
+        } else {
+            None
+        };
         let mut read = self.pool.acquire().await?;
         let Some(source) = probe_source(&mut read, &copy_id).await? else {
             return Ok(rejected(RaHashStatus::CopyUnavailable));
@@ -1085,6 +1099,7 @@ impl Library {
                 if recovery.source_sha256() != source.sha256 {
                     return Ok(rejected(RaHashStatus::CopyChanged));
                 }
+                recovery.require_workspace_folder(&source)?;
                 PreparationSourceFormat::Auto
             }
             PreparationSource::Reviewed(expected_sha256) => {
@@ -1208,7 +1223,7 @@ impl Library {
         output: PathBuf,
         source: ProbeSource,
         verified: VerifiedImage<PreparedBytes>,
-        recovery: Option<BatchRecovery>,
+        recovery: Option<PreparationRecovery>,
     ) -> Result<RaPreparation> {
         let VerifiedImage {
             bytes,
@@ -1251,9 +1266,15 @@ impl Library {
         drop(read);
 
         let selected = source.clone();
-        let staged = tokio::task::spawn_blocking(move || {
-            let _root = open_preparation_root(&selected)?;
-            stage_image(&output, bytes)
+        let (staged, recovery) = tokio::task::spawn_blocking(move || {
+            let staged = open_preparation_root(&selected).and_then(|_root| {
+                stage_image(
+                    &output,
+                    bytes,
+                    recovery.as_ref().filter(|item| item.is_workspace_rebuild()),
+                )
+            });
+            (staged, recovery)
         })
         .await?;
         let (staged, output, output_sha256, output_bytes) = match staged {
@@ -1275,6 +1296,11 @@ impl Library {
         let mut guard = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         if probe_source(&mut guard, &copy_id).await?.as_ref() != Some(&source) {
             return Ok(rejected(RaHashStatus::CopyChanged));
+        }
+        if let Some(recovery) = &recovery {
+            recovery
+                .check_workspace(&mut guard, &copy_id, &source)
+                .await?;
         }
         let Some(listing) = selected_listing(&mut guard, system_id, page_game_id, &ra_hash)
             .await?
@@ -1523,9 +1549,13 @@ fn open_preparation_root(source: &ProbeSource) -> Result<Option<ScanRoot>> {
 fn stage_image(
     output: &Path,
     image: PreparedBytes,
+    rebuild: Option<&PreparationRecovery>,
 ) -> Result<(StagedOutput, PathBuf, String, usize)> {
     let output = available_destination(output)?;
     require_serializable_path(&output)?;
+    if let Some(rebuild) = rebuild {
+        rebuild.recheck_resolved_destination(&output)?;
+    }
     let parent = output.parent().ok_or_else(|| {
         file_error(
             &output,
@@ -1533,6 +1563,9 @@ fn stage_image(
         )
     })?;
     let staged = StagedOutput::new(parent)?;
+    if let Some(rebuild) = rebuild {
+        rebuild.recheck_resolved_destination(&output)?;
+    }
     let mut file = staged.file();
     let input = match image {
         PreparedBytes::Buffered(bytes) => {
@@ -2591,7 +2624,7 @@ mod tests {
         assert_eq!(fs::read(&source).unwrap(), source_bytes);
         fs::remove_file(&public_output).unwrap();
         let recovery = || {
-            BatchRecovery::from_receipt(
+            PreparationRecovery::from_receipt(
                 &recovery_receipt,
                 Path::new(recovery_receipt["copy"]["output"].as_str().unwrap()),
             )

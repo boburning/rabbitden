@@ -2,6 +2,14 @@
 
 Original bootstrap recorded 2026-12-02. Product: **RAbbitDen**. CLI: **RADen**, invoked as **`raden`**. The earlier `rden` name is superseded; no old alias ships. F0 is the original preparatory baseline. Later slices are summarized below and in their linked issues. The original F1 production-foundation milestone requires its own integrated acceptance evidence.
 
+## Rebuild a missing NES IPS preparation — 2026-12-06
+
+RADen can rebuild a missing NES file from a desktop preparation receipt recorded in the same workspace and the exact local IPS patch. The rebuilt bytes go to the recorded location. Library can reopen that version from its original receipt. A copy still recorded at that location keeps its ID and saved snapshots.
+
+The production desktop and RADen ran on Ubuntu 26.04 x64 under WSL2 with X11 and WebKitGTK 2.52.6. RADen refused a changed source, a different patch and a receipt edited to point to another location. With the exact inputs present, it rebuilt the 16,400-byte synthetic cartridge at the recorded path. A repeat refused to overwrite it. The real GTK receipt picker reopened and focused the earlier Library copy. The desktop exported all 8,192 bytes of its earlier save snapshot. The source, receipt and adjacent saves kept their bytes. [Delivery scope](https://github.com/boburning/rabbitden/issues/14#issuecomment-7467045632)
+
+The Windows x64 MSVC process test exercised the actual RADen command, including receipt authority, refusal of a different saved copy, and recovery of the exact bytes. The Linux process test also verified refusal when a second registered folder tracked the missing destination. A Core test checked a possible case alias of an absent file. The existing batch recovery tests passed on Windows and Linux.
+
 ## Keep a recorded preparation available for recovery — 2026-12-06
 
 Fresh desktop preparation preserves the recorded destination of an earlier result, including when the earlier file is missing. The same review can save a new copy at a separate location. If the exact earlier file returns, Library can reopen it from its original receipt with the same copy ID and saved snapshots.

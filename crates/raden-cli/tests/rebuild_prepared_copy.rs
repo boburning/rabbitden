@@ -1,0 +1,186 @@
+use rabbitden_core::{Availability, Library, RaNesPatchResult, RaPreparation, RaPreparedCopyOpen};
+use serde_json::{Value, json};
+use std::{fs, process::Command};
+
+#[tokio::test]
+async fn rebuilds_only_the_recorded_ips_version_and_keeps_its_copy_and_save() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let games = root.join("games");
+    let workspace = root.join("workspace");
+    let prepared_folder = games.join("prepared-folder");
+    fs::create_dir_all(&prepared_folder).unwrap();
+    let source_path = games.join("source.nes");
+    let mut source = vec![0_u8; 16 + 16_384];
+    source[..5].copy_from_slice(b"NES\x1a\x01");
+    fs::write(&source_path, &source).unwrap();
+    let patch_path = root.join("local.ips");
+    let patch = b"PATCH\x00\x00\x10\x00\x01\x2aEOF";
+    fs::write(&patch_path, patch).unwrap();
+    let mut prepared_bytes = source.clone();
+    prepared_bytes[16] = 42;
+    let mut changed_bytes = source.clone();
+    changed_bytes[16] = 43;
+    fs::write(root.join("wrong.ips"), b"PATCH\x00\x00\x10\x00\x01\x2bEOF").unwrap();
+    let library = Library::open(workspace.join("library.sqlite3"))
+        .await
+        .unwrap();
+    library.scan(&games).await.unwrap();
+    let original = library.snapshot().await.unwrap().entries.remove(0);
+
+    let listing = root.join("listing.json");
+    fs::write(
+        &listing,
+        json!({
+            "formatVersion": 1, "systemId": 7, "pageGameId": 111, "listedHashCount": 2,
+            "title": "Synthetic cartridge", "capturedAt": "2026-01-01T00:00:00Z",
+            "sourceUrl": "https://retroachievements.org/game/111/hashes",
+            "hashes": [
+                {"md5": "1fa1a68d91c777b236f25a4f5f5b6f8a", "labels": []},
+                {"md5": "a35f999ea2bf186f2591c0010cc02d78", "labels": []}
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    library.import_ra_capture(&listing).await.unwrap();
+    let RaNesPatchResult::Ready { review } = library
+        .review_nes_patch(
+            &original.id,
+            &original.sha256,
+            111,
+            &patch_path,
+            Some(&original.sha256),
+        )
+        .await
+        .unwrap()
+    else {
+        panic!("Expected a reviewed IPS patch");
+    };
+    let RaNesPatchResult::Saved { copy, .. } = library
+        .save_reviewed_nes_patch(review, &patch_path, &prepared_folder.join("prepared.nes"))
+        .await
+        .unwrap()
+    else {
+        panic!("Expected a recorded desktop preparation");
+    };
+    let output = copy.output.clone();
+    let receipt_bytes = serde_json::to_vec(&RaPreparation::Prepared { copy }).unwrap();
+    let receipt = root.join("prepared.json");
+    fs::write(&receipt, &receipt_bytes).unwrap();
+    let reopen = || library.open_prepared_copy_receipt(&receipt, &original.id, &original.sha256);
+    let RaPreparedCopyOpen::Opened { entry } = reopen().await.unwrap() else {
+        panic!("Expected the original prepared copy");
+    };
+    let save_path = root.join("prepared.srm");
+    fs::write(&save_path, b"previous save").unwrap();
+    let saved = library
+        .snapshot_selected_save(&entry.id, &entry.sha256, &save_path)
+        .await
+        .unwrap();
+
+    let run = |workspace: &str, receipt: &str, patch: &str, expected| {
+        let result = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(root)
+            .args([
+                "--data-dir",
+                workspace,
+                "--json",
+                "rebuild-prepared-copy",
+                receipt,
+                "--ips-patch",
+                patch,
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(
+            result.status.code(),
+            Some(expected),
+            "{receipt}, {patch}: {result:?}"
+        );
+        serde_json::from_slice::<Value>(&result.stdout).unwrap()
+    };
+    fs::remove_file(&output).unwrap();
+    library.scan(&games).await.unwrap();
+    let missing = library.library_overview().await.unwrap().revision;
+
+    assert_eq!(
+        run("another-workspace", "prepared.json", "local.ips", 1)["error"]["code"],
+        "invalid_stored_data"
+    );
+    let redirect = games.join("other.nes");
+    let mut changed_receipt: Value = serde_json::from_slice(&receipt_bytes).unwrap();
+    changed_receipt["copy"]["output"] = json!(redirect);
+    fs::write(root.join("redirected.json"), changed_receipt.to_string()).unwrap();
+    assert_eq!(
+        run("workspace", "redirected.json", "local.ips", 1)["error"]["code"],
+        "invalid_stored_data"
+    );
+    assert!(!redirect.exists());
+    let wrong_patch = run("workspace", "prepared.json", "wrong.ips", 1);
+    assert_eq!(wrong_patch["state"], "patch_rejected");
+    assert!(!output.exists());
+    assert_eq!(library.library_overview().await.unwrap().revision, missing);
+
+    let result = run("workspace", "prepared.json", "local.ips", 0);
+    assert_eq!(result["state"], "prepared");
+    assert_eq!(result["copy"]["outputSha256"], entry.sha256);
+    assert_eq!(fs::read(&output).unwrap(), prepared_bytes);
+    assert_eq!(library.library_overview().await.unwrap().revision, missing);
+    assert_eq!(
+        run("workspace", "prepared.json", "local.ips", 1)["state"],
+        "output_exists"
+    );
+    let RaPreparedCopyOpen::Opened { entry: reopened } = reopen().await.unwrap() else {
+        panic!("Expected the genuine receipt to reopen the rebuilt copy");
+    };
+    assert_eq!(reopened.id, entry.id);
+    assert_eq!(reopened.availability, Availability::Present);
+    let saved_after = library
+        .manual_save_snapshots(&reopened.id, None)
+        .await
+        .unwrap();
+    assert_eq!(saved_after.snapshots[0].id, saved.id);
+
+    fs::write(&output, &changed_bytes).unwrap();
+    library.scan(&games).await.unwrap();
+    fs::remove_file(&output).unwrap();
+    library.scan(&games).await.unwrap();
+    let changed = library.library_overview().await.unwrap().revision;
+    assert_eq!(
+        run("workspace", "prepared.json", "local.ips", 1)["error"]["code"],
+        "invalid_stored_data"
+    );
+    assert!(!output.exists());
+    assert_eq!(library.library_overview().await.unwrap().revision, changed);
+
+    fs::write(&output, &prepared_bytes).unwrap();
+    library.scan(&games).await.unwrap();
+    library.scan(&prepared_folder).await.unwrap();
+    assert_eq!(
+        library
+            .snapshot()
+            .await
+            .unwrap()
+            .entries
+            .iter()
+            .filter(|item| item.file_name == "prepared.nes")
+            .count(),
+        2
+    );
+    fs::remove_file(&output).unwrap();
+    library.scan(&games).await.unwrap();
+    library.scan(&prepared_folder).await.unwrap();
+    let overlapping = library.library_overview().await.unwrap().revision;
+    let refusal = run("workspace", "prepared.json", "local.ips", 1);
+    assert_eq!(refusal["error"]["code"], "invalid_stored_data");
+    assert!(!output.exists());
+    assert_eq!(
+        library.library_overview().await.unwrap().revision,
+        overlapping
+    );
+    assert_eq!(fs::read(&receipt).unwrap(), receipt_bytes);
+    assert_eq!(fs::read(&source_path).unwrap(), source);
+    assert_eq!(fs::read(&patch_path).unwrap(), patch);
+    assert_eq!(fs::read(&save_path).unwrap(), b"previous save");
+}
