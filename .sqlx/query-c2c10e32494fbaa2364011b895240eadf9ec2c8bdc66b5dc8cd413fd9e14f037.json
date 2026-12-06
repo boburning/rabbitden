@@ -1,0 +1,93 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT goals.game_id, goals.set_id, goals.kind, goals.mode,\n                   sets.source_type AS \"source_type?\", sets.published_achievements AS \"published_achievements?\",\n                   (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(title) END\n                    FROM (SELECT title FROM ra_game_index WHERE game_id = goals.game_id LIMIT 2)) AS \"title?: String\"\n               FROM ra_player_goals AS goals\n               LEFT JOIN ra_game_sets AS sets ON sets.game_id = goals.game_id AND sets.set_id = goals.set_id\n               WHERE goals.account_ulid = ? AND goals.game_id > ?\n               ORDER BY goals.game_id LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "game_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_player_goals",
+            "name": "game_id"
+          }
+        }
+      },
+      {
+        "name": "set_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_player_goals",
+            "name": "set_id"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_player_goals",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "mode",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_player_goals",
+            "name": "mode"
+          }
+        }
+      },
+      {
+        "name": "source_type?",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_game_sets",
+            "name": "source_type"
+          }
+        }
+      },
+      {
+        "name": "published_achievements?",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_game_sets",
+            "name": "published_achievements"
+          }
+        }
+      },
+      {
+        "name": "title?: String",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "c2c10e32494fbaa2364011b895240eadf9ec2c8bdc66b5dc8cd413fd9e14f037"
+}

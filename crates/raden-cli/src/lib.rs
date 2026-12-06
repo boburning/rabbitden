@@ -546,6 +546,17 @@ enum Command {
         #[command(subcommand)]
         change: Option<RaGoalCommand>,
     },
+    /// Browse one saved profile's RetroAchievements finish goals.
+    RaGoals {
+        /// Use this account ULID instead of the local account selection.
+        #[arg(long, value_name = "ULID")]
+        account: Option<String>,
+        #[arg(long, default_value_t = 50, value_parser = clap::value_parser!(u16).range(1..=100))]
+        limit: u16,
+        /// Continue after the game ID printed by the previous page.
+        #[arg(long)]
+        after: Option<NonZeroU32>,
+    },
     /// Browse current Library membership for RetroAchievements games.
     RaLibraryGames {
         #[arg(long, default_value_t = 50, value_parser = clap::value_parser!(u16).range(1..=100))]
@@ -1844,6 +1855,35 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             args.json,
         );
     }
+    if let Command::RaGoals {
+        account,
+        limit,
+        after,
+    } = &args.command
+    {
+        let page = location
+            .ra_player_goal_page(account.as_deref(), *after, *limit)
+            .await?;
+        if args.json {
+            emit_json(&page)?;
+        } else if page.goals.is_empty() {
+            println!("No saved finish goals on this page.");
+        } else {
+            for entry in page.goals {
+                let id = entry.goal.game_id;
+                if let Some(title) = entry.title {
+                    println!("{} (RetroAchievements game {id})", terminal_label(&title));
+                } else {
+                    println!("RetroAchievements game {id}");
+                }
+                print_ra_player_goal(&entry.goal);
+            }
+            if let Some(after) = page.next_after_game_id {
+                println!("Use --after {after} with the same profile to read the next goal page.");
+            }
+        }
+        return Ok(0);
+    }
     if let Command::InspectDiscWbfs {
         copy_id,
         verify_files,
@@ -1903,6 +1943,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         Command::BackupWorkspace { .. } => unreachable!("backup reads an existing workspace"),
         Command::ExportLibrary { .. } => unreachable!("export reads an existing workspace"),
+        Command::RaGoals { .. } => unreachable!("goal pages read an existing workspace"),
         Command::InspectDiscWbfs { .. } => unreachable!("WBFS review reads an existing workspace"),
         Command::InspectDiscUsbExtreme { .. } => {
             unreachable!("USBExtreme review reads an existing workspace")

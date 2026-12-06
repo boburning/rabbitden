@@ -1,8 +1,9 @@
 use super::{
+    ra_account_profile::normalize_ulid,
     ra_game_sets::RaSetKind,
     ra_subset_preferences::{require_saved_account, validate_account},
 };
-use crate::{Error, Library, PlayMode, Result};
+use crate::{Error, Library, LibraryLocation, PlayMode, Result, backup::file_error, schema};
 use serde::{Deserialize, Serialize};
 use sqlx::SqliteConnection;
 use std::num::NonZeroU32;
@@ -65,6 +66,156 @@ pub enum RaPlayerGoalSave {
     InvalidGoalMode,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaPlayerGoalPage {
+    pub account_ulid: String,
+    pub goals: Vec<RaPlayerGoalPageEntry>,
+    pub next_after_game_id: Option<NonZeroU32>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RaPlayerGoalPageEntry {
+    pub title: Option<String>,
+    #[serde(flatten)]
+    pub goal: RaPlayerGoal,
+}
+
+struct StoredGoal {
+    set_id: i64,
+    kind: String,
+    mode: String,
+}
+
+impl StoredGoal {
+    fn decode(
+        self,
+        account_ulid: &str,
+        game_id: NonZeroU32,
+        target_available: bool,
+    ) -> Result<RaPlayerGoal> {
+        let kind = RaPlayerGoalKind::from_name(&self.kind).ok_or_else(invalid_goal)?;
+        let mode = PlayMode::from_name(&self.mode)
+            .filter(|mode| kind.accepts(*mode))
+            .ok_or_else(invalid_goal)?;
+        Ok(RaPlayerGoal {
+            account_ulid: account_ulid.to_owned(),
+            game_id,
+            set_id: stored_goal_id(self.set_id)?,
+            kind,
+            mode,
+            target_available,
+        })
+    }
+}
+
+fn stored_goal_id(id: i64) -> Result<NonZeroU32> {
+    u32::try_from(id)
+        .ok()
+        .and_then(NonZeroU32::new)
+        .ok_or_else(invalid_goal)
+}
+
+fn invalid_goal() -> Error {
+    Error::InvalidStoredValue("Invalid saved RetroAchievements goal".into())
+}
+
+impl LibraryLocation {
+    /// Browse one saved profile's finish goals, including goals with unavailable sets.
+    pub async fn ra_player_goal_page(
+        &self,
+        account: Option<&str>,
+        after: Option<NonZeroU32>,
+        limit: u16,
+    ) -> Result<RaPlayerGoalPage> {
+        let account = account.map(validate_account).transpose()?;
+        let limit = limit.clamp(1, 100);
+        let size = i64::from(limit) + 1;
+        let after = i64::from(after.map_or(0, NonZeroU32::get));
+        let path = match self {
+            Self::Channel(channel) => channel.checked_database_path()?,
+            Self::Explicit(path) => {
+                std::fs::canonicalize(path).map_err(|error| file_error(path, error))?
+            }
+        };
+        let pool = schema::open_read_only(&path).await?;
+        let mut read = pool.begin().await?;
+        if !schema::inspect_workspace(&mut read, &path).await? {
+            return Err(Error::InvalidWorkspaceSchema(
+                "Open this workspace in RAbbitDen to update it before browsing saved goals.",
+            ));
+        }
+        let account_ulid = match account {
+            Some(account) => account,
+            None => sqlx::query_scalar!(
+                "SELECT account_ulid FROM ra_account_selection WHERE singleton = 1"
+            )
+            .fetch_optional(&mut *read)
+            .await?
+            .ok_or(Error::InvalidRaAccountIdentifier(
+                "Choose a saved RetroAchievements profile or provide its account ULID.",
+            ))?,
+        };
+        if normalize_ulid(&account_ulid).as_deref() != Some(account_ulid.as_str()) {
+            return Err(Error::InvalidStoredValue(
+                "Invalid saved RetroAchievements profile identifier".into(),
+            ));
+        }
+        require_saved_account(&mut read, &account_ulid).await?;
+        let rows = sqlx::query!(
+            r#"SELECT goals.game_id, goals.set_id, goals.kind, goals.mode,
+                   sets.source_type AS "source_type?", sets.published_achievements AS "published_achievements?",
+                   (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(title) END
+                    FROM (SELECT title FROM ra_game_index WHERE game_id = goals.game_id LIMIT 2)) AS "title?: String"
+               FROM ra_player_goals AS goals
+               LEFT JOIN ra_game_sets AS sets ON sets.game_id = goals.game_id AND sets.set_id = goals.set_id
+               WHERE goals.account_ulid = ? AND goals.game_id > ?
+               ORDER BY goals.game_id LIMIT ?"#,
+            account_ulid,
+            after,
+            size
+        )
+        .fetch_all(&mut *read)
+        .await?;
+        read.commit().await?;
+        pool.close().await;
+        let has_more = rows.len() > usize::from(limit);
+        let goals = rows
+            .into_iter()
+            .take(usize::from(limit))
+            .map(|row| {
+                let target_available = match (row.source_type, row.published_achievements) {
+                    (Some(kind), Some(published)) => published_target(&kind, published)?,
+                    _ => false,
+                };
+                let goal = StoredGoal {
+                    set_id: row.set_id,
+                    kind: row.kind,
+                    mode: row.mode,
+                }
+                .decode(
+                    &account_ulid,
+                    stored_goal_id(row.game_id)?,
+                    target_available,
+                )?;
+                Ok(RaPlayerGoalPageEntry {
+                    title: row.title,
+                    goal,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let next_after_game_id = goals
+            .last()
+            .filter(|_| has_more)
+            .map(|row| row.goal.game_id);
+        Ok(RaPlayerGoalPage {
+            account_ulid,
+            goals,
+            next_after_game_id,
+        })
+    }
+}
+
 impl Library {
     /// Read the explicit goal without affecting play or linked-set preferences.
     pub async fn ra_player_goal(
@@ -76,7 +227,8 @@ impl Library {
         let mut read = self.pool.begin().await?;
         require_saved_account(&mut read, &account_ulid).await?;
         let stored_game_id = i64::from(game_id.get());
-        let row = sqlx::query!(
+        let row = sqlx::query_as!(
+            StoredGoal,
             "SELECT set_id, kind, mode FROM ra_player_goals WHERE account_ulid = ? AND game_id = ?",
             account_ulid,
             stored_game_id,
@@ -86,25 +238,14 @@ impl Library {
         let Some(row) = row else {
             return Ok(None);
         };
-        let invalid = || Error::InvalidStoredValue("Invalid saved RetroAchievements goal".into());
-        let set_id = u32::try_from(row.set_id)
-            .ok()
-            .and_then(NonZeroU32::new)
-            .ok_or_else(invalid)?;
-        let kind = RaPlayerGoalKind::from_name(&row.kind).ok_or_else(invalid)?;
-        let mode = PlayMode::from_name(&row.mode)
-            .filter(|mode| kind.accepts(*mode))
-            .ok_or_else(invalid)?;
+        let set_id = stored_goal_id(row.set_id)?;
         let target_available = target_available(&mut read, game_id, set_id).await?;
         read.commit().await?;
-        Ok(Some(RaPlayerGoal {
-            account_ulid,
+        Ok(Some(row.decode(
+            &account_ulid,
             game_id,
-            set_id,
-            kind,
-            mode,
             target_available,
-        }))
+        )?))
     }
 
     /// Choose an exact published set. Keep an earlier goal if this target is unavailable.
@@ -233,9 +374,13 @@ async fn target_available(
     let Some(row) = row else {
         return Ok(false);
     };
-    let kind = RaSetKind::from_source(&row.source_type)
+    published_target(&row.source_type, row.published_achievements)
+}
+
+fn published_target(source_type: &str, published_achievements: i64) -> Result<bool> {
+    let kind = RaSetKind::from_source(source_type)
         .ok_or_else(|| Error::InvalidStoredValue("Invalid saved achievement-set type".into()))?;
-    Ok(row.published_achievements > 0
+    Ok(published_achievements > 0
         && matches!(
             kind,
             RaSetKind::Base
