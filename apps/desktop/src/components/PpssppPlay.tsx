@@ -16,6 +16,7 @@ import {
   savedPpssppPackageOptions,
   type PpssppPlayClient,
   type PspHomebrewCheckOutcome,
+  type PspHomebrewSourceFormat,
 } from '../lib/library-queries';
 import { ppssppPackages } from '../lib/ppsspp-package';
 
@@ -41,6 +42,7 @@ export function PpssppPlay({
   format,
   copyId,
   sourceSha256,
+  sourceFormat,
   checkOutcome,
 }: {
   clientId: string;
@@ -48,27 +50,28 @@ export function PpssppPlay({
   format: PpssppPackage;
   copyId: string;
   sourceSha256: string;
+  sourceFormat: PspHomebrewSourceFormat;
   checkOutcome: PspHomebrewCheckOutcome | null;
 }) {
   const { name, article } = ppssppPackages[format];
   const queryClient = useQueryClient();
   const savedPackage = useQuery(savedPpssppPackageOptions(clientId, service));
   const savedPath = savedPackage.data;
-  const checkKey = pspHomebrewCheckOptions(clientId, copyId, sourceSha256).queryKey;
+  const checkKey = pspHomebrewCheckOptions(clientId, copyId, sourceSha256, sourceFormat).queryKey;
   const checking = useIsMutating({ mutationKey: checkKey, exact: true }) > 0;
   const check = useMutation({
     mutationKey: checkKey,
     mutationFn: () => service.checkHomebrew(copyId, sourceSha256),
     onSettled: (result, error) =>
       queryClient.setQueryData(checkKey, (): PspHomebrewCheckOutcome => ({
-        sha256: result ?? null,
+        receipt: result ?? null,
         error,
       })),
     networkMode: 'always',
     retry: false,
   });
   const playKey = ['ppsspp-play', clientId] as const;
-  const mutationKey = [...playKey, copyId, sourceSha256] as const;
+  const mutationKey = [...playKey, copyId, sourceSha256, sourceFormat] as const;
   const outcomeKey = [...mutationKey, 'outcome'] as const;
   const pending = useIsMutating({ mutationKey: playKey }) > 0;
   const ownPending = useIsMutating({ mutationKey, exact: true }) > 0;
@@ -88,6 +91,9 @@ export function PpssppPlay({
   const error = outcome.data?.savedPath === savedPath ? outcome.data?.error : null;
   const receipt = result?.state === 'returned' ? result.receipt : null;
   const session = receipt?.session;
+  const checkReceipt = checkOutcome?.receipt;
+  const checkedSourceSha256 =
+    sourceFormat === 'zip' ? checkReceipt?.archiveSha256 : checkReceipt?.homebrewSha256;
   let status = '';
   if (ownPending)
     status = savedPath
@@ -104,7 +110,7 @@ export function PpssppPlay({
       : 'RAbbitDen could not confirm that PPSSPP started this game and closed normally.';
 
   return (
-    <section className="detail-section ppsspp-play">
+    <section className={sourceFormat === 'zip' ? 'ppsspp-play' : 'detail-section ppsspp-play'}>
       <h4>PPSSPP</h4>
       <p>This session discards saves and keeps RetroAchievements tracking off.</p>
       <div className="ra-check-actions">
@@ -146,17 +152,23 @@ export function PpssppPlay({
       </div>
       <div className="ppsspp-play-status" role="status">
         {!checking && checkOutcome?.error && <p>{pspActionError(checkOutcome.error)}</p>}
-        {!checking && checkOutcome?.sha256 === null && !checkOutcome.error && (
+        {!checking && checkOutcome?.receipt === null && !checkOutcome.error && (
           <p>PSP homebrew checks are unavailable.</p>
         )}
-        {!checking && checkOutcome?.sha256 === sourceSha256 && (
+        {!checking && checkReceipt && checkedSourceSha256 === sourceSha256 && (
           <>
             <p>PSP homebrew checked.</p>
             <dl className="detail-facts">
               <div>
                 <dt>Checked homebrew SHA-256</dt>
-                <dd className="fingerprint">{checkOutcome.sha256}</dd>
+                <dd className="fingerprint">{checkReceipt.homebrewSha256}</dd>
               </div>
+              {checkReceipt.archiveSha256 && (
+                <div>
+                  <dt>Checked ZIP SHA-256</dt>
+                  <dd className="fingerprint">{checkReceipt.archiveSha256}</dd>
+                </div>
+              )}
             </dl>
           </>
         )}
@@ -191,6 +203,12 @@ export function PpssppPlay({
               <dt>Homebrew SHA-256</dt>
               <dd className="fingerprint">{session.homebrewSha256}</dd>
             </div>
+            {session.archiveSha256 && (
+              <div>
+                <dt>Game ZIP SHA-256</dt>
+                <dd className="fingerprint">{session.archiveSha256}</dd>
+              </div>
+            )}
             {typeof session.exitCode === 'number' && (
               <div>
                 <dt>Process exit code</dt>

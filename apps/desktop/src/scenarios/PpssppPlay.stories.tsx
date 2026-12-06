@@ -5,10 +5,14 @@ import { type ApplicationClient, createFixtureClient } from '../lib/application-
 import { ApplicationError } from '../lib/errors';
 import { sampleLibrary } from '../lib/samples';
 import { ApplicationScenario } from './ApplicationScenario';
+import { unavailableAchievementDates } from './library-scenarios';
 
 const fileName = 'Synthetic PSP homebrew.pbp';
 const copyId = 'sample-psp';
 const sourceSha256 = 'e'.repeat(64);
+const zipName = 'Synthetic PSP homebrew.zip';
+const zipCopyId = 'sample-psp-zip';
+const zipSha256 = 'f'.repeat(64);
 const snapshot = sampleLibrary();
 const [sample] = snapshot.entries;
 if (!sample) throw new Error('The PSP story needs a sample file.');
@@ -21,12 +25,23 @@ snapshot.entries.push({
   extension: 'pbp',
   sha256: sourceSha256,
 });
+snapshot.entries.push({
+  ...sample,
+  id: zipCopyId,
+  fileName: zipName,
+  relativePath: zipName,
+  path: `/example/Games/Handheld/${zipName}`,
+  extension: 'zip',
+  sha256: zipSha256,
+});
 const baseClient = createFixtureClient('fixture-ppsspp', snapshot, true);
 type Ppsspp = NonNullable<ApplicationClient['ppssppPlay']>;
 const portableZip = 'C:\\Fixtures\\PPSSPP-v1.20.4-Windows-x64.zip';
 let savedArchive: string | null = null;
 const readSavedPackage = fn<Ppsspp['readSavedPackage']>(async () => savedArchive);
-const checkHomebrew = fn<Ppsspp['checkHomebrew']>(async () => sourceSha256);
+const checkHomebrew = fn<Ppsspp['checkHomebrew']>(async () => ({
+  homebrewSha256: sourceSha256,
+}));
 const chooseAndSavePackage = fn<Ppsspp['chooseAndSavePackage']>(async () => {
   savedArchive = portableZip;
   return savedArchive;
@@ -387,5 +402,80 @@ export const CheckPspHomebrewWithoutStartingIt: Story = {
       canvas.getByRole('button', { name: 'Review PlayStation disc layout' }),
     ).toBeVisible();
     await expect(play).not.toHaveBeenCalled();
+  },
+};
+
+export const PlayHomebrewFromALibraryZip: Story = {
+  args: {
+    client: {
+      ...client,
+      retroAchievements: {
+        read: async (id, systemId) => ({
+          identity: { copyId: id, systemId, observation: null, state: 'unobserved' },
+          ownership: { state: 'hash_unavailable' },
+        }),
+        readSavedGame: async () => null,
+        check: async () => {
+          throw new Error('The cartridge check was not requested in this story.');
+        },
+        readProgress: async () => null,
+        readAchievementDates: unavailableAchievementDates,
+        refreshProgress: async () => {},
+      },
+      readCapabilities: async () => ({
+        ...(await client.readCapabilities()),
+        ppssppPackage: 'app_image',
+      }),
+    },
+  },
+  beforeEach: () => {
+    savedArchive = appImage;
+    readSavedPackage.mockReset();
+    checkHomebrew.mockReset();
+    play.mockReset();
+    checkHomebrew.mockResolvedValueOnce({
+      homebrewSha256: sourceSha256,
+      archiveSha256: zipSha256,
+    });
+    play.mockResolvedValueOnce({
+      state: 'returned',
+      receipt: {
+        completed: true,
+        cleanupPending: false,
+        session: { ...sessionDetails, archiveSha256: zipSha256 },
+      },
+    });
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: (label) => label.startsWith(zipName) }),
+    );
+    await expect(canvas.getByRole('combobox', { name: 'Cartridge system' })).toBeVisible();
+    const summary = canvas.getByText('PSP homebrew in ZIP', { selector: 'summary' });
+    await expect(
+      canvas.queryByRole('button', { name: 'Check PSP homebrew' }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(summary);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Check PSP homebrew' }));
+    await expect(await canvas.findByText('PSP homebrew checked.')).toBeVisible();
+    const disclosure = summary.closest('details');
+    if (!disclosure) throw new Error('Expected the PSP homebrew ZIP disclosure');
+    const zip = within(disclosure);
+    await expect(zip.getByText(zipSha256)).toBeVisible();
+    await expect(zip.getByText(sourceSha256)).toBeVisible();
+    await expect(checkHomebrew).toHaveBeenCalledWith(zipCopyId, zipSha256);
+    await expect(play).not.toHaveBeenCalled();
+
+    await userEvent.click(zip.getByRole('button', { name: 'Play' }));
+    await expect(await zip.findByText('PPSSPP started this game and closed.')).toBeVisible();
+    await expect(play).toHaveBeenCalledWith(zipCopyId, zipSha256, appImage, 'app_image');
+    const details = zip.getByText('Session details', { selector: 'summary' });
+    await userEvent.click(details);
+    const receipt = details.closest('details');
+    if (!receipt) throw new Error('Expected the PPSSPP session disclosure');
+    const facts = within(receipt);
+    await expect(facts.getByText(zipSha256)).toBeVisible();
+    await expect(facts.getByText(sourceSha256)).toBeVisible();
+    await expect(facts.getByText(sessionDetails.packageSha256)).toBeVisible();
   },
 };

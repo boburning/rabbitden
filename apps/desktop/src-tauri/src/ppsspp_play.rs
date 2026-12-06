@@ -18,7 +18,17 @@ struct PpssppDesktopSession {
     version: &'static str,
     package_sha256: &'static str,
     homebrew_sha256: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    archive_sha256: Option<String>,
     exit_code: Option<i32>,
+}
+
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct PspHomebrewDesktopCheck {
+    homebrew_sha256: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    archive_sha256: Option<String>,
 }
 
 #[tauri::command]
@@ -74,7 +84,7 @@ pub(super) async fn check_psp_homebrew(
     state: State<'_, AppState>,
     copy_id: String,
     source_sha256: String,
-) -> Result<Option<String>, CommandError> {
+) -> Result<Option<PspHomebrewDesktopCheck>, CommandError> {
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
         state
@@ -82,7 +92,12 @@ pub(super) async fn check_psp_homebrew(
             .await?
             .inspect_selected_psp_homebrew(&copy_id, &source_sha256)
             .await
-            .map(|inspection| Some(inspection.sha256))
+            .map(|inspection| {
+                Some(PspHomebrewDesktopCheck {
+                    homebrew_sha256: inspection.sha256,
+                    archive_sha256: inspection.archive_sha256,
+                })
+            })
             .map_err(CommandError::inventory)
     }
     #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
@@ -142,6 +157,7 @@ pub(super) async fn play_psp_homebrew(
                     version: receipt.build.version,
                     package_sha256: receipt.build.bundle_sha256,
                     homebrew_sha256: receipt.content.sha256,
+                    archive_sha256: receipt.content.archive_sha256,
                     exit_code: receipt.exit_code,
                 }),
             ),

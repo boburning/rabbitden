@@ -85,7 +85,7 @@ export const commands = {
 	saveVerifiedFamicomDiskCopy: (copyId: string, sourceSha256: string, pageGameId: number, listingCaptureSha256: string, destination: string, options?: InvokeOptions) => typedError<RaPreparation_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("save_verified_famicom_disk_copy", { copyId, sourceSha256, pageGameId, listingCaptureSha256, destination }, options)),
 	getPpssppPackagePath: (options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("get_ppsspp_package_path", undefined, options)),
 	savePpssppPackagePath: (packagePath: string, options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("save_ppsspp_package_path", { packagePath }, options)),
-	checkPspHomebrew: (copyId: string, sourceSha256: string, options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("check_psp_homebrew", { copyId, sourceSha256 }, options)),
+	checkPspHomebrew: (copyId: string, sourceSha256: string, options?: InvokeOptions) => typedError<PspHomebrewDesktopCheck_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("check_psp_homebrew", { copyId, sourceSha256 }, options)),
 	playPspHomebrew: (copyId: string, sourceSha256: string, packagePath: string, options?: InvokeOptions) => typedError<PpssppDesktopReceipt_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("play_psp_homebrew", { copyId, sourceSha256, packagePath }, options)),
 	scanLibrary: (rootPath: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("scan_library", { rootPath }, options)),
 	refreshRoot: (rootId: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("refresh_root", { rootId }, options)),
@@ -740,6 +740,7 @@ export type PpssppDesktopSession_Deserialize = {
 	version: string,
 	packageSha256: string,
 	homebrewSha256: string,
+	archiveSha256?: string | null,
 	exitCode?: number | null,
 };
 
@@ -747,11 +748,24 @@ export type PpssppDesktopSession_Serialize = {
 	version: string,
 	packageSha256: string,
 	homebrewSha256: string,
+	archiveSha256?: string,
 	exitCode: number | null,
 };
 
 /**  The qualified package format used by the host's PSP homebrew launch adapter. */
 export type PpssppPackage = "portable_zip" | "app_image";
+
+export type PspHomebrewDesktopCheck = PspHomebrewDesktopCheck_Serialize | PspHomebrewDesktopCheck_Deserialize;
+
+export type PspHomebrewDesktopCheck_Deserialize = {
+	homebrewSha256: string,
+	archiveSha256?: string | null,
+};
+
+export type PspHomebrewDesktopCheck_Serialize = {
+	homebrewSha256: string,
+	archiveSha256?: string,
+};
 
 export type RaAccountGameProgress = RaAccountGameProgress_Serialize | RaAccountGameProgress_Deserialize;
 
