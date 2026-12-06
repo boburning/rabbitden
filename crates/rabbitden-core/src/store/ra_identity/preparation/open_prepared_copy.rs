@@ -89,7 +89,13 @@ impl Library {
             | CartridgeSystem::GameBoy
             | CartridgeSystem::GameBoyColor
             | CartridgeSystem::GameBoyAdvance),
-        ) = CartridgeSystem::for_system(request.system_id)
+        ) = CartridgeSystem::for_system(request.system_id).filter(|cartridge| {
+            desktop
+                || !matches!(
+                    cartridge,
+                    CartridgeSystem::VirtualBoy | CartridgeSystem::PokemonMini
+                )
+        })
         else {
             return Ok(Outcome::OutputChanged);
         };

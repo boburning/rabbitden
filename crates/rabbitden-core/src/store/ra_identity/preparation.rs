@@ -1807,6 +1807,13 @@ mod tests {
                 })
             };
             let before = read_inventory().await.unwrap();
+            if matches!(system, VIRTUAL_BOY_SYSTEM_ID | POKEMON_MINI_SYSTEM_ID) {
+                assert!(matches!(
+                    library.open_prepared_ra_copy(open_request()).await.unwrap(),
+                    RaPreparedCopyOpen::OutputChanged
+                ));
+                assert_eq!(before.revision, read_inventory().await.unwrap().revision);
+            }
             let source_path = games.join(&name);
             let mut changed = image.clone();
             let header_offset = match system {
