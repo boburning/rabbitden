@@ -22,7 +22,7 @@ type SaveResult = NonNullable<Awaited<ReturnType<VerifiedCartridgeCopyClient['sa
 type SaveOutcome = { result: SaveResult | null | undefined; error: Error | null };
 
 function saveStatus(result: SaveResult, extension: string, system: string) {
-  const diskImage = extension === 'fds' || extension === 'd88';
+  const diskImage = extension === 'fds' || extension === 'd88' || extension === 'dsk';
   const medium = diskImage ? 'disk image' : 'cartridge copy';
   switch (result.state) {
     case 'prepared':
@@ -140,6 +140,7 @@ export function VerifiedCartridgeCopy({
     | 'min'
     | 'fds'
     | 'd88'
+    | 'dsk'
     | 'nds'
     | 'dsi'
     | 'col'
@@ -186,6 +187,7 @@ export function VerifiedCartridgeCopy({
     min: 'Pokémon Mini',
     fds: 'Famicom Disk System',
     d88: 'PC-8000 / PC-8800',
+    dsk: 'Amstrad CPC',
   }[extension];
   const actions = useRef<HTMLDivElement>(null);
   const mutationKey = ['verified-cartridge-copy', clientId, copyId] as const;
@@ -238,7 +240,7 @@ export function VerifiedCartridgeCopy({
     : result
       ? saveStatus(result, extension, system)
       : null;
-  const diskImage = extension === 'fds' || extension === 'd88';
+  const diskImage = extension === 'fds' || extension === 'd88' || extension === 'dsk';
   const savingText = diskImage ? 'Saving disk image…' : 'Saving cartridge copy…';
   const saveAction = diskImage ? 'Save separate disk image' : `Save separate ${system} copy`;
 

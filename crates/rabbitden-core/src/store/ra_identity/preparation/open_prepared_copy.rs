@@ -93,6 +93,7 @@ impl Library {
             | CartridgeSystem::GameBoyColor
             | CartridgeSystem::GameBoyAdvance
             | CartridgeSystem::PcEngine
+            | CartridgeSystem::AmstradCpc
             | CartridgeSystem::Pc8800
             | CartridgeSystem::MegaDuck
             | CartridgeSystem::NeoGeoCartridge
