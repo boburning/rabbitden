@@ -122,6 +122,7 @@ pub(super) enum CartridgeProfile {
 
 impl CartridgeProfile {
     /// Game Boy Advance sessions have no Home continuation yet.
+    #[cfg(any(windows, all(target_os = "linux", target_arch = "x86_64")))]
     fn records_recent_play(self) -> bool {
         match self {
             #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
