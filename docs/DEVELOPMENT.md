@@ -736,6 +736,16 @@ With a locally stored Web API key, run `raden refresh-ra-supported-files <game-i
 
 The read command identifies the source as an offline capture or a Web API response. The offline digest covers the input capture file. The Web API digest covers the response body, and its capture time is when the local request began. Provenance keeps the credential-free endpoint. This establishes where the metadata came from. Individual set applicability and verified patch preparation require separate evidence.
 
+### Preview a RetroAchievements checklist link
+
+Pass the complete HTTPS link in quotes to keep the list together.
+
+```sh
+raden --json preview-ra-checklist 'https://retroachievements.org/user/Example/game-checklist?list=First:42,42-105%7C7'
+```
+
+RADen shows the target account, headings and each submitted reference in order. Game links accept game IDs and game/set pairs. Achievement links use `achievement-checklist` with achievement IDs. The preview reads the URL locally and leaves the references unresolved. The official page can show its live account progress. [Checklist source and scope](INTEGRATIONS.md#checklist-urls-advisories-and-groups)
+
 ### Store a RetroAchievements Web API key locally
 
 In the desktop app, open **RetroAchievements**. Copy the Web API key from **Keys** in your RetroAchievements account settings. Paste it into **Web API key** and choose **Save key**. **Remove stored key** clears that credential from the current app channel. Both actions use the same system store as RADen. Saving makes no request to RetroAchievements. [RetroAchievements Web API setup](https://api-docs.retroachievements.org/getting-started.html#get-your-web-api-key)

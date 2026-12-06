@@ -17,6 +17,7 @@ mod issues;
 mod jobs;
 mod model;
 mod paths;
+mod ra_checklist;
 #[cfg(feature = "native-credentials")]
 pub mod ra_credentials;
 #[cfg(feature = "ra-web-api")]
@@ -84,6 +85,10 @@ pub use error::{Error, ErrorCode, RaWebApiFailure, Result};
 #[cfg(feature = "ra-web-api")]
 pub use game_artwork::{GameIcon, GameIconMode, GameIconState};
 pub use model::*;
+pub use ra_checklist::{
+    RaChecklistGroup, RaChecklistKind, RaChecklistPreview, RaChecklistReference,
+    preview_ra_checklist,
+};
 #[cfg(feature = "ra-web-api")]
 pub use ra_web_api::RaWebApi;
 pub use restore::{

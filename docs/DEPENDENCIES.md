@@ -171,6 +171,8 @@ Current upstream packages can legitimately require different API versions, inclu
 
 The one-time [2026-12-02 review in PR #43](https://github.com/boburning/rabbitden/pull/43) found a supported Windows binding consolidation and removed two lockfile entries. A focused Windows-target compile and hosted CI passed; no runtime or build-speed improvement was measured. The detailed parent inventory remains available in that PR's commit history as historical evidence, rather than an active artifact to maintain. The tested lock selection can evolve normally with future dependency updates. [Issue #36](https://github.com/boburning/rabbitden/issues/36) owns actionable maintenance work.
 
+Checklist link preview uses the existing locked `url` 2.5.9 and `percent-encoding` 2.3.2 implementations directly in the portable core. URL parsing and UTF-8 decoding work in offline builds without the optional HTTP client. RAbbitDen owns the official-origin check, checklist route grammar and ordered references. [URL parser](https://docs.rs/url/2.5.9/url/struct.Url.html) · [Percent decoding](https://docs.rs/percent-encoding/2.3.2/percent_encoding/fn.percent_decode_str.html)
+
 ## Dynamic and scaling adherence audit
 
 This matrix distinguishes implemented foundations from the design contracts that must precede broader integrations. See [ADR 0003](architecture/decisions/0003-dynamic-integrations.md) and [integration contracts](INTEGRATIONS.md#dynamic-data-contract) for the actual rules.
