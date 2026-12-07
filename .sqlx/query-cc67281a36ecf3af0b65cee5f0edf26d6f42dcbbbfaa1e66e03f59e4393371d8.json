@@ -1,0 +1,141 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT memory_id AS \"memory_id!: String\", day AS \"day!: String\", game_id,\n                  title AS \"title!: String\", note AS \"note!: String\",\n                  favorite AS \"favorite!: bool\", spoiler AS \"spoiler!: bool\",\n                  image_type, length(image) AS \"image_bytes: i64\",\n                  created_at AS \"created_at!: String\", updated_at AS \"updated_at!: String\"\n           FROM memories WHERE memory_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "memory_id!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memories",
+            "name": "memory_id"
+          }
+        }
+      },
+      {
+        "name": "day!: String",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memories",
+            "name": "day"
+          }
+        }
+      },
+      {
+        "name": "game_id",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "memories",
+            "name": "game_id"
+          }
+        }
+      },
+      {
+        "name": "title!: String",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memories",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "note!: String",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memories",
+            "name": "note"
+          }
+        }
+      },
+      {
+        "name": "favorite!: bool",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "memories",
+            "name": "favorite"
+          }
+        }
+      },
+      {
+        "name": "spoiler!: bool",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "memories",
+            "name": "spoiler"
+          }
+        }
+      },
+      {
+        "name": "image_type",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memories",
+            "name": "image_type"
+          }
+        }
+      },
+      {
+        "name": "image_bytes: i64",
+        "ordinal": 8,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "created_at!: String",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memories",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "name": "updated_at!: String",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memories",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      null,
+      false,
+      false
+    ]
+  },
+  "hash": "cc67281a36ecf3af0b65cee5f0edf26d6f42dcbbbfaa1e66e03f59e4393371d8"
+}

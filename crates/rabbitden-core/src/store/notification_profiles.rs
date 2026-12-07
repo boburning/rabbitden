@@ -739,8 +739,8 @@ fn normalize_device_label(label: &str) -> Result<String> {
 }
 
 /// Control, bidirectional and invisible format characters would make device names
-/// look alike or print differently. Keep this set in step with migration 0072.
-fn is_hidden_character(character: char) -> bool {
+/// look alike or print differently. Keep this set in step with migrations 0072 and 0076.
+pub(super) fn is_hidden_character(character: char) -> bool {
     character.is_control()
         || matches!(
             character,

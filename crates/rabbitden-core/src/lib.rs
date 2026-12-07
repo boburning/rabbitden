@@ -160,11 +160,13 @@ pub use store::{
     DiscWbfsExtent, DiscWbfsPart, DiscWbfsReview, PspHomebrewInspection,
 };
 pub use store::{
-    EffectiveNotificationChoice, EffectiveNotificationProfile, NotificationChoiceChange,
-    NotificationChoiceSource, NotificationChoices, NotificationPlacement, NotificationPreset,
-    NotificationPresetChoices, NotificationProfile, NotificationProfileChange,
-    NotificationProfilePage, NotificationProfileSave, NotificationProfileView, NotificationScope,
-    NotificationScopeKind, NotificationSize, NotificationText, notification_presets,
+    EffectiveNotificationChoice, EffectiveNotificationProfile, MAX_MEMORY_IMAGE_BYTES, Memory,
+    MemoryFields, MemoryFilter, MemoryImage, MemoryImageChange, MemoryImageExport, MemoryPage,
+    MemorySummary, NotificationChoiceChange, NotificationChoiceSource, NotificationChoices,
+    NotificationPlacement, NotificationPreset, NotificationPresetChoices, NotificationProfile,
+    NotificationProfileChange, NotificationProfilePage, NotificationProfileSave,
+    NotificationProfileView, NotificationScope, NotificationScopeKind, NotificationSize,
+    NotificationText, notification_presets,
 };
 pub use store::{LastRetroArchPlay, RetroArchPlayTarget, RetroArchPlayTargetSystem};
 #[cfg(feature = "ra-public-html")]

@@ -28,6 +28,7 @@ mod disc_playlists;
 mod game_retroarch_play;
 mod last_retroarch_play;
 mod launch_mode;
+mod memories;
 mod notification_profiles;
 mod pbp;
 mod private_notes;
@@ -124,6 +125,10 @@ pub use studio_projects::{
     StudioProjectReferenceEdit,
 };
 // A snapshot test uses it on every platform; product code only on x64 Windows and Linux.
+pub use memories::{
+    MAX_MEMORY_IMAGE_BYTES, Memory, MemoryFields, MemoryFilter, MemoryImage, MemoryImageChange,
+    MemoryImageExport, MemoryPage, MemorySummary,
+};
 pub use notification_profiles::{
     EffectiveNotificationChoice, EffectiveNotificationProfile, NotificationChoiceChange,
     NotificationChoiceSource, NotificationChoices, NotificationPlacement, NotificationPreset,

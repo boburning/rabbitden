@@ -1,0 +1,105 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT memory_id AS \"memory_id!: String\", day AS \"day!: String\",\n                      game_id, title AS \"title!: String\", favorite AS \"favorite!: bool\",\n                      spoiler AS \"spoiler!: bool\", image_type IS NOT NULL AS \"has_image!: bool\",\n                      updated_at AS \"updated_at!: String\"\n               FROM memories\n               WHERE (?1 IS NULL OR game_id = ?1)\n                 AND (?2 = 0 OR favorite = 1)\n                 AND (day < ?3 OR (day = ?3 AND position < ?4))\n               ORDER BY day DESC, position DESC\n               LIMIT ?5",
+  "describe": {
+    "columns": [
+      {
+        "name": "memory_id!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memories",
+            "name": "memory_id"
+          }
+        }
+      },
+      {
+        "name": "day!: String",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memories",
+            "name": "day"
+          }
+        }
+      },
+      {
+        "name": "game_id",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "memories",
+            "name": "game_id"
+          }
+        }
+      },
+      {
+        "name": "title!: String",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memories",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "favorite!: bool",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "memories",
+            "name": "favorite"
+          }
+        }
+      },
+      {
+        "name": "spoiler!: bool",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "memories",
+            "name": "spoiler"
+          }
+        }
+      },
+      {
+        "name": "has_image!: bool",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "updated_at!: String",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memories",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "353dc390631d35b754aa9ac4e14e709f3fe9ef565c5f23f7ea2f114afee13309"
+}

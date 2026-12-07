@@ -38,6 +38,7 @@ mod cartridge_batch;
 mod credentials;
 #[cfg(any(target_os = "linux", windows))]
 mod emulator_signals;
+mod memories;
 mod notification_profiles;
 mod ppsspp;
 mod prepared_copy_history;
@@ -630,6 +631,11 @@ enum Command {
     NotificationProfiles {
         #[command(subcommand)]
         request: notification_profiles::Request,
+    },
+    /// Save private memories: a day, a title, a note, and an optional image.
+    Memories {
+        #[command(subcommand)]
+        request: memories::Request,
     },
     /// Create, browse, archive, and restore local Studio drafts.
     StudioProjects {
@@ -2110,6 +2116,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     if let Command::NotificationProfiles { request } = args.command {
         return notification_profiles::run(&location, request, args.json).await;
     }
+    if let Command::Memories { request } = args.command {
+        return memories::run(&location, request, args.json).await;
+    }
     if let Command::StudioProjects { request } = args.command {
         return studio_projects::run(&location, request, args.json).await;
     }
@@ -2337,6 +2346,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::NotificationProfiles { .. } => {
             unreachable!("notification profiles use their own workspace access")
         }
+        Command::Memories { .. } => unreachable!("memories use their own workspace access"),
         Command::StudioProjects { .. } => {
             unreachable!("Studio projects use their own workspace access")
         }

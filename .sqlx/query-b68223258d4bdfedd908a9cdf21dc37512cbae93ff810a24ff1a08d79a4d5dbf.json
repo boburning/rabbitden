@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT day AS \"day!: String\", position AS \"position!: i64\"\n                   FROM memories WHERE memory_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "day!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memories",
+            "name": "day"
+          }
+        }
+      },
+      {
+        "name": "position!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "memories",
+            "name": "position"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "b68223258d4bdfedd908a9cdf21dc37512cbae93ff810a24ff1a08d79a4d5dbf"
+}
