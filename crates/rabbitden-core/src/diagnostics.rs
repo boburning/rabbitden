@@ -15,7 +15,9 @@ use std::{
 };
 
 /// Only explicitly selected groups appear in a shared report.
-#[derive(Clone, Copy)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DiagnosticSelection {
     pub runtime: bool,
     pub inventory: bool,
@@ -28,6 +30,13 @@ pub struct DiagnosticSelection {
 pub struct DiagnosticPreview {
     pub report: DiagnosticReport,
     pub fingerprint: String,
+}
+
+impl DiagnosticPreview {
+    /// The exact UTF-8 contents used for the fingerprint and local export.
+    pub fn contents(&self) -> Result<String> {
+        report_json(&self.report)
+    }
 }
 
 // This export has a fixed set of fields. Do not put raw errors, environment
@@ -134,7 +143,7 @@ impl LibraryLocation {
                 }
             }
         }
-        let fingerprint = hex::encode(Sha256::digest(report_bytes(&report)?));
+        let fingerprint = hex::encode(Sha256::digest(report_json(&report)?.as_bytes()));
         Ok(DiagnosticPreview {
             report,
             fingerprint,
@@ -164,7 +173,7 @@ impl LibraryLocation {
         let staging = StagedOutput::new(parent)?;
         staging
             .file()
-            .write_all(&report_bytes(&preview.report)?)
+            .write_all(preview.contents()?.as_bytes())
             .map_err(|error| file_error(staging.path(), error))?;
         staging.publish(&output).map_err(diagnostic_destination)?;
         Ok(preview)
@@ -291,9 +300,9 @@ async fn count_scan_jobs(connection: &mut SqliteConnection) -> Result<Diagnostic
     })
 }
 
-fn report_bytes(report: &DiagnosticReport) -> Result<Vec<u8>> {
-    let mut output = serde_json::to_vec_pretty(report)?;
-    output.push(b'\n');
+fn report_json(report: &DiagnosticReport) -> Result<String> {
+    let mut output = serde_json::to_string_pretty(report)?;
+    output.push('\n');
     Ok(output)
 }
 

@@ -55,6 +55,7 @@ mod ra_sets;
 mod ra_smart_library_shelves;
 mod ra_working_on;
 mod save_handoff;
+mod workspace_diagnostics;
 
 #[derive(Clone, Debug, Deserialize, Serialize, Type)]
 struct ScanProgressChanged(Option<ScanUpdate>);
@@ -1922,6 +1923,8 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             cancel_scan,
             retry_scan,
             create_workspace_backup,
+            workspace_diagnostics::preview_workspace_diagnostics,
+            workspace_diagnostics::export_workspace_diagnostics,
             save_handoff::verify_save_handoff,
             save_handoff::keep_save_handoff_copy,
             manual_save::snapshot_selected_save,

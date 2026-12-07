@@ -18,6 +18,7 @@ import { displayPath, formatDate, plural } from '../lib/format';
 import { refreshWorkspaceEvidence } from '../lib/library-queries';
 import { PortableFolderTransfer } from './PortableFolderTransfer';
 import { SaveHandoff } from './SaveHandoff';
+import { WorkspaceDiagnostics } from './WorkspaceDiagnostics';
 
 type RecoveryClient = NonNullable<ApplicationClient['recovery']>;
 type RestoreDestination = Parameters<RecoveryClient['preview']>[1];
@@ -39,6 +40,7 @@ export function WorkspaceRecovery() {
   const recovery = available ? client.recovery : null;
   const portable = available ? client.portable : null;
   const saveHandoff = available ? client.saveHandoff : null;
+  const diagnostics = !data.androidLibrary ? client.diagnostics : undefined;
 
   return (
     <div className="recovery-workspace">
@@ -56,11 +58,14 @@ export function WorkspaceRecovery() {
       )}
       {saveHandoff && <SaveHandoff client={saveHandoff} />}
       {portable && <PortableFolderTransfer client={portable} clientId={client.id} />}
+      {diagnostics && (
+        <WorkspaceDiagnostics key={client.id} client={diagnostics} clientId={client.id} />
+      )}
       {recovery || portable ? (
         <ScanHistory />
-      ) : (
+      ) : !diagnostics ? (
         <p>Open the desktop application to back up or restore a workspace.</p>
-      )}
+      ) : null}
     </div>
   );
 }

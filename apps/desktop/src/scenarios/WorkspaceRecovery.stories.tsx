@@ -680,3 +680,116 @@ export const ReviewAndKeepAReceivedSave: Story = {
     await expect(keepSave).toHaveBeenLastCalledWith(saveReceipt, receivedSave, match);
   },
 };
+
+type DiagnosticClient = NonNullable<ApplicationClient['diagnostics']>;
+const reviewDiagnostics = fn<DiagnosticClient['preview']>();
+const saveDiagnostics = fn<DiagnosticClient['save']>();
+const diagnosticsFile = '/fixtures/diagnostic-report.json';
+
+export const ReviewOnlySelectedDiagnosticFieldsBeforeSaving: Story = {
+  args: {
+    client: {
+      ...createFixtureClient('recovery-diagnostics', emptyLibrary),
+      diagnostics: { preview: reviewDiagnostics, save: saveDiagnostics },
+    },
+  },
+  beforeEach: () => {
+    reviewDiagnostics.mockReset();
+    reviewDiagnostics
+      .mockResolvedValueOnce({
+        contents: '{\n  "formatVersion": 1,\n  "inventory": { "workspaceAvailable": false }\n}\n',
+        fingerprint: 'missing-workspace',
+      })
+      .mockResolvedValueOnce({
+        contents: '{\n  "formatVersion": 1,\n  "inventory": { "workspaceAvailable": true }\n}\n',
+        fingerprint: 'available-workspace',
+      });
+    saveDiagnostics.mockReset();
+    saveDiagnostics
+      .mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(
+        new ApplicationError({
+          code: 'diagnostic_preview_changed',
+          message: 'The diagnostic preview changed. Review it again before exporting',
+          recordingCode: null,
+        }),
+      )
+      .mockResolvedValueOnce(diagnosticsFile);
+  },
+  play: async ({ canvas, userEvent }) => {
+    const build = await canvas.findByRole('checkbox', { name: 'Build and platform' });
+    await expect(build).toBeChecked();
+    await userEvent.click(build);
+    const review = canvas.getByRole('button', { name: 'Review diagnostic report' });
+    await expect(review).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(canvas.getByRole('checkbox', { name: 'Library counts' }));
+    await userEvent.click(review);
+    const region = await canvas.findByRole('region', { name: 'Report contents' });
+    await expect(region).toHaveTextContent('"workspaceAvailable": false');
+    await expect(region).not.toHaveTextContent('"runtime"');
+    await expect(region).not.toHaveTextContent('"scanJobs"');
+    await expect(canvas.getByRole('heading', { name: 'Report contents' })).toHaveFocus();
+
+    const save = canvas.getByRole('button', { name: 'Save diagnostic report…' });
+    await userEvent.click(save);
+    await expect(saveDiagnostics).toHaveBeenCalledWith(
+      {
+        runtime: false,
+        inventory: true,
+        scanJobs: false,
+      },
+      'missing-workspace',
+    );
+    await expect(canvas.queryByText(/Report saved to/)).not.toBeInTheDocument();
+    await expect(save).not.toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(save);
+    await expect(await canvas.findByText(/Review it again before exporting/)).toBeVisible();
+    await expect(canvas.queryByRole('region', { name: 'Report contents' })).not.toBeInTheDocument();
+    await expect(review).toHaveFocus();
+
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByRole('region', { name: 'Report contents' })).toHaveTextContent(
+      '"workspaceAvailable": true',
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Save diagnostic report…' }));
+    const savedPath = await canvas.findByText(diagnosticsFile);
+    await expect(savedPath).toBeVisible();
+    await expect(savedPath.parentElement).toHaveFocus();
+    await expect(saveDiagnostics).toHaveBeenLastCalledWith(
+      {
+        runtime: false,
+        inventory: true,
+        scanJobs: false,
+      },
+      'available-workspace',
+    );
+  },
+};
+
+const slowDiagnosticPreview = fn<DiagnosticClient['preview']>();
+
+export const DiagnosticReviewKeepsFocusWhenThePlayerMovesAway: Story = {
+  args: {
+    client: {
+      ...createFixtureClient('recovery-background-diagnostics', emptyLibrary),
+      diagnostics: { preview: slowDiagnosticPreview, save: async () => null },
+    },
+  },
+  play: async ({ canvas, userEvent }) => {
+    let resolvePreview = () => {};
+    slowDiagnosticPreview.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePreview = () =>
+            resolve({ contents: '{"formatVersion":1}', fingerprint: 'review' });
+        }),
+    );
+    await userEvent.click(await canvas.findByRole('button', { name: 'Review diagnostic report' }));
+    await expect(await canvas.findByText('Preparing the report…')).toBeVisible();
+    const library = canvas.getByRole('link', { name: 'Library' });
+    library.focus();
+    resolvePreview();
+    await expect(await canvas.findByRole('region', { name: 'Report contents' })).toBeVisible();
+    await expect(library).toHaveFocus();
+  },
+};

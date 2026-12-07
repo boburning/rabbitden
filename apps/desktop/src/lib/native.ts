@@ -19,6 +19,7 @@ import {
   commands,
   events,
   type CommandError,
+  type DiagnosticSelection,
   type DiscPlaylistCopy,
   type NotificationChoices,
   type PlayMode,
@@ -1250,6 +1251,24 @@ export const saveHandoff = {
     return destination
       ? unwrapCommand(await commands.keepSaveHandoffCopy(receipt, source, reviewed, destination))
       : null;
+  },
+};
+
+export const workspaceDiagnostics = {
+  preview: async (selection: DiagnosticSelection) =>
+    unwrapCommand(await commands.previewWorkspaceDiagnostics(selection)),
+  save: async (selection: DiagnosticSelection, fingerprint: string) => {
+    const path = await save({
+      title: 'Save diagnostic report',
+      defaultPath: 'rabbitden-diagnostics.json',
+      filters: [{ name: 'JSON report', extensions: ['json'] }],
+    });
+    if (!path) return null;
+    const destination = unwrapCommand(
+      await commands.exportWorkspaceDiagnostics(selection, fingerprint, path),
+    );
+    if (!destination) throw new Error('Saving a diagnostic report is unavailable on this device.');
+    return destination;
   },
 };
 
