@@ -28,12 +28,13 @@ pub(super) async fn get_ra_player_goal_page(
     account_ulid: String,
     after_game_id: Option<NonZeroU32>,
     page_size: u16,
+    query: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<RaPlayerGoalPage, CommandError> {
     require_desktop()?;
     state
         .location
-        .ra_selected_player_goal_page(&account_ulid, after_game_id, page_size)
+        .ra_selected_player_goal_page(&account_ulid, after_game_id, page_size, query.as_deref())
         .await
         .map_err(CommandError::inventory)
 }

@@ -2371,7 +2371,7 @@ export const GameRetriesAPrivateWrapUp: Story = {
   },
   play: async ({ canvas, userEvent }) => {
     const wrapUps = within(await canvas.findByRole('region', { name: 'Wrap-ups' }));
-    const write = wrapUps.getByRole('button', { name: 'Write a wrap-up' });
+    const write = await wrapUps.findByRole('button', { name: 'Write a wrap-up' });
     await userEvent.click(write);
     const left = wrapUps.getByRole('textbox', { name: 'Where I left off' });
     await expect(left).toHaveFocus();
@@ -2483,7 +2483,7 @@ export const GameConcealsRejectedWrapUpDuringProfileRefresh: Story = {
   },
   play: async ({ canvas, userEvent }) => {
     const wrapUps = within(await canvas.findByRole('region', { name: 'Wrap-ups' }));
-    await userEvent.click(wrapUps.getByRole('button', { name: 'Write a wrap-up' }));
+    await userEvent.click(await wrapUps.findByRole('button', { name: 'Write a wrap-up' }));
     await userEvent.type(
       wrapUps.getByRole('textbox', { name: 'Where I left off' }),
       'Hold this draft.',
@@ -3611,10 +3611,10 @@ export const GameClearsOnePrivateWorkingOnNote: Story = {
 type SavedGoals = NonNullable<ApplicationClient['savedRaGoals']>;
 let goalBrowserHistory = createMemoryHistory({ initialEntries: ['/library'] });
 let notifyGoalScanCompleted: (() => void) | undefined;
-const readLibraryFinishGoals = fn<SavedGoals['page']>(async (account, after) => ({
+const readLibraryFinishGoals = fn<SavedGoals['page']>(async (account, after, query) => ({
   accountUlid: account,
   goals:
-    account !== accountUlid
+    account !== accountUlid || (query !== null && query.toLowerCase() !== 'game')
       ? []
       : [
           {
@@ -3624,32 +3624,37 @@ const readLibraryFinishGoals = fn<SavedGoals['page']>(async (account, after) => 
             kind: after === null ? 'master' : 'beat',
             mode: after === null ? 'hardcore' : 'casual',
             targetAvailable: after !== null,
-            title: after === null ? null : indexedGame.title,
+            title: after === null ? (query ? 'Earlier Game' : null) : indexedGame.title,
           },
         ],
-  nextAfterGameId: account === accountUlid && after === null ? owningGameId - 1 : null,
+  nextAfterGameId:
+    account === accountUlid && after === null && (query === null || query.toLowerCase() === 'game')
+      ? owningGameId - 1
+      : null,
 }));
 
-export const LibraryBrowsesTheSelectedProfilesFinishGoals: Story = {
-  args: {
-    initialEntry: '/library',
-    client: {
-      ...gamePageClient,
-      savedRaGoals: { page: readLibraryFinishGoals },
-      watchScanUpdates: async (listener) => {
-        notifyGoalScanCompleted = () => listener(null);
-        return () => {
-          notifyGoalScanCompleted = undefined;
-        };
-      },
-      retroAchievementsSets: { read: async (gameId) => setCapture(gameId), refresh: refreshSets },
-      retroAchievementsProfiles: {
-        selected: workingOnProfile,
-        find: async () => goalProfile,
-        select: async () => goalProfile,
-      },
+const libraryFinishGoalStoryArgs = {
+  initialEntry: '/library',
+  client: {
+    ...gamePageClient,
+    savedRaGoals: { page: readLibraryFinishGoals },
+    watchScanUpdates: async (listener) => {
+      notifyGoalScanCompleted = () => listener(null);
+      return () => {
+        notifyGoalScanCompleted = undefined;
+      };
+    },
+    retroAchievementsSets: { read: async (gameId) => setCapture(gameId), refresh: refreshSets },
+    retroAchievementsProfiles: {
+      selected: workingOnProfile,
+      find: async () => goalProfile,
+      select: async () => goalProfile,
     },
   },
+} satisfies NonNullable<Story['args']>;
+
+export const LibraryBrowsesTheSelectedProfilesFinishGoals: Story = {
+  args: libraryFinishGoalStoryArgs,
   render: (args) => <ApplicationScenario {...args} history={goalBrowserHistory} />,
   beforeEach: () => {
     goalBrowserHistory = createMemoryHistory({ initialEntries: ['/library'] });
@@ -3670,13 +3675,17 @@ export const LibraryBrowsesTheSelectedProfilesFinishGoals: Story = {
     await expect(
       goals.getByText('Master · Hardcore · Set 69 · Saved set unavailable'),
     ).toBeVisible();
-    await expect(readLibraryFinishGoals).toHaveBeenLastCalledWith(accountUlid, null);
+    await expect(readLibraryFinishGoals).toHaveBeenLastCalledWith(accountUlid, null, null);
 
     const next = goals.getByRole('button', { name: 'Next page' });
     next.focus();
     await userEvent.keyboard('{Enter}');
     await expect(await goals.findByText('Beat · Casual · Set 71')).toBeVisible();
-    await expect(readLibraryFinishGoals).toHaveBeenLastCalledWith(accountUlid, owningGameId - 1);
+    await expect(readLibraryFinishGoals).toHaveBeenLastCalledWith(
+      accountUlid,
+      owningGameId - 1,
+      null,
+    );
     await expect(next).toHaveFocus();
     const previous = goals.getByRole('button', { name: 'Previous page' });
     previous.focus();
@@ -3697,7 +3706,7 @@ export const LibraryBrowsesTheSelectedProfilesFinishGoals: Story = {
     });
     await userEvent.click(retry);
     await expect(await goals.findByText('No saved finish goals.')).toBeVisible();
-    await expect(readLibraryFinishGoals).toHaveBeenLastCalledWith(other, null);
+    await expect(readLibraryFinishGoals).toHaveBeenLastCalledWith(other, null, null);
     await expect(goals.getByRole('heading', { name: 'Finish goals' })).toHaveFocus();
 
     readLibraryFinishGoals.mockRejectedValueOnce(new Error('The saved goals read failed.'));
@@ -3739,6 +3748,130 @@ export const LibraryBrowsesTheSelectedProfilesFinishGoals: Story = {
       'aria-expanded',
       'false',
     );
+  },
+};
+
+export const LibrarySearchesSavedFinishGoalsAndRestoresTheMatchingPage: Story = {
+  args: libraryFinishGoalStoryArgs,
+  render: (args) => <ApplicationScenario {...args} history={goalBrowserHistory} />,
+  beforeEach: () => {
+    goalBrowserHistory = createMemoryHistory({ initialEntries: ['/library'] });
+    readLibraryFinishGoals.mockReset();
+    workingOnProfile.mockReset();
+    readSavedGame.mockReset();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Saved finish goals' }));
+    const goals = within(await canvas.findByRole('region', { name: 'Finish goals' }));
+    const search = await goals.findByRole('searchbox', { name: 'Search finish goals' });
+    await userEvent.type(search, ' Game {Enter}');
+    await expect(await goals.findByRole('link', { name: 'Earlier Game' })).toBeVisible();
+    await expect(search).toHaveValue('Game');
+    await expect(readLibraryFinishGoals).toHaveBeenLastCalledWith(accountUlid, null, 'Game');
+
+    await userEvent.click(goals.getByRole('button', { name: 'Next page' }));
+    const game = await goals.findByRole('link', { name: indexedGame.title });
+    await expect(readLibraryFinishGoals).toHaveBeenLastCalledWith(
+      accountUlid,
+      owningGameId - 1,
+      'Game',
+    );
+    game.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await canvas.findByRole('heading', { level: 1, name: indexedGame.title }),
+    ).toBeVisible();
+    goalBrowserHistory.back();
+
+    const returned = within(await canvas.findByRole('region', { name: 'Finish goals' }));
+    const origin = await returned.findByRole('link', { name: indexedGame.title });
+    await waitFor(() => expect(origin).toHaveFocus());
+    const restored = returned.getByRole('searchbox', { name: 'Search finish goals' });
+    await expect(restored).toHaveValue('Game');
+    await expect(readLibraryFinishGoals).toHaveBeenLastCalledWith(
+      accountUlid,
+      owningGameId - 1,
+      'Game',
+    );
+    let finishRefresh: () => void = () => {};
+    readLibraryFinishGoals.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishRefresh = () =>
+            resolve({
+              accountUlid,
+              goals: [
+                {
+                  accountUlid,
+                  gameId: owningGameId,
+                  setId: 71,
+                  kind: 'beat',
+                  mode: 'casual',
+                  targetAvailable: true,
+                  title: indexedGame.title,
+                },
+              ],
+              nextAfterGameId: null,
+            });
+        }),
+    );
+    await waitFor(() => expect(notifyGoalScanCompleted).toBeDefined());
+    notifyGoalScanCompleted?.();
+    await expect(await returned.findByText('Reading saved goals…')).toBeVisible();
+    await expect(origin).toHaveFocus();
+    finishRefresh();
+    await waitFor(() =>
+      expect(returned.queryByText('Reading saved goals…')).not.toBeInTheDocument(),
+    );
+    await expect(origin).toHaveFocus();
+
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await canvas.findByRole('heading', { level: 1, name: indexedGame.title }),
+    ).toBeVisible();
+    readLibraryFinishGoals.mockResolvedValueOnce({ accountUlid, goals: [], nextAfterGameId: null });
+    goalBrowserHistory.back();
+
+    const emptyPage = within(await canvas.findByRole('region', { name: 'Finish goals' }));
+    await expect(await emptyPage.findByText('No saved goals on this page.')).toBeVisible();
+    await expect(
+      emptyPage.queryByText('No saved finish goals match this search.'),
+    ).not.toBeInTheDocument();
+    await expect(emptyPage.getByRole('heading', { name: 'Finish goals' })).toHaveFocus();
+    await userEvent.click(emptyPage.getByRole('button', { name: 'First page' }));
+    await expect(await emptyPage.findByRole('link', { name: 'Earlier Game' })).toBeVisible();
+    const emptyPageInput = emptyPage.getByRole('searchbox', { name: 'Search finish goals' });
+    await userEvent.click(emptyPage.getByRole('button', { name: 'Clear search' }));
+    await expect(emptyPageInput).toHaveFocus();
+    await expect(
+      await emptyPage.findByRole('link', { name: `RetroAchievements game ${owningGameId - 1}` }),
+    ).toBeVisible();
+    await expect(readLibraryFinishGoals).toHaveBeenLastCalledWith(accountUlid, null, null);
+    await userEvent.type(emptyPageInput, 'absent title{Enter}');
+    await expect(
+      await emptyPage.findByText('No saved finish goals match this search.'),
+    ).toBeVisible();
+
+    readLibraryFinishGoals.mockRejectedValueOnce(
+      new ApplicationError({
+        code: 'invalid_ra_account_identifier',
+        message: 'The selected RetroAchievements profile changed.',
+      }),
+    );
+    await userEvent.clear(emptyPageInput);
+    await userEvent.type(emptyPageInput, 'Game{Enter}');
+    const reload = await emptyPage.findByRole('button', { name: 'Reload goal profile' });
+    await expect(emptyPage.queryByRole('searchbox')).not.toBeInTheDocument();
+    await expect(emptyPage.getByRole('heading', { name: 'Finish goals' })).toHaveFocus();
+    await expect(emptyPage.queryByRole('link')).not.toBeInTheDocument();
+    workingOnProfile.mockResolvedValue({
+      ...goalProfile,
+      accountUlid: '00000000000000000000000ABD',
+      displayName: 'Different fixture profile',
+    });
+    await userEvent.click(reload);
+    await expect(await emptyPage.findByText('No saved finish goals.')).toBeVisible();
+    await expect(emptyPage.getByRole('searchbox', { name: 'Search finish goals' })).toHaveValue('');
   },
 };
 

@@ -3,6 +3,7 @@ import { Link, useLocation, useRouter } from '@tanstack/react-router';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 
 import { ApplicationError, errorMessage } from '../lib/errors';
 import { finishGoalLabels, playModeLabels } from '../lib/format';
@@ -70,6 +71,7 @@ function SelectedFinishGoals({
 }) {
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
+  const section = useRef<HTMLElement>(null);
   const profile = useQuery({
     ...raSelectedProfileQueryOptions(clientId, profiles),
     refetchOnMount: 'always',
@@ -78,7 +80,7 @@ function SelectedFinishGoals({
   const focusHeading = () => heading.current?.focus();
 
   return (
-    <section className="library-goal-page" aria-labelledby={headingId}>
+    <section ref={section} className="library-goal-page" aria-labelledby={headingId}>
       <h2 id={headingId} tabIndex={-1} ref={heading}>
         Finish goals
       </h2>
@@ -113,6 +115,9 @@ function SelectedFinishGoals({
           service={service}
           returnTo={returnTo?.accountUlid === profile.data.accountUlid ? returnTo : undefined}
           focusHeading={focusHeading}
+          focusRejectedProfile={() => {
+            if (section.current?.contains(document.activeElement)) focusHeading();
+          }}
           reloadProfile={async () => {
             const refreshed = await profile.refetch();
             return refreshed.isSuccess ? refreshed.data?.accountUlid : undefined;
@@ -130,16 +135,23 @@ function GoalPage({
   service,
   returnTo,
   focusHeading,
+  focusRejectedProfile,
   reloadProfile,
 }: Omit<Props, 'profiles'> & {
   accountUlid: string;
   displayName: string;
   returnTo: LibraryGoalReturn | undefined;
   focusHeading: () => void;
+  focusRejectedProfile: () => void;
   reloadProfile: () => Promise<string | undefined>;
 }) {
   const router = useRouter();
+  const searchId = useId();
+  const searchInput = useRef<HTMLInputElement>(null);
   const originLink = useRef<HTMLAnchorElement>(null);
+  const [query, setQuery] = useState(returnTo?.query ?? '');
+  const [draftQuery, setDraftQuery] = useState(query);
+  const [profileRejected, setProfileRejected] = useState(false);
   const pendingReturn = useRef(returnTo?.gameId);
   const [{ cursors, index }, setPagination] = useState<{
     cursors: readonly (number | null)[];
@@ -150,17 +162,30 @@ function GoalPage({
   const [reloadingProfile, setReloadingProfile] = useState(false);
   const after = cursors[index] ?? null;
   const result = useQuery({
-    queryKey: [...applicationKeys.savedRaGoals(clientId, accountUlid), after],
-    queryFn: () => service.page(accountUlid, after),
+    queryKey: [...applicationKeys.savedRaGoals(clientId, accountUlid), query, after],
+    queryFn: async ({ signal }) => {
+      try {
+        return await service.page(accountUlid, after, query || null);
+      } catch (error) {
+        if (
+          !signal.aborted &&
+          error instanceof ApplicationError &&
+          error.code === 'invalid_ra_account_identifier'
+        ) {
+          focusRejectedProfile();
+          setProfileRejected(true);
+        }
+        throw error;
+      }
+    },
+    enabled: !profileRejected,
     gcTime: 0,
     networkMode: 'always',
     retry: false,
   });
-  const stale =
-    result.error instanceof ApplicationError &&
-    result.error.code === 'invalid_ra_account_identifier';
-  const data = result.isError ? undefined : result.data;
-  const next = data?.nextAfterGameId ?? null;
+  const stale = profileRejected;
+  const data = !stale && !result.isError ? result.data : undefined;
+  const next = result.data?.nextAfterGameId ?? null;
   const canNavigate = result.isSuccess && !result.isFetching && !reloadingProfile;
 
   useEffect(() => {
@@ -189,7 +214,7 @@ function GoalPage({
     } = router.history.location;
     router.history.replace(href, {
       ...state,
-      libraryGoalReturn: { accountUlid, gameId, cursors, index },
+      libraryGoalReturn: { accountUlid, gameId, cursors, index, query },
     });
     router.history.flush();
   }
@@ -199,20 +224,73 @@ function GoalPage({
     setReloadingProfile(true);
     try {
       if ((await reloadProfile()) === accountUlid) {
-        await result.refetch();
+        const refreshed = await result.refetch();
+        if (refreshed.isSuccess) setProfileRejected(false);
       }
     } finally {
       setReloadingProfile(false);
     }
   }
 
+  function search(value: string) {
+    const term = value.trim();
+    setDraftQuery(term);
+    setQuery(term);
+    setPagination({ cursors: [null], index: 0 });
+  }
+
   return (
     <>
-      {!stale && <p>{displayName}</p>}
-      {(result.isFetching || reloadingProfile) && <p role="status">Reading saved goals…</p>}
-      {result.isError && (
+      {!stale && (
         <>
-          <p role="status">Couldn’t read saved goals. {errorMessage(result.error)}</p>
+          <p>{displayName}</p>
+          <form
+            className="library-goal-search"
+            role="search"
+            aria-label="Saved finish goals"
+            onSubmit={(event) => {
+              event.preventDefault();
+              search(draftQuery);
+            }}
+          >
+            <label htmlFor={searchId}>Search finish goals</label>
+            <Input
+              id={searchId}
+              ref={searchInput}
+              type="search"
+              placeholder="Game title or RA game ID"
+              value={draftQuery}
+              onChange={(event) => setDraftQuery(event.currentTarget.value)}
+            />
+            <div>
+              <Button type="submit" size="sm" variant="secondary">
+                Search
+              </Button>
+              {(draftQuery || query) && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    search('');
+                    searchInput.current?.focus();
+                  }}
+                >
+                  Clear search
+                </Button>
+              )}
+            </div>
+          </form>
+        </>
+      )}
+      {(result.isFetching || reloadingProfile) && <p role="status">Reading saved goals…</p>}
+      {(result.isError || stale) && (
+        <>
+          {stale ? (
+            <p role="status">The selected RetroAchievements profile changed.</p>
+          ) : (
+            <p role="status">Couldn’t read saved goals. {errorMessage(result.error)}</p>
+          )}
           <Button
             type="button"
             size="sm"
@@ -246,7 +324,15 @@ function GoalPage({
           ))}
         </ul>
       ) : (
-        data && <p>{after === null ? 'No saved finish goals.' : 'No saved goals on this page.'}</p>
+        data && (
+          <p>
+            {after !== null
+              ? 'No saved goals on this page.'
+              : query
+                ? 'No saved finish goals match this search.'
+                : 'No saved finish goals.'}
+          </p>
+        )
       )}
       {!stale && (cursors.length > 1 || next !== null) && (
         <LibraryPageNavigation
