@@ -1,5 +1,6 @@
 import { displayPath, formatDate } from '../lib/format';
 import type { RetroArchSetupClient } from '../lib/library-queries';
+import { LaunchRequestCopy } from './LaunchRequestCopy';
 
 type PlayCommand = Parameters<RetroArchSetupClient['play']>[0];
 
@@ -42,29 +43,12 @@ export function RetroArchRequestDetails({
 }) {
   return (
     <dl className="detail-facts">
-      <div>
-        <dt>Copy</dt>
-        <dd>
-          <bdi>{fileName}</bdi>
-          <details className="session-copy-details">
-            <summary>Copy details</summary>
-            <dl className="detail-facts">
-              <div>
-                <dt>Copy ID</dt>
-                <dd className="fingerprint">{copyId}</dd>
-              </div>
-              <div>
-                <dt>File fingerprint (SHA-256)</dt>
-                <dd className="fingerprint">{sourceSha256}</dd>
-              </div>
-              <div>
-                <dt>Compatibility listing</dt>
-                <dd>Game {pageGameId}</dd>
-              </div>
-            </dl>
-          </details>
-        </dd>
-      </div>
+      <LaunchRequestCopy
+        fileName={fileName}
+        copyId={copyId}
+        sourceSha256={sourceSha256}
+        listingGameId={pageGameId}
+      />
       <div>
         <dt>Save choice</dt>
         <dd>

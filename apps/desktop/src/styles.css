@@ -1811,15 +1811,15 @@ input[type='search']::-webkit-search-cancel-button {
 .session-launch .detail-facts > div {
   margin: 0;
 }
-.retroarch-launch-review {
+.launch-review {
   gap: 16px;
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-.retroarch-launch-review > :is(header, footer) {
+.launch-review > :is(header, footer) {
   flex: none;
 }
-.retroarch-launch-review-details {
+.launch-review-details {
   min-block-size: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
