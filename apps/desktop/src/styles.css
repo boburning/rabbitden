@@ -2234,22 +2234,22 @@ input[type='search']::-webkit-search-cancel-button {
   border-block-start: 1px solid var(--line);
 }
 
-:is(.library-finish-goals, .manual-shelves) {
+:is(.library-finish-goals, .manual-shelves, .smart-shelves) {
   margin-block: 0 1rem;
   overflow-wrap: anywhere;
 }
-:is(.library-goal-page, .manual-shelf-page) {
+:is(.library-goal-page, .manual-shelf-page, .smart-shelf-page) {
   display: grid;
   gap: 0.5rem;
   margin-block: 0.5rem;
 }
-:is(.library-goal-page, .manual-shelf-page) :is(h2, p, ul) {
+:is(.library-goal-page, .manual-shelf-page, .smart-shelf-page) :is(h2, p, ul) {
   margin-block: 0;
 }
-:is(.library-goal-page, .manual-shelf-page) h2 {
+:is(.library-goal-page, .manual-shelf-page, .smart-shelf-page) h2 {
   font-size: 1rem;
 }
-:is(.library-goal-page, .manual-shelf-page) ul {
+:is(.library-goal-page, .manual-shelf-page, .smart-shelf-page) ul {
   display: grid;
   gap: 0.55rem;
 }
@@ -2267,6 +2267,19 @@ input[type='search']::-webkit-search-cancel-button {
   justify-self: start;
 }
 .manual-shelf-page li > button {
+  max-inline-size: 100%;
+  block-size: auto;
+  white-space: normal;
+  text-align: start;
+}
+.smart-shelf-page h3 {
+  margin: 0;
+}
+.smart-shelf-page > button,
+.smart-shelf-page > div > button {
+  justify-self: start;
+}
+.smart-shelf-page li > button {
   max-inline-size: 100%;
   block-size: auto;
   white-space: normal;

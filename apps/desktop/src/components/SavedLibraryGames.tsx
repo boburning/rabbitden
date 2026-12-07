@@ -7,7 +7,7 @@ import { useEffect, useId, useRef, useState, type MouseEvent } from 'react';
 import type { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
 import { applicationKeys } from '../lib/library-queries';
-import { manualShelfPaginationState, validateLibrarySearch } from '../lib/library-search';
+import { shelfPaginationState, validateLibrarySearch } from '../lib/library-search';
 import { LibraryPageNavigation } from './LibraryPageNavigation';
 import { SavedPageImport } from './SavedPageImport';
 import { Button } from './ui/button';
@@ -127,7 +127,7 @@ export function SavedLibraryGames({
       search: (current) => validateLibrarySearch({ ...current, savedAfter: cursor }),
       state: (current) => ({
         ...(current.libraryPages ? { libraryPages: current.libraryPages } : {}),
-        ...manualShelfPaginationState(current),
+        ...shelfPaginationState(current),
         ...(cursor === null ? {} : { savedLibraryPages: { cursor, query, previous: prior } }),
       }),
       resetScroll: false,
@@ -141,7 +141,7 @@ export function SavedLibraryGames({
       state: ({ libraryPages, librarySelectedCopy, ...current }) => ({
         ...(libraryPages && { libraryPages }),
         ...(librarySelectedCopy && { librarySelectedCopy }),
-        ...manualShelfPaginationState(current),
+        ...shelfPaginationState(current),
       }),
       replace: true,
       resetScroll: false,

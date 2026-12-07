@@ -253,6 +253,12 @@ export const shelfChecklistRevisions = {
     unwrapCommand(await commands.adoptRaShelfChecklistRevision(shelfId, link, reviewedToken)),
 };
 
+export const smartShelves = {
+  list: async (after: string | null) => unwrapCommand(await commands.getSmartShelves(after)),
+  matches: async (shelfId: string, cursor: string | null) =>
+    unwrapCommand(await commands.getSmartShelfMatches(shelfId, cursor)),
+};
+
 export const manualShelves = {
   create: async (name: string) => unwrapCommand(await commands.createManualShelf(name)),
   addGame: async (shelfId: string, gameId: number) =>

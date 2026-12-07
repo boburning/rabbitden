@@ -59,6 +59,7 @@ import {
   homeGameChoice,
   savedLibraryGames,
   manualShelves,
+  smartShelves,
   shelfChecklistRevisions,
   exportShelfChecklistReference,
   savedGameMembership,
@@ -137,6 +138,7 @@ export interface ApplicationClient {
   readonly cachedGamePageIconUrl?: typeof cachedGamePageIconUrl;
   readonly homeGameChoice?: typeof homeGameChoice;
   readonly savedLibraryGames: typeof savedLibraryGames | null;
+  readonly smartShelves?: typeof smartShelves;
   readonly manualShelves:
     | (Omit<typeof manualShelves, 'notes'> & { notes: (typeof manualShelves)['notes'] | null })
     | null;
@@ -251,6 +253,7 @@ const nativeClient: ApplicationClient = {
   homeGameChoice,
   savedLibraryGames,
   manualShelves,
+  smartShelves,
   shelfChecklistRevisions,
   exportShelfChecklistReference,
   savedGameMembership,

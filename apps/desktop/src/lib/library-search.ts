@@ -13,9 +13,11 @@ export interface LibrarySearch {
   manualShelf?: string | undefined;
   shelfListAfter?: string | undefined;
   shelfGamesAfter?: string | undefined;
+  smartShelf?: string | undefined;
+  smartShelfAfter?: string | undefined;
 }
 
-interface ManualShelfPageHistory {
+interface ShelfPageHistory {
   shelf: string;
   after: string;
   previous: readonly (string | undefined)[];
@@ -41,14 +43,22 @@ declare module '@tanstack/react-router' {
     savedLibraryPages?: { cursor: number; query?: string; previous: readonly (number | null)[] };
     savedLibraryGameOrigin?: number;
     libraryGoalReturn?: LibraryGoalReturn;
-    manualShelfListPages?: ManualShelfPageHistory;
-    manualShelfGamePages?: ManualShelfPageHistory;
+    manualShelfListPages?: ShelfPageHistory;
+    manualShelfGamePages?: ShelfPageHistory;
     manualShelfGameOrigin?: number;
+    smartShelfPages?: ShelfPageHistory;
+    smartShelfGameOrigin?: number;
     librarySelectedCopy?: Pick<LibraryEntry, 'id' | 'sha256'>;
   }
 }
 
-const shelfLinkFields = ['manualShelf', 'shelfListAfter', 'shelfGamesAfter'] as const;
+const shelfLinkFields = [
+  'manualShelf',
+  'shelfListAfter',
+  'shelfGamesAfter',
+  'smartShelf',
+  'smartShelfAfter',
+] as const;
 const maxShelfPosition = '9223372036854775807';
 
 export function parseApplicationSearch(search: string): Record<string, unknown> {
@@ -95,6 +105,21 @@ export function validateLibrarySearch(raw: Record<string, unknown>): LibrarySear
         ? raw.shelfGamesAfter
         : undefined;
   }
+  const smartShelf =
+    raw.smartShelf === 'all' || isShelfId(raw.smartShelf) ? raw.smartShelf : undefined;
+  if ('smartShelf' in raw) search.smartShelf = smartShelf;
+  if ('smartShelfAfter' in raw) {
+    const after = raw.smartShelfAfter;
+    search.smartShelfAfter =
+      (smartShelf === 'all' && isShelfId(after)) ||
+      (isShelfId(smartShelf) &&
+        typeof after === 'string' &&
+        after.startsWith(smartShelf + ':') &&
+        /^[a-f0-9]{32}:[a-f0-9]{32}:[1-9][0-9]{0,9}$/.test(after) &&
+        Number(after.slice(after.lastIndexOf(':') + 1)) <= 0xffff_ffff)
+        ? after
+        : undefined;
+  }
   return search;
 }
 
@@ -110,13 +135,16 @@ function isShelfPosition(value: unknown): value is string {
   );
 }
 
-export function manualShelfPaginationState({
-  manualShelfListPages,
-  manualShelfGamePages,
-}: HistoryState) {
+export function shelfPaginationState(
+  { manualShelfListPages, manualShelfGamePages, smartShelfPages }: HistoryState,
+  search?: LibrarySearch,
+) {
+  const keepManual = !search || search.manualShelf;
+  const keepSmart = !search || search.smartShelfAfter;
   return {
-    ...(manualShelfListPages && { manualShelfListPages }),
-    ...(manualShelfGamePages && { manualShelfGamePages }),
+    ...(keepManual && manualShelfListPages && { manualShelfListPages }),
+    ...(keepManual && manualShelfGamePages && { manualShelfGamePages }),
+    ...(keepSmart && smartShelfPages && { smartShelfPages }),
   };
 }
 

@@ -9,7 +9,7 @@ import { useApplication } from '../lib/application-context';
 import { ApplicationError, errorMessage } from '../lib/errors';
 import { displayPath, folderName, formatDate, plural } from '../lib/format';
 import { useFolderWatch } from '../lib/library-queries';
-import { manualShelfPaginationState, type LibrarySearch } from '../lib/library-search';
+import { shelfPaginationState, type LibrarySearch } from '../lib/library-search';
 
 export function LibraryScreen() {
   const { client, data } = useApplication();
@@ -44,7 +44,7 @@ function DesktopLibrary() {
         ...(next.savedAfter && current.savedLibraryPages
           ? { savedLibraryPages: current.savedLibraryPages }
           : {}),
-        ...(next.manualShelf ? manualShelfPaginationState(current) : {}),
+        ...shelfPaginationState(current, next),
       }),
     });
   }
