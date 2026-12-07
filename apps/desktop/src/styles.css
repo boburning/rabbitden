@@ -2394,6 +2394,32 @@ input[type='search']::-webkit-search-cancel-button {
   gap: 0.9rem 1rem;
 }
 
+.catalog-refinements {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.catalog-refinements > li {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.catalog-refinements button {
+  min-block-size: 2.75rem;
+  max-inline-size: 100%;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.catalog-refinements svg {
+  flex-shrink: 0;
+}
+
 .catalog-field {
   display: grid;
   min-width: 0;

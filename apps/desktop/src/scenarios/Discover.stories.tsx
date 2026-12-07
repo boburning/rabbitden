@@ -184,6 +184,52 @@ export const DrawFromEveryMatchingSavedPage: Story = {
   },
 };
 
+export const RemovesOnlyTheChosenCatalogRefinement: Story = {
+  loaders: [() => ({ fixture: catalogDrawFixture() })],
+  render: (args, { loaded }) => {
+    const fixture = loaded.fixture as ReturnType<typeof catalogDrawFixture>;
+    return <ApplicationScenario {...args} client={fixture.client} history={fixture.history} />;
+  },
+  play: async ({ canvas, userEvent, loaded }) => {
+    const { history } = loaded.fixture as ReturnType<typeof catalogDrawFixture>;
+    const search = await canvas.findByRole('searchbox', { name: 'Search' });
+    const achievements = canvas.getByRole('combobox', { name: 'Achievements' });
+    await userEvent.click(await canvas.findByRole('button', { name: 'Next page' }));
+    await expect(await canvas.findByRole('link', { name: 'A Walk at Dawn' })).toBeVisible();
+    await expect(history.location.search).toContain('cursor=');
+
+    const clearSearch = canvas.getByRole('button', { name: 'Clear search for n' });
+    clearSearch.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByRole('link', { name: 'Evening Colors' })).toBeVisible();
+    await expect(search).toHaveFocus();
+    await expect(search).toHaveValue('');
+    await expect(achievements).toHaveValue('any');
+    await expect(history.location.search).not.toContain('cursor=');
+
+    await userEvent.type(search, 'Evening');
+    const resetAchievements = canvas.getByRole('button', {
+      name: 'Reset All games to With achievements',
+    });
+    resetAchievements.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(achievements).toHaveFocus();
+    await expect(achievements).toHaveValue('published');
+    await expect(search).toHaveValue('Evening');
+    await expect(canvas.getByRole('combobox', { name: 'System' })).toHaveValue('4');
+    await expect(
+      canvas.queryByRole('button', { name: /Reset .+ to With achievements/ }),
+    ).toBeNull();
+
+    await userEvent.click(await canvas.findByRole('link', { name: 'Evening Colors' }));
+    await expect(await canvas.findByText('RetroAchievements game 81')).toBeVisible();
+    history.back();
+    await expect(await canvas.findByRole('searchbox', { name: 'Search' })).toHaveValue('Evening');
+    await expect(canvas.getByRole('combobox', { name: 'Achievements' })).toHaveValue('published');
+    await waitFor(() => expect(canvas.getByRole('link', { name: 'Evening Colors' })).toHaveFocus());
+  },
+};
+
 export const DrawRecoversFromFailedAndChangedCaptures: Story = {
   loaders: [
     () => {
