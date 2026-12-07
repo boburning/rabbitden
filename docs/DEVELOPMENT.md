@@ -1271,6 +1271,8 @@ Use `raden studio-projects list` to browse active drafts and `show <project-id>`
 
 Run `raden studio-projects plan <project-id>` to read a draft’s private set plan, including while the project is archived. To edit an active project, append `edit --coverage <coverage.txt>` or `edit --open-questions <questions.txt>`. Both sections accept UTF-8 text files up to 64 KiB and can be edited together. Clear them with `--clear-coverage` or `--clear-open-questions`. Reads and unchanged edits preserve the plan’s update time. The plan stays with the project across archive, restore, and full workspace replacement or undo.
 
+Run `raden studio-projects attention <project-id>` to see missing system and game references, missing intended coverage, and any recorded open questions. Use `--json` to read the same findings. Both formats keep the private plan text in the plan view. Attention includes archived drafts and leaves the project and plan timestamps alone. Set references are optional for local drafts. Assessing the note contents and publication readiness requires separate review.
+
 Export one draft’s title and user-entered references with `raden studio-projects export <project-id> <new-draft.json>`. The package carries title and references. Private set plans stay in the workspace and its backups. It leaves the original draft and any existing destination file unchanged. Run `raden studio-projects review-package <draft.json>` to read the title, references and package fingerprint without opening a workspace. Then run `raden studio-projects import <draft.json> --reviewed-sha256 <fingerprint>` to create a separate active draft. If the file changes after review, repeat the review before importing.
 
 ### Local workspace backup

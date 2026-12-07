@@ -17,6 +17,25 @@ pub struct StudioSetPlan {
     pub updated_at: Option<String>,
 }
 
+/// The saved local references and plan gaps that can guide a Studio project review.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StudioProjectAttention {
+    pub project_id: String,
+    pub title: String,
+    pub archived: bool,
+    pub items: Vec<StudioAttentionItem>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StudioAttentionItem {
+    SystemReferenceMissing,
+    GameReferenceMissing,
+    CoverageNotRecorded,
+    OpenQuestionsRecorded,
+}
+
 #[derive(Clone, Copy, Default)]
 pub enum StudioPlanSectionEdit<'a> {
     #[default]
@@ -55,6 +74,44 @@ impl LibraryLocation {
         let plan = read_plan(&mut read, &project_id).await?;
         read.commit().await?;
         Ok(plan)
+    }
+
+    /// Derive attention from the project and its set plan in one read-only snapshot.
+    pub async fn studio_project_attention(
+        &self,
+        project_id: &str,
+    ) -> Result<StudioProjectAttention> {
+        let project_id = normal_project_id(project_id)?;
+        let mut read = self.open_studio_projects().await?;
+        let project = read_project(&mut read, &project_id).await?;
+        let plan = read_plan(&mut read, &project_id).await?;
+        read.commit().await?;
+
+        use StudioAttentionItem as Item;
+        let has_notes = |notes: Option<&str>| notes.is_some_and(|text| !text.trim().is_empty());
+        let items = [
+            project
+                .context
+                .system_id
+                .is_none()
+                .then_some(Item::SystemReferenceMissing),
+            project
+                .context
+                .game_id
+                .is_none()
+                .then_some(Item::GameReferenceMissing),
+            (!has_notes(plan.coverage.as_deref())).then_some(Item::CoverageNotRecorded),
+            has_notes(plan.open_questions.as_deref()).then_some(Item::OpenQuestionsRecorded),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        Ok(StudioProjectAttention {
+            project_id: project.project_id,
+            title: project.title,
+            archived: project.archived_at.is_some(),
+            items,
+        })
     }
 
     /// Apply explicit changes to an active project’s private set plan.

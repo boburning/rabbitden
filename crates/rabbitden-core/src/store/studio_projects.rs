@@ -13,7 +13,10 @@ pub use package::{
     review_studio_draft_package,
 };
 
-pub use plan::{StudioPlanSectionEdit, StudioSetPlan, StudioSetPlanEdit, read_studio_plan_section};
+pub use plan::{
+    StudioAttentionItem, StudioPlanSectionEdit, StudioProjectAttention, StudioSetPlan,
+    StudioSetPlanEdit, read_studio_plan_section,
+};
 
 /// User-entered references for a local draft.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
