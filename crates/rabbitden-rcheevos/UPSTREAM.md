@@ -4,6 +4,13 @@ The `vendor` directory contains selected, unmodified files from the official rch
 
 RAbbitDen builds the ROM hashing subset and the ZIP record hasher with disc and encrypted formats disabled. The C entry points select the upstream NES, Game Boy, Game Boy Advance, Game Boy Color, Super Nintendo, Mega Drive, Nintendo 64, PC Engine, Master System, Game Gear, Sega 32X, MSX, Amstrad CPC, Apple II, PC-8000 / PC-8800, Arcade (Neo Geo cartridge), Atari 2600, Atari 7800, Atari Lynx, Atari Jaguar, Nintendo DS, Nintendo DSi, Odyssey2 / Videopac+, Virtual Boy, Sega SG-1000, Neo Geo Pocket / Color, Vectrex, WonderSwan / Color, ColecoVision, Intellivision, Pokémon Mini, Fairchild Channel F, Watara Supervision, Mega Duck, Arduboy, WASM-4, Arcadia 2001, Interton VC 4000, Elektor TV Games Computer, Uzebox, and Famicom Disk System console IDs explicitly. Rust checks each input representation before invoking its selected algorithm. A returned hash still needs an authoritative catalog match. It does not establish that an emulator can run the image.
 
+RAbbitDen also builds the user API subset for the one `login2` request that [ADR 0007](../../docs/architecture/decisions/0007-tracked-retroarch-sessions.md) permits per tracked-session setup:
+
+- the source files `src/rapi/rc_api_user.c`, `src/rapi/rc_api_common.c` and `src/rc_util.c`;
+- the headers `rc_api_common.h`, `rc_version.h`, `rc_api_request.h`, `rc_api_runtime.h`, `rc_api_user.h`, `rc_error.h` and `rc_util.h`.
+
+The local `src/login.c` calls only `rc_api_init_login_request` and `rc_api_process_login_server_response`. It copies the request and response text into caller buffers. It then clears every rcheevos buffer chunk before releasing it, because those chunks hold the password and the token. rcheevos provides no HTTP transport. RAbbitDen's existing credentialed client sends the request. The other request builders in `rc_api_user.c`, such as unlock and session requests, are compiled but never called. [Pinned login request and response](https://github.com/RetroAchievements/rcheevos/blob/1433173220a7eaede6a9ed7a18e94117be1821e0/src/rapi/rc_api_user.c#L13-L93)
+
 ## Representation checks
 
 `VALIDATOR_REVISION` records changes to these checks separately from the upstream `VERSION`.

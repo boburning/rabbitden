@@ -16,11 +16,17 @@ fn credentials(directory: &Path, arguments: &[&str], input: &[u8]) -> io::Result
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
-    child
+    let written = child
         .stdin
         .take()
         .ok_or_else(|| io::Error::other("Child stdin was not piped"))?
-        .write_all(input)?;
+        .write_all(input);
+    // A command can fail and exit before it reads its input.
+    if let Err(error) = written
+        && error.kind() != io::ErrorKind::BrokenPipe
+    {
+        return Err(error);
+    }
     child.wait_with_output()
 }
 
@@ -55,6 +61,27 @@ fn malformed_credential_commands_do_not_echo_pasted_arguments() {
             .success()
     );
     assert!(!directory.path().join("library.sqlite3").exists());
+}
+
+#[test]
+fn tracked_setup_checks_the_selected_account_before_prompting() {
+    // Without a terminal, a prompt would fail with a different error code.
+    let directory = TempDir::new().unwrap();
+    let output = credentials(
+        directory.path(),
+        &["set-up-tracked", "--username", "playerone"],
+        &[],
+    )
+    .unwrap();
+    assert!(!output.status.success(), "{output:?}");
+    let error = serde_json::from_slice::<Value>(&output.stdout).unwrap();
+    assert_eq!(error["error"]["code"], "invalid_ra_account_identifier");
+    assert!(
+        error["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("before setting up tracked play")
+    );
 }
 
 #[test]

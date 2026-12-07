@@ -982,6 +982,14 @@ In desktop **RetroAchievements**, enter a username or account ULID and choose **
 
 After you save a profile, use `raden ra-account select <account-ulid>` to choose it for progress commands in this workspace. `raden ra-account show` displays that profile offline. `raden ra-account clear` clears the choice. Saved profiles and progress remain available. A full workspace backup includes the selection. Runtime sign-in and credential access require separate evidence on each device.
 
+### Set up tracked RetroArch play in RADen
+
+[ADR 0007](architecture/decisions/0007-tracked-retroarch-sessions.md) defines tracked RetroArch sessions. Setup needs a stored Web API key and a selected account. Run `raden ra-credentials set-up-tracked --username <username>` and enter your RetroAchievements password at the hidden prompt. The command never accepts the password as an argument, an environment variable or piped input.
+
+RADen sends one `login2` request built by the pinned rcheevos code. It then looks up the returned account name and keeps the token only when the account is the selected account. Another account fails closed: nothing is stored, and that account's profile is not saved. The password is never stored. The token and the returned name are kept in the OS credential store for the current channel or workspace, next to the Web API key.
+
+`raden ra-credentials tracked-status` reports whether a sign-in is stored. `raden ra-credentials remove-tracked` deletes it. Deleting the local copy does not sign out other emulators. RetroAchievements keeps the token valid. Tracked RetroArch sessions themselves are not implemented yet; this setup only stores the sign-in.
+
 ### Read progress for one RetroAchievements game
 
 `raden refresh-ra-game-progress <game-id>` uses the saved Web API key to request progress for the selected account and game. RADen saves the published achievement count, total unlocks, and Hardcore unlocks that RetroAchievements reports. The total unlock count includes Hardcore unlocks; do not add the counts together. It also saves the highest game award and the time RetroAchievements granted it, if present. A Beaten award keeps its reported Casual or Hardcore mode. RADen uses the reported award for Completion and Mastery. The 256 KiB response limit includes any achievement details returned by the API. RADen saves the summary and its source details.

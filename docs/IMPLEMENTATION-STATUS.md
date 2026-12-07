@@ -2,6 +2,12 @@
 
 Original bootstrap recorded 2026-12-02. Product: **RAbbitDen**. CLI: **RADen**, invoked as **`raden`**. The earlier `rden` name is superseded; no old alias ships. F0 is the original preparatory baseline. Later slices are summarized below and in their linked issues. The original F1 production-foundation milestone requires its own integrated acceptance evidence.
 
+## Set up a tracked RetroArch sign-in in RADen — 2026-12-07
+
+`raden ra-credentials set-up-tracked` implements the setup in [ADR 0007](architecture/decisions/0007-tracked-retroarch-sessions.md) point 2 for [#24](https://github.com/boburning/rabbitden/issues/24). It sends one rcheevos-built `login2` request with the password from a hidden prompt. It keeps the returned token only when the profile lookup resolves the returned account to the selected account. The returned name, the token and the bound ULID are stored in the OS credential store, and the password is never stored. `tracked-status` and `remove-tracked` report and delete the stored sign-in.
+
+Loopback fixtures cover the accepted, mismatched, rejected and failed sign-ins. A native check with a real account has not run, so live display-name resolution remains unconfirmed. Tracked RetroArch sessions and the desktop setup dialog are not implemented, so the stored sign-in is not used yet.
+
 ## Prototype v30 requirement alignment — 2026-12-06
 
 The [published prototype](https://retroachievements-hub-concept.boburning.chatgpt.site/#home) is version **30**, source **`28e4643ac360fec6896fda32c3f0ebfebda9866b`**, published December 6, 2026 (America/New_York). The [versioned reference](research/prototype/v30/ARCHIVE.md) records the v29/supplied-Next2 comparison, accepted refinements, remaining seven comparative advantages and unresolved narrow Creator leaderboard overflow. The private artifact was not independently refreshed.

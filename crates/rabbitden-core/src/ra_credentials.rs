@@ -2,9 +2,30 @@ use crate::channel::workspace_scope_digest;
 use crate::{Error, LibraryLocation, RaCredentialStatus, Result};
 use zeroize::Zeroizing;
 
-#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 const WEB_API_KEY_ACCOUNT: &str = "retroachievements-web-api-key";
+/// ADR 0007: the `login2` user and token for tracked RetroArch sessions.
+const TRACKED_RETROARCH_ACCOUNT: &str = "retroachievements-tracked-retroarch";
 pub const WEB_API_KEY_MAX_BYTES: usize = 512;
+#[cfg(feature = "ra-web-api")]
+const TRACKED_RETROARCH_MAX_BYTES: usize = 2048;
+
+/// The stored pair for tracked RetroArch sessions, bound to one account.
+#[cfg(feature = "ra-web-api")]
+pub(crate) struct TrackedRetroArchCredential {
+    pub(crate) account_ulid: String,
+    pub(crate) user: String,
+    pub(crate) token: Zeroizing<String>,
+}
+
+#[cfg(feature = "ra-web-api")]
+impl std::fmt::Debug for TrackedRetroArchCredential {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("TrackedRetroArchCredential")
+            .field("account_ulid", &self.account_ulid)
+            .finish_non_exhaustive()
+    }
+}
 
 /// One device-local credential slot for a desktop channel or explicit workspace.
 pub struct RaCredentialStore {
@@ -39,7 +60,57 @@ impl RaCredentialStore {
     }
 
     pub async fn status(&self) -> Result<RaCredentialStatus> {
-        self.with_store(native_status).await
+        self.with_store(|service| native_status(service, WEB_API_KEY_ACCOUNT))
+            .await
+    }
+
+    /// Whether a pair for tracked RetroArch sessions is stored.
+    pub async fn tracked_retroarch_status(&self) -> Result<RaCredentialStatus> {
+        self.with_store(|service| native_status(service, TRACKED_RETROARCH_ACCOUNT))
+            .await
+    }
+
+    #[cfg(feature = "ra-web-api")]
+    pub(crate) async fn store_tracked_retroarch(
+        &self,
+        credential: &TrackedRetroArchCredential,
+    ) -> Result<RaCredentialStatus> {
+        #[derive(serde::Serialize)]
+        struct StoredPair<'a> {
+            account_ulid: &'a str,
+            user: &'a str,
+            token: &'a str,
+        }
+        // Reserve the worst case for JSON escaping (six bytes per input byte)
+        // up front, so serialization never leaves copies of the token in
+        // reallocated memory.
+        let fields = credential.account_ulid.len() + credential.user.len() + credential.token.len();
+        let mut secret = Zeroizing::new(Vec::with_capacity(6 * fields + 64));
+        serde_json::to_writer(
+            &mut *secret,
+            &StoredPair {
+                account_ulid: &credential.account_ulid,
+                user: &credential.user,
+                token: &credential.token,
+            },
+        )
+        .map_err(|_| Error::CredentialStoreUnavailable)?;
+        if secret.len() > TRACKED_RETROARCH_MAX_BYTES {
+            return Err(crate::RaWebApiFailure::InvalidResponse.into());
+        }
+        self.with_store(move |service| {
+            native_entry(service, TRACKED_RETROARCH_ACCOUNT)?
+                .set_secret(&secret)
+                .map_err(|_| Error::CredentialStoreUnavailable)?;
+            Ok(RaCredentialStatus::Stored)
+        })
+        .await
+    }
+
+    /// Delete the tracked RetroArch pair. RetroAchievements keeps the token
+    /// valid; deleting it here only stops RAbbitDen from using it.
+    pub async fn remove_tracked_retroarch(&self) -> Result<RaCredentialStatus> {
+        self.remove(TRACKED_RETROARCH_ACCOUNT).await
     }
 
     pub async fn store_web_api_key(&self, key: Zeroizing<Vec<u8>>) -> Result<RaCredentialStatus> {
@@ -49,7 +120,7 @@ impl RaCredentialStore {
             ));
         }
         self.with_store(move |service| {
-            native_entry(service)?
+            native_entry(service, WEB_API_KEY_ACCOUNT)?
                 .set_secret(&key)
                 .map_err(|_| Error::CredentialStoreUnavailable)?;
             Ok(RaCredentialStatus::Stored)
@@ -58,17 +129,23 @@ impl RaCredentialStore {
     }
 
     pub async fn remove_web_api_key(&self) -> Result<RaCredentialStatus> {
-        self.with_store(|service| match native_entry(service)?.delete_credential() {
-            Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(RaCredentialStatus::Absent),
-            Err(_) => Err(Error::CredentialStoreUnavailable),
-        })
+        self.remove(WEB_API_KEY_ACCOUNT).await
+    }
+
+    async fn remove(&self, account: &'static str) -> Result<RaCredentialStatus> {
+        self.with_store(
+            move |service| match native_entry(service, account)?.delete_credential() {
+                Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(RaCredentialStatus::Absent),
+                Err(_) => Err(Error::CredentialStoreUnavailable),
+            },
+        )
         .await
     }
 
     #[cfg(feature = "ra-web-api")]
     pub(crate) async fn load_web_api_key(&self) -> Result<Zeroizing<Vec<u8>>> {
         self.with_store(|service| {
-            let key = match native_entry(service)?.get_secret() {
+            let key = match native_entry(service, WEB_API_KEY_ACCOUNT)?.get_secret() {
                 Ok(secret) => Zeroizing::new(secret),
                 Err(keyring_core::Error::NoEntry) => {
                     return Err(crate::RaWebApiFailure::KeyMissing.into());
@@ -102,8 +179,8 @@ fn valid_key(key: &[u8]) -> bool {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn native_status(service: &str) -> Result<RaCredentialStatus> {
-    match native_entry(service)?.get_credential() {
+fn native_status(service: &str, account: &str) -> Result<RaCredentialStatus> {
+    match native_entry(service, account)?.get_credential() {
         Ok(_) => Ok(RaCredentialStatus::Stored),
         Err(keyring_core::Error::NoEntry) => Ok(RaCredentialStatus::Absent),
         Err(_) => Err(Error::CredentialStoreUnavailable),
@@ -111,17 +188,14 @@ fn native_status(service: &str) -> Result<RaCredentialStatus> {
 }
 
 #[cfg(target_os = "macos")]
-fn native_status(service: &str) -> Result<RaCredentialStatus> {
+fn native_status(service: &str, account: &str) -> Result<RaCredentialStatus> {
     use keyring_core::api::CredentialStoreApi;
     use std::collections::HashMap;
 
     let store = apple_native_keyring_store::keychain::Store::new()
         .map_err(|_| Error::CredentialStoreUnavailable)?;
     let entries = store
-        .search(&HashMap::from([
-            ("service", service),
-            ("user", WEB_API_KEY_ACCOUNT),
-        ]))
+        .search(&HashMap::from([("service", service), ("user", account)]))
         .map_err(|_| Error::CredentialStoreUnavailable)?;
     match entries.len() {
         0 => Ok(RaCredentialStatus::Absent),
@@ -131,7 +205,7 @@ fn native_status(service: &str) -> Result<RaCredentialStatus> {
 }
 
 #[cfg(target_os = "linux")]
-fn native_entry(service: &str) -> Result<keyring_core::Entry> {
+fn native_entry(service: &str, account: &str) -> Result<keyring_core::Entry> {
     use keyring_core::api::CredentialStoreApi;
     use std::collections::HashMap;
 
@@ -142,23 +216,23 @@ fn native_entry(service: &str) -> Result<keyring_core::Entry> {
         )]))
         .map_err(|_| Error::CredentialStoreUnavailable)?;
     store
-        .build(service, WEB_API_KEY_ACCOUNT, None)
+        .build(service, account, None)
         .map_err(|_| Error::CredentialStoreUnavailable)
 }
 
 #[cfg(target_os = "macos")]
-fn native_entry(service: &str) -> Result<keyring_core::Entry> {
+fn native_entry(service: &str, account: &str) -> Result<keyring_core::Entry> {
     use keyring_core::api::CredentialStoreApi;
 
     let store = apple_native_keyring_store::keychain::Store::new()
         .map_err(|_| Error::CredentialStoreUnavailable)?;
     store
-        .build(service, WEB_API_KEY_ACCOUNT, None)
+        .build(service, account, None)
         .map_err(|_| Error::CredentialStoreUnavailable)
 }
 
 #[cfg(target_os = "windows")]
-fn native_entry(service: &str) -> Result<keyring_core::Entry> {
+fn native_entry(service: &str, account: &str) -> Result<keyring_core::Entry> {
     use keyring_core::api::CredentialStoreApi;
     use std::collections::HashMap;
 
@@ -168,13 +242,13 @@ fn native_entry(service: &str) -> Result<keyring_core::Entry> {
     store
         .build(
             service,
-            WEB_API_KEY_ACCOUNT,
+            account,
             Some(&HashMap::from([("persistence", "local")])),
         )
         .map_err(|_| Error::CredentialStoreUnavailable)
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
-fn native_entry(_service: &str) -> Result<keyring_core::Entry> {
+fn native_entry(_service: &str, _account: &str) -> Result<keyring_core::Entry> {
     Err(Error::CredentialStoreUnavailable)
 }

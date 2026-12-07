@@ -1,0 +1,235 @@
+use super::*;
+use crate::{
+    RaAccountProfile, RaRankTracking,
+    ra_web_api::{loopback_exchange, loopback_post_exchange},
+};
+use jiff::Timestamp;
+
+const ACCOUNT: &str = "00000000000000000000000ABC";
+const ANOTHER_ACCOUNT: &str = "00000000000000000000000ABD";
+const KEY: &str = "synthetic-fixture-key";
+const LOGIN_PATH: &str = "/dorequest.php";
+const PROFILE_PATH: &str = "/API/API_GetUserProfile.php";
+const FORM: &str = "application/x-www-form-urlencoded";
+const EXPECTED_FORM: &[u8] = b"r=login2&u=playerone&p=fixture+pass%26word";
+const ACCEPTED: &str = r#"{"Success":true,"User":"PlayerOne","AvatarUrl":"https://media.retroachievements.org/UserPic/PlayerOne.png","AvatarUpdatedAt":0,"Token":"FixtureToken0001","Score":0,"SoftcoreScore":0,"Messages":0,"Permissions":1,"AccountType":"Registered"}"#;
+
+async fn selected_library(scratch: &tempfile::TempDir) -> Library {
+    let library = LibraryLocation::Explicit(scratch.path().join("library.sqlite3"))
+        .open()
+        .await
+        .unwrap();
+    let profile = RaAccountProfile {
+        account_ulid: ACCOUNT.into(),
+        display_name: "PlayerOne".into(),
+        hardcore_points: 0,
+        casual_points: 0,
+        rank_tracking: RaRankTracking::Tracked,
+        source_url: format!("{PROFILE_URL}?u={ACCOUNT}"),
+        fetched_at: "2026-01-01T00:00:00Z".into(),
+        response_sha256: "0".repeat(64),
+    };
+    let started: Timestamp = "2026-01-01T00:00:00Z".parse().unwrap();
+    library
+        .publish_account_profile(&profile, started)
+        .await
+        .unwrap();
+    library.select_ra_account(Some(ACCOUNT)).await.unwrap();
+    library
+}
+
+fn profile_json(account: &str) -> String {
+    serde_json::json!({
+        "ULID": account,
+        "User": "PlayerOne",
+        "TotalPoints": 0,
+        "TotalSoftcorePoints": 0,
+        "Untracked": 0,
+        "UserPic": "/UserPic/PlayerOne.png",
+    })
+    .to_string()
+}
+
+/// Run setup against one login response and, when given, one profile response.
+async fn set_up(
+    library: &Library,
+    login_status: &str,
+    login_body: &str,
+    profile_account: Option<&str>,
+) -> Result<TrackedRetroArchCredential> {
+    let api = RaWebApi::loopback_fixture_client().unwrap();
+    let password = Zeroizing::new(b"fixture pass&word".to_vec());
+    loopback_post_exchange(
+        LOGIN_PATH,
+        FORM,
+        EXPECTED_FORM,
+        login_status,
+        login_body,
+        |login| async move {
+            let login = format!("{login}{LOGIN_PATH}");
+            let Some(account) = profile_account else {
+                return library
+                    .obtain_tracked_retroarch(
+                        &api,
+                        Some(&login),
+                        "http://127.0.0.1:9/unused",
+                        KEY,
+                        "playerone",
+                        password,
+                    )
+                    .await;
+            };
+            let profile = profile_json(account);
+            loopback_exchange(
+                &format!("{PROFILE_PATH}?u=PlayerOne"),
+                KEY,
+                "200 OK",
+                &format!("Content-Length: {}\r\n", profile.len()),
+                &profile,
+                |base| async move {
+                    library
+                        .obtain_tracked_retroarch(
+                            &api,
+                            Some(&login),
+                            &format!("{base}{PROFILE_PATH}"),
+                            KEY,
+                            "playerone",
+                            password,
+                        )
+                        .await
+                },
+            )
+            .await
+        },
+    )
+    .await
+}
+
+#[tokio::test]
+async fn keeps_the_token_only_for_the_selected_account() {
+    let scratch = tempfile::tempdir().unwrap();
+    let library = selected_library(&scratch).await;
+
+    let credential = set_up(&library, "200 OK", ACCEPTED, Some(ACCOUNT))
+        .await
+        .unwrap();
+
+    assert_eq!(credential.account_ulid, ACCOUNT);
+    // The server's User is kept, not the typed username.
+    assert_eq!(credential.user, "PlayerOne");
+    assert_eq!(credential.token.as_str(), "FixtureToken0001");
+    assert!(!format!("{credential:?}").contains("FixtureToken"));
+    let refreshed = library.ra_account_profile(ACCOUNT).await.unwrap().unwrap();
+    assert_ne!(refreshed.fetched_at, "2026-01-01T00:00:00Z");
+}
+
+#[tokio::test]
+async fn another_account_fails_closed_without_saving_its_profile() {
+    let scratch = tempfile::tempdir().unwrap();
+    let library = selected_library(&scratch).await;
+
+    let error = set_up(&library, "200 OK", ACCEPTED, Some(ANOTHER_ACCOUNT))
+        .await
+        .unwrap_err();
+
+    assert_eq!(error.code(), crate::ErrorCode::RaLoginAccountMismatch);
+    assert!(
+        library
+            .ra_account_profile(ANOTHER_ACCOUNT)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let selected = library.selected_ra_account().await.unwrap().unwrap();
+    assert_eq!(selected.account_ulid, ACCOUNT);
+    assert_eq!(selected.fetched_at, "2026-01-01T00:00:00Z");
+}
+
+#[tokio::test]
+async fn rejected_credentials_stop_before_the_account_check() {
+    let scratch = tempfile::tempdir().unwrap();
+    let library = selected_library(&scratch).await;
+    let rejected = r#"{"Success":false,"Status":401,"Code":"invalid_credentials","Error":"Invalid user/password combination. Please try again."}"#;
+
+    let error = set_up(&library, "401 Unauthorized", rejected, None)
+        .await
+        .unwrap_err();
+
+    assert_eq!(error.code(), crate::ErrorCode::RaLoginRejected);
+}
+
+#[tokio::test]
+async fn setup_needs_a_selected_account_before_signing_in() {
+    let scratch = tempfile::tempdir().unwrap();
+    let library = LibraryLocation::Explicit(scratch.path().join("library.sqlite3"))
+        .open()
+        .await
+        .unwrap();
+    let api = RaWebApi::loopback_fixture_client().unwrap();
+
+    // The unused endpoints would fail the test if setup sent any request.
+    let error = library
+        .obtain_tracked_retroarch(
+            &api,
+            Some("http://127.0.0.1:9/unused"),
+            "http://127.0.0.1:9/unused",
+            KEY,
+            "playerone",
+            Zeroizing::new(b"fixture".to_vec()),
+        )
+        .await
+        .unwrap_err();
+
+    assert_eq!(error.code(), crate::ErrorCode::InvalidRaAccountIdentifier);
+}
+
+#[tokio::test]
+async fn other_failures_are_never_reported_as_rejected_credentials() {
+    use crate::ErrorCode;
+    let scratch = tempfile::tempdir().unwrap();
+    let library = selected_library(&scratch).await;
+    let unresolvable = ACCEPTED.replace(r#""User":"PlayerOne""#, r#""User":"A_B""#);
+    for (status, body, expected) in [
+        ("429 Too Many Requests", "", ErrorCode::RaWebApiRateLimited),
+        (
+            "503 Service Unavailable",
+            "",
+            ErrorCode::RaWebApiUnavailable,
+        ),
+        (
+            "401 Unauthorized",
+            "<html>Denied</html>",
+            ErrorCode::RaWebApiInvalidResponse,
+        ),
+        (
+            "200 OK",
+            r#"{"Success":false}"#,
+            ErrorCode::RaWebApiUnavailable,
+        ),
+        (
+            "200 OK",
+            unresolvable.as_str(),
+            ErrorCode::InvalidRaAccountIdentifier,
+        ),
+    ] {
+        let error = set_up(&library, status, body, None).await.unwrap_err();
+        assert_eq!(error.code(), expected, "{status} {body}");
+    }
+
+    // A refused connection is a transport failure, not a rejection.
+    let api = RaWebApi::loopback_fixture_client().unwrap();
+    let error = library
+        .obtain_tracked_retroarch(
+            &api,
+            Some("http://127.0.0.1:9/dorequest.php"),
+            "http://127.0.0.1:9/unused",
+            KEY,
+            "playerone",
+            Zeroizing::new(b"fixture pass&word".to_vec()),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error.code(), ErrorCode::RaWebApiUnavailable);
+    let selected = library.selected_ra_account().await.unwrap().unwrap();
+    assert_eq!(selected.fetched_at, "2026-01-01T00:00:00Z");
+}

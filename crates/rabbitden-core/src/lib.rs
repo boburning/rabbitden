@@ -188,7 +188,7 @@ pub use store::{
 #[cfg(feature = "ra-web-api")]
 pub use store::{
     RaBatchCatalogPatch, RaPatchArchiveReceipt, RaPatchDownload, RaPatchTransferFailure,
-    RaPreparedPatchCatalog,
+    RaPreparedPatchCatalog, TrackedRetroArchSetup,
 };
 pub use store::{
     RaCatalogAchievementFilter, RaPublicCatalogBrowsePage, RaPublicCatalogComparison,

@@ -1,5 +1,5 @@
 use rabbitden_core::{
-    Error, LibraryLocation, RaCredentialStatus, Result,
+    Error, LibraryLocation, RaCredentialStatus, RaWebApi, Result,
     ra_credentials::{RaCredentialStore, WEB_API_KEY_MAX_BYTES},
 };
 use std::io::{self, IsTerminal, Read};
@@ -17,6 +17,20 @@ pub(super) enum Command {
     },
     /// Remove the selected local credential.
     RemoveKey,
+    /// Report whether a sign-in for tracked RetroArch play is stored.
+    TrackedStatus,
+    /// Sign in once and store the token for tracked RetroArch play (ADR 0007).
+    ///
+    /// RADen asks for the password at a hidden prompt. It is sent once to
+    /// RetroAchievements and never stored. The token is kept only when it
+    /// belongs to the selected account.
+    SetUpTracked {
+        /// The RetroAchievements username to sign in with.
+        #[arg(long)]
+        username: String,
+    },
+    /// Remove the stored sign-in for tracked RetroArch play.
+    RemoveTracked,
 }
 
 pub(super) async fn run(command: &Command, location: &LibraryLocation, json: bool) -> Result<u8> {
@@ -25,6 +39,40 @@ pub(super) async fn run(command: &Command, location: &LibraryLocation, json: boo
         Command::Status => store.status().await?,
         Command::StoreKey { stdin } => store.store_web_api_key(read_key(*stdin)?).await?,
         Command::RemoveKey => store.remove_web_api_key().await?,
+        Command::TrackedStatus => {
+            return tracked_output(store.tracked_retroarch_status().await?, json);
+        }
+        Command::RemoveTracked => {
+            return tracked_output(store.remove_tracked_retroarch().await?, json);
+        }
+        Command::SetUpTracked { username } => {
+            // Check the account before asking for the password.
+            if location
+                .open()
+                .await?
+                .selected_ra_account()
+                .await?
+                .is_none()
+            {
+                return Err(Error::InvalidRaAccountIdentifier(
+                    "Choose a saved profile with raden ra-account select before setting up tracked play",
+                ));
+            }
+            let password = read_password()?;
+            let setup = location
+                .set_up_tracked_retroarch(&RaWebApi::default(), username, password)
+                .await?;
+            if json {
+                super::emit_json(&setup)?;
+            } else {
+                println!(
+                    "Stored the tracked RetroArch sign-in for the selected account {} ({}).",
+                    setup.display_name, setup.account_ulid
+                );
+                println!("Your password was not stored.");
+            }
+            return Ok(0);
+        }
     };
     if json {
         super::emit_json(&status)?;
@@ -39,6 +87,30 @@ pub(super) async fn run(command: &Command, location: &LibraryLocation, json: boo
         }
     }
     Ok(0)
+}
+
+fn tracked_output(status: RaCredentialStatus, json: bool) -> Result<u8> {
+    if json {
+        super::emit_json(&status)?;
+    } else {
+        match status {
+            RaCredentialStatus::Stored => {
+                println!("A sign-in for tracked RetroArch play is stored locally.")
+            }
+            RaCredentialStatus::Absent => {
+                println!("No sign-in for tracked RetroArch play is stored locally.")
+            }
+        }
+    }
+    Ok(0)
+}
+
+fn read_password() -> Result<Zeroizing<Vec<u8>>> {
+    rpassword::prompt_password("RetroAchievements password: ")
+        .map(|password| Zeroizing::new(password.into_bytes()))
+        .map_err(|_| {
+            Error::InvalidCredentialInput("Could not read the password from a secure terminal")
+        })
 }
 
 fn read_key(from_stdin: bool) -> Result<Zeroizing<Vec<u8>>> {

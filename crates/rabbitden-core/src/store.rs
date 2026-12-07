@@ -39,6 +39,8 @@ mod ra_catalog;
 #[cfg(feature = "ra-public-html")]
 mod ra_checklist_adoption;
 #[cfg(feature = "ra-web-api")]
+mod ra_tracked_login;
+#[cfg(feature = "ra-web-api")]
 pub(crate) use ra_catalog::MEDIA_ORIGIN;
 mod ra_game_index;
 mod ra_game_sets;
@@ -219,6 +221,8 @@ pub use ra_supported_files::{
     RaSupportedFileSource, RaSupportedFiles,
 };
 pub use ra_system_roster::{RaSystemRoster, RaSystemRosterEntry, RaSystemRosterImport};
+#[cfg(feature = "ra-web-api")]
+pub use ra_tracked_login::TrackedRetroArchSetup;
 pub use ra_working_on::{
     RaWorkingOnAdd, RaWorkingOnEntry, RaWorkingOnMove, RaWorkingOnMoveDirection,
     RaWorkingOnNoteSave, RaWorkingOnPage,
