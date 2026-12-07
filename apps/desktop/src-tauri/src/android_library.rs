@@ -134,11 +134,15 @@ pub(super) async fn check_android_folder_access(
             .android_tree_address(&root_id)
             .await
             .map_err(CommandError::inventory)?;
-        state
-            .android_library
-            .folder_access(&address)
-            .await
-            .map_err(|_| android_error("Could not check Android folder access."))
+        // Android asks the provider to cancel after four seconds. A provider can
+        // still leave the mobile call pending, so bound the command response too.
+        tokio::time::timeout(
+            std::time::Duration::from_secs(6),
+            state.android_library.folder_access(&address),
+        )
+        .await
+        .map_err(|_| android_error("Android did not finish checking folder access."))?
+        .map_err(|_| android_error("Could not check Android folder access."))
     }
     #[cfg(not(all(target_os = "android", feature = "desktop-runtime")))]
     {

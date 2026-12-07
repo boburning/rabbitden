@@ -132,12 +132,18 @@ class AndroidLibraryPlugin(private val activity: Activity) : Plugin(activity) {
             Thread({
                 val available = try {
                     canReadFolder(args)
-                } catch (_: RuntimeException) {
+                } catch (_: SecurityException) {
                     false
+                } catch (_: RuntimeException) {
+                    null
                 } finally {
                     checkingAccess.set(false)
                 }
-                invoke.resolve(JSObject().put("available", available))
+                if (available == null) {
+                    invoke.reject("Could not check Android folder access.")
+                } else {
+                    invoke.resolve(JSObject().put("available", available))
+                }
             }, "RAbbitDen Android folder access").start()
         } catch (_: RuntimeException) {
             checkingAccess.set(false)
@@ -283,7 +289,7 @@ class AndroidLibraryPlugin(private val activity: Activity) : Plugin(activity) {
         val cancel = Runnable { signal.cancel() }
         handler.postDelayed(cancel, 4000)
         return try {
-            resolver.query(
+            val available = resolver.query(
                 folder,
                 arrayOf(DocumentsContract.Document.COLUMN_MIME_TYPE),
                 null,
@@ -293,6 +299,8 @@ class AndroidLibraryPlugin(private val activity: Activity) : Plugin(activity) {
             )?.use { entry ->
                 entry.moveToFirst() && entry.getString(0) == DocumentsContract.Document.MIME_TYPE_DIR
             } ?: false
+            signal.throwIfCanceled()
+            available
         } finally {
             handler.removeCallbacks(cancel)
         }

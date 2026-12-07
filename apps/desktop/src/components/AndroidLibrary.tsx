@@ -33,6 +33,7 @@ export function AndroidLibrary({
   const router = useRouter();
   const selected = useSearch({ from: '/library', select: (search) => search.folder });
   const selectId = useId();
+  const folderSelect = useRef<HTMLSelectElement>(null);
   const queryClient = useQueryClient();
   const folderQueryKey = [...applicationKeys.all(clientId), 'android-folders'];
   const mutationKey = [...folderQueryKey, 'operation'];
@@ -55,6 +56,7 @@ export function AndroidLibrary({
     queryFn: () => (folder ? inventory.folderAccess(folder.id) : null),
     enabled: Boolean(folder),
     networkMode: 'always',
+    retry: false,
   });
   const refreshAccess = () =>
     Promise.all([
@@ -94,8 +96,10 @@ export function AndroidLibrary({
     },
     onError: refreshAccess,
   });
-  const accessUnavailable = access.data === false || access.isError;
-  const accessAvailable = access.data === true && !access.isError;
+  const accessUnavailable = access.isSuccess && access.data === false;
+  const accessAvailable = access.isSuccess && access.data === true;
+  const checkingAccess = access.isFetching && !access.isSuccess;
+  const accessFailed = access.isError && !access.isFetching;
   const selectedScan = scan.variables?.rootId === folder?.id;
 
   return (
@@ -150,6 +154,7 @@ export function AndroidLibrary({
           <div className="android-folder-selection">
             <label htmlFor={selectId}>Folder</label>
             <NativeSelect
+              ref={folderSelect}
               id={selectId}
               value={folder.id}
               onChange={(event) => {
@@ -177,12 +182,30 @@ export function AndroidLibrary({
                 {accessUnavailable ? 'Reconnect folder' : 'Rescan folder'}
               </Button>
             )}
+            {accessFailed && (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={busy}
+                focusableWhenDisabled
+                onClick={(event) => {
+                  if (document.activeElement === event.currentTarget) folderSelect.current?.focus();
+                  void access.refetch({ cancelRefetch: false });
+                }}
+              >
+                Retry access check
+              </Button>
+            )}
           </div>
-          {accessUnavailable && (
-            <p className="page-notice">
-              Folder access unavailable. Reconnect this folder to read its current files.
-            </p>
-          )}
+          {checkingAccess && <p className="page-notice">Checking folder access…</p>}
+          <div role="status">
+            {accessFailed && <p className="page-notice">{errorMessage(access.error)}</p>}
+            {accessUnavailable && (
+              <p className="page-notice">
+                Folder access unavailable. Reconnect this folder to read its current files.
+              </p>
+            )}
+          </div>
           {folder.completedAt ? (
             <AndroidFolderFiles
               key={JSON.stringify([clientId, folder.id])}
