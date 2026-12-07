@@ -4,15 +4,14 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 
 export function CopyText({ value, label }: { value: string; label: string }) {
-  const [copied, setCopied] = useState(false);
-  const [error, setError] = useState(false);
+  const [status, setStatus] = useState<'ready' | 'copied' | 'failed'>('ready');
+  const copied = status === 'copied';
   async function copy() {
     try {
       await navigator.clipboard.writeText(value);
-      setCopied(true);
-      setError(false);
+      setStatus('copied');
     } catch {
-      setError(true);
+      setStatus('failed');
     }
   }
   return (
@@ -26,7 +25,7 @@ export function CopyText({ value, label }: { value: string; label: string }) {
       >
         {copied ? <Check size={16} /> : <Copy size={16} />}
       </Button>
-      {error && (
+      {status === 'failed' && (
         <span className="copy-error" role="status">
           Couldn’t copy the text. Select it and copy it manually.
         </span>

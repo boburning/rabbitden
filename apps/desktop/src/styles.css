@@ -2135,10 +2135,34 @@ input[type='search']::-webkit-search-cancel-button {
   margin: 0;
 }
 
-.catalog-import summary {
+.catalog-import summary,
+.catalog-official-links summary {
   cursor: pointer;
   width: fit-content;
   font-weight: 600;
+}
+.catalog-official-links ul {
+  display: grid;
+  gap: 0.35rem;
+  max-inline-size: 38rem;
+  margin-block: 0.55rem 0;
+  padding: 0;
+  list-style: none;
+}
+.catalog-official-links li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.25rem 0.5rem;
+}
+.catalog-official-links code {
+  display: block;
+  color: var(--muted);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.catalog-official-links .copy-error {
+  grid-column: 1 / -1;
 }
 .catalog-import form,
 .android-file-action form {
