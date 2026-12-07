@@ -1,8 +1,9 @@
-import type { RetroArchFiles, RetroArchSession } from '@rabbitden/contracts/native';
-
 import { displayPath } from '../lib/format';
+import type { RetroArchSetupClient } from '../lib/library-queries';
 
-function saveChoice(session: RetroArchSession | undefined, inputSnapshotId: string | null) {
+type PlayCommand = Parameters<RetroArchSetupClient['play']>[0];
+
+function saveChoice(session: PlayCommand['session'] | undefined, inputSnapshotId: string | null) {
   switch (session) {
     case 'record_checkpoint':
       return inputSnapshotId
@@ -33,9 +34,9 @@ export function RetroArchRequestDetails({
   copyId: string;
   sourceSha256: string;
   pageGameId: number;
-  session: RetroArchSession | undefined;
+  session: PlayCommand['session'] | undefined;
   inputSnapshotId: string | null;
-  setup: RetroArchFiles | undefined;
+  setup: PlayCommand['reviewedSetup'] | undefined;
 }) {
   return (
     <dl className="detail-facts">
