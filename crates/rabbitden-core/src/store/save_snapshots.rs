@@ -972,6 +972,18 @@ impl Library {
                 && existing.sha256 == save.fingerprint.sha256
                 && existing.context.as_ref().map(|context| &context.0)
                     == context.as_ref().map(|context| context.0)
+                && sqlx::query_scalar!(
+                    r#"SELECT EXISTS(
+                           SELECT 1 FROM save_snapshots WHERE id = ? AND content = ?
+                           AND json_type(context, '$.launchOrder') = 'integer'
+                           AND json_extract(context, '$.launchOrder') = ?
+                       ) AS "matches_capture!: bool""#,
+                    id,
+                    save.content,
+                    launch_order,
+                )
+                .fetch_one(&mut *write)
+                .await?
             {
                 write.commit().await?;
                 return Ok(existing);
@@ -1830,6 +1842,86 @@ mod tests {
             .unwrap();
         assert_eq!(fs::read(&output).unwrap(), b"local save");
         assert_eq!(fs::read(&source).unwrap(), b"local save");
+    }
+
+    #[tokio::test]
+    async fn recovery_retry_refuses_an_existing_snapshot_with_changed_bytes_or_order() {
+        let temp = tempfile::tempdir().unwrap();
+        let games = temp.path().join("games");
+        fs::create_dir(&games).unwrap();
+        fs::write(games.join("original.nes"), b"synthetic cartridge").unwrap();
+        let library = LibraryLocation::Explicit(temp.path().join("library.sqlite3"))
+            .open()
+            .await
+            .unwrap();
+        library.scan(&games).await.unwrap();
+        let inventory = library.snapshot().await.unwrap();
+        let copy = &inventory.entries[0];
+        let bytes = b"captured SRAM";
+        let save = SaveBytes {
+            fingerprint: fingerprint_reader(bytes.as_slice(), None, || Ok(())).unwrap(),
+            content: bytes.to_vec(),
+        };
+        let context = RetroArchSaveContext {
+            system_id: 7,
+            page_game_id: 42,
+            owner_game_id: None,
+            ra_hash: "a".repeat(32),
+            listing_capture_sha256: "b".repeat(64),
+            content_sha256: copy.sha256.clone(),
+            retroarch_version: "1.22.2".into(),
+            executable_sha256: "c".repeat(64),
+            core_sha256: "d".repeat(64),
+            format: "srm".into(),
+            account_observed: None,
+            mode_observed: None,
+            input_snapshot_id: None,
+        };
+        let order = library.reserve_retroarch_play_order().await.unwrap();
+        let id = "a".repeat(32);
+        let publish = || {
+            library.publish_save_snapshot(
+                &copy.id,
+                Some(&copy.sha256),
+                "cartridge.srm",
+                &save,
+                Some(RetroArchSnapshotCapture {
+                    context: &context,
+                    launch_order: Some(order),
+                    recovery_id: Some(id.clone()),
+                    captured_at: Some("2026-12-01T00:00:00Z"),
+                }),
+            )
+        };
+        assert_eq!(publish().await.unwrap().id, id);
+        assert_eq!(publish().await.unwrap().id, id);
+
+        sqlx::query("UPDATE save_snapshots SET content = zeroblob(size_bytes) WHERE id = ?")
+            .bind(&id)
+            .execute(&library.pool)
+            .await
+            .unwrap();
+        let changed_bytes = publish().await;
+
+        sqlx::query("UPDATE save_snapshots SET content = ?, context = json_remove(context, '$.launchOrder') WHERE id = ?")
+            .bind(bytes.as_slice())
+            .bind(&id)
+            .execute(&library.pool)
+            .await
+            .unwrap();
+        let missing_order = publish().await;
+
+        assert!(matches!(changed_bytes, Err(Error::InvalidSaveSnapshot(_))));
+        assert!(matches!(missing_order, Err(Error::InvalidSaveSnapshot(_))));
+        assert_eq!(
+            library
+                .save_snapshots(&copy.id, None)
+                .await
+                .unwrap()
+                .snapshots
+                .len(),
+            1
+        );
     }
 
     #[tokio::test]
