@@ -7,16 +7,19 @@ import { Button } from '../components/ui/button';
 import { NativeSelect } from '../components/ui/native-select';
 import { useApplication } from '../lib/application-context';
 import {
-  guideReviewDate,
   guideStartingPoints,
   guideTopicFromSearch,
   guideTopics,
   officialGuides,
-  reviewedGuideAddress,
+  reviewedGuideSource,
   type GuideTopic,
 } from '../lib/official-guides';
 
 const route = getRouteApi('/guides');
+const reviewDateFormat = new Intl.DateTimeFormat('en-US', {
+  dateStyle: 'long',
+  timeZone: 'UTC',
+});
 
 function guideSearchFilters(q?: string, topic?: GuideTopic) {
   return { ...(q ? { q } : {}), ...(topic ? { topic } : {}) };
@@ -31,7 +34,7 @@ export function OfficialGuidesScreen() {
   const priorGuide = useRef<string | undefined>(undefined);
   const guideLinks = useRef(new Map<string, HTMLAnchorElement>());
   const guide = officialGuides.find(({ id }) => id === requested);
-  const reviewAddress = guide?.review && reviewedGuideAddress(guide.review.path);
+  const review = guide?.review && reviewedGuideSource(guide.review);
   const followUp = officialGuides.filter(({ id }) => guide?.followUp?.includes(id));
   const query = q?.trim().toLowerCase() ?? '';
   const filters = guideSearchFilters(q, topic);
@@ -87,15 +90,18 @@ export function OfficialGuidesScreen() {
                 </div>
                 <details key={guide.id} className="guide-source-notes">
                   <summary>Review &amp; source notes</summary>
-                  {reviewAddress ? (
+                  {review ? (
                     <div className="guide-source-address">
                       <p>
-                        Reviewed <time dateTime={guideReviewDate}>December 1, 2026</time>.
-                        {guide.review?.draft && ' Draft at the time of review.'}
+                        Reviewed{' '}
+                        <time dateTime={review.date}>
+                          {reviewDateFormat.format(new Date(review.date))}
+                        </time>
+                        .{guide.review?.draft && ' Draft at the time of review.'}
                       </p>
                       <p>The publisher’s page may have changed since this review.</p>
-                      <code>{reviewAddress}</code>
-                      <CopyText value={reviewAddress} label="reviewed revision address" />
+                      <code>{review.address}</code>
+                      <CopyText value={review.address} label="reviewed revision address" />
                     </div>
                   ) : (
                     <p>This publisher index has no recorded source revision.</p>

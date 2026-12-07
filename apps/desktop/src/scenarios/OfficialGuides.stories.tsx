@@ -328,3 +328,63 @@ export const FollowsReviewedCreatorGuidanceAndKeepsFilters: Story = {
     await expect(canvas.getByRole('link', { name: 'Junior Developer Program' })).toBeVisible();
   },
 };
+
+export const KeepsPlayerTestingAndDeveloperHashPoliciesDistinct: Story = {
+  loaders: [
+    async () => ({
+      history: createMemoryHistory({
+        initialEntries: ['/guides?guide=ways-to-contribute&topic=contributing&q=ways'],
+      }),
+    }),
+  ],
+  render: (args, { loaded }) => (
+    <ApplicationScenario
+      {...args}
+      history={loaded.history as ReturnType<typeof createMemoryHistory>}
+    />
+  ),
+  play: async ({ canvas, userEvent, loaded }) => {
+    const history = loaded.history as ReturnType<typeof createMemoryHistory>;
+    const player = await canvas.findByRole('link', { name: 'Player Compatibility Testing' });
+    player.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await canvas.findByRole('heading', { name: 'Player Compatibility Testing' }),
+    ).toHaveFocus();
+    await expect(history.location.search).toContain('topic=contributing');
+    await expect(history.location.search).toContain('q=ways');
+    await expect(
+      canvas.getByText(
+        'https://docs.retroachievements.org/guidelines/content/player-compatibility-testing.html',
+      ),
+    ).toBeVisible();
+    await userEvent.click(canvas.getByText('Review & source notes'));
+    await expect(
+      canvas.getByText(
+        'https://github.com/RetroAchievements/docs/blob/3d378ad85ffd1fc24bac7693a727dc962333eeff/docs/guidelines/content/player-compatibility-testing.md',
+      ),
+    ).toBeVisible();
+    await expect(canvas.getByText('December 7, 2026')).toHaveAttribute('datetime', '2026-12-07');
+    await userEvent.click(canvas.getByRole('link', { name: 'Return to guide search' }));
+    const search = await canvas.findByRole('searchbox', { name: 'Find a guide' });
+    await expect(search).toHaveValue('ways');
+    await expect(search).toHaveFocus();
+    await expect(canvas.getByRole('combobox', { name: 'Topic' })).toHaveValue('contributing');
+
+    history.push('/guides?guide=achievement-development&topic=creating');
+    const adding = await canvas.findByRole('link', { name: 'Adding Hashes' });
+    adding.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByRole('heading', { name: 'Adding Hashes' })).toHaveFocus();
+    await expect(
+      canvas.getByText('https://docs.retroachievements.org/guidelines/content/adding-hashes.html'),
+    ).toBeVisible();
+    await userEvent.click(canvas.getByText('Review & source notes'));
+    await expect(
+      canvas.getByText(
+        'https://github.com/RetroAchievements/docs/blob/8855db8601d692b8ed0a440461c8220f7d3f5f2f/docs/guidelines/content/adding-hashes.md',
+      ),
+    ).toBeVisible();
+    await expect(canvas.getByRole('link', { name: 'Player Compatibility Testing' })).toBeVisible();
+  },
+};
