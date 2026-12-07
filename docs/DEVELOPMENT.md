@@ -1267,6 +1267,17 @@ In desktop Library, choose **Export selected save** under **Cartridge saves**. A
 
 On the receiving device, open the checked copy in desktop Library. Under **Cartridge saves**, open **Receive a cartridge save** and choose both files. Select **Review save for this copy**. RAbbitDen checks the received bytes, the local copy version and game match, and the saved RetroArch build and core. Select **Keep in Save history** to add a separate entry. This keeps existing saves and reads the received files again before saving. To play, turn on **Keep a new cartridge save**, choose the received save under **Start with**, then review the launch. The first route uses the same qualified build and core on both workspaces and keeps RetroAchievements tracking off. It does not transfer checkpoints.
 
+In RADen on Linux or Windows x64, use `save-snapshots <copy-id> --json` to find the managed snapshot and its saved copy SHA-256, listing page ID and RetroAchievements hash. Export the save to an unused path with `restore-save-snapshot <snapshot-id> <exported-save.srm>`. Write the portable receipt to another unused path with `cartridge-save-handoff export <copy-id> <snapshot-id> <handoff.json> --source-sha256 <copy-sha256> --page-game-id <listing-page-id> --ra-hash <retroachievements-hash>`. The receipt includes the details for managed Save history when the saved listing still contains the cartridge hash and the saved game index resolves its owner. A receipt with only the size and fingerprint works with `verify-restored-save` and `copy-restored-save`.
+
+On the receiving device, use the Stable or Preview channel with the saved qualified RetroArch setup. Use the receiving copy's ID and SHA-256:
+
+```sh
+raden --channel stable --json cartridge-save-handoff review <local-copy-id> <handoff.json> <received-save.srm> --source-sha256 <local-copy-sha256> --page-game-id <listing-page-id> > reviewed.json
+raden --channel stable cartridge-save-handoff keep <handoff.json> <received-save.srm> < reviewed.json
+```
+
+Read the review before keeping the save. Use the same channel and files for both commands. RADen checks the receipt, save, selected copy, listing and emulator setup again before saving. A successful retry returns the same snapshot ID. Earlier saves stay in history. The new snapshot can be selected by ID with the matching managed RetroArch play command. Play supplies separate evidence that the emulator loaded and used it.
+
 Use `raden verify-restored-save <receipt.json> <save-file>` to check the received size and SHA-256 without opening a workspace. RADen also accepts the JSON from `raden restore-save-snapshot <snapshot-id> <new-file> --json`. The received file can have a different name or path. A mismatch exits nonzero and leaves both files in place. This check verifies bytes. The emulator must load the save to establish playability.
 
 Use `raden copy-restored-save <receipt.json> <received-save> <new-destination> --json` to publish a checked copy on the receiving device. Choose an unused filename in an existing folder. RADen verifies the received save and the staged copy, then publishes it in the chosen folder. The returned JSON receipt keeps the original snapshot ID and records the new destination. Verify that copy again with the new receipt if you move it. Existing saves and the received files stay intact. Automatic synchronization and emulator loading use separate checks.
