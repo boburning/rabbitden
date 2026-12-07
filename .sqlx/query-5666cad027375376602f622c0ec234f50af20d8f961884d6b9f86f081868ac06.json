@@ -1,0 +1,110 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO studio_projects (project_id, title, system_id, game_id, set_id,\n                                          created_at, updated_at)\n             VALUES (lower(hex(randomblob(16))), ?, ?, ?, ?, ?, ?)\n             RETURNING project_id, title, system_id, game_id, set_id,\n                       created_at, updated_at, archived_at",
+  "describe": {
+    "columns": [
+      {
+        "name": "project_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "studio_projects",
+            "name": "project_id"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "studio_projects",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "system_id",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "studio_projects",
+            "name": "system_id"
+          }
+        }
+      },
+      {
+        "name": "game_id",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "studio_projects",
+            "name": "game_id"
+          }
+        }
+      },
+      {
+        "name": "set_id",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "studio_projects",
+            "name": "set_id"
+          }
+        }
+      },
+      {
+        "name": "created_at",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "studio_projects",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "name": "updated_at",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "studio_projects",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "name": "archived_at",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "studio_projects",
+            "name": "archived_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "5666cad027375376602f622c0ec234f50af20d8f961884d6b9f86f081868ac06"
+}

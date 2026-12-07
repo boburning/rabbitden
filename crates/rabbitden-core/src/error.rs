@@ -27,6 +27,7 @@ pub enum ErrorCode {
     InvalidLibraryPage,
     InvalidRaLibraryShelf,
     InvalidRaGameWrapUp,
+    InvalidStudioProject,
     InvalidNotificationProfile,
     NotificationProfileChanged,
     InvalidCopyRelink,
@@ -81,6 +82,7 @@ impl std::fmt::Display for ErrorCode {
             Self::InvalidLibraryPage => "invalid_library_page",
             Self::InvalidRaLibraryShelf => "invalid_ra_library_shelf",
             Self::InvalidRaGameWrapUp => "invalid_ra_game_wrap_up",
+            Self::InvalidStudioProject => "invalid_studio_project",
             Self::InvalidNotificationProfile => "invalid_notification_profile",
             Self::NotificationProfileChanged => "notification_profile_changed",
             Self::InvalidCopyRelink => "invalid_copy_relink",
@@ -206,6 +208,8 @@ pub enum Error {
     #[error("{0}")]
     InvalidRaGameWrapUp(&'static str),
     #[error("{0}")]
+    InvalidStudioProject(&'static str),
+    #[error("{0}")]
     InvalidNotificationProfile(&'static str),
     #[error(
         "This notification profile changed after you opened it. Review the saved profile before changing it."
@@ -305,6 +309,7 @@ impl Error {
             Self::InvalidLibraryPage(_) => ErrorCode::InvalidLibraryPage,
             Self::InvalidRaLibraryShelf(_) => ErrorCode::InvalidRaLibraryShelf,
             Self::InvalidRaGameWrapUp(_) => ErrorCode::InvalidRaGameWrapUp,
+            Self::InvalidStudioProject(_) => ErrorCode::InvalidStudioProject,
             Self::InvalidNotificationProfile(_) => ErrorCode::InvalidNotificationProfile,
             Self::NotificationProfileChanged => ErrorCode::NotificationProfileChanged,
             Self::InvalidCopyRelink(_) => ErrorCode::InvalidCopyRelink,

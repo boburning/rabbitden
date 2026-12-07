@@ -57,6 +57,7 @@ mod ra_supported_files;
 mod ra_system_roster;
 mod ra_working_on;
 mod save_snapshots;
+mod studio_projects;
 mod watch_root;
 pub use android_inventory::{
     AndroidInventoryFile, AndroidInventoryFolder, AndroidInventoryPage, AndroidTreeAddress,
@@ -117,6 +118,7 @@ pub use ra_game_index::{
 pub use ra_game_sets::{RaGameSet, RaGameSets, RaSetKind};
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub(crate) use ra_identity::GAME_BOY_ADVANCE_SYSTEM_ID;
+pub use studio_projects::{StudioProject, StudioProjectContext, StudioProjectPage};
 // A snapshot test uses it on every platform; product code only on x64 Windows and Linux.
 pub use notification_profiles::{
     EffectiveNotificationChoice, EffectiveNotificationProfile, NotificationChoiceChange,

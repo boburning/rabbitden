@@ -1,0 +1,134 @@
+use serde_json::{Value, json};
+use std::process::Command;
+use tempfile::TempDir;
+
+#[allow(
+    clippy::unwrap_used,
+    reason = "fixture command or JSON errors must fail the scenario"
+)]
+fn output(temp: &TempDir, workspace: &str, args: &[&str], expected: i32) -> Value {
+    let result = Command::new(env!("CARGO_BIN_EXE_raden"))
+        .current_dir(temp.path())
+        .args(["--data-dir", workspace, "--json"])
+        .args(args)
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(expected), "{args:?} {result:?}");
+    serde_json::from_slice(&result.stdout).unwrap()
+}
+
+#[test]
+fn keeps_independent_project_identity_through_archive_and_workspace_restore() {
+    let temp = TempDir::new().unwrap();
+    let projects = |workspace: &str, args: &[&str], expected: i32| {
+        let args = [&["studio-projects"][..], args].concat();
+        output(&temp, workspace, &args, expected)
+    };
+    let run = |args: &[&str], expected: i32| projects("workspace", args, expected);
+    assert_eq!(run(&["list"], 1)["error"]["code"], "filesystem_error");
+    assert_eq!(
+        run(&["create", "Bad\u{1b} title"], 1)["error"]["code"],
+        "invalid_studio_project"
+    );
+    assert!(!temp.path().join("workspace").exists());
+
+    let original = run(
+        &[
+            "create",
+            "  Harbor draft  ",
+            "--system-id",
+            "4",
+            "--game-id",
+            "42",
+            "--set-id",
+            "70",
+        ],
+        0,
+    );
+    let original_id = original["projectId"].as_str().unwrap();
+    assert_eq!(original["title"], "Harbor draft");
+    assert_eq!(
+        original["context"],
+        json!({"systemId": 4, "gameId": 42, "setId": 70})
+    );
+    assert_eq!(original["createdAt"], original["updatedAt"]);
+    assert!(original["archivedAt"].is_null());
+    assert_eq!(
+        run(&["show", &original_id.to_ascii_uppercase()], 0),
+        original
+    );
+
+    let second = run(&["create", "Harbor draft"], 0);
+    assert_ne!(original["projectId"], second["projectId"]);
+    assert_eq!(
+        second["context"],
+        json!({"systemId": null, "gameId": null, "setId": null})
+    );
+    let first_page = run(&["list", "--limit", "1"], 0);
+    let cursor = first_page["nextAfterProjectId"].as_str().unwrap();
+    assert_eq!(cursor, first_page["projects"][0]["projectId"]);
+    let remaining = run(&["list", "--limit", "1", "--after", cursor], 0);
+    assert!(remaining["nextAfterProjectId"].is_null());
+    assert_ne!(
+        first_page["projects"][0]["projectId"],
+        remaining["projects"][0]["projectId"]
+    );
+    assert_eq!(run(&["show", original_id], 0), original);
+
+    let archived = run(&["archive", original_id], 0);
+    assert_eq!(archived["projectId"], original["projectId"]);
+    assert_eq!(archived["createdAt"], original["createdAt"]);
+    assert_eq!(archived["context"], original["context"]);
+    assert_eq!(archived["archivedAt"], archived["updatedAt"]);
+    assert!(archived["archivedAt"].is_string());
+    assert_eq!(run(&["archive", original_id], 0), archived);
+    assert_eq!(run(&["list"], 0)["projects"], json!([second]));
+    assert_eq!(
+        run(&["list", "--archived"], 0)["projects"],
+        json!([archived])
+    );
+    assert_eq!(
+        run(&["show", "00000000000000000000000000000000"], 1)["error"]["code"],
+        "invalid_studio_project"
+    );
+
+    output(
+        &temp,
+        "workspace",
+        &["backup-workspace", "drafts.sqlite3"],
+        0,
+    );
+    std::fs::create_dir(temp.path().join("restored")).unwrap();
+    let preview = output(
+        &temp,
+        "workspace",
+        &["preview-restore", "drafts.sqlite3", "restored"],
+        0,
+    );
+    output(
+        &temp,
+        "workspace",
+        &[
+            "restore-workspace",
+            "drafts.sqlite3",
+            "restored",
+            "--fingerprint",
+            preview["fingerprint"].as_str().unwrap(),
+        ],
+        0,
+    );
+
+    assert_eq!(projects("restored", &["show", original_id], 0), archived);
+    assert_eq!(
+        projects("restored", &["list"], 0)["projects"],
+        json!([second])
+    );
+    let restored = projects("restored", &["restore", original_id], 0);
+    assert_eq!(restored["projectId"], original["projectId"]);
+    assert_eq!(restored["title"], original["title"]);
+    assert_eq!(restored["createdAt"], original["createdAt"]);
+    assert_eq!(restored["context"], original["context"]);
+    assert!(restored["archivedAt"].is_null());
+    assert_eq!(projects("restored", &["restore", original_id], 0), restored);
+    assert_eq!(run(&["show", original_id], 0), archived);
+}

@@ -218,6 +218,7 @@ pub use store::{
     RaSmartLibraryShelfPage,
 };
 pub use store::{RaSystemRoster, RaSystemRosterEntry, RaSystemRosterImport};
+pub use store::{StudioProject, StudioProjectContext, StudioProjectPage};
 pub use transfer::{
     PortableBinding, PortableCopy, PortableCopyPage, PortableLibrary, PortableRoot,
     inspect_portable_copies, inspect_portable_library,
