@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO blind_mode (singleton, enabled, updated_at) VALUES (1, ?, ?)\n             ON CONFLICT (singleton) DO UPDATE SET enabled = excluded.enabled,\n                                                   updated_at = excluded.updated_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "f216d6f3daffebbad8df0dd9d8e9cceeb72e4407464e4e74ef700903a0595453"
+}

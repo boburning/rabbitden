@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import {
   Archive,
@@ -20,8 +21,10 @@ import { Button } from '@/components/ui/button';
 import packageInfo from '../../package.json';
 import { useApplication } from '../lib/application-context';
 import { displayPath, folderName } from '../lib/format';
+import { capabilitiesQueryOptions } from '../lib/library-queries';
 import { AppearanceSettings } from './AppearanceSettings';
 import { Brand } from './Brand';
+import { SpoilerSettings } from './SpoilerSettings';
 
 interface Props {
   appearance: ComponentProps<typeof AppearanceSettings>;
@@ -33,6 +36,7 @@ interface Props {
 export function ApplicationNavigation({ appearance, onNavigate, closeButton, inputHint }: Props) {
   const { client, data, addFolder } = useApplication();
   const { library, overview, canScan, busy, loading } = data;
+  const capabilities = useQuery(capabilitiesQueryOptions(client));
   return (
     <>
       <div className="brand-row">
@@ -183,6 +187,10 @@ export function ApplicationNavigation({ appearance, onNavigate, closeButton, inp
       )}
       <div className="sidebar-bottom">
         <AppearanceSettings {...appearance} />
+        {/* Memories are the first Blind consumer, so the setting appears where they do. */}
+        {client.blindMode && client.memories && capabilities.data?.localInventory && (
+          <SpoilerSettings clientId={client.id} service={client.blindMode} />
+        )}
         <div className="storage-note">
           <HardDrive size={18} />
           <div>
