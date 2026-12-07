@@ -190,6 +190,7 @@ export function NotificationProfiles({
   }
 
   function open(next: Scope) {
+    pendingFocus.current = null;
     write.reset();
     setDraft(null);
     setScope(next);
@@ -363,7 +364,6 @@ export function NotificationProfiles({
               focusableWhenDisabled
               onClick={() => {
                 if (available()) {
-                  pendingFocus.current = 'actions';
                   write.mutate({ scope, choices: empty, expectedUpdatedAt: profile.updatedAt });
                 }
               }}
