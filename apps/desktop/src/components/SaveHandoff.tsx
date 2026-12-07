@@ -3,15 +3,16 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 
-import type { ApplicationClient } from '../lib/application-client';
 import { ApplicationError, errorMessage } from '../lib/errors';
 import { displayPath, folderName, formatBytes } from '../lib/format';
+import type {
+  CartridgeSaveHandoffClient,
+  WorkspaceSaveHandoffClient,
+} from '../lib/library-queries';
 
-type SaveHandoffClient = NonNullable<ApplicationClient['saveHandoff']>;
-type CartridgeHandoffClient = NonNullable<ApplicationClient['cartridgeSaveHandoff']>;
 type InputKind = 'receipt' | 'save';
 
-export function SaveHandoff({ client }: { client: SaveHandoffClient }) {
+export function SaveHandoff({ client }: { client: WorkspaceSaveHandoffClient }) {
   const heading = useId();
   return (
     <section className="recovery-section" aria-labelledby={heading}>
@@ -55,8 +56,8 @@ export function ReceiveCartridgeSave({
   disabled,
   onKept,
 }: {
-  client: CartridgeHandoffClient;
-  scope: Parameters<CartridgeHandoffClient['review']>[0];
+  client: CartridgeSaveHandoffClient;
+  scope: Parameters<CartridgeSaveHandoffClient['review']>[0];
   fileName: string;
   mutationKey: readonly unknown[];
   disabled: boolean;
@@ -86,9 +87,12 @@ export function ReceiveCartridgeSave({
             RetroArch {review.retroarchVersion}. Keeping it adds a separate entry to Save history.
           </>
         )}
-        keptText={() =>
-          'Kept the received save in Save history. Choose it when you are ready to play.'
-        }
+        keptText={() => (
+          <>
+            Kept the received save in Save history. To play, turn on{' '}
+            <strong>Keep a new cartridge save</strong>, then choose the received save.
+          </>
+        )}
       />
     </details>
   );
@@ -107,7 +111,7 @@ function SaveHandoffForm<Review, Kept>({
   reviewText,
   keptText,
 }: {
-  client: Pick<SaveHandoffClient, 'selectReceipt' | 'selectSave'>;
+  client: Pick<WorkspaceSaveHandoffClient, 'selectReceipt' | 'selectSave'>;
   mutationKey?: readonly unknown[];
   disabled?: boolean;
   reviewLabel: string;

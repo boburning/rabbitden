@@ -1,7 +1,7 @@
 use super::{CartridgeSaveHandoffReview, capture_file, invalid, read_restore_receipt};
 use crate::{
-    Channel, Error, Library, RaOwnerState, RaPreparedCopy, Result, RetroArchPlayScope,
-    RetroArchSaveContext, SaveHandoffOrigin, SaveSnapshot,
+    Channel, Error, Library, RaPreparedCopy, Result, RetroArchPlayScope, RetroArchSaveContext,
+    SaveHandoffOrigin, SaveSnapshot,
     emulators::retroarch::verify_cartridge_handoff_target,
     fingerprint::fingerprint_reader,
     paths::{require_private_save_workspace, workspace_files},
@@ -9,10 +9,7 @@ use crate::{
 };
 use std::path::Path;
 
-use super::super::{
-    RetroArchSnapshotCapture, SaveBytes, checked_retroarch_ownership, read_snapshot_summary,
-    stored_snapshot,
-};
+use super::super::{RetroArchSnapshotCapture, SaveBytes, read_snapshot_summary, stored_snapshot};
 
 struct CheckedHandoff {
     review: CartridgeSaveHandoffReview,
@@ -151,11 +148,10 @@ impl Library {
             save.fingerprint.size_bytes,
         )
         .await?;
-        let mut read = self.pool.acquire().await?;
-        let owner =
-            checked_retroarch_ownership(&mut read, scope, &copy.ra_hash, copy.system_id).await?;
-        if !matches!(owner, Some((RaOwnerState::Matched { game }, _))
-            if game.game_id == cartridge.owning_game_id)
+        if self
+            .current_retroarch_owner(scope, &copy.ra_hash, copy.system_id)
+            .await?
+            != Some(cartridge.owning_game_id)
         {
             return Err(invalid(
                 "Confirm the local game identity before keeping this save",
