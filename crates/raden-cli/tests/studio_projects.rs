@@ -280,3 +280,110 @@ fn keeps_independent_project_identity_through_archive_and_workspace_restore() {
     assert_eq!(projects("restored", &["show", original_id], 0), restored);
     assert_eq!(run(&["show", original_id], 0), archived);
 }
+
+#[test]
+fn transfers_reviewed_metadata_as_a_separate_active_studio_draft() {
+    use std::fs;
+
+    let temp = TempDir::new().unwrap();
+    let run = |workspace: &str, args: &[&str], expected: i32| {
+        output(
+            &temp,
+            workspace,
+            &[&["studio-projects"][..], args].concat(),
+            expected,
+        )
+    };
+    let original = run(
+        "original",
+        &[
+            "create",
+            "Harbor draft",
+            "--system-id",
+            "4",
+            "--game-id",
+            "42",
+            "--set-id",
+            "70",
+        ],
+        0,
+    );
+    let id = original["projectId"].as_str().unwrap();
+    let archived = run("original", &["archive", id], 0);
+    let file = temp.path().join("draft.json");
+
+    fs::write(&file, b"keep this existing file").unwrap();
+    run("original", &["export", id, "draft.json"], 1);
+    assert_eq!(fs::read(&file).unwrap(), b"keep this existing file");
+    fs::remove_file(&file).unwrap();
+    run("original", &["export", id, "draft.json"], 0);
+    let saved_bytes = fs::read(&file).unwrap();
+
+    let review = run("incoming", &["review-package", "draft.json"], 0);
+    assert!(!temp.path().join("incoming").exists());
+    assert_eq!(
+        review["draft"],
+        json!({
+            "format": "rabbitden-studio-draft",
+            "formatVersion": 1,
+            "title": "Harbor draft",
+            "context": original["context"],
+        })
+    );
+    let fingerprint = review["packageSha256"].as_str().unwrap();
+    let import = ["import", "draft.json", "--reviewed-sha256", fingerprint];
+    let mut changed = review["draft"].clone();
+    changed["title"] = json!("Edited after review");
+    fs::write(&file, serde_json::to_vec(&changed).unwrap()).unwrap();
+    let stale = run("incoming", &import, 1);
+    assert_eq!(stale["error"]["code"], "invalid_studio_project");
+    assert!(
+        stale["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("package changed")
+    );
+    assert!(!temp.path().join("incoming").exists());
+
+    changed["context"]["gameId"] = Value::Null;
+    fs::write(&file, serde_json::to_vec(&changed).unwrap()).unwrap();
+    run("incoming", &["review-package", "draft.json"], 1);
+    run("incoming", &import, 1);
+    assert!(!temp.path().join("incoming").exists());
+
+    fs::write(&file, b" ".repeat(4097)).unwrap();
+    run("incoming", &["review-package", "draft.json"], 1);
+    assert!(!temp.path().join("incoming").exists());
+
+    fs::write(&file, &saved_bytes).unwrap();
+    let collision = temp.path().join("collision");
+    fs::create_dir(&collision).unwrap();
+    let wal = collision.join("library.sqlite3-wal");
+    fs::write(&wal, &saved_bytes).unwrap();
+    fs::hard_link(&wal, temp.path().join("alternate.json")).unwrap();
+    for selected in ["collision/library.sqlite3-wal", "alternate.json"] {
+        let result = run(
+            "collision",
+            &["import", selected, "--reviewed-sha256", fingerprint],
+            1,
+        );
+        assert_eq!(result["error"]["code"], "invalid_studio_project");
+        assert!(
+            result["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("sidecar files")
+        );
+        assert_eq!(fs::read(&wal).unwrap(), saved_bytes);
+        assert!(!collision.join("library.sqlite3").exists());
+    }
+    let imported = run("incoming", &import, 0);
+    let imported_id = imported["projectId"].as_str().unwrap();
+    assert_ne!(imported_id, id);
+    assert_eq!(imported["title"], original["title"]);
+    assert_eq!(imported["context"], original["context"]);
+    assert!(imported["archivedAt"].is_null());
+    assert_eq!(run("incoming", &["show", imported_id], 0), imported);
+    assert_eq!(run("original", &["show", id], 0), archived);
+    assert_eq!(fs::read(&file).unwrap(), saved_bytes);
+}

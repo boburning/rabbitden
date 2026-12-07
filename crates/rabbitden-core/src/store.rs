@@ -121,8 +121,9 @@ pub use ra_game_sets::{RaGameSet, RaGameSets, RaSetKind};
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub(crate) use ra_identity::GAME_BOY_ADVANCE_SYSTEM_ID;
 pub use studio_projects::{
-    StudioProject, StudioProjectContext, StudioProjectEdit, StudioProjectPage,
-    StudioProjectReferenceEdit,
+    StudioDraftPackage, StudioDraftPackageExport, StudioDraftPackageReview, StudioProject,
+    StudioProjectContext, StudioProjectEdit, StudioProjectPage, StudioProjectReferenceEdit,
+    review_studio_draft_package,
 };
 // A snapshot test uses it on every platform; product code only on x64 Windows and Linux.
 pub use memories::{

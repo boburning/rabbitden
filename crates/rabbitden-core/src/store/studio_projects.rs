@@ -1,13 +1,20 @@
 use super::ra_public_set_routes::route_database_path;
 use crate::{Error, LibraryLocation, Result, schema};
 use jiff::Timestamp;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::{Sqlite, SqliteConnection, Transaction};
 use std::num::NonZeroU32;
 
+mod package;
+
+pub use package::{
+    StudioDraftPackage, StudioDraftPackageExport, StudioDraftPackageReview,
+    review_studio_draft_package,
+};
+
 /// User-entered references for a local draft.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct StudioProjectContext {
     pub system_id: Option<NonZeroU32>,
     pub game_id: Option<NonZeroU32>,

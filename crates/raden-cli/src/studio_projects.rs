@@ -2,9 +2,9 @@ use crate::{emit_json, terminal_label};
 use clap::{Args, Subcommand};
 use rabbitden_core::{
     LibraryLocation, Result, StudioProject, StudioProjectContext, StudioProjectEdit,
-    StudioProjectReferenceEdit,
+    StudioProjectReferenceEdit, review_studio_draft_package,
 };
-use std::num::NonZeroU32;
+use std::{num::NonZeroU32, path::PathBuf};
 
 #[derive(Subcommand)]
 pub(crate) enum Request {
@@ -30,6 +30,20 @@ pub(crate) enum Request {
         project_id: String,
         #[command(flatten)]
         edit: ProjectEditArguments,
+    },
+    /// Export the project’s title and references to a new portable draft file.
+    Export {
+        project_id: String,
+        destination: PathBuf,
+    },
+    /// Preview a portable draft without changing the workspace.
+    ReviewPackage { file: PathBuf },
+    /// Import a reviewed package as a separate active draft.
+    Import {
+        file: PathBuf,
+        /// SHA-256 reported by review-package for this exact file.
+        #[arg(long, value_name = "SHA256")]
+        reviewed_sha256: String,
     },
     /// Move an active draft into the archive.
     Archive { project_id: String },
@@ -122,6 +136,49 @@ pub(crate) async fn run(location: &LibraryLocation, request: Request, json: bool
             location
                 .set_studio_project_archived(&project_id, false)
                 .await?
+        }
+        Request::Import {
+            file,
+            reviewed_sha256,
+        } => {
+            location
+                .import_studio_draft_package(&file, &reviewed_sha256)
+                .await?
+        }
+        Request::ReviewPackage { file } => {
+            let review = review_studio_draft_package(&file).await?;
+            if json {
+                emit_json(&review)?;
+            } else {
+                println!("{}", terminal_label(&review.draft.title));
+                print_context(&review.draft.context);
+                println!("Package SHA-256 · {}", review.package_sha256);
+                println!("Import creates a separate active draft.");
+            }
+            return Ok(0);
+        }
+        Request::Export {
+            project_id,
+            destination,
+        } => {
+            let export = location
+                .export_studio_draft_package(&project_id, &destination)
+                .await?;
+            if json {
+                emit_json(&export)?;
+            } else {
+                println!(
+                    "Draft package saved to {}.",
+                    terminal_label(&export.output.to_string_lossy())
+                );
+                if let Some(error) = export.directory_sync_error {
+                    eprintln!(
+                        "Could not sync the output folder · {}",
+                        terminal_label(&error)
+                    );
+                }
+            }
+            return Ok(0);
         }
         Request::List {
             archived,
