@@ -2221,6 +2221,28 @@ input[type='search']::-webkit-search-cancel-button {
   color: var(--muted);
   font-size: 0.875rem;
 }
+.manual-shelf-checklist-export {
+  overflow-y: auto;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.manual-shelf-checklist-export :is(h2, p) {
+  margin: 0;
+}
+.manual-shelf-checklist-export form {
+  display: grid;
+  gap: 12px;
+}
+.manual-shelf-checklist-export-note {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+}
+.manual-shelf-checklist-export-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .manual-shelf-checklist-review,
 .manual-shelf-checklist-review form {
   display: grid;

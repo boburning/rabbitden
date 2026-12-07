@@ -1373,6 +1373,85 @@ export const BrowsesEarlierChecklistRevisionsWithoutFollowingANewerPin: Story = 
   },
 };
 
+type ChecklistExport = NonNullable<ApplicationClient['exportShelfChecklistReference']>;
+const saveChecklistReference = fn<ChecklistExport>(async (_shelfId, revision) => ({
+  output: '/tmp/history-reference.html',
+  revision,
+  includesPrivateNote: false,
+  directorySyncError: null,
+}));
+
+export const ExportsTheOpenedChecklistRevisionWithPrivateNoteOptIn: Story = {
+  args: {
+    initialEntry: `/library?manualShelf="${featured.shelfId}"`,
+    client: {
+      ...createPagedLibraryScenario(),
+      manualShelves: { ...activeShelfService, checklistSource: readChecklistSource },
+      exportShelfChecklistReference: saveChecklistReference,
+    },
+  },
+  beforeEach: () => {
+    latestChecklistRevision = 3;
+    sourceShelfArchived = false;
+    readChecklistSource.mockReset();
+    saveChecklistReference.mockReset();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'View saved checklist' }));
+    const source = within(await canvas.findByRole('region', { name: 'Saved checklist source' }));
+    await expect(await source.findByText(/Revision 3.*1–30 of 32/)).toBeVisible();
+    await userEvent.click(source.getByRole('button', { name: 'Earlier revision' }));
+    await expect(await source.findByText(/Revision 2.*1–30 of 32/)).toBeVisible();
+    const trigger = source.getByRole('button', { name: 'Export offline reference' });
+    await userEvent.click(trigger);
+    const body = within(document.body);
+    const pane = await body.findByRole('dialog', { name: 'Export offline reference' });
+    const form = within(pane);
+    await expect(form.getByText(/Save revision 2 as a draft HTML file/)).toBeVisible();
+    const note = form.getByRole('checkbox', { name: 'Include the current private shelf note' });
+    const choose = form.getByRole('button', { name: 'Choose HTML file' });
+    await expect(note).not.toBeChecked();
+    saveChecklistReference.mockResolvedValueOnce(null);
+    await userEvent.click(choose);
+    await expect(await form.findByText('Save canceled.')).toBeVisible();
+    await expect(saveChecklistReference).toHaveBeenLastCalledWith(featured.shelfId, 2, false);
+
+    await userEvent.click(note);
+    saveChecklistReference.mockRejectedValueOnce(
+      new ApplicationError({
+        code: 'backup_destination_in_use',
+        message: 'Choose an unused destination.',
+      }),
+    );
+    await userEvent.click(choose);
+    await expect(await form.findByRole('alert')).toHaveTextContent('Choose an unused destination.');
+    await expect(note).toBeChecked();
+    await expect(choose).toHaveFocus();
+
+    saveChecklistReference.mockResolvedValueOnce({
+      output: '/tmp/another-reference.html',
+      revision: 2,
+      includesPrivateNote: true,
+      directorySyncError: 'Directory sync interrupted.',
+    });
+    await userEvent.keyboard('{Enter}');
+    await expect(await form.findByText(/Draft saved for revision 2/)).toBeVisible();
+    await expect(form.getByText(/file includes your private shelf note/)).toBeVisible();
+    await expect(form.getByText('/tmp/another-reference.html')).toBeVisible();
+    await expect(form.getByText(/couldn’t sync its folder/)).toBeVisible();
+    await expect(saveChecklistReference).toHaveBeenLastCalledWith(featured.shelfId, 2, true);
+    await userEvent.click(form.getByRole('button', { name: 'Close export' }));
+    await waitFor(() => expect(trigger).toHaveFocus());
+    await expect(source.getByText(/Revision 2.*1–30 of 32/)).toBeVisible();
+    await userEvent.keyboard('{Enter}');
+    const reopened = within(await body.findByRole('dialog', { name: 'Export offline reference' }));
+    await expect(
+      reopened.getByRole('checkbox', { name: 'Include the current private shelf note' }),
+    ).not.toBeChecked();
+    await expect(reopened.queryByText('/tmp/another-reference.html')).not.toBeInTheDocument();
+  },
+};
+
 const undoShelfGame = fn<Shelves['undoRemoveGame']>(async () => {
   remainingGames = [{ ...shelfGames[0]!, inLibrary: false }, ...remainingGames];
   return true;

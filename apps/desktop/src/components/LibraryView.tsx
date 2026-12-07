@@ -70,6 +70,7 @@ export function LibraryView({ search, onSearchChange }: Props) {
           clientId={client.id}
           service={client.manualShelves}
           revisions={client.shelfChecklistRevisions}
+          exportReference={client.exportShelfChecklistReference}
         />
       )}
       {canScan && !search.folder && client.savedLibraryGames && (

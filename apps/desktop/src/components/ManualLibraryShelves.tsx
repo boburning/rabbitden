@@ -8,6 +8,7 @@ import { ApplicationError, errorMessage } from '../lib/errors';
 import {
   applicationKeys,
   type ManualShelvesClient,
+  type ShelfChecklistExportClient,
   type ShelfChecklistRevisionClient,
 } from '../lib/library-queries';
 import { validateLibrarySearch } from '../lib/library-search';
@@ -23,6 +24,7 @@ type Props = {
   clientId: string;
   service: ManualShelvesClient;
   revisions: ShelfChecklistRevisionClient | null;
+  exportReference?: ShelfChecklistExportClient | undefined;
 };
 type ShelfPage = Awaited<ReturnType<ManualShelvesClient['list']>>;
 type ShelfGamePage = Awaited<ReturnType<ManualShelvesClient['games']>>;
@@ -119,7 +121,13 @@ export function ManualLibraryShelves(props: Props) {
   );
 }
 
-function ShelfBrowser({ clientId, service, revisions, shelf }: Props & { shelf: string }) {
+function ShelfBrowser({
+  clientId,
+  service,
+  revisions,
+  exportReference,
+  shelf,
+}: Props & { shelf: string }) {
   const router = useRouter();
   const navigate = library.useNavigate();
   const headingId = useId();
@@ -440,6 +448,7 @@ function ShelfBrowser({ clientId, service, revisions, shelf }: Props & { shelf: 
             shelfId={shelf}
             read={service.checklistSource}
             revisions={revisions}
+            exportReference={exportReference}
           />
         </div>
       )}
