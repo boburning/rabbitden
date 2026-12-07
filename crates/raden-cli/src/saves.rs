@@ -25,6 +25,19 @@ pub(super) enum RecoveryCommand {
         /// Unused output path.
         output: PathBuf,
     },
+    /// Verify a listed checkpoint and keep it in the same workspace's save history.
+    KeepCheckpoint {
+        /// Logical copy ID from the RetroArch session.
+        copy_id: String,
+        /// File shown by the recovery list.
+        selected: PathBuf,
+        /// Source SHA-256 from that session.
+        #[arg(long)]
+        source_sha256: String,
+        /// Checkpoint record SHA-256 shown by the recovery list.
+        #[arg(long)]
+        record_sha256: String,
+    },
 }
 
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
@@ -85,6 +98,9 @@ pub(super) async fn recover(
                         file.size_bytes,
                         file.saved_sha256,
                     );
+                    if let Some(record_sha256) = file.checkpoint_record_sha256 {
+                        println!("  Checkpoint record SHA-256 {record_sha256}");
+                    }
                 }
                 if found.changed > 0 || found.unreadable > 0 {
                     eprintln!(
@@ -123,6 +139,34 @@ pub(super) async fn recover(
                 );
             }
             Ok(u8::from(saved.directory_sync_error.is_some()))
+        }
+        RecoveryCommand::KeepCheckpoint {
+            copy_id,
+            selected,
+            source_sha256,
+            record_sha256,
+        } => {
+            let channel = match &location {
+                LibraryLocation::Channel(channel) => Some(*channel),
+                LibraryLocation::Explicit(_) => None,
+            };
+            let saved = location
+                .open()
+                .await?
+                .keep_recovered_retroarch_checkpoint(
+                    channel,
+                    copy_id.clone(),
+                    source_sha256.clone(),
+                    selected.clone(),
+                    record_sha256.clone(),
+                )
+                .await?;
+            if json {
+                emit_json(&saved)?;
+            } else {
+                println!("Kept checkpoint {} in Save history.", saved.id);
+            }
+            Ok(0)
         }
     }
 }
