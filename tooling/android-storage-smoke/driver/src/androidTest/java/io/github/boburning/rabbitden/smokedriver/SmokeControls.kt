@@ -4,6 +4,7 @@ package io.github.boburning.rabbitden.smokedriver
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -103,13 +104,16 @@ class SmokeControls {
         require(pid.matches(Regex("[0-9]+"))) { "Expected a running Library process" }
         awaitControl(appPackage).click()
         // A visible picker can precede Android saving the activities behind it.
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
         val savedTask = device.wait(object : SearchCondition<String>() {
             override fun apply(searchable: Searchable): String? {
                 if (device.currentPackageName != pickerPackage || !searchable.hasObject(By.pkg(pickerPackage))) {
                     return null
                 }
-                val history = device.executeShellCommand("dumpsys activity -a activities")
-                return restorablePickerTask(history)
+                val remainingMs = deadline - SystemClock.elapsedRealtime()
+                if (remainingMs <= 0) return null
+                val history = device.executeShellCommand("dumpsys -T $remainingMs activity -a activities")
+                return restorablePickerTask(history)?.takeIf { SystemClock.elapsedRealtime() < deadline }
             }
         }, timeoutMs) ?: throw AssertionError("The system picker did not open with saved state for its stopped caller")
         assertEquals(pickerPackage, device.currentPackageName)
@@ -137,7 +141,7 @@ class SmokeControls {
 
     private fun restorablePickerTask(history: String): String? {
         val activityHeader = Regex(
-            """(?m)^[ \t]*\* Hist #\d+: ActivityRecord\{[^\r\n]*? u\d+ (\S+) (t\d+)\b[^\r\n]*""",
+            """(?m)^[ \t]*\* Hist[ \t]+#\d+:[ \t]+ActivityRecord\{[^\r\n]*? u\d+ (\S+) (t\d+)\b[^\r\n]*""",
         )
         val saved = Regex("""(?m)^[ \t]*mHaveState=true mIcicle=(?!null\b)\S+""")
         val stopped = Regex("""(?m)^[ \t]*state=STOPPED\b[^\r\n]*\bfinishing=false\b""")
