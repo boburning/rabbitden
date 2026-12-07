@@ -174,7 +174,7 @@ impl Library {
                     system_id: review.system_id,
                     page_game_id: review.page_game_id,
                     capture_sha256: Some(review.listing_capture_sha256),
-                    retain_receipt: true,
+                    receipt: super::ReceiptRetention::InsideSourceRoot,
                 },
                 recovery: None,
             },

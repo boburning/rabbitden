@@ -406,22 +406,59 @@ async fn rebuilds_the_recorded_unpatched_version_at_its_verified_location() {
         .await
         .unwrap();
     let output = games.join("prepared.nes");
-    let result = library
-        .prepare_reviewed_nes_copy(
-            &source.id,
-            source.sha256.clone(),
-            111,
-            capture.clone(),
-            &output,
-        )
-        .await
-        .unwrap();
-    let RaPreparation::Prepared { copy } = &result else {
-        panic!("Expected a recorded preparation: {result:?}");
-    };
-    let output = copy.output.clone();
+    let prepare =
+        |destination: &std::path::Path, source_sha256: &str, listing_sha256: &str, code| {
+            let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+                .current_dir(root)
+                .args([
+                    "--data-dir",
+                    "workspace",
+                    "--json",
+                    "prepared-copy-history",
+                    &source.id,
+                    "prepare",
+                ])
+                .arg(destination)
+                .args([
+                    "--system-id",
+                    "7",
+                    "--page-game-id",
+                    "111",
+                    "--source-sha256",
+                    source_sha256,
+                    "--listing-sha256",
+                    listing_sha256,
+                ])
+                .output()
+                .unwrap();
+            assert_eq!(output.status.code(), Some(code), "{output:?}");
+            serde_json::from_slice::<Value>(&output.stdout).unwrap()
+        };
+    let outside = root.join("outside.nes");
+    let wrong = "0".repeat(64);
+    let revision = library.library_overview().await.unwrap().revision;
+    assert_eq!(
+        prepare(&output, &wrong, &capture, 1)["state"],
+        "copy_rejected"
+    );
+    assert_eq!(
+        prepare(&output, &source.sha256, &wrong, 1)["state"],
+        "listing_unverified"
+    );
+    let refused = prepare(&outside, &source.sha256, &capture, 1);
+    assert!(
+        refused["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("registered Library folder")
+    );
+    assert!(!output.exists() && !outside.exists());
+    assert_eq!(library.library_overview().await.unwrap().revision, revision);
+
+    let mut saved_receipt = prepare(&output, &source.sha256, &capture, 0);
+    assert_eq!(saved_receipt["state"], "prepared");
+    assert_eq!(saved_receipt["copy"]["output"], output.to_str().unwrap());
     let receipt = root.join("unpatched.json");
-    let mut saved_receipt = serde_json::to_value(&result).unwrap();
     saved_receipt.sort_all_objects();
     let receipt_bytes = serde_json::to_vec(&saved_receipt).unwrap();
     let output_text = output.to_str().unwrap();
