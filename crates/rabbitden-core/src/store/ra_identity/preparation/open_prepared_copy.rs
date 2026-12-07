@@ -14,6 +14,7 @@ use crate::{
     store::copy_relink::{FileLocation, location_is_occupied},
 };
 use serde::{Deserialize, Serialize};
+use sqlx::SqliteConnection;
 use std::{
     fs,
     io::ErrorKind,
@@ -77,6 +78,12 @@ impl Library {
         receipt_fingerprint: Option<&str>,
     ) -> Result<RaPreparedCopyOpen> {
         use RaPreparedCopyOpen as Outcome;
+
+        // A recorded receipt preserves its original capture. Re-entry checks the
+        // same version against the current unique listing.
+        let expected_capture = receipt_fingerprint
+            .is_none()
+            .then_some(request.listing_capture_sha256.as_str());
 
         let Some(
             cartridge @ (CartridgeSystem::Nes
@@ -269,7 +276,7 @@ impl Library {
             Ok(verified) => verified,
             Err(Outcome::OutputMissing) => {
                 return self
-                    .check_missing_prepared_output(&request, root, current_id)
+                    .check_missing_prepared_output(&request, root, current_id, expected_capture)
                     .await;
             }
             Err(refusal) => return Ok(refusal),
@@ -315,19 +322,7 @@ impl Library {
         {
             return Ok(Outcome::SourceChanged);
         }
-        let listing = selected_listing(
-            &mut write,
-            request.system_id,
-            request.page_game_id,
-            &request.ra_hash,
-        )
-        .await?;
-        // The recorded receipt keeps the original capture as provenance. Reopen the
-        // same verified bytes when the current listing still uniquely confirms them.
-        if listing.is_none_or(|listing| {
-            receipt_fingerprint.is_none()
-                && listing.capture_sha256 != request.listing_capture_sha256
-        }) {
+        if !prepared_listing_matches(&mut write, &request, expected_capture).await? {
             return Ok(Outcome::ListingChanged);
         }
         let entry = match existing {
@@ -371,6 +366,7 @@ impl Library {
         request: &RaPreparedCopyOpenRequest,
         root: &Path,
         current_id: &str,
+        expected_capture: Option<&str>,
     ) -> Result<RaPreparedCopyOpen> {
         let output = request.output.clone();
         let root = root.to_owned();
@@ -381,18 +377,28 @@ impl Library {
         if location_is_occupied(&mut read, &Arc::new(location), current_id).await? {
             return Ok(RaPreparedCopyOpen::LocationOccupied);
         }
-        let listing = selected_listing(
-            &mut read,
-            request.system_id,
-            request.page_game_id,
-            &request.ra_hash,
-        )
-        .await?;
-        if listing.is_none_or(|listing| listing.capture_sha256 != request.listing_capture_sha256) {
+        if !prepared_listing_matches(&mut read, request, expected_capture).await? {
             return Ok(RaPreparedCopyOpen::ListingChanged);
         }
         Ok(RaPreparedCopyOpen::OutputMissing)
     }
+}
+
+async fn prepared_listing_matches(
+    connection: &mut SqliteConnection,
+    request: &RaPreparedCopyOpenRequest,
+    expected_capture: Option<&str>,
+) -> Result<bool> {
+    Ok(selected_listing(
+        connection,
+        request.system_id,
+        request.page_game_id,
+        &request.ra_hash,
+    )
+    .await?
+    .is_some_and(|listing| {
+        expected_capture.is_none_or(|capture| listing.capture_sha256 == capture)
+    }))
 }
 
 struct VerifiedOutput {

@@ -8,13 +8,14 @@ use std::{fs, process::Command};
 async fn import_listing(
     library: &Library,
     root: &std::path::Path,
+    captured_at: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let listing = root.join("listing.json");
     fs::write(
         &listing,
         json!({
             "formatVersion": 1, "systemId": 7, "pageGameId": 111, "listedHashCount": 2,
-            "title": "Synthetic cartridge", "capturedAt": "2026-01-01T00:00:00Z",
+            "title": "Synthetic cartridge", "capturedAt": captured_at,
             "sourceUrl": "https://retroachievements.org/game/111/hashes",
             "hashes": [
                 {"md5": "1fa1a68d91c777b236f25a4f5f5b6f8a", "labels": []},
@@ -53,7 +54,9 @@ async fn rebuilds_only_the_recorded_ips_version_and_keeps_its_copy_and_save() {
     library.scan(&games).await.unwrap();
     let original = library.snapshot().await.unwrap().entries.remove(0);
 
-    import_listing(&library, root).await.unwrap();
+    import_listing(&library, root, "2026-01-01T00:00:00Z")
+        .await
+        .unwrap();
     let RaNesPatchResult::Ready { review } = library
         .review_nes_patch(
             &original.id,
@@ -285,7 +288,9 @@ async fn rebuilds_the_recorded_bps_and_refuses_another_patch_with_the_same_outpu
         .unwrap();
     library.scan(&games).await.unwrap();
     let original = library.snapshot().await.unwrap().entries.remove(0);
-    import_listing(&library, root).await.unwrap();
+    import_listing(&library, root, "2026-01-01T00:00:00Z")
+        .await
+        .unwrap();
     let review = async |path| {
         let RaNesPatchResult::Ready { review } = library
             .review_nes_patch(&original.id, &original.sha256, 111, path, None)
@@ -332,6 +337,13 @@ async fn rebuilds_the_recorded_bps_and_refuses_another_patch_with_the_same_outpu
     };
     fs::remove_file(&output).unwrap();
     library.scan(&games).await.unwrap();
+    import_listing(&library, root, "2026-01-02T00:00:00Z")
+        .await
+        .unwrap();
+    assert!(matches!(
+        reopen().await.unwrap(),
+        RaPreparedCopyOpen::OutputMissing
+    ));
     let missing = library.library_overview().await.unwrap().revision;
 
     let run = |flags: &[&str], code| {

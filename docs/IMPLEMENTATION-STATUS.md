@@ -2,6 +2,12 @@
 
 Original bootstrap recorded 2026-12-02. Product: **RAbbitDen**. CLI: **RADen**, invoked as **`raden`**. The earlier `rden` name is superseded; no old alias ships. F0 is the original preparatory baseline. Later slices are summarized below and in their linked issues. The original F1 production-foundation milestone requires its own integrated acceptance evidence.
 
+## Rebuild a prepared copy after a listing refresh — 2026-12-06
+
+Library and RADen can rebuild a missing version from a receipt recorded in the workspace after a newer capture of its listing. The current listing must still uniquely confirm the same game and cartridge hash. A catalog rebuild also needs the same approved patch route and the original archive and patch bytes. The rebuild uses the recorded destination, verifies the output bytes and keeps the original receipt.
+
+On Ubuntu 26.04 x64 under WSL2 with WebKitGTK 2.52.6, desktop Library and RADen each rebuilt the original 524,288-byte English DINOPREHÍS! Game Boy version after a new capture of the public listing. Both opens returned to the earlier copy ID and its 8,192-byte save. A controlled change to the patch link left the destination empty. The source, adjacent save and receipt kept their bytes. [Delivery scope](https://github.com/boburning/rabbitden/issues/14#issuecomment-7469976966) · [Public listing](https://retroachievements.org/game/30164/hashes)
+
 ## Reopen a prepared copy after a listing refresh — 2026-12-06
 
 Library can reopen an existing result from a workspace-recorded receipt when the current listing still uniquely confirms the same game and cartridge hash. The app verifies the original and the separate output. The original receipt keeps the listing captured during preparation.
