@@ -3,7 +3,10 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::SqliteConnection;
-use std::{collections::HashSet, path::Path};
+use std::{
+    collections::{BTreeMap, HashSet},
+    path::Path,
+};
 use tokio::io::AsyncReadExt;
 
 use super::{ra_identity::supports_cartridge_system, ra_supported_files::is_rapatches_archive};
@@ -17,11 +20,6 @@ mod public_html;
 
 #[cfg(feature = "ra-public-html")]
 pub use android::PreparedAndroidRaHashPage;
-#[cfg(feature = "ra-public-html")]
-pub use hash_page_review::{
-    RaHashPageEvidence, RaHashPageRawCopyMatches, RaHashPageReview, RaSupportedHash,
-    RaSupportedHashChange,
-};
 #[cfg(feature = "ra-public-html")]
 pub use public_html::game_overview::{
     RaPublicGameCredit, RaPublicGameCreditRole, RaPublicGameCredits, RaPublicGameOverview,
@@ -163,6 +161,66 @@ pub struct RaListingMatch {
     pub captured_at: String,
     pub capture_sha256: String,
     pub labels: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct RaHashPageReview {
+    pub system_id: u32,
+    pub page_game_id: u32,
+    pub source_url: String,
+    pub candidate: RaHashPageEvidence,
+    pub previous: Option<RaHashPageEvidence>,
+    pub would_update: bool,
+    pub added: Vec<RaSupportedHash>,
+    pub removed: Vec<RaSupportedHash>,
+    pub changed: Vec<RaSupportedHashChange>,
+    pub raw_copy_matches: RaHashPageRawCopyMatches,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(
+    tag = "state",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum RaHashPageRawCopyMatches {
+    WorkspaceUnavailable,
+    SystemUnavailable,
+    Available {
+        #[cfg_attr(feature = "bindings", specta(type = BTreeMap<String, u32>))]
+        counts_by_hash: BTreeMap<String, u64>,
+    },
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct RaHashPageEvidence {
+    pub title: String,
+    pub captured_at: String,
+    pub capture_sha256: String,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
+    pub hash_count: usize,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct RaSupportedHash {
+    pub ra_hash: String,
+    pub labels: Vec<String>,
+    pub patch_url: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct RaSupportedHashChange {
+    pub before: RaSupportedHash,
+    pub after: RaSupportedHash,
 }
 
 /// Fingerprints captured when reviewing a public Supported Game Hashes page.

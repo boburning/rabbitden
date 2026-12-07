@@ -42,7 +42,8 @@ export const commands = {
 	getRaPublicCatalogComparison: (systemId: number, gameIds: number[], options?: InvokeOptions) => typedError<RaPublicCatalogComparison_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_public_catalog_comparison", { systemId, gameIds }, options)),
 	drawRaPublicCatalogGame: (systemId: number, query: string | null, achievements: RaCatalogAchievementFilter, options?: InvokeOptions) => typedError<RaPublicCatalogBrowsePage_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("draw_ra_public_catalog_game", { systemId, query, achievements }, options)),
 	importSavedRaPublicCatalog: (files: string[], capturedAt: string, options?: InvokeOptions) => typedError<RaPublicCatalogImportReceipt, CommandError_Serialize>(__TAURI_INVOKE("import_saved_ra_public_catalog", { files, capturedAt }, options)),
-	importSavedRaHashPage: (file: string, capturedAt: string, options?: InvokeOptions) => typedError<RaPublicHashPageImportReceipt, CommandError_Serialize>(__TAURI_INVOKE("import_saved_ra_hash_page", { file, capturedAt }, options)),
+	reviewSavedRaHashPage: (file: string, capturedAt: string, options?: InvokeOptions) => typedError<RaHashPageReview_Serialize, CommandError_Serialize>(__TAURI_INVOKE("review_saved_ra_hash_page", { file, capturedAt }, options)),
+	importSavedRaHashPage: (review: ReviewedHashPageImport_Deserialize, options?: InvokeOptions) => typedError<RaPublicHashPageImportReceipt, CommandError_Serialize>(__TAURI_INVOKE("import_saved_ra_hash_page", { review }, options)),
 	getRaHomeGameChoice: (options?: InvokeOptions) => typedError<RaLibraryGameMembership_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_home_game_choice", undefined, options)),
 	setRaHomeGameChoice: (gameId: number | null, options?: InvokeOptions) => typedError<RaLibraryGameMembership_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("set_ra_home_game_choice", { gameId }, options)),
 	getSavedLibraryGames: (after: number | null, query: string | null, options?: InvokeOptions) => typedError<RaLibraryGamePage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_saved_library_games", { after, query }, options)),
@@ -1646,6 +1647,43 @@ export type RaGameWrapUpSummary = {
 	savedAt: string,
 };
 
+export type RaHashPageEvidence = {
+	title: string,
+	capturedAt: string,
+	captureSha256: string,
+	hashCount: number,
+};
+
+export type RaHashPageRawCopyMatches = { state: "workspace_unavailable" } | { state: "system_unavailable" } | { state: "available"; countsByHash: { [key in string]: number } };
+
+export type RaHashPageReview = RaHashPageReview_Serialize | RaHashPageReview_Deserialize;
+
+export type RaHashPageReview_Deserialize = {
+	systemId: number,
+	pageGameId: number,
+	sourceUrl: string,
+	candidate: RaHashPageEvidence,
+	previous?: RaHashPageEvidence | null,
+	wouldUpdate: boolean,
+	added: RaSupportedHash_Deserialize[],
+	removed: RaSupportedHash_Deserialize[],
+	changed: RaSupportedHashChange_Deserialize[],
+	rawCopyMatches: RaHashPageRawCopyMatches,
+};
+
+export type RaHashPageReview_Serialize = {
+	systemId: number,
+	pageGameId: number,
+	sourceUrl: string,
+	candidate: RaHashPageEvidence,
+	previous: RaHashPageEvidence | null,
+	wouldUpdate: boolean,
+	added: RaSupportedHash_Serialize[],
+	removed: RaSupportedHash_Serialize[],
+	changed: RaSupportedHashChange_Serialize[],
+	rawCopyMatches: RaHashPageRawCopyMatches,
+};
+
 /**  An on-demand identification observation for a selected library copy. */
 export type RaHashProbe = RaHashProbe_Serialize | RaHashProbe_Deserialize;
 
@@ -2353,6 +2391,32 @@ export type RaSupportedFileSource = {
 	sourceKind: RaCatalogSourceKind,
 };
 
+export type RaSupportedHash = RaSupportedHash_Serialize | RaSupportedHash_Deserialize;
+
+export type RaSupportedHashChange = RaSupportedHashChange_Serialize | RaSupportedHashChange_Deserialize;
+
+export type RaSupportedHashChange_Deserialize = {
+	before: RaSupportedHash_Deserialize,
+	after: RaSupportedHash_Deserialize,
+};
+
+export type RaSupportedHashChange_Serialize = {
+	before: RaSupportedHash_Serialize,
+	after: RaSupportedHash_Serialize,
+};
+
+export type RaSupportedHash_Deserialize = {
+	raHash: string,
+	labels: string[],
+	patchUrl?: string | null,
+};
+
+export type RaSupportedHash_Serialize = {
+	raHash: string,
+	labels: string[],
+	patchUrl: string | null,
+};
+
 export type RaWorkingOnAdd = "added" | "already_added" | "membership_unavailable" | "achievement_not_published";
 
 export type RaWorkingOnEntry = RaWorkingOnEntry_Serialize | RaWorkingOnEntry_Deserialize;
@@ -2667,6 +2731,22 @@ export type RetroArchSetupProfile = "windows_portable" | "linux_x11";
 export type RetroArchSetupSystem = "nes_famicom" | "game_boy" | "super_nintendo" | "game_boy_advance";
 
 export type RetroArchWindowReturn = "unavailable" | "activated" | "denied";
+
+export type ReviewedHashPageImport = ReviewedHashPageImport_Serialize | ReviewedHashPageImport_Deserialize;
+
+export type ReviewedHashPageImport_Deserialize = {
+	file: string,
+	capturedAt: string,
+	candidateSha256: string,
+	previousSha256?: string | null,
+};
+
+export type ReviewedHashPageImport_Serialize = {
+	file: string,
+	capturedAt: string,
+	candidateSha256: string,
+	previousSha256: string | null,
+};
 
 /**  The saved folder binding presented before a replacement folder is chosen. */
 export type RootRebindReview = RootRebindReview_Serialize | RootRebindReview_Deserialize;

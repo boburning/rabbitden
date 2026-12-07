@@ -109,6 +109,8 @@ pub use restore::{
 };
 pub use scan::RootRebindReview;
 pub use store::CopyRelink;
+#[cfg(feature = "ra-public-html")]
+pub use store::PreparedAndroidRaHashPage;
 pub use store::RaBatchIpsPatch;
 #[cfg(feature = "ra-public-html")]
 pub use store::RaPublicCatalogImport;
@@ -166,11 +168,6 @@ pub use store::{
 pub use store::{LastRetroArchPlay, RetroArchPlayTarget, RetroArchPlayTargetSystem};
 #[cfg(feature = "ra-public-html")]
 pub use store::{
-    PreparedAndroidRaHashPage, RaHashPageEvidence, RaHashPageImportGuard, RaHashPageRawCopyMatches,
-    RaHashPageReview, RaSupportedHash, RaSupportedHashChange,
-};
-#[cfg(feature = "ra-public-html")]
-pub use store::{
     RaAdoptedChecklistContents, RaAdoptedChecklistEntry, RaAdoptedChecklistGroup,
     RaAdoptedChecklistSet, RaAdoptedGameChecklist, RaChecklistReadingReference,
     RaChecklistSourcePage, RaGameChecklistComparison, RaGameChecklistRevisionAdoption,
@@ -193,6 +190,10 @@ pub use store::{
     RaSavedPublicSetAchievements, RaSavedPublicSetAdvisories, RaSavedPublicSetGroups,
     RaSavedPublicSetRoute, RaWorkingOnAdd, RaWorkingOnEntry, RaWorkingOnMove,
     RaWorkingOnMoveDirection, RaWorkingOnNoteSave, RaWorkingOnPage,
+};
+pub use store::{
+    RaHashPageEvidence, RaHashPageImportGuard, RaHashPageRawCopyMatches, RaHashPageReview,
+    RaSupportedHash, RaSupportedHashChange,
 };
 #[cfg(feature = "ra-public-html")]
 pub use store::{RaLibraryGameMembership, RaLibraryGamePage, RaLibraryGameUndo};

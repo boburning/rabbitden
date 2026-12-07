@@ -121,6 +121,103 @@ fn available_catalog_patch_review_reads_the_workspace() {
     assert!(database.is_file());
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+#[test]
+fn discover_hash_import_requires_the_reviewed_candidate_and_previous_listing() {
+    fn write_page(path: &std::path::Path, hash: &str) {
+        let html = format!(
+            r#"<!doctype html><html><head>
+<link rel="canonical" href="https://retroachievements.org/game/73/hashes" data-inertia>
+<meta name="description" content="View the 1 supported game hash registered for Sample achievements.">
+</head><body><script type="application/json" data-page="app">
+{{"component":"game/[game]/hashes","url":"/game/73/hashes","props":{{
+"game":{{"id":73,"title":"Sample","system":{{"id":7}}}},
+"hashes":[{{"md5":"{hash}","labels":[{{"label":"fixture"}}]}}]
+}}}}</script></body></html>"#
+        );
+        fs::write(path, html).expect("saved page");
+    }
+
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let database = directory.path().join("data/library.sqlite3");
+    let file = directory.path().join("hashes.html");
+    let app = application(database.clone());
+    let window = WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .expect("mock webview");
+    let review = |at: &str| {
+        invoke(
+            &window,
+            "review_saved_ra_hash_page",
+            json!({"file": file, "capturedAt": at}),
+        )
+        .expect("review")
+    };
+    let import = |at: &str, evidence: &Value| {
+        invoke(
+            &window,
+            "import_saved_ra_hash_page",
+            json!({"review": {
+                "file": file,
+                "capturedAt": at,
+                "candidateSha256": evidence["candidate"]["captureSha256"],
+                "previousSha256": evidence["previous"]["captureSha256"]
+            }}),
+        )
+    };
+
+    const FIRST: &str = "2026-01-01T00:00:00Z";
+    const SECOND: &str = "2026-01-02T00:00:00Z";
+    const THIRD: &str = "2026-01-03T00:00:00Z";
+    let initial_hash = "1".repeat(32);
+    let later_hash = "2".repeat(32);
+    write_page(&file, &initial_hash);
+    let initial = review(FIRST);
+    assert_eq!(initial["added"][0]["raHash"], initial_hash);
+    assert_eq!(initial["rawCopyMatches"]["state"], "workspace_unavailable");
+    assert!(!database.exists());
+    write_page(&file, &later_hash);
+    let changed = import(FIRST, &initial).expect_err("changed file");
+    assert!(
+        changed["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("candidate listing changed"))
+    );
+
+    write_page(&file, &initial_hash);
+    assert_eq!(
+        import(FIRST, &initial).expect("initial import")["updated"],
+        true
+    );
+    assert_eq!(
+        import(FIRST, &initial).expect("exact retry")["updated"],
+        false
+    );
+    write_page(&file, &later_hash);
+    let stale = review(THIRD);
+    assert_eq!(stale["added"][0]["raHash"], later_hash);
+    assert_eq!(stale["removed"][0]["raHash"], initial_hash);
+    assert_eq!(stale["rawCopyMatches"]["countsByHash"][&later_hash], 0);
+
+    let intervening = review(SECOND);
+    assert_eq!(
+        import(SECOND, &intervening).expect("intervening update")["updated"],
+        true
+    );
+    let changed = import(THIRD, &stale).expect_err("changed saved listing");
+    assert!(
+        changed["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("saved listing changed"))
+    );
+    let next = review(THIRD);
+    assert_eq!(
+        next["previous"]["captureSha256"],
+        intervening["candidate"]["captureSha256"]
+    );
+    assert_eq!(import(THIRD, &next).expect("fresh review")["updated"], true);
+}
+
 #[test]
 fn registered_commands_scan_and_read_through_the_tauri_boundary() {
     let directory = tempfile::tempdir().expect("temporary directory");

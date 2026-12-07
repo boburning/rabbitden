@@ -9,6 +9,7 @@ import { CopyText } from '../components/CopyText';
 import { DiscoverCatalogDraw } from '../components/DiscoverCatalogDraw';
 import { DiscoverComparison, OpenDiscoverComparison } from '../components/DiscoverComparison';
 import { LibraryPageNavigation } from '../components/LibraryPageNavigation';
+import { SavedHashPageImport } from '../components/SavedHashPageImport';
 import { SavedPageImport } from '../components/SavedPageImport';
 import { Button } from '../components/ui/button';
 import { NativeSelect } from '../components/ui/native-select';
@@ -33,7 +34,6 @@ import {
 const discover = getRouteApi('/discover');
 
 type CatalogImport = NonNullable<ApplicationClient['importSavedPublicCatalog']>;
-type HashPageImport = NonNullable<ApplicationClient['importSavedPublicHashPage']>;
 
 const officialCatalogLinks = [
   ['New Sets & Revisions', 'https://retroachievements.org/claims/completed'],
@@ -82,7 +82,7 @@ export function DiscoverScreen() {
           service={client.publicCatalog}
           cachedGameIconUrl={data.canScan ? client.cachedGameIconUrl : undefined}
           importCatalog={data.canScan ? client.importSavedPublicCatalog : null}
-          importHashPage={data.canScan ? client.importSavedPublicHashPage : null}
+          hashPage={data.canScan ? client.savedPublicHashPage : null}
           heading={heading}
         />
       ) : (
@@ -100,14 +100,14 @@ function SavedCatalog({
   service,
   cachedGameIconUrl,
   importCatalog,
-  importHashPage,
+  hashPage,
   heading,
 }: {
   clientId: string;
   service: PublicCatalogClient;
   cachedGameIconUrl: ApplicationClient['cachedGameIconUrl'];
   importCatalog: CatalogImport | null;
-  importHashPage: HashPageImport | null;
+  hashPage: ApplicationClient['savedPublicHashPage'];
   heading: RefObject<HTMLHeadingElement | null>;
 }) {
   const cache = useQueryClient();
@@ -260,20 +260,11 @@ function SavedCatalog({
           }}
         />
       )}
-      {importHashPage && (
-        <SavedPageImport
+      {hashPage && (
+        <SavedHashPageImport
+          key={clientId}
           clientId={clientId}
-          importPage={importHashPage}
-          summary="Import saved supported hashes"
-          instructions="Select the complete Supported Game Hashes HTML page saved while signed out."
-          captureLabel="Hash page capture date and time (UTC)"
-          action="Choose hash page and import"
-          waiting="Waiting for selection or checking the saved hash page…"
-          report={(receipt) =>
-            receipt.updated
-              ? `Imported supported hashes for RA game ${receipt.pageGameId}.`
-              : `Supported hashes for RA game ${receipt.pageGameId} are already saved.`
-          }
+          hashPage={hashPage}
           onImported={async () => {
             await Promise.all([
               cache.cancelQueries({ queryKey: applicationKeys.raChecks(clientId) }),

@@ -31,7 +31,7 @@ import {
   getScanIssues,
   getScanJobPage,
   importSavedPublicCatalog,
-  importSavedPublicHashPage,
+  savedPublicHashPage,
   isNative,
   launchModePreference,
   locateCartridge,
@@ -152,7 +152,7 @@ export interface ApplicationClient {
   readonly readSavedGameCredits?: typeof readSavedGameCredits;
   readonly readSavedGameSetProgress?: typeof readSavedGameSetProgress;
   readonly importSavedPublicCatalog: typeof importSavedPublicCatalog | null;
-  readonly importSavedPublicHashPage: typeof importSavedPublicHashPage | null;
+  readonly savedPublicHashPage: typeof savedPublicHashPage | null;
   readonly recovery: typeof workspaceRecovery | null;
   readonly diagnostics?: typeof workspaceDiagnostics;
   readonly saveHandoff: typeof saveHandoff | null;
@@ -269,7 +269,7 @@ const nativeClient: ApplicationClient = {
   readSavedGameCredits,
   readSavedGameSetProgress,
   importSavedPublicCatalog,
-  importSavedPublicHashPage,
+  savedPublicHashPage,
   recovery: workspaceRecovery,
   diagnostics: workspaceDiagnostics,
   saveHandoff,
@@ -419,7 +419,7 @@ export function createFixtureClient(
     shelfChecklistRevisions: null,
     savedGameMembership: null,
     importSavedPublicCatalog: null,
-    importSavedPublicHashPage: null,
+    savedPublicHashPage: null,
     recovery: null,
     saveHandoff: null,
     manualSaves: null,

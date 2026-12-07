@@ -1,5 +1,6 @@
 use super::{
-    Capture, CapturedHash, MAX_CAPTURE_HASHES, capture_updates, normalize_ra_hash,
+    Capture, CapturedHash, MAX_CAPTURE_HASHES, RaHashPageEvidence, RaHashPageRawCopyMatches,
+    RaHashPageReview, RaSupportedHash, RaSupportedHashChange, capture_updates, normalize_ra_hash,
     parse_capture_time, read_saved_hash_page, valid_game_title, valid_labels,
 };
 use crate::{
@@ -11,62 +12,8 @@ use crate::{
 };
 use jiff::Timestamp;
 use rabbitden_rcheevos::{VALIDATOR_REVISION, VERSION};
-use serde::Serialize;
 use sqlx::SqliteConnection;
 use std::{collections::BTreeMap, io::ErrorKind, path::Path};
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RaHashPageReview {
-    pub system_id: u32,
-    pub page_game_id: u32,
-    pub source_url: String,
-    pub candidate: RaHashPageEvidence,
-    pub previous: Option<RaHashPageEvidence>,
-    pub would_update: bool,
-    pub added: Vec<RaSupportedHash>,
-    pub removed: Vec<RaSupportedHash>,
-    pub changed: Vec<RaSupportedHashChange>,
-    pub raw_copy_matches: RaHashPageRawCopyMatches,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(
-    tag = "state",
-    rename_all = "snake_case",
-    rename_all_fields = "camelCase"
-)]
-pub enum RaHashPageRawCopyMatches {
-    WorkspaceUnavailable,
-    SystemUnavailable,
-    Available {
-        counts_by_hash: BTreeMap<String, u64>,
-    },
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RaHashPageEvidence {
-    pub title: String,
-    pub captured_at: String,
-    pub capture_sha256: String,
-    pub hash_count: usize,
-}
-
-#[derive(Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RaSupportedHash {
-    pub ra_hash: String,
-    pub labels: Vec<String>,
-    pub patch_url: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RaSupportedHashChange {
-    pub before: RaSupportedHash,
-    pub after: RaSupportedHash,
-}
 
 impl From<CapturedHash> for RaSupportedHash {
     fn from(row: CapturedHash) -> Self {
