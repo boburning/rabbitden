@@ -50,6 +50,8 @@ mod ra_player_goals;
 mod ra_provider;
 mod ra_public_set_routes;
 mod ra_public_system_catalog;
+#[cfg(feature = "ra-public-html")]
+mod ra_smart_library_shelves;
 mod ra_subset_preferences;
 mod ra_supported_files;
 mod ra_system_roster;
@@ -173,6 +175,11 @@ pub use ra_public_system_catalog::{
     RaCatalogAchievementFilter, RaPublicCatalogBrowsePage, RaPublicCatalogPage,
     RaPublicCatalogRequest, RaPublicCatalogSummary, RaPublicCatalogSystem, RaPublicCatalogSystems,
     RaSavedPublicCatalog,
+};
+#[cfg(feature = "ra-public-html")]
+pub use ra_smart_library_shelves::{
+    RaSmartLibraryShelf, RaSmartLibraryShelfEdit, RaSmartLibraryShelfMatches,
+    RaSmartLibraryShelfPage,
 };
 pub use ra_subset_preferences::{
     RaEffectiveSubsetChoice, RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault,

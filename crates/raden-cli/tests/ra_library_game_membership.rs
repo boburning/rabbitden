@@ -614,6 +614,236 @@ fn previews_active_library_members_in_one_system_before_paging() {
 }
 
 #[test]
+fn saves_smart_shelf_rules_with_scoped_paging_and_revision_checks() {
+    let temp = TempDir::new().unwrap();
+    let run = |args: &[&str], expected| raden_json(&temp, args, expected).unwrap();
+    let smart =
+        |args: &[&str], expected| run(&[&["ra-smart-library-shelf"][..], args].concat(), expected);
+    let manual =
+        |args: &[&str], expected| run(&[&["ra-library-shelf"][..], args].concat(), expected);
+    assert_eq!(smart(&["list"], 1)["error"]["code"], "filesystem_error");
+    assert_eq!(
+        smart(&["create", " "], 1)["error"]["code"],
+        "invalid_ra_library_shelf"
+    );
+    assert!(!temp.path().join("isolated workspace").exists());
+
+    for (id, title, system) in [
+        (80, "Fixture quest", (7, "NES/Famicom")),
+        (81, "Fixture quest", (4, "Game Boy")),
+        (82, "Fixture quest II", (4, "Game Boy")),
+        (83, "Different title", (4, "Game Boy")),
+    ] {
+        write_system_game_fixture(&temp, "game.html", id, title, system).unwrap();
+        run(
+            &[
+                "ra-library-game",
+                &id.to_string(),
+                "save",
+                "game.html",
+                "--captured-at",
+                "2026-01-01T00:00:00Z",
+            ],
+            0,
+        );
+    }
+    let manual_shelf = manual(&["create", "Weekend games"], 0);
+    let manual_id = manual_shelf["shelfId"].as_str().unwrap();
+    manual(&["add", manual_id, "83"], 0);
+    let manual_games = manual(&["show", manual_id], 0);
+    assert_eq!(manual_games["games"][0]["gameId"], 83);
+
+    let saved = smart(
+        &[
+            "create",
+            "  Weekend games  ",
+            "--system-id",
+            "4",
+            "--query",
+            "  quest  ",
+        ],
+        0,
+    );
+    let id = saved["shelfId"].as_str().unwrap();
+    let revision = saved["revision"].as_str().unwrap();
+    assert_eq!(saved["name"], "Weekend games");
+    assert_eq!(saved["query"], "quest");
+    assert_ne!(id, manual_id);
+    let other = smart(&["create", "Every game"], 0);
+    let other_id = other["shelfId"].as_str().unwrap();
+    let listed = smart(&["list", "--limit", "1"], 0);
+    let after = listed["nextAfterShelfId"].as_str().unwrap();
+    let rest = smart(&["list", "--limit", "1", "--after", after], 0);
+    assert_ne!(
+        listed["shelves"][0]["shelfId"],
+        rest["shelves"][0]["shelfId"]
+    );
+    assert!(rest["nextAfterShelfId"].is_null());
+
+    let first = smart(&["matches", id, "--limit", "1"], 0);
+    assert_eq!(first["shelf"], saved);
+    assert_eq!(first["games"][0]["gameId"], 81);
+    let cursor = first["nextCursor"].as_str().unwrap();
+    let second = smart(&["matches", id, "--limit", "1", "--cursor", cursor], 0);
+    assert_eq!(second["games"][0]["gameId"], 82);
+    assert!(second["nextCursor"].is_null());
+    assert_eq!(
+        smart(&["matches", other_id, "--cursor", cursor], 1)["error"]["code"],
+        "invalid_library_page"
+    );
+    assert_eq!(
+        smart(&["matches", manual_id], 1)["error"]["code"],
+        "invalid_ra_library_shelf"
+    );
+
+    let malformed = smart(
+        &["edit", id, "--from", "bogus", "--name", "Weekend games"],
+        1,
+    );
+    assert!(
+        malformed["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("current smart shelf revision")
+    );
+
+    let edit = |name: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .args([
+                "--data-dir",
+                "isolated workspace",
+                "--json",
+                "ra-smart-library-shelf",
+                "edit",
+                id,
+                "--from",
+                revision,
+                "--name",
+                name,
+                "--system-id",
+                "4",
+                "--query",
+                "81",
+            ])
+            .output()
+            .unwrap();
+        (
+            output.status.code().unwrap(),
+            serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+        )
+    };
+    let (a, b) = std::thread::scope(|scope| {
+        let a = scope.spawn(|| edit("Saturday"));
+        let b = scope.spawn(|| edit("Sunday"));
+        (a.join().unwrap(), b.join().unwrap())
+    });
+    let (saved_edit, pending_edit) = if a.0 == 0 { (a, b) } else { (b, a) };
+    assert_eq!(saved_edit.0, 0);
+    assert_eq!(pending_edit.0, 1);
+    assert_eq!(saved_edit.1["state"], "saved");
+    assert_eq!(pending_edit.1["state"], "changed");
+    let new = &saved_edit.1["shelf"];
+    assert_eq!(pending_edit.1["shelf"], *new);
+    assert_ne!(new["revision"], revision);
+    assert_eq!(
+        smart(&["matches", id, "--cursor", cursor], 1)["error"]["code"],
+        "invalid_library_page"
+    );
+    let current = smart(&["matches", id], 0);
+    assert_eq!(current["games"][0]["gameId"], 81);
+    assert!(current["nextCursor"].is_null());
+
+    let unchanged = smart(
+        &[
+            "edit",
+            id,
+            "--from",
+            new["revision"].as_str().unwrap(),
+            "--name",
+            new["name"].as_str().unwrap(),
+            "--system-id",
+            "4",
+            "--query",
+            "81",
+        ],
+        0,
+    );
+    assert_eq!(unchanged["shelf"], *new);
+    let removal = run(&["ra-library-game", "81", "remove"], 0);
+    let removed = smart(&["matches", id], 0);
+    assert_eq!(removed["shelf"], *new);
+    assert_eq!(removed["games"], json!([]));
+    run(
+        &[
+            "ra-library-game",
+            "81",
+            "undo",
+            removal["removalId"].as_str().unwrap(),
+        ],
+        0,
+    );
+    assert_eq!(smart(&["matches", id], 0), current);
+    assert_eq!(manual(&["show", manual_id], 0), manual_games);
+
+    run(&["backup-workspace", "smart-shelves.sqlite3"], 0);
+    fs::create_dir(temp.path().join("restored")).unwrap();
+    let plan = run(&["preview-restore", "smart-shelves.sqlite3", "restored"], 0);
+    run(
+        &[
+            "restore-workspace",
+            "smart-shelves.sqlite3",
+            "restored",
+            "--fingerprint",
+            plan["fingerprint"].as_str().unwrap(),
+        ],
+        0,
+    );
+    assert_eq!(
+        raden_json_at(
+            &temp,
+            "restored",
+            &["ra-smart-library-shelf", "matches", id],
+            0
+        )
+        .unwrap(),
+        current
+    );
+    assert_eq!(
+        raden_json_at(
+            &temp,
+            "restored",
+            &["ra-library-shelf", "show", manual_id],
+            0
+        )
+        .unwrap(),
+        manual_games
+    );
+
+    smart(&["create", "Replacement receipt test"], 0);
+    run(&["backup-workspace", "smart-shelves-preserved.sqlite3"], 0);
+    let replace = [
+        "smart-shelves.sqlite3",
+        "isolated workspace",
+        "--preserved-backup",
+        "smart-shelves-preserved.sqlite3",
+    ];
+    let review = run(&[&["preview-replace"][..], &replace].concat(), 0);
+    run(
+        &[
+            &["replace-workspace"][..],
+            &replace,
+            &["--fingerprint", review["fingerprint"].as_str().unwrap()],
+        ]
+        .concat(),
+        0,
+    );
+    assert_eq!(smart(&["matches", id], 0), current);
+    assert_eq!(smart(&["list"], 0)["shelves"].as_array().unwrap().len(), 2);
+    assert_eq!(manual(&["show", manual_id], 0), manual_games);
+}
+
+#[test]
 fn stores_membership_before_local_files_and_undoes_only_the_exact_removal() {
     let temp = TempDir::new().unwrap();
     let run = |args: &[&str], expected| raden_json(&temp, args, expected).unwrap();

@@ -42,6 +42,7 @@ mod ppsspp;
 mod ra_game_wrap_ups;
 mod ra_library_shelf;
 mod ra_read_limits;
+mod ra_smart_library_shelf;
 mod ra_working_on;
 #[cfg(any(target_os = "linux", windows))]
 mod retroarch;
@@ -626,6 +627,11 @@ enum Command {
         /// Preview matches in one exact RetroAchievements system without writing the workspace.
         #[arg(long)]
         system_id: Option<NonZeroU32>,
+    },
+    /// Save or read a smart shelf over active Library games.
+    RaSmartLibraryShelf {
+        #[command(subcommand)]
+        command: ra_smart_library_shelf::Command,
     },
     /// Read or change Library membership for a RetroAchievements game.
     RaLibraryGame {
@@ -2226,6 +2232,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         return Ok(0);
     }
+    if let Command::RaSmartLibraryShelf { command } = &args.command {
+        return ra_smart_library_shelf::run(&location, command, args.json).await;
+    }
     let library = location
         .open()
         .await?
@@ -2706,6 +2715,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         Command::RaLibraryShelf { command } => {
             ra_library_shelf::run(&library, command, args.json).await
+        }
+        Command::RaSmartLibraryShelf { .. } => {
+            unreachable!("smart shelves use their own workspace access")
         }
         Command::RaLibraryGames { .. } => {
             unreachable!("Library game pages use their own workspace access")

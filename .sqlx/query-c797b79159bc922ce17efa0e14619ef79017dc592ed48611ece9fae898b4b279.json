@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO ra_smart_library_shelves (shelf_id, revision, name, system_id, query)\n             VALUES (lower(hex(randomblob(16))), lower(hex(randomblob(16))), ?, ?, ?)\n             RETURNING shelf_id, revision, name, system_id, query",
+  "describe": {
+    "columns": [
+      {
+        "name": "shelf_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_smart_library_shelves",
+            "name": "shelf_id"
+          }
+        }
+      },
+      {
+        "name": "revision",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_smart_library_shelves",
+            "name": "revision"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_smart_library_shelves",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "system_id",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_smart_library_shelves",
+            "name": "system_id"
+          }
+        }
+      },
+      {
+        "name": "query",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_smart_library_shelves",
+            "name": "query"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "c797b79159bc922ce17efa0e14619ef79017dc592ed48611ece9fae898b4b279"
+}
