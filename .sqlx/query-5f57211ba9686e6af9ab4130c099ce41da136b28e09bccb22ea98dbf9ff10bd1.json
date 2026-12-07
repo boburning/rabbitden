@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT abs(random()) % ? AS \"offset!: i64\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "offset!: i64",
+        "ordinal": 0,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "5f57211ba9686e6af9ab4130c099ce41da136b28e09bccb22ea98dbf9ff10bd1"
+}
