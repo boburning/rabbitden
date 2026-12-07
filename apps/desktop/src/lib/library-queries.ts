@@ -807,9 +807,14 @@ export function retroArchLaunchOwner(request: unknown): number | null | undefine
   return undefined;
 }
 
-function retroArchLaunchFromRequest(
-  request: unknown,
-): { target: RetroArchPlayTarget; ownerGameId: number | null | undefined } | undefined {
+function retroArchLaunchFromRequest(request: unknown):
+  | {
+      target: RetroArchPlayTarget;
+      ownerGameId: number | null | undefined;
+      session: Parameters<RetroArchSetupClient['play']>[3] | undefined;
+      hasSavedStart: boolean;
+    }
+  | undefined {
   if (!request || typeof request !== 'object' || !('playTarget' in request)) return undefined;
   const target = request.playTarget;
   if (!target || typeof target !== 'object') return undefined;
@@ -834,6 +839,7 @@ function retroArchLaunchFromRequest(
       ? capture === undefined
       : typeof capture === 'string' || (target.system === 'game_boy' && capture === undefined))
   ) {
+    const session = 'session' in request ? request.session : undefined;
     return {
       target: {
         copyId: target.copyId,
@@ -845,6 +851,13 @@ function retroArchLaunchFromRequest(
         ...(typeof capture === 'string' ? { listingCaptureSha256: capture } : {}),
       },
       ownerGameId: retroArchLaunchOwner(request),
+      session:
+        session === 'temporary_play' ||
+        session === 'record_local_save' ||
+        session === 'record_checkpoint'
+          ? session
+          : undefined,
+      hasSavedStart: 'inputSnapshotId' in request && typeof request.inputSnapshotId === 'string',
     };
   }
   return undefined;
@@ -875,7 +888,7 @@ export function useRecentHomeRetroArchPlay(
 
 export function useActiveRetroArchLaunch(
   clientId: string,
-  capabilities: RetroArchPlayCapabilities,
+  capabilities: RetroArchPlayCapabilities | undefined,
 ) {
   return useMutationState({
     filters: { mutationKey: retroArchPlayKey(clientId), status: 'pending' },

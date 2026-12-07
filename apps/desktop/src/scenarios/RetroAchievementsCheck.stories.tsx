@@ -8910,6 +8910,7 @@ export const WindowsGameBoyAdvanceReturnsToItsWindow: Story = {
   },
   play: async ({ canvas, userEvent, loaded }) => {
     await expect(await canvas.findByRole('heading', { name: 'Pinned Home game' })).toBeVisible();
+    await expect(canvas.queryByRole('link', { name: 'View current session' })).toBeNull();
     await userEvent.click(canvas.getByRole('link', { name: /^Library/ }));
     await userEvent.click(
       await canvas.findByRole('button', { name: 'View details for Orchard Circuit.GBA' }),
@@ -8968,10 +8969,31 @@ export const WindowsGameBoyAdvanceReturnsToItsWindow: Story = {
         29,
       );
       await expect(returnToGameBoyAdvanceWindow).toHaveBeenCalledTimes(2);
+      await userEvent.click(canvas.getByRole('link', { name: 'View current session' }));
+      await expect(await canvas.findByRole('heading', { name: 'Session' })).toHaveFocus();
+      await expect(canvas.getByText('A RetroArch launch is in progress.')).toBeVisible();
+      await expect(canvas.getByText('Orchard Circuit.GBA')).toBeVisible();
+      await expect(canvas.getByText('Temporary play', { exact: true })).toBeVisible();
+      await expect(
+        canvas.getByText('Emulator and RetroAchievements observations are unavailable here.'),
+      ).toBeVisible();
+      await userEvent.click(canvas.getByText('Copy details'));
+      await expect(canvas.getByText('synthetic-gba', { exact: true })).toBeVisible();
+      await expect(
+        canvas.getByText(homeGameBoyAdvanceTarget.sourceSha256, { exact: true }),
+      ).toBeVisible();
+      const capturedGame = canvas.getByRole('link', { name: `Open Game ${owningGameId}` });
+      await expect(capturedGame).toHaveAttribute('href', `/game/${owningGameId}`);
+      capturedGame.focus();
+      await expect(capturedGame).toHaveFocus();
     } finally {
       gameBoyAdvanceWindowOpen = false;
       finish();
     }
+    await expect(await canvas.findByText('No current RetroArch session.')).toBeVisible();
+    await expect(canvas.queryByRole('heading', { name: 'Launch request' })).toBeNull();
+    await expect(canvas.getByRole('heading', { name: 'Session' })).toHaveFocus();
+    await userEvent.click(canvas.getByRole('link', { name: 'Return to Home' }));
     await expect(await canvas.findByRole('heading', { name: 'Pinned Home game' })).toBeVisible();
     await expect(canvas.getByRole('button', { name: 'Change game' })).toBeVisible();
     const savedHome = loaded.savedHome as ReturnType<typeof homeGameChoiceFixture>;

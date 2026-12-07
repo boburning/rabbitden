@@ -85,6 +85,15 @@ function HomeFeature(props: HomePlayProps) {
   const showCapturedLaunch = launch && (!chosen || launch.ownerGameId !== chosen.gameId);
   const [focusRequest, setFocusRequest] = useState(0);
   const consumedFocus = useRef(0);
+  const sessionLinkRef = useCallback(
+    (link: HTMLAnchorElement | null) => {
+      if (!link) return;
+      return () => {
+        if (document.activeElement === link) heading.current?.focus();
+      };
+    },
+    [heading],
+  );
   const focusHeading = () => heading.current?.focus({ preventScroll: true });
   const requestActionFocus = () => {
     if (heading.current && document.activeElement === heading.current) {
@@ -157,6 +166,11 @@ function HomeFeature(props: HomePlayProps) {
           restoreHomeChoice={Boolean(homeGameChoice && (chosen || !selection.isSuccess))}
           onPrimaryAction={onPrimaryAction}
         />
+      )}
+      {launch && (
+        <Link ref={sessionLinkRef} className="text-button" to="/session">
+          View current session
+        </Link>
       )}
       {homeGameChoice && savedLibraryGames && (
         <HomeGameChooser

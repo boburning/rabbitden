@@ -17,6 +17,7 @@ import { Route as LibraryRouteImport } from './routes/library';
 import { Route as RecoveryRouteImport } from './routes/recovery';
 import { Route as RetroachievementsRouteImport } from './routes/retroachievements';
 import { Route as RoadmapRouteImport } from './routes/roadmap';
+import { Route as SessionRouteImport } from './routes/session';
 import { Route as GameGameIdRouteImport } from './routes/game.$gameId';
 
 const IndexRoute = IndexRouteImport.update({
@@ -59,6 +60,11 @@ const RoadmapRoute = RoadmapRouteImport.update({
   path: '/roadmap',
   getParentRoute: () => rootRouteImport,
 } as any);
+const SessionRoute = SessionRouteImport.update({
+  id: '/session',
+  path: '/session',
+  getParentRoute: () => rootRouteImport,
+} as any);
 const GameGameIdRoute = GameGameIdRouteImport.update({
   id: '/game/$gameId',
   path: '/game/$gameId',
@@ -74,6 +80,7 @@ export interface FileRoutesByFullPath {
   '/recovery': typeof RecoveryRoute;
   '/retroachievements': typeof RetroachievementsRoute;
   '/roadmap': typeof RoadmapRoute;
+  '/session': typeof SessionRoute;
   '/game/$gameId': typeof GameGameIdRoute;
 }
 export interface FileRoutesByTo {
@@ -85,6 +92,7 @@ export interface FileRoutesByTo {
   '/recovery': typeof RecoveryRoute;
   '/retroachievements': typeof RetroachievementsRoute;
   '/roadmap': typeof RoadmapRoute;
+  '/session': typeof SessionRoute;
   '/game/$gameId': typeof GameGameIdRoute;
 }
 export interface FileRoutesById {
@@ -97,6 +105,7 @@ export interface FileRoutesById {
   '/recovery': typeof RecoveryRoute;
   '/retroachievements': typeof RetroachievementsRoute;
   '/roadmap': typeof RoadmapRoute;
+  '/session': typeof SessionRoute;
   '/game/$gameId': typeof GameGameIdRoute;
 }
 export interface FileRouteTypes {
@@ -110,6 +119,7 @@ export interface FileRouteTypes {
     | '/recovery'
     | '/retroachievements'
     | '/roadmap'
+    | '/session'
     | '/game/$gameId';
   fileRoutesByTo: FileRoutesByTo;
   to:
@@ -121,6 +131,7 @@ export interface FileRouteTypes {
     | '/recovery'
     | '/retroachievements'
     | '/roadmap'
+    | '/session'
     | '/game/$gameId';
   id:
     | '__root__'
@@ -132,6 +143,7 @@ export interface FileRouteTypes {
     | '/recovery'
     | '/retroachievements'
     | '/roadmap'
+    | '/session'
     | '/game/$gameId';
   fileRoutesById: FileRoutesById;
 }
@@ -144,6 +156,7 @@ export interface RootRouteChildren {
   RecoveryRoute: typeof RecoveryRoute;
   RetroachievementsRoute: typeof RetroachievementsRoute;
   RoadmapRoute: typeof RoadmapRoute;
+  SessionRoute: typeof SessionRoute;
   GameGameIdRoute: typeof GameGameIdRoute;
 }
 
@@ -205,6 +218,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RoadmapRouteImport;
       parentRoute: typeof rootRouteImport;
     };
+    '/session': {
+      id: '/session';
+      path: '/session';
+      fullPath: '/session';
+      preLoaderRoute: typeof SessionRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
     '/game/$gameId': {
       id: '/game/$gameId';
       path: '/game/$gameId';
@@ -224,6 +244,7 @@ const rootRouteChildren: RootRouteChildren = {
   RecoveryRoute: RecoveryRoute,
   RetroachievementsRoute: RetroachievementsRoute,
   RoadmapRoute: RoadmapRoute,
+  SessionRoute: SessionRoute,
   GameGameIdRoute: GameGameIdRoute,
 };
 export const routeTree = rootRouteImport
