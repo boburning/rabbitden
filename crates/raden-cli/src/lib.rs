@@ -7,7 +7,8 @@ use rabbitden_core::{
     RaAchievementType, RaCatalogSourceKind, RaGameIndexImport, RaGameOwnership, RaGameSets,
     RaHashStatus, RaIdentity, RaIdentityState, RaLocalNesPatchFormat, RaOfficialAwardKind,
     RaOwnerState, RaPatchReference, RaPlayerGoal, RaPlayerGoalAssessment, RaPlayerGoalEvidenceGap,
-    RaPlayerGoalKind, RaPlayerGoalSave, RaRankTracking, RaSetKind, RaSupportedFileImport, RaWebApi,
+    RaPlayerGoalKind, RaPlayerGoalSave, RaRankTracking, RaSavedGameSetProgress,
+    RaSavedSetProgressGap, RaSavedSetProgressState, RaSetKind, RaSupportedFileImport, RaWebApi,
     ReconciliationProblem, ReconciliationReport, ScanIssuePageRequest, ScanJob, ScanJobPageRequest,
     ScanReport, WorkspaceBackup, WorkspaceInventoryComparison, WorkspaceReplacementReceipt,
     WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreStatus,
@@ -503,6 +504,13 @@ enum Command {
     RefreshRaGameSets { game_id: u32 },
     /// Show the saved achievement sets for one RetroAchievements game.
     RaGameSets { game_id: u32 },
+    /// Review saved account progress for the canonical sets of a RetroAchievements game.
+    RaGameSetProgress {
+        game_id: NonZeroU32,
+        /// Use this saved profile instead of the local account selection.
+        #[arg(long, value_name = "ULID")]
+        account: Option<String>,
+    },
     /// Read the saved achievement sets for the game that owns a scanned copy.
     RaCopyGameSets {
         copy_id: String,
@@ -2074,6 +2082,17 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     if let Command::RaWorkingOn(request) = &args.command {
         return ra_working_on::run(&location, request, args.json).await;
     }
+    if let Command::RaGameSetProgress { game_id, account } = &args.command {
+        let review = location
+            .ra_saved_game_set_progress(account.as_deref(), *game_id)
+            .await?;
+        if args.json {
+            emit_json(&review)?;
+        } else {
+            print_ra_game_set_progress(&review);
+        }
+        return Ok(0);
+    }
     if let Command::RaGoal {
         game_id,
         account,
@@ -2261,6 +2280,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::BackupWorkspace { .. } => unreachable!("backup reads an existing workspace"),
         Command::ExportLibrary { .. } => unreachable!("export reads an existing workspace"),
         Command::RaGoals { .. } => unreachable!("goal pages read an existing workspace"),
+        Command::RaGameSetProgress { .. } => {
+            unreachable!("set progress reads an existing workspace")
+        }
         #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
         Command::RetroarchRecovery { .. } => {
             unreachable!("recovery files use their own workspace access")
@@ -4121,6 +4143,92 @@ fn set_kind_label(kind: RaSetKind) -> &'static str {
         RaSetKind::PlannedBonus => "Planned Bonus",
         RaSetKind::PlannedChallenge => "Planned Challenge",
         RaSetKind::PlannedSpecialty => "Planned Specialty",
+    }
+}
+
+fn print_ra_game_set_progress(review: &RaSavedGameSetProgress) {
+    use RaSavedSetProgressGap as Gap;
+    use RaSavedSetProgressState::{Captured, Unavailable};
+
+    let Some(catalog) = &review.catalog else {
+        println!(
+            "No saved achievement-set catalog for game {}.",
+            review.game_id
+        );
+        return;
+    };
+    println!("RetroAchievements game {}", review.game_id);
+    println!("Account {}", review.account_ulid);
+    println!(
+        "{} from {} on {}",
+        catalog_source_label(catalog.source_kind),
+        catalog.source_url,
+        catalog.captured_at
+    );
+    if catalog.sets.is_empty() {
+        println!("The saved catalog lists no achievement sets for this game.");
+    }
+    for row in &catalog.sets {
+        let kind = set_kind_label(row.set.kind);
+        if let Some(title) = &row.set.title {
+            println!(
+                "\n{kind} set {} ({})",
+                row.set.set_id,
+                terminal_label(title)
+            );
+        } else {
+            println!("\n{kind} set {}", row.set.set_id);
+        }
+        let (set_evidence, progress_source) = match &row.progress {
+            Captured {
+                set_evidence,
+                progress_source,
+                captured_published_total,
+                unlocked_achievements,
+                hardcore_unlocks,
+            } => {
+                println!(
+                    "In saved progress, {unlocked_achievements} of {captured_published_total} unlocked in either mode. {hardcore_unlocks} in Hardcore."
+                );
+                (Some(set_evidence), Some(progress_source))
+            }
+            Unavailable {
+                reason,
+                set_evidence,
+                progress_source,
+            } => {
+                println!(
+                    "{}",
+                    match reason {
+                        Gap::PublishedMembershipUnavailable =>
+                            "Progress unavailable. Save the exact set’s published achievement list.",
+                        Gap::BackingGameUnavailable =>
+                            "Progress unavailable. The saved set capture does not verify its backing game.",
+                        Gap::ProgressDetailsUnavailable =>
+                            "Progress unavailable. No saved achievement details for this set and account.",
+                        Gap::PublishedMembershipMismatch =>
+                            "Progress unavailable. The saved account details and published set list different achievements.",
+                        Gap::PublishedCatalogMismatch =>
+                            "Progress unavailable. The current catalog and saved set capture give different published totals.",
+                        Gap::UnlockCountsMismatch =>
+                            "Progress unavailable. Saved unlock dates and totals disagree.",
+                    }
+                );
+                (set_evidence.as_ref(), progress_source.as_ref())
+            }
+        };
+        if let Some(evidence) = set_evidence {
+            println!(
+                "Set captured {} from {}",
+                evidence.captured_at, evidence.source_url
+            );
+        }
+        if let Some(source) = progress_source {
+            println!(
+                "Progress captured {} from {}",
+                source.fetched_at, source.source_url
+            );
+        }
     }
 }
 
