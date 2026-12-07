@@ -3385,12 +3385,23 @@ export type TrackedObservation_Deserialize = {
 	 */
 	displayNameMatches?: boolean | null,
 	game: TrackedGameState,
+	/**
+	 *  Whether the identified hash and game, and the loaded game, match the
+	 *  prepared copy. `None` means the log identified no game.
+	 */
+	gameMatchesCopy?: boolean | null,
 	loaded?: TrackedGameLoad | null,
 	/**  A later line enabled spectator mode, so no unlocks are submitted. */
 	spectatorModeEnabled: boolean,
+	/**  The log was cut off, so late observations may be missing. */
+	logTruncated: boolean,
+	/**  RAbbitDen deleted the token-bearing configuration once sign-in started. */
+	configurationDeletedEarly: boolean,
+	/**  When RAbbitDen read the log. Log lines carry no source time. */
+	receivedAt: string,
 	/**
-	 *  The log shows a signed-in Casual session for the stored account
-	 *  that can submit unlocks.
+	 *  The complete log shows a signed-in Casual session for the stored
+	 *  account, playing the prepared copy, that can submit unlocks.
 	 */
 	tracked: boolean,
 	/**  The stored pair must be deleted and set up again. */
@@ -3411,12 +3422,23 @@ export type TrackedObservation_Serialize = {
 	 */
 	displayNameMatches: boolean | null,
 	game: TrackedGameState,
+	/**
+	 *  Whether the identified hash and game, and the loaded game, match the
+	 *  prepared copy. `None` means the log identified no game.
+	 */
+	gameMatchesCopy: boolean | null,
 	loaded: TrackedGameLoad | null,
 	/**  A later line enabled spectator mode, so no unlocks are submitted. */
 	spectatorModeEnabled: boolean,
+	/**  The log was cut off, so late observations may be missing. */
+	logTruncated: boolean,
+	/**  RAbbitDen deleted the token-bearing configuration once sign-in started. */
+	configurationDeletedEarly: boolean,
+	/**  When RAbbitDen read the log. Log lines carry no source time. */
+	receivedAt: string,
 	/**
-	 *  The log shows a signed-in Casual session for the stored account
-	 *  that can submit unlocks.
+	 *  The complete log shows a signed-in Casual session for the stored
+	 *  account, playing the prepared copy, that can submit unlocks.
 	 */
 	tracked: boolean,
 	/**  The stored pair must be deleted and set up again. */

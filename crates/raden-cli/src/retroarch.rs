@@ -389,7 +389,12 @@ fn print_tracking(tracking: &rabbitden_core::TrackedObservation, removed: bool) 
             eprintln!("RetroArch signed in with a different display name than the stored one.")
         }
         TrackedSignInState::Rejected => eprintln!("RetroAchievements rejected the stored sign-in."),
-        TrackedSignInState::Failed => eprintln!("Sign-in failed; the cause is not established."),
+        TrackedSignInState::Failed => {
+            eprintln!("Sign-in failed; the cause is not established.");
+            eprintln!(
+                "If this repeats, set up tracked play again with raden ra-credentials set-up-tracked."
+            );
+        }
     }
     match &tracking.game {
         TrackedGameState::Identified { game_id, ra_hash } => {
@@ -399,6 +404,18 @@ fn print_tracking(tracking: &rabbitden_core::TrackedObservation, removed: bool) 
             eprintln!("RetroAchievements did not recognize this file.")
         }
         TrackedGameState::Unknown => {}
+    }
+    if tracking.game_matches_copy == Some(false) {
+        eprintln!("The game RetroArch reported does not match the prepared copy.");
+    }
+    if tracking.log_truncated {
+        eprintln!("The RetroArch log was cut off, so late observations may be missing.");
+    }
+    if tracking.sign_in != TrackedSignInState::NotAttempted && !tracking.configuration_deleted_early
+    {
+        eprintln!(
+            "RADen could not delete the session configuration when sign-in started. It is removed with the session folder."
+        );
     }
     if tracking.tracked {
         println!("The session was tracked in Casual. Loaded sets are not reported.");

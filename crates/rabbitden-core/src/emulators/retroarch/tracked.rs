@@ -48,7 +48,21 @@ network_cmd_enable = "false"
 stdin_cmd_enable = "false"
 cheevos_custom_host = ""
 cheevos_password = ""
+frontend_log_level = "1"
 "#;
+
+/// What a tracked session expects to observe, for comparison with its log.
+pub(super) struct TrackedExpectation<'a> {
+    /// The stored name the sign-in must report.
+    pub(super) user: &'a str,
+    /// The prepared copy's RetroAchievements hash and game page.
+    pub(super) ra_hash: &'a str,
+    pub(super) page_game_id: u32,
+    /// Whether RAbbitDen deleted the configuration once sign-in started.
+    pub(super) configuration_deleted_early: bool,
+    /// When RAbbitDen read the log. Log lines carry no source time.
+    pub(super) received_at: String,
+}
 
 /// The stored sign-in written only into a tracked session's private configuration.
 #[derive(Clone, Copy)]
@@ -140,11 +154,20 @@ pub struct TrackedObservation {
     /// means no successful sign-in was logged.
     pub display_name_matches: Option<bool>,
     pub game: TrackedGameState,
+    /// Whether the identified hash and game, and the loaded game, match the
+    /// prepared copy. `None` means the log identified no game.
+    pub game_matches_copy: Option<bool>,
     pub loaded: Option<TrackedGameLoad>,
     /// A later line enabled spectator mode, so no unlocks are submitted.
     pub spectator_mode_enabled: bool,
-    /// The log shows a signed-in Casual session for the stored account
-    /// that can submit unlocks.
+    /// The log was cut off, so late observations may be missing.
+    pub log_truncated: bool,
+    /// RAbbitDen deleted the token-bearing configuration once sign-in started.
+    pub configuration_deleted_early: bool,
+    /// When RAbbitDen read the log. Log lines carry no source time.
+    pub received_at: String,
+    /// The complete log shows a signed-in Casual session for the stored
+    /// account, playing the prepared copy, that can submit unlocks.
     pub tracked: bool,
     /// The stored pair must be deleted and set up again.
     pub set_up_again: bool,
@@ -152,7 +175,9 @@ pub struct TrackedObservation {
 
 impl TrackedObservation {
     fn is_tracked(&self) -> bool {
-        self.sign_in == TrackedSignInState::Succeeded
+        !self.log_truncated
+            && self.game_matches_copy == Some(true)
+            && self.sign_in == TrackedSignInState::Succeeded
             && self.display_name_matches == Some(true)
             && self.official_https_host == Some(true)
             && self
@@ -171,23 +196,35 @@ impl TrackedObservation {
     }
 }
 
-pub(super) fn observe_tracking(log: &str, stored_user: &str) -> TrackedObservation {
+pub(super) fn observe_tracking(
+    log: &str,
+    log_truncated: bool,
+    expected: TrackedExpectation<'_>,
+) -> TrackedObservation {
     let mut observation = TrackedObservation {
         official_https_host: None,
         sign_in: TrackedSignInState::NotAttempted,
         display_name_matches: None,
         game: TrackedGameState::Unknown,
+        game_matches_copy: None,
         loaded: None,
         spectator_mode_enabled: false,
+        log_truncated,
+        configuration_deleted_early: expected.configuration_deleted_early,
+        received_at: expected.received_at,
         tracked: false,
         set_up_again: false,
     };
+    let stored_user = expected.user;
     for line in log.lines() {
         let Some(message) = line.strip_prefix(PREFIX) else {
             continue;
         };
         if let Some(host) = message.strip_prefix("Using host: ") {
-            observation.official_https_host = Some(host == OFFICIAL_HOST);
+            // Once any host line names another host, the token may have
+            // gone there, so a later official line does not clear it.
+            observation.official_https_host =
+                Some(host == OFFICIAL_HOST && observation.official_https_host != Some(false));
         } else if message.starts_with("Attempting to log in ") && message.ends_with(" (with token)")
         {
             observation.sign_in = TrackedSignInState::Started;
@@ -214,6 +251,17 @@ pub(super) fn observe_tracking(log: &str, stored_user: &str) -> TrackedObservati
             observation.spectator_mode_enabled = true;
         }
     }
+    observation.game_matches_copy = match &observation.game {
+        TrackedGameState::Identified { game_id, ra_hash } => Some(
+            *game_id == expected.page_game_id
+                && ra_hash.eq_ignore_ascii_case(expected.ra_hash)
+                && observation
+                    .loaded
+                    .is_none_or(|load| load.game_id == *game_id),
+        ),
+        TrackedGameState::NotRecognized => Some(false),
+        TrackedGameState::Unknown => None,
+    };
     observation.tracked = observation.is_tracked();
     observation.set_up_again = observation.drops_stored_pair();
     observation
@@ -270,9 +318,23 @@ mod tests {
         "[INFO] [RCHEEVOS] Unloading game 30164\n",
     );
 
+    fn observe(log: &str, user: &str) -> TrackedObservation {
+        observe_tracking(
+            log,
+            false,
+            TrackedExpectation {
+                user,
+                ra_hash: "7936b12937a175abb39e199c9feed508",
+                page_game_id: 30164,
+                configuration_deleted_early: true,
+                received_at: "2026-12-07T00:00:00Z".into(),
+            },
+        )
+    }
+
     #[test]
     fn a_recognized_casual_session_is_tracked() {
-        let observation = observe_tracking(RECOGNIZED, "PlayerOne");
+        let observation = observe(RECOGNIZED, "PlayerOne");
         assert_eq!(
             observation,
             TrackedObservation {
@@ -283,12 +345,16 @@ mod tests {
                     game_id: 30164,
                     ra_hash: "7936b12937a175abb39e199c9feed508".into(),
                 },
+                game_matches_copy: Some(true),
                 loaded: Some(TrackedGameLoad {
                     game_id: 30164,
                     hardcore: false,
                     spectating: false,
                 }),
                 spectator_mode_enabled: false,
+                log_truncated: false,
+                configuration_deleted_early: true,
+                received_at: "2026-12-07T00:00:00Z".into(),
                 tracked: true,
                 set_up_again: false,
             }
@@ -301,8 +367,46 @@ mod tests {
     }
 
     #[test]
+    fn another_game_or_a_cut_off_log_is_not_tracked() {
+        let other_game = RECOGNIZED.replace("30164", "30165");
+        let observation = observe(&other_game, "PlayerOne");
+        assert_eq!(observation.game_matches_copy, Some(false));
+        assert!(!observation.tracked);
+
+        let other_hash = RECOGNIZED.replace(
+            "(7936b12937a175abb39e199c9feed508)",
+            "(0000000000000000000000000000000a)",
+        );
+        assert!(!observe(&other_hash, "PlayerOne").tracked);
+
+        let truncated = observe_tracking(
+            RECOGNIZED,
+            true,
+            TrackedExpectation {
+                user: "PlayerOne",
+                ra_hash: "7936b12937a175abb39e199c9feed508",
+                page_game_id: 30164,
+                configuration_deleted_early: true,
+                received_at: "2026-12-07T00:00:00Z".into(),
+            },
+        );
+        assert!(!truncated.tracked);
+    }
+
+    #[test]
+    fn a_later_official_host_line_does_not_clear_another_host() {
+        let log = RECOGNIZED.replace(
+            "[INFO] [RCHEEVOS] Using host: https://retroachievements.org\n",
+            "[INFO] [RCHEEVOS] Using host: http://example.invalid\n[INFO] [RCHEEVOS] Using host: https://retroachievements.org\n",
+        );
+        let observation = observe(&log, "PlayerOne");
+        assert_eq!(observation.official_https_host, Some(false));
+        assert!(observation.set_up_again);
+    }
+
+    #[test]
     fn another_display_name_is_not_tracked() {
-        let observation = observe_tracking(RECOGNIZED, "SomeoneElse");
+        let observation = observe(RECOGNIZED, "SomeoneElse");
         assert_eq!(observation.display_name_matches, Some(false));
         assert!(!observation.tracked);
     }
@@ -318,7 +422,7 @@ mod tests {
             if spectator {
                 log.push_str("[INFO] [RCHEEVOS] Spectator mode enabled\n");
             }
-            assert!(!observe_tracking(&log, "PlayerOne").tracked, "{line}");
+            assert!(!observe(&log, "PlayerOne").tracked, "{line}");
         }
     }
 
@@ -331,13 +435,13 @@ mod tests {
             "[INFO] [RCHEEVOS] RetroAchievements login failed: Invalid user/token combination.\n",
             "[INFO] [RCHEEVOS] Load failed (-28): Login required\n",
         );
-        let observation = observe_tracking(rejected, "PlayerOne");
+        let observation = observe(rejected, "PlayerOne");
         assert_eq!(observation.sign_in, TrackedSignInState::Rejected);
         assert!(observation.set_up_again);
 
         // A transport failure is not a rejection and keeps the pair.
         let no_response = rejected.replace("Invalid user/token combination.", "No response");
-        let observation = observe_tracking(&no_response, "PlayerOne");
+        let observation = observe(&no_response, "PlayerOne");
         assert_eq!(observation.sign_in, TrackedSignInState::Failed);
         assert!(!observation.set_up_again);
     }
@@ -346,7 +450,7 @@ mod tests {
     fn a_sign_in_without_the_official_https_host_drops_the_pair() {
         for host in ["http://retroachievements.org", "https://127.0.0.1:9"] {
             let log = RECOGNIZED.replace("https://retroachievements.org", host);
-            let observation = observe_tracking(&log, "PlayerOne");
+            let observation = observe(&log, "PlayerOne");
             assert!(observation.set_up_again, "{host}");
             assert!(!observation.tracked);
         }
@@ -355,7 +459,7 @@ mod tests {
             .filter(|line| !line.contains("Using host"))
             .collect::<Vec<_>>()
             .join("\n");
-        assert!(observe_tracking(&missing, "PlayerOne").set_up_again);
+        assert!(observe(&missing, "PlayerOne").set_up_again);
     }
 
     #[test]
@@ -366,7 +470,7 @@ mod tests {
             "[INFO] [RCHEEVOS] Load failed (-29): Unknown game\n",
             "[INFO] [RCHEEVOS] Game not recognized, pausing hardcore\n",
         );
-        let observation = observe_tracking(log, "PlayerOne");
+        let observation = observe(log, "PlayerOne");
         assert_eq!(observation.game, TrackedGameState::NotRecognized);
         assert_eq!(observation.loaded, None);
         assert!(!observation.tracked);
@@ -386,16 +490,28 @@ mod tests {
     }
 
     #[test]
-    fn tracking_replaces_the_disabled_setting_once() {
-        let isolation =
-            super::super::ISOLATION_SETTINGS.replace("cheevos_enable = \"false\"\n", "");
-        assert_eq!(
-            super::super::ISOLATION_SETTINGS
-                .matches("cheevos_enable")
-                .count(),
-            1
-        );
-        assert_eq!(isolation.matches("cheevos_enable").count(), 0);
+    fn the_tracked_configuration_enables_tracking_once() {
+        use super::super::{RetroArchSession, session_config};
+        let sign_in = TrackedSignIn {
+            user: "PlayerOne",
+            token: "FixtureToken0001",
+        };
+        let tracked = session_config(RetroArchSession::TrackedCasual, &[], Some(&sign_in)).unwrap();
+        assert_eq!(tracked.matches("cheevos_enable").count(), 1);
+        for line in [
+            "cheevos_enable = \"true\"\n",
+            "cheevos_hardcore_mode_enable = \"false\"\n",
+            "config_save_on_exit = \"false\"\n",
+            "cheevos_custom_host = \"\"\n",
+            "cheevos_username = \"PlayerOne\"\n",
+            "cheevos_token = \"FixtureToken0001\"\n",
+        ] {
+            assert!(tracked.contains(line), "{line}");
+        }
+        // Before the build is verified, the same session keeps tracking off.
+        let pending = session_config(RetroArchSession::TrackedCasual, &[], None).unwrap();
+        assert!(pending.contains("cheevos_enable = \"false\"\n"));
+        assert!(!pending.contains("cheevos_token"));
     }
 
     #[test]

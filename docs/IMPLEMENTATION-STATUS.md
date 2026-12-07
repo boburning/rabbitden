@@ -4,9 +4,11 @@ Original bootstrap recorded 2026-12-02. Product: **RAbbitDen**. CLI: **RADen**, 
 
 ## Play a tracked Casual Game Boy session in RADen — 2026-12-07
 
-`raden play-retroarch-game-boy --tracked` runs the tracked Casual session in [ADR 0007](architecture/decisions/0007-tracked-retroarch-sessions.md) for [#24](https://github.com/boburning/rabbitden/issues/24). It runs only on Windows x64, with the verified RetroArch 1.22.2 and Gambatte builds and an unpatched Game Boy copy. The stored sign-in must belong to the selected account. The session configuration carries the stored name and token, and RADen deletes it once RetroArch logs that sign-in has started. The receipt reports the host, sign-in, display-name match, identified game, loaded mode and spectator observations. A recorded rejection or a sign-in without the official HTTPS host deletes the stored sign-in.
+`raden play-retroarch-game-boy --tracked` runs the tracked Casual session in [ADR 0007](architecture/decisions/0007-tracked-retroarch-sessions.md) for [#24](https://github.com/boburning/rabbitden/issues/24). It runs only on Windows x64, with the verified RetroArch 1.22.2 and Gambatte builds, an unpatched Game Boy copy and a recoverable session folder. The stored sign-in must belong to the selected account. RADen writes the stored name and token into the session configuration only after verifying the staged builds. It deletes that configuration once RetroArch logs that sign-in has started.
 
-Unit tests use lines from the spike's redacted logs. Clippy and the RetroArch tests pass on the Windows x64 host. A native tracked session with a real account has not run, so the config deletion, the observations and the leftover-secret scan through this path remain unverified. The post-session profile lookup for a changed display name, set loading and the desktop flow are not implemented.
+The receipt reports the host, sign-in, display-name match, the identified game and its match with the prepared copy, loaded mode, spectator mode, log truncation and early deletion. A tracked result needs the complete log. A recorded rejection, or a sign-in without the official HTTPS host, deletes the stored sign-in if it is unchanged.
+
+Unit tests use lines from the spike's redacted logs. A runner test checks that only a tracked session with the stored sign-in passes the session gates. Clippy and the RetroArch tests pass on the Windows x64 host. A native tracked session with a real account has not run, so the config deletion, the observations and the leftover-secret scan through this path remain unverified. The post-session profile lookup for a changed display name, set loading and the desktop flow are not implemented.
 
 ## Set up a tracked RetroArch sign-in in RADen — 2026-12-07
 
