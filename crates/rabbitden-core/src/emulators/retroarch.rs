@@ -235,11 +235,57 @@ pub(crate) async fn verify_cartridge_handoff_target(
             "This save requires a different game or RetroArch build and core",
         ));
     }
+    let (copy, workspace, cartridge_path) =
+        prepare_handoff_target(library, channel, scope, context, system).await?;
+    // Retain the prepared file until the cartridge save size has been checked.
+    let _workspace = workspace;
+    let expected = match system {
+        RetroArchSystem::GameBoy => Some(game_boy_save_size(&cartridge_path).await?),
+        #[cfg(target_os = "linux")]
+        RetroArchSystem::NesFamicom => {
+            Some(linux::battery_save::nes_save_size(&cartridge_path).await?)
+        }
+        #[cfg(windows)]
+        RetroArchSystem::NesFamicom => None,
+    };
+    if expected.is_some_and(|expected| expected != save_size) {
+        return Err(Error::InvalidSaveSnapshot(
+            "The save size does not match this cartridge",
+        ));
+    }
+    Ok(copy)
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(crate) async fn verify_checkpoint_handoff_target(
+    library: &Library,
+    channel: Channel,
+    scope: &RetroArchPlayScope,
+    context: &crate::RetroArchSaveContext,
+) -> Result<crate::RaPreparedCopy> {
+    let system = RetroArchSystem::NesFamicom;
+    if !known_checkpoint_context(context, scope.page_game_id, &context.ra_hash, system) {
+        return Err(Error::InvalidSaveSnapshot(
+            "This checkpoint requires the matching Linux NES RetroArch build and core",
+        ));
+    }
+    let (copy, _, _) = prepare_handoff_target(library, channel, scope, context, system).await?;
+    Ok(copy)
+}
+
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+async fn prepare_handoff_target(
+    library: &Library,
+    channel: Channel,
+    scope: &RetroArchPlayScope,
+    context: &crate::RetroArchSaveContext,
+    system: RetroArchSystem,
+) -> Result<(crate::RaPreparedCopy, RetroArchWorkspace, PathBuf)> {
     let system_setup = RetroArchSetupSystem::from(system);
     let setup = super::retroarch_setup::read_retroarch_setup(channel, system_setup)
         .await?
         .ok_or(Error::InvalidEmulatorInstallation(
-            "Choose a saved RetroArch setup before receiving a cartridge save",
+            "Choose a saved RetroArch setup before receiving a save or checkpoint",
         ))?;
     let check = super::retroarch_setup::check_retroarch_setup(
         setup.executable.into(),
@@ -251,7 +297,7 @@ pub(crate) async fn verify_cartridge_handoff_target(
         if retroarch_version == context.retroarch_version)
     {
         return Err(Error::InvalidEmulatorInstallation(
-            "The saved RetroArch files no longer match the save",
+            "The saved RetroArch files no longer match the save or checkpoint",
         ));
     }
     let workspace = temporary_session(library, Some(channel))?;
@@ -290,21 +336,7 @@ pub(crate) async fn verify_cartridge_handoff_target(
     {
         return Err(Error::LibraryChanged);
     }
-    let expected = match system {
-        RetroArchSystem::GameBoy => Some(game_boy_save_size(&cartridge_path).await?),
-        #[cfg(target_os = "linux")]
-        RetroArchSystem::NesFamicom => {
-            Some(linux::battery_save::nes_save_size(&cartridge_path).await?)
-        }
-        #[cfg(windows)]
-        RetroArchSystem::NesFamicom => None,
-    };
-    if expected.is_some_and(|expected| expected != save_size) {
-        return Err(Error::InvalidSaveSnapshot(
-            "The save size does not match this cartridge",
-        ));
-    }
-    Ok(*copy)
+    Ok((*copy, workspace, cartridge_path))
 }
 
 pub struct RetroArchProbe<'a> {
@@ -1643,7 +1675,12 @@ fn observe(
 }
 
 #[cfg(target_os = "linux")]
-fn temporary_session(_library: &Library, _channel: Option<Channel>) -> Result<tempfile::TempDir> {
+type RetroArchWorkspace = tempfile::TempDir;
+#[cfg(windows)]
+type RetroArchWorkspace = super::windows_workspace::SessionWorkspace;
+
+#[cfg(target_os = "linux")]
+fn temporary_session(_library: &Library, _channel: Option<Channel>) -> Result<RetroArchWorkspace> {
     tempfile::Builder::new()
         .prefix("raden-retroarch-")
         .permissions(fs::Permissions::from_mode(0o700))
@@ -1652,10 +1689,7 @@ fn temporary_session(_library: &Library, _channel: Option<Channel>) -> Result<te
 }
 
 #[cfg(windows)]
-fn temporary_session(
-    library: &Library,
-    channel: Option<Channel>,
-) -> Result<super::windows_workspace::SessionWorkspace> {
+fn temporary_session(library: &Library, channel: Option<Channel>) -> Result<RetroArchWorkspace> {
     let cache = crate::channel::hold_retroarch_cache(channel, library.database_path())?;
     let path = cache.path.clone();
     super::windows_workspace::SessionWorkspace::new(

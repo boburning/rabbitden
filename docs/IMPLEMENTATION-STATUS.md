@@ -22,6 +22,12 @@ Library lists workspace save records in pages, including records for a prepared 
 
 Production Ubuntu 26.04 x64 under WSL2 with GTK and WebKitGTK 2.52.6 paged 52 isolated records, displayed the earlier ZIP version, and opened the exact prepared copy from the next page with keyboard focus. The real file picker relinked the prepared copy with the Missing filter active. The record count, earlier snapshot ID, source save and prepared bytes stayed intact. With RetroArch 1.20.0 and the pinned Snes9x core, reviewing an older checkpoint opened the fresh-start choice without launching or substituting the newer checkpoint. Returning from Achievements reopened that same older checkpoint. Reviewing and explicitly starting the qualified checkpoint loaded 823,432 bytes, confirmed by RetroArch. The games and adjacent save stayed intact. These observations cover local saves with achievement tracking off.
 
+## Transfer a selected Linux NES checkpoint with RADen — 2026-12-07
+
+`checkpoint-handoff` checks a received RetroArch checkpoint and its receipt against the selected copy, current game match and saved NES setup. Keeping it adds a separate Save history entry. Play from that entry by selecting its snapshot ID. Repeat Keep returns the same entry, and automatic continuation continues to use checkpoints recorded by local sessions.
+
+On Linux x64 X11, pinned RetroArch 1.20.0 and FCEUmm loaded the selected 21,952-byte checkpoint in a separate Preview workspace with tracking off. Both workspaces' existing snapshots, game files and adjacent saves kept their bytes. The receiver refused a changed receipt, a same-size changed checkpoint, a cartridge-save receipt format and a mismatched core. This evidence covers the RADen Linux NES route. [Delivery scope](https://github.com/boburning/rabbitden/issues/16#issuecomment-7491240031)
+
 ## Follow a verified move of a prepared copy — 2026-12-06
 
 Opening a prepared copy through its verified result or receipt records the selected Library copy ID. When you later use **Locate file** or RADen to verify its new location, **Prepared copies** follows that ID. The exported receipt retains its original path. Library can reopen the exact version at its current location. Library and RADen can rebuild it there.

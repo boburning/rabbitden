@@ -1043,6 +1043,18 @@ enum Command {
         #[command(subcommand)]
         command: saves::handoff::Command,
     },
+    /// Export or receive an explicitly selected checkpoint from your own Linux NES setup.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    CheckpointHandoff {
+        #[command(subcommand)]
+        command: saves::handoff::Command,
+    },
+    /// Read or save the selected Linux channel's NES RetroArch and FCEUmm setup.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    RetroarchNesSetup {
+        #[command(flatten)]
+        files: RetroArchPathArguments,
+    },
     /// Find or export verified RetroArch files kept after a workspace save failed.
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     RetroarchRecovery {
@@ -2231,6 +2243,22 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         return Box::pin(saves::handoff::run(
             &location,
             command,
+            saves::handoff::Kind::Cartridge,
+            ra_read_limits,
+            args.json,
+        ))
+        .await;
+    }
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    if let Command::RetroarchNesSetup { files } = &args.command {
+        return retroarch::linux_setup(channel, files, retroarch::LinuxSetup::Nes, args.json).await;
+    }
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    if let Command::CheckpointHandoff { command } = &args.command {
+        return Box::pin(saves::handoff::run(
+            &location,
+            command,
+            saves::handoff::Kind::Checkpoint,
             ra_read_limits,
             args.json,
         ))
@@ -2585,6 +2613,14 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
         Command::CartridgeSaveHandoff { .. } => {
             unreachable!("cartridge save handoff uses its own workspace access")
+        }
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        Command::CheckpointHandoff { .. } => {
+            unreachable!("checkpoint handoff uses its own workspace access")
+        }
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        Command::RetroarchNesSetup { .. } => {
+            unreachable!("saved NES setup uses channel settings")
         }
         Command::PracticePlan { .. } => {
             unreachable!("practice plans use their own workspace access")

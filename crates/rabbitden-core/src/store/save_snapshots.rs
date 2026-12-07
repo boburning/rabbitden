@@ -452,6 +452,52 @@ impl Library {
                     .as_ref()
                     .is_none_or(|origin| origin.owning_game_id == *owner)
             });
+        self.publish_retroarch_handoff_receipt(saved, observed_owner, requested)
+            .await
+    }
+
+    /// Export a receipt for an exact, locally identified Linux NES checkpoint.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    pub async fn export_retroarch_checkpoint_receipt(
+        &self,
+        id: &str,
+        scope: &crate::RetroArchPlayScope,
+        ra_hash: &str,
+        requested: &Path,
+    ) -> Result<SaveFileExport> {
+        let saved = self
+            .retroarch_snapshot(id, &scope.copy_id, &scope.source_sha256)
+            .await?;
+        let context = saved
+            .summary
+            .retroarch_context()
+            .filter(|context| {
+                crate::emulators::retroarch::known_checkpoint_context(
+                    context,
+                    scope.page_game_id,
+                    ra_hash,
+                    crate::RetroArchSystem::NesFamicom,
+                )
+            })
+            .ok_or_else(|| invalid("Choose an untracked Linux NES checkpoint for this copy"))?;
+        let owner = self
+            .current_retroarch_owner(scope, ra_hash, context.system_id)
+            .await?
+            .filter(|owner| Some(*owner) == context.owner_game_id)
+            .ok_or_else(|| {
+                invalid("Confirm the saved game identity before exporting this checkpoint")
+            })?;
+        self.publish_retroarch_handoff_receipt(saved, Some(owner), requested)
+            .await
+    }
+
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    async fn publish_retroarch_handoff_receipt(
+        &self,
+        saved: StoredSaveSnapshot,
+        observed_owner: Option<u32>,
+        requested: &Path,
+    ) -> Result<SaveFileExport> {
         let requested = requested.to_owned();
         let reserved = workspace_files(&self.database_path);
         tokio::task::spawn_blocking(move || {
@@ -1158,6 +1204,7 @@ async fn latest_retroarch_checkpoint(
              AND json_extract(context, '$.pageGameId') = ?
              AND json_extract(context, '$.raHash') = ?
              AND json_extract(context, '$.ownerGameId') IS ?
+             AND json_extract(context, '$.handoff') IS NULL
            ORDER BY json_extract(context, '$.launchOrder') DESC, id DESC
            LIMIT 1"#,
         scope.copy_id,
@@ -2099,6 +2146,36 @@ mod tests {
                 .is_none()
         );
         expected.format = crate::emulators::retroarch_session::CHECKPOINT_FORMAT.into();
+        let received_checkpoint_context = RetroArchSaveContext {
+            format: expected.format.clone(),
+            owner_game_id: Some(13),
+            ..received_context
+        };
+        library
+            .publish_save_snapshot(
+                &copy.id,
+                Some(&copy.sha256),
+                "received.state.auto",
+                &save,
+                Some(RetroArchSnapshotCapture {
+                    context: &received_checkpoint_context,
+                    launch_order: None,
+                    recovery_id: None,
+                    captured_at: None,
+                }),
+            )
+            .await
+            .unwrap();
+        {
+            let mut read = library.pool.acquire().await.unwrap();
+            // Even without another checkpoint, a transfer must be explicitly selected.
+            assert!(
+                latest_retroarch_checkpoint(&mut read, &scope, &ra_hash, 7, Some(13))
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+        }
         let order = library.reserve_retroarch_play_order().await.unwrap();
         let checkpoint = library
             .publish_save_snapshot(
