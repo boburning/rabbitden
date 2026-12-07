@@ -75,7 +75,10 @@ pub use disc_playlists::{
     DiscUsbExtremeMedia, DiscUsbExtremePart, DiscUsbExtremeReview, DiscUsbExtremeSelection,
     DiscWbfsExtent, DiscWbfsPart, DiscWbfsReview,
 };
-pub use last_retroarch_play::{LastRetroArchPlay, RetroArchPlayTarget, RetroArchPlayTargetSystem};
+pub use last_retroarch_play::{
+    LastRetroArchPlay, RetroArchPlayTarget, RetroArchPlayTargetSystem, RetroArchSupportContext,
+    RetroArchSupportListing,
+};
 pub use launch_mode::{LaunchModePreference, PlayMode};
 pub use psp_homebrew::{
     AndroidPspHomebrewCheck, PreparedAndroidPspHomebrewCheck, PspHomebrewInspection,

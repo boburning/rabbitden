@@ -929,6 +929,11 @@ enum Command {
         #[command(flatten)]
         files: RetroArchPathArguments,
     },
+    /// Show local RetroArch observations and their saved listing context for a report.
+    RetroarchSupportContext {
+        /// Library copy ID whose current saved fingerprint to compare.
+        copy_id: String,
+    },
     /// Show the last verified RetroArch play for a copy's saved fingerprint.
     LastRetroarchPlay {
         /// ID of the library copy whose play record to read.
@@ -2137,6 +2142,15 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     if let Command::RetroarchRecovery { command } = &args.command {
         return Box::pin(saves::recover(location, command, args.json)).await;
     }
+    if let Command::RetroarchSupportContext { copy_id } = &args.command {
+        let context = location.retroarch_support_context(copy_id).await?;
+        if args.json {
+            emit_json(&context)?;
+        } else {
+            print_retroarch_support_context(context);
+        }
+        return Ok(0);
+    }
     if let Command::RaGameWrapUps(request) = args.command {
         return ra_game_wrap_ups::run(&location, request, args.json).await;
     }
@@ -2440,6 +2454,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
         Command::RetroarchRecovery { .. } => {
             unreachable!("recovery files use their own workspace access")
+        }
+        Command::RetroarchSupportContext { .. } => {
+            unreachable!("support context reads an existing workspace")
         }
         Command::RaWorkingOn(_) => unreachable!("Working on uses its own workspace access"),
         Command::RaGameWrapUps(_) => unreachable!("wrap-ups use their own workspace access"),
@@ -4795,6 +4812,38 @@ fn supported_file_import_output(
         );
     }
     Ok(0)
+}
+
+fn print_retroarch_support_context(context: rabbitden_core::RetroArchSupportContext) {
+    use rabbitden_core::{RetroArchSupportContext as Context, RetroArchSupportListing as Listing};
+
+    let Context::ObservedPlay {
+        system_id,
+        page_game_id,
+        source_url,
+        ra_hash,
+        started_at,
+        current_listing,
+    } = context
+    else {
+        println!("No saved local RetroArch play for this inventory version.");
+        return;
+    };
+    println!("Local RetroArch play started at {started_at}.");
+    println!("RetroAchievements system {system_id}, observed listing page {page_game_id}");
+    println!("RetroAchievements hash {ra_hash}");
+    println!("{source_url}");
+    match current_listing {
+        Listing::Unlisted => println!("The hash has no match in the saved listings."),
+        Listing::Conflicting => println!("Several saved listings match this hash."),
+        Listing::DifferentPage { page_game_id } => {
+            println!("The only saved match is now page {page_game_id}.");
+        }
+        Listing::SamePage { capture_sha256 } => {
+            println!("The observed page is still the only saved match.");
+            println!("Current listing capture SHA-256 {capture_sha256}");
+        }
+    }
 }
 
 fn report_ra_preparation(preparation: &RaPreparation, json: bool) -> rabbitden_core::Result<u8> {

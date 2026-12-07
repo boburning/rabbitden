@@ -1,6 +1,11 @@
 use super::ra_identity::{GAME_BOY_ADVANCE_SYSTEM_ID, GAME_BOY_COLOR_SYSTEM_ID, SNES_SYSTEM_ID};
 use crate::{Error, Library, Result, RetroArchSystem};
 use serde::Serialize;
+use sqlx::SqliteConnection;
+
+mod support_context;
+
+pub use support_context::{RetroArchSupportContext, RetroArchSupportListing};
 
 #[cfg(any(windows, test, all(target_os = "linux", target_arch = "x86_64")))]
 use crate::RetroArchPlayScope;
@@ -58,36 +63,43 @@ pub struct RetroArchPlayTarget {
     pub ra_hash: String,
 }
 
-impl Library {
-    /// Read the last verified play for the same inventory bytes. No emulator
-    /// observation, save state, or network access takes place during this read.
-    pub async fn last_retroarch_play(&self, copy_id: &str) -> Result<Option<LastRetroArchPlay>> {
-        let row = sqlx::query!(
-            "SELECT play.copy_id, play.session_id, play.source_sha256,
+async fn read_last_retroarch_play(
+    read: &mut SqliteConnection,
+    copy_id: &str,
+) -> Result<Option<LastRetroArchPlay>> {
+    let row = sqlx::query!(
+        "SELECT play.copy_id, play.session_id, play.source_sha256,
                     play.system_id, play.page_game_id, play.ra_hash, play.started_at
              FROM last_retroarch_play AS play
              JOIN library_entries AS entry
                ON entry.id = play.copy_id AND entry.sha256 = play.source_sha256
              WHERE play.copy_id = ?",
-            copy_id,
-        )
-        .fetch_optional(&self.pool)
-        .await?;
-        row.map(|play| {
-            Ok(LastRetroArchPlay {
-                copy_id: play.copy_id,
-                session_id: play.session_id,
-                source_sha256: play.source_sha256,
-                system_id: u32::try_from(play.system_id)
-                    .map_err(|_| Error::InvalidStoredValue("Invalid RetroArch system ID".into()))?,
-                page_game_id: u32::try_from(play.page_game_id).map_err(|_| {
-                    Error::InvalidStoredValue("Invalid RetroArch listing ID".into())
-                })?,
-                ra_hash: play.ra_hash,
-                started_at: play.started_at,
-            })
+        copy_id,
+    )
+    .fetch_optional(read)
+    .await?;
+    row.map(|play| {
+        Ok(LastRetroArchPlay {
+            copy_id: play.copy_id,
+            session_id: play.session_id,
+            source_sha256: play.source_sha256,
+            system_id: u32::try_from(play.system_id)
+                .map_err(|_| Error::InvalidStoredValue("Invalid RetroArch system ID".into()))?,
+            page_game_id: u32::try_from(play.page_game_id)
+                .map_err(|_| Error::InvalidStoredValue("Invalid RetroArch listing ID".into()))?,
+            ra_hash: play.ra_hash,
+            started_at: play.started_at,
         })
-        .transpose()
+    })
+    .transpose()
+}
+
+impl Library {
+    /// Read the last verified play for the same inventory bytes. No emulator
+    /// observation, save state, or network access takes place during this read.
+    pub async fn last_retroarch_play(&self, copy_id: &str) -> Result<Option<LastRetroArchPlay>> {
+        let mut read = self.pool.acquire().await?;
+        read_last_retroarch_play(&mut read, copy_id).await
     }
 
     pub async fn recent_retroarch_play(
