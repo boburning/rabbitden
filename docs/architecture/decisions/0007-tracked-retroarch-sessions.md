@@ -98,7 +98,7 @@ rcheevos v12.5.0 provides `rc_api_init_login_request`:
 
 4. **Transport qualification.** RetroArch sends the token through its own TLS stack in every tracked session. The qualified build's SSL backend therefore decides whether the token is protected in transit.
    - **Validating backend required.** A build qualifies by itself only when the spike shows that its backend validates server certificates, recorded against the build's binary hash. The official Windows 1.22.2 build does not, so it can qualify only through the owner acceptance in the next bullet.
-   - **Non-validating backend.** If the qualified build's backend does not validate server certificates, as with mbedTLS, tracked play stays unavailable. The exception is an explicit owner acceptance that the token travels without server authentication. The spike confirmed that the official Windows 1.22.2 build does not authenticate the server, which matches the non-validating mbedTLS backend. The owner accepted this exception on 2026-12-07 for that build only, `retroarch.exe` SHA-256 `81c11b6f24932bf7918f05eee8928035bff3887335fd2a081507c75e9d94d06a`. Any other build needs its own qualification. The password never travels through RetroArch.
+   - **Non-validating backend.** If the qualified build's backend does not validate server certificates, as with mbedTLS, tracked play stays unavailable. The exception is an explicit owner acceptance that the token travels without server authentication. The spike confirmed that the official Windows 1.22.2 build does not authenticate the server, which matches the non-validating mbedTLS backend. The owner accepted this exception on 2026-12-07 for tracked Casual play on that build only, `retroarch.exe` SHA-256 `81c11b6f24932bf7918f05eee8928035bff3887335fd2a081507c75e9d94d06a`. Any other build needs its own qualification. The password never travels through RetroArch.
    - **Host line.** The `Using host: https://retroachievements.org` line is confirming evidence after the fact, not a gate. The rule applies only when an `Attempting to log in` line is present, which shows the token was sent. If the host line is then missing or not `https`, RAbbitDen drops the stored pair and requires setup again. Dropping the pair locally does not revoke a token already sent over plain HTTP.
 
 5. **Submission by the emulator.** In a tracked session, RetroArch's own `rc_client` does the following:
@@ -108,12 +108,12 @@ rcheevos v12.5.0 provides `rc_api_init_login_request`:
 
    RAbbitDen sends no RetroAchievements Connect request during the session and does not change achievement logic. This traffic is the player's own tracked play, not telemetry.
 
-   Accepting this ADR updated AGENTS.md, INTEGRATIONS.md, DEPENDENCIES.md and GLOSSARY in the same change, under the normative-policy review that AGENTS.md requires. `UPSTREAM.md` changes with the vendoring itself, because it records the source that is actually vendored.
-   - **AGENTS.md.** It permits RAbbitDen's single token login request. It also permits a qualified external emulator's own RetroAchievements client to submit in an explicitly tracked session.
+   Accepting this ADR updated AGENTS.md, INTEGRATIONS.md, DEPENDENCIES.md and GLOSSARY.md, and added the D26 row in DECISIONS.md, in the same change, under the normative-policy review that AGENTS.md requires. `UPSTREAM.md` changes with the vendoring itself, because it records the source that is actually vendored.
+   - **AGENTS.md.** It permits one `login2` request per setup, which obtains a token. It also permits the qualified RetroArch build's own RetroAchievements client to submit in an explicitly tracked session. Each further emulator needs its own decision.
    - **INTEGRATIONS.md.** It updates the passages on achievement-submitting clients, emulator password injection and credentials.
    - **DEPENDENCIES.md.** The rcheevos role extends from identification to this login request.
-   - **`crates/rabbitden-rcheevos/UPSTREAM.md`.** It records the larger vendored subset and its build notes. The subset adds `rc_api_user.c`, `rc_api_common.c` and `rc_util.c`, with their headers and `rc_version.h`.
-   - **GLOSSARY.** It updates "Selected account" and "Connected account". In this design, the connected account must be the selected account.
+   - **`crates/rabbitden-rcheevos/UPSTREAM.md`.** The vendoring change records the larger vendored subset and its build notes. The subset adds `rc_api_user.c`, `rc_api_common.c` and `rc_util.c`, with their headers and `rc_version.h`.
+   - **GLOSSARY.md.** It updates "Selected account" and "Connected account". In this design, the connected account is the account whose token RAbbitDen stores, and it must be the selected account.
 
 6. **Separate observations from the session log.**
    - **Sign-in.** The `logged in successfully` line establishes success.
