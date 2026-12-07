@@ -719,7 +719,7 @@ const notificationProfile = (gameId: number | null, device: string | null) => {
   const saved = savedNotifications.get(notificationKey(gameId, device));
   return saved ? { scope: notificationScope(gameId, device), ...saved } : null;
 };
-const saveNotification = fn<Notifications['save']>(
+const saveNotification = fn<Notifications['replace']>(
   async (gameId, device, choices, expectedUpdatedAt) => {
     const existing = notificationProfile(gameId, device);
     if ((existing?.updatedAt ?? null) !== expectedUpdatedAt) {
@@ -802,7 +802,7 @@ const notifications: Notifications = {
       },
     },
   ],
-  save: saveNotification,
+  replace: saveNotification,
 };
 
 export const KeepNotificationProfilesPerScope: Story = {
@@ -825,7 +825,7 @@ export const KeepNotificationProfilesPerScope: Story = {
     const section = within(
       await canvas.findByRole('region', { name: 'Achievement notifications' }),
     );
-    await expect(section.getByText(/not applied to an emulator/)).toBeVisible();
+    await expect(section.getByText(/does not apply them to an emulator/)).toBeVisible();
     await expect(await section.findByText('No notification profiles are saved.')).toBeVisible();
     const effective = (name: string) =>
       section.getByText(name, { selector: 'dt' }).nextElementSibling;
@@ -834,15 +834,20 @@ export const KeepNotificationProfilesPerScope: Story = {
 
     // A preset fills the content choices; placement stays as chosen in the draft.
     await userEvent.click(section.getByRole('button', { name: 'Create profile' }));
+    await expect(section.getByRole('heading', { name: 'Draft for Everywhere' })).toHaveFocus();
     await userEvent.selectOptions(section.getByRole('combobox', { name: 'Placement' }), 'top_left');
-    await userEvent.selectOptions(
-      await section.findByRole('combobox', { name: 'Fill from a preset' }),
-      'quiet_story',
-    );
+    // Choosing a preset changes nothing until it is applied.
+    const presetField = await section.findByRole('combobox', { name: 'Preset' });
+    await expect(presetField).toBeEnabled();
+    await userEvent.selectOptions(presetField, 'quiet_story');
+    await expect(section.getByRole('combobox', { name: 'Sound' })).toHaveValue('inherit');
+    await userEvent.click(section.getByRole('button', { name: 'Fill from preset' }));
     await expect(section.getByRole('combobox', { name: 'Sound' })).toHaveValue('false');
+    await expect(section.getByText(/Filled the draft from Quiet story/)).toBeVisible();
     await expect(section.getByRole('combobox', { name: 'Placement' })).toHaveValue('top_left');
     await userEvent.click(section.getByRole('button', { name: 'Save profile' }));
     await expect(await section.findByText('Notification profile saved.')).toBeVisible();
+    await expect(section.getByRole('button', { name: 'Edit profile' })).toHaveFocus();
     await expect(placement()).toHaveTextContent('Top left · Everywhere profile');
 
     // A device inherits Everywhere until it sets its own choice.
@@ -850,7 +855,13 @@ export const KeepNotificationProfilesPerScope: Story = {
     await userEvent.click(section.getByRole('button', { name: 'Open profile' }));
     await expect(await section.findByRole('heading', { name: 'Device Handheld' })).toBeVisible();
     await expect(placement()).toHaveTextContent('Top left · Everywhere profile');
+    // Unsubmitted scope text is replaced by the open profile's scope when a draft starts.
+    await userEvent.type(section.getByRole('textbox', { name: 'RetroAchievements game ID' }), '5');
     await userEvent.click(await section.findByRole('button', { name: 'Create profile' }));
+    await expect(section.getByRole('textbox', { name: 'RetroAchievements game ID' })).toHaveValue(
+      '',
+    );
+    await expect(section.getByRole('textbox', { name: 'Device name' })).toHaveValue('Handheld');
     await userEvent.selectOptions(section.getByRole('combobox', { name: 'Size' }), 'large');
     // Another window saves this device first, so the draft is refused and kept.
     storeNotification(null, 'Handheld', { ...notificationDefaults, size: 'small' });
@@ -859,6 +870,7 @@ export const KeepNotificationProfilesPerScope: Story = {
     await expect(section.getByRole('combobox', { name: 'Size' })).toHaveValue('large');
     await expect(effective('Size')).toHaveTextContent('Small · Device profile');
     await userEvent.click(section.getByRole('button', { name: 'Cancel' }));
+    await expect(section.getByRole('button', { name: 'Edit profile' })).toHaveFocus();
 
     // Removing the device profile restores inheritance.
     await userEvent.click(await section.findByRole('button', { name: 'Remove profile' }));

@@ -1847,7 +1847,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             notification_profiles::get_notification_profile_view,
             notification_profiles::get_notification_profiles,
             notification_profiles::get_notification_presets,
-            notification_profiles::save_notification_profile,
+            notification_profiles::replace_notification_profile,
             identify_ra_copy,
             cartridge_patch::verify_prepared_copy_receipt,
             cartridge_patch::open_prepared_copy_receipt,

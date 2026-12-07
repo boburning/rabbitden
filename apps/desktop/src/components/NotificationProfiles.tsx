@@ -7,7 +7,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import { ApplicationError, errorMessage } from '../lib/errors';
 import type {
@@ -27,6 +27,8 @@ type NotificationSize = Effective['size']['value'];
 type NotificationText = Effective['text']['value'];
 type NotificationChoiceSource = Effective['size']['source'];
 type Draft = { choices: Choices; expectedUpdatedAt: string | null };
+type Write = Draft & { scope: Scope };
+type Preset = Awaited<ReturnType<NotificationProfilesClient['presets']>>[number]['preset'];
 type ChoiceName = keyof Choices;
 
 const EVERYWHERE: Scope = { gameId: null, device: null };
@@ -56,9 +58,9 @@ const sources: Record<NotificationChoiceSource, string> = {
   everywhere: 'Everywhere profile',
   device: 'Device profile',
   game: 'Game profile',
-  game_on_device: 'Game on this device',
+  game_on_device: 'Game-on-device profile',
 };
-const presetNames: Record<string, string> = {
+const presetNames: Record<Preset, string> = {
   quiet_story: 'Quiet story',
   achievement_hunt: 'Achievement hunt',
   leaderboard_session: 'Leaderboard session',
@@ -122,8 +124,14 @@ export function NotificationProfiles({
   const [scope, setScope] = useState<Scope>(EVERYWHERE);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [gameIdError, setGameIdError] = useState(false);
+  const [preset, setPreset] = useState<Preset | ''>('');
+  const [filled, setFilled] = useState<Preset | null>(null);
   const gameInput = useRef<HTMLInputElement>(null);
   const deviceInput = useRef<HTMLInputElement>(null);
+  const draftHeading = useRef<HTMLHeadingElement>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
+  // Move focus after the focused control unmounts, so keyboard and controller users keep their place.
+  const pendingFocus = useRef<'draft' | 'actions' | null>(null);
   const allKey = ['notification-profiles', clientId] as const;
   const viewKey = [...allKey, 'view', scope.gameId, scope.device] as const;
   const mutationKey = [...allKey, 'save'] as const;
@@ -152,17 +160,34 @@ export function NotificationProfiles({
   });
   const write = useMutation({
     mutationKey,
-    mutationFn: ({ choices, expectedUpdatedAt }: Draft) =>
-      service.save(scope.gameId, scope.device, choices, expectedUpdatedAt),
+    mutationFn: ({ scope, choices, expectedUpdatedAt }: Write) =>
+      service.replace(scope.gameId, scope.device, choices, expectedUpdatedAt),
     networkMode: 'always',
     retry: false,
-    onSuccess: () => setDraft(null),
+    onSuccess: () => {
+      pendingFocus.current = 'actions';
+      setDraft(null);
+    },
     // Refresh after a refusal too, so the saved profile is visible beside the kept draft.
     onSettled: () => queryClient.invalidateQueries({ queryKey: allKey }),
   });
   const current: NotificationProfileView | undefined = view.isSuccess ? view.data : undefined;
   const profile = current?.profile ?? null;
   const available = () => !queryClient.isMutating({ mutationKey, exact: true });
+
+  useEffect(() => {
+    const target = pendingFocus.current === 'draft' ? draftHeading : editButton;
+    if (pendingFocus.current && target.current) {
+      target.current.focus();
+      pendingFocus.current = null;
+    }
+  });
+
+  function showScope(next: Scope) {
+    if (gameInput.current) gameInput.current.value = next.gameId?.toString() ?? '';
+    if (deviceInput.current) deviceInput.current.value = next.device ?? '';
+    setGameIdError(false);
+  }
 
   function open(next: Scope) {
     write.reset();
@@ -173,6 +198,11 @@ export function NotificationProfiles({
   function edit() {
     if (!current) return;
     write.reset();
+    // The draft belongs to the open profile, so show its scope in the read-only fields.
+    showScope(scope);
+    setPreset('');
+    setFilled(null);
+    pendingFocus.current = 'draft';
     setDraft({
       choices: { ...empty, ...profile?.choices },
       expectedUpdatedAt: profile?.updatedAt ?? null,
@@ -188,11 +218,12 @@ export function NotificationProfiles({
     setDraft({ ...draft, choices: { ...draft.choices, [name]: next } });
   }
 
-  function applyPreset(name: string) {
-    const preset = presets.data?.find((item) => item.preset === name);
-    if (!draft || !preset) return;
-    const filled = Object.entries(preset.choices).filter(([, value]) => value !== null);
-    setDraft({ ...draft, choices: { ...draft.choices, ...Object.fromEntries(filled) } });
+  function applyPreset() {
+    const chosen = presets.data?.find((item) => item.preset === preset);
+    if (!draft || !chosen) return;
+    const values = Object.entries(chosen.choices).filter(([, value]) => value !== null);
+    setDraft({ ...draft, choices: { ...draft.choices, ...Object.fromEntries(values) } });
+    setFilled(chosen.preset);
   }
 
   const describedBy = gameIdError ? `${id}-scope-help ${id}-game-error` : `${id}-scope-help`;
@@ -201,8 +232,8 @@ export function NotificationProfiles({
     <section className="ra-setup-form notification-profiles" aria-labelledby={`${id}-heading`}>
       <h2 id={`${id}-heading`}>Achievement notifications</h2>
       <p id={`${id}-not-applied`}>
-        RAbbitDen saves these choices for later. They are not applied to an emulator or to
-        RetroAchievements yet.
+        RAbbitDen saves these choices. It does not apply them to an emulator or to
+        RetroAchievements.
       </p>
 
       <form
@@ -222,8 +253,8 @@ export function NotificationProfiles({
       >
         <h3 id={`${id}-scope-heading`}>Profile</h3>
         <p id={`${id}-scope-help`}>
-          Leave both empty for Everywhere. A game on a device overrides the game, which overrides
-          the device, which overrides Everywhere.
+          Leave both fields empty for Everywhere. Each choice comes from the most specific saved
+          profile: game on device, then game, then device, then Everywhere.
         </p>
         <div className="notification-scope">
           <div className="ra-setup-field">
@@ -262,7 +293,12 @@ export function NotificationProfiles({
           </p>
         )}
         <div className="ra-setup-actions">
-          <Button type="submit" variant="secondary" disabled={draft !== null} focusableWhenDisabled>
+          <Button
+            type="submit"
+            variant="secondary"
+            disabled={draft !== null || busy}
+            focusableWhenDisabled
+          >
             Open profile
           </Button>
         </div>
@@ -310,7 +346,13 @@ export function NotificationProfiles({
 
       {current && !draft && (
         <div className="ra-setup-actions">
-          <Button type="button" disabled={busy} focusableWhenDisabled onClick={edit}>
+          <Button
+            ref={editButton}
+            type="button"
+            disabled={busy}
+            focusableWhenDisabled
+            onClick={edit}
+          >
             {profile ? 'Edit profile' : 'Create profile'}
           </Button>
           {profile && (
@@ -321,7 +363,8 @@ export function NotificationProfiles({
               focusableWhenDisabled
               onClick={() => {
                 if (available()) {
-                  write.mutate({ choices: empty, expectedUpdatedAt: profile.updatedAt });
+                  pendingFocus.current = 'actions';
+                  write.mutate({ scope, choices: empty, expectedUpdatedAt: profile.updatedAt });
                 }
               }}
             >
@@ -338,32 +381,61 @@ export function NotificationProfiles({
           method="post"
           onSubmit={(event) => {
             event.preventDefault();
-            if (available()) write.mutate(draft);
+            if (available()) write.mutate({ ...draft, scope });
           }}
         >
-          <h3 id={`${id}-draft-heading`}>Edit {scopeLabel(scope)}</h3>
+          <h3 id={`${id}-draft-heading`} tabIndex={-1} ref={draftHeading}>
+            Draft for {scopeLabel(scope)}
+          </h3>
           <div className="ra-setup-field">
-            <label htmlFor={`${id}-preset`}>Fill from a preset</label>
-            <NativeSelect
-              id={`${id}-preset`}
-              name="preset"
-              value=""
-              disabled={!presets.isSuccess}
-              aria-describedby={`${id}-preset-help`}
-              onChange={(event) => applyPreset(event.currentTarget.value)}
-            >
-              <option value="" disabled>
-                {presets.isError ? 'Presets unavailable' : 'Choose a preset'}
-              </option>
-              {presets.data?.map((item) => (
-                <option key={item.preset} value={item.preset}>
-                  {presetNames[item.preset] ?? item.preset}
+            <label htmlFor={`${id}-preset`}>Preset</label>
+            <div className="ra-setup-actions">
+              <NativeSelect
+                id={`${id}-preset`}
+                name="preset"
+                value={preset}
+                disabled={!presets.isSuccess}
+                aria-describedby={`${id}-preset-help`}
+                onChange={(event) => {
+                  const chosen = presets.data?.find(
+                    (item) => item.preset === event.currentTarget.value,
+                  );
+                  setPreset(chosen?.preset ?? '');
+                }}
+              >
+                <option value="" disabled>
+                  {presets.isError ? 'Presets unavailable' : 'Choose a preset'}
                 </option>
-              ))}
-            </NativeSelect>
+                {presets.data?.map((item) => (
+                  <option key={item.preset} value={item.preset}>
+                    {presetNames[item.preset]}
+                  </option>
+                ))}
+              </NativeSelect>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={preset === ''}
+                focusableWhenDisabled
+                onClick={applyPreset}
+              >
+                Fill from preset
+              </Button>
+            </div>
             <p id={`${id}-preset-help`}>
               A preset fills the content choices in this draft. Placement and size stay as they are.
             </p>
+            {presets.isError && (
+              <Button
+                type="button"
+                variant="link"
+                disabled={presets.isFetching}
+                focusableWhenDisabled
+                onClick={() => void presets.refetch()}
+              >
+                Load presets again
+              </Button>
+            )}
           </div>
           <fieldset className="notification-choices">
             <legend>Choices for this profile</legend>
@@ -401,6 +473,7 @@ export function NotificationProfiles({
               focusableWhenDisabled
               onClick={() => {
                 write.reset();
+                pendingFocus.current = 'actions';
                 setDraft(null);
               }}
             >
@@ -412,12 +485,15 @@ export function NotificationProfiles({
 
       <div role="status">
         {busy && <p>Saving notification profile…</p>}
+        {draft && filled && !write.isError && (
+          <p>Filled the draft from {presetNames[filled]}. Save the profile to keep it.</p>
+        )}
         {!busy && write.isError && (
           <p>
             {isChanged(write.error)
               ? draft
-                ? 'This profile changed after you opened it, so your draft was not saved. Compare the saved choices above with your draft. To use them, cancel and edit again.'
-                : 'This profile changed after you opened it, so it was not removed. Review the saved choices above first.'
+                ? 'This profile changed after you opened it, so your draft was not saved. The effective choices above now include that change. To save your changes, select Cancel, select Edit profile, and enter them again.'
+                : 'This profile changed after you opened it, so it was not removed. Review the effective choices above, then try again.'
               : errorMessage(write.error)}
           </p>
         )}
@@ -434,11 +510,9 @@ export function NotificationProfiles({
 
       <SavedProfiles
         query={saved}
-        disabled={draft !== null}
+        disabled={draft !== null || busy}
         onOpen={(next) => {
-          if (gameInput.current) gameInput.current.value = next.gameId?.toString() ?? '';
-          if (deviceInput.current) deviceInput.current.value = next.device ?? '';
-          setGameIdError(false);
+          showScope(next);
           open(next);
         }}
       />

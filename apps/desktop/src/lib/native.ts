@@ -1138,14 +1138,14 @@ export const notificationProfiles = {
     unwrapCommand(await commands.getNotificationProfiles(after)),
   presets: async () => unwrapCommand(await commands.getNotificationPresets()),
   /** Replace the draft's scope only if it still has the version the draft opened. */
-  save: async (
+  replace: async (
     gameId: number | null,
     device: string | null,
     choices: NotificationChoices,
     expectedUpdatedAt: string | null,
   ) =>
     unwrapCommand(
-      await commands.saveNotificationProfile(gameId, device, choices, expectedUpdatedAt),
+      await commands.replaceNotificationProfile(gameId, device, choices, expectedUpdatedAt),
     ),
 };
 
