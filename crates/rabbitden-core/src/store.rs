@@ -82,7 +82,9 @@ pub use ra_account_game_progress::{
     RaAccountGameProgress, RaAchievementProgress, RaAchievementProgressEntry,
     RaAchievementProgressFilter, RaAchievementProgressPage, RaAchievementProgressPageState,
     RaAchievementProgressSource, RaAchievementProgressState, RaAchievementType, RaOfficialAward,
-    RaOfficialAwardKind, RaSelectedGameProgress,
+    RaOfficialAwardKind, RaSavedGameSetProgress, RaSavedGameSetProgressCatalog, RaSavedSetProgress,
+    RaSavedSetProgressEvidence, RaSavedSetProgressGap, RaSavedSetProgressState,
+    RaSelectedGameProgress,
 };
 pub use ra_account_profile::{RaAccountProfile, RaRankTracking};
 #[cfg(feature = "ra-public-html")]
