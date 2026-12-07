@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { focusManager } from '@tanstack/react-query';
 import { expect, fn, screen, waitFor, within } from 'storybook/test';
 
 import { type ApplicationClient, createFixtureClient } from '../lib/application-client';
@@ -251,6 +252,48 @@ export const SaveOnePpssppArchiveAndPlayFromLibrary: Story = {
     ).toBeVisible();
     await expect(play).toHaveBeenCalledTimes(1);
     await expect(play).toHaveBeenCalledWith(copyId, sourceSha256, portableZip);
+  },
+};
+
+export const KeepRefusalWhenSavedPackageChangesDuringReview: Story = {
+  beforeEach: () => {
+    savedArchive = null;
+    readSavedPackage.mockReset();
+    choosePackage.mockReset();
+    play.mockReset();
+    play.mockRejectedValueOnce(
+      new ApplicationError({
+        code: 'invalid_emulator_installation',
+        message: 'The reviewed PPSSPP ZIP could not be verified.',
+      }),
+    );
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: (label) => label.startsWith(fileName) }),
+    );
+    const originalAction = await canvas.findByRole('button', { name: 'Choose PPSSPP and review' });
+    await userEvent.click(originalAction);
+    await expect(within(await findReview()).getByText(portableZip)).toBeVisible();
+    const replacement = 'C:\\Fixtures\\New saved PPSSPP.zip';
+    savedArchive = replacement;
+    try {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await expect(await canvas.findByText('Play', { selector: 'button' })).toBe(originalAction);
+      await expect(within(await findReview()).getByText(portableZip)).toBeVisible();
+      await startReviewed(userEvent);
+      await expect(play).toHaveBeenCalledWith(copyId, sourceSha256, portableZip);
+      await expect(
+        await canvas.findByText('The reviewed PPSSPP ZIP could not be verified.'),
+      ).toBeVisible();
+      await expect(originalAction).toHaveFocus();
+      await userEvent.keyboard('{Enter}');
+      await expect(within(await findReview()).getByText(replacement)).toBeVisible();
+      await expect(play).toHaveBeenCalledTimes(1);
+    } finally {
+      focusManager.setFocused(undefined);
+    }
   },
 };
 

@@ -29,11 +29,9 @@ type PlayRequest = {
   sourceSha256: string;
   fileName: string;
   packagePath: string;
-  savedPath: string | null;
 };
 
 type PlayOutcome = {
-  savedPath: string | null;
   result: Awaited<ReturnType<PpssppPlayClient['play']>> | undefined;
   error: Error | null;
 };
@@ -94,13 +92,13 @@ export function PpssppPlay({
   const pending = useIsMutating({ mutationKey: playKey }) > 0;
   const ownPending = useIsMutating({ mutationKey, exact: true }) > 0;
   const choosing = useIsMutating({ mutationKey: chooseKey, exact: true }) > 0;
-  const openReview = (packagePath: string, savedPath: string | null) =>
-    setReview({ copyId, sourceSha256, fileName, packagePath, savedPath });
+  const openReview = (packagePath: string) =>
+    setReview({ copyId, sourceSha256, fileName, packagePath });
   const choosePackage = useMutation({
     mutationKey: chooseKey,
     mutationFn: () => service.choosePackage(format),
     onSuccess: (path) => {
-      if (path) openReview(path, null);
+      if (path) openReview(path);
     },
     networkMode: 'always',
     retry: false,
@@ -111,19 +109,15 @@ export function PpssppPlay({
     mutationKey,
     mutationFn: (request: PlayRequest) =>
       service.play(request.copyId, request.sourceSha256, request.packagePath),
-    onSettled: (result, error, request) => {
-      queryClient.setQueryData<PlayOutcome>(outcomeKey, {
-        savedPath: request.savedPath,
-        result,
-        error,
-      });
+    onSettled: (result, error) => {
+      queryClient.setQueryData<PlayOutcome>(outcomeKey, { result, error });
       if (copyChanged(error)) queryClient.setQueryData(checkKey, null);
     },
     networkMode: 'always',
     retry: false,
   });
   const result = outcome.data?.result;
-  const error = outcome.data?.savedPath === savedPath ? outcome.data?.error : null;
+  const error = outcome.data?.error;
   const receipt = result?.state === 'returned' ? result.receipt : null;
   const session = receipt?.session;
   const checkReceipt = checkOutcome?.receipt;
@@ -159,7 +153,7 @@ export function PpssppPlay({
           focusableWhenDisabled
           onClick={() => {
             if (savedPath === undefined || !canStart()) return;
-            if (savedPath) openReview(savedPath, savedPath);
+            if (savedPath) openReview(savedPath);
             else choosePackage.mutate();
           }}
         >
