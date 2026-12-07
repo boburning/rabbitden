@@ -5,8 +5,8 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Link, useRouterState } from '@tanstack/react-router';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 
@@ -34,8 +34,18 @@ function profileChanged(error: unknown) {
 
 type Draft = { entryId: string; leftOff: string; nextStep: string };
 
-export function GameWrapUps({ clientId, gameId, profiles, service }: Props) {
-  const heading = useId();
+export const gameWrapUpsSection = 'game-wrap-ups';
+
+export function GameWrapUps({
+  clientId,
+  gameId,
+  profiles,
+  service,
+  sectionLink,
+}: Props & { sectionLink?: ReactNode }) {
+  const wrapUpsRequested = useRouterState({
+    select: ({ resolvedLocation }) => resolvedLocation?.hash === gameWrapUpsSection,
+  });
   const section = useRef<HTMLElement>(null);
   const headingElement = useRef<HTMLHeadingElement>(null);
   const focusAfterCheck = useRef(false);
@@ -50,6 +60,9 @@ export function GameWrapUps({ clientId, gameId, profiles, service }: Props) {
   const options = raSelectedProfileQueryOptions(clientId, profiles);
   const profile = useQuery({ ...options, refetchOnMount: 'always' });
   const { refetch } = profile;
+  useEffect(() => {
+    if (wrapUpsRequested) headingElement.current?.focus();
+  }, [gameId, wrapUpsRequested]);
   useEffect(() => {
     let generation = 0;
     const hide = () => {
@@ -91,10 +104,15 @@ export function GameWrapUps({ clientId, gameId, profiles, service }: Props) {
   const selected = profile.isSuccess ? profile.data : undefined;
   const owner = visible && !checking ? (rejectedOwner ?? selected) : undefined;
   return (
-    <section ref={section} className="ra-setup-form ra-game-wrap-ups" aria-labelledby={heading}>
-      <h2 id={heading} ref={headingElement} tabIndex={-1}>
+    <section
+      ref={section}
+      className="ra-setup-form ra-game-wrap-ups"
+      aria-labelledby={gameWrapUpsSection}
+    >
+      <h2 id={gameWrapUpsSection} ref={headingElement} tabIndex={-1}>
         Wrap-ups
       </h2>
+      {sectionLink}
       {visible && checking && <p role="status">Checking the saved profile…</p>}
       {visible && !checking && !rejectedOwner && profile.isError && (
         <>

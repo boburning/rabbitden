@@ -2517,10 +2517,12 @@ export const GameRetriesAPrivateWrapUp: Story = {
       );
   },
   play: async ({ canvas, userEvent }) => {
-    const wrapUps = within(await canvas.findByRole('region', { name: 'Wrap-ups' }));
+    const panel = await canvas.findByRole('region', { name: 'Wrap-ups' });
+    const wrapUps = within(panel);
+    await fireEvent.focus(panel.ownerDocument.defaultView ?? globalThis.window);
     const write = await wrapUps.findByRole('button', { name: 'Write a wrap-up' });
     await userEvent.click(write);
-    const left = wrapUps.getByRole('textbox', { name: 'Where I left off' });
+    const left = await wrapUps.findByRole('textbox', { name: 'Where I left off' });
     await expect(left).toHaveFocus();
     const save = wrapUps.getByRole('button', { name: 'Save wrap-up' });
     await expect(save).toHaveAttribute('aria-disabled', 'true');
@@ -2938,6 +2940,86 @@ const readGoalAssessment = fn<GoalClient['assess']>(async (gameId, account) => {
     requirementsMet: false,
   };
 });
+
+const planWrapUpsEntry = `/game/${owningGameId}?set=71&achievementFilter=casual_to_hardcore`;
+let planWrapUpsHistory = createMemoryHistory({ initialEntries: [planWrapUpsEntry] });
+
+export const GameMovesBetweenPlayPlanAndPrivateWrapUps: Story = {
+  args: {
+    ...wrapUpStoryArgs,
+    initialEntry: planWrapUpsEntry,
+    client: {
+      ...wrapUpStoryArgs.client,
+      retroAchievementsSets: { read: async (gameId) => setCapture(gameId), refresh: refreshSets },
+      raPlayerGoal: {
+        assess: async () => ({ state: 'no_goal' }),
+        read: async () => null,
+        save: writeGoal,
+        clear: clearGoal,
+      },
+    },
+  },
+  render: (args) => <ApplicationScenario {...args} history={planWrapUpsHistory} />,
+  beforeEach: () => {
+    planWrapUpsHistory = createMemoryHistory({ initialEntries: [planWrapUpsEntry] });
+    planWrapUpsHistory.replace(`${planWrapUpsEntry}#game-play-plan`, { gamePlayCopy: homeTarget });
+    selectedWrapUpProfile.mockReset();
+    pageWrapUps.mockClear();
+    readWrapUp.mockClear();
+    writeWrapUp.mockReset();
+    storedWrapUp = {
+      entryId: '1'.repeat(32),
+      savedAt: observedAt,
+      leftOff: 'An earlier private entry.',
+      nextStep: '',
+    };
+  },
+  play: async ({ canvas, userEvent }) => {
+    const plan = await canvas.findByRole('region', { name: 'Play plan' });
+    const planHeading = within(plan).getByRole('heading', { name: 'Play plan' });
+    await waitFor(() => expect(planHeading).toHaveFocus());
+    const panel = await canvas.findByRole('region', { name: 'Wrap-ups' });
+    const wrapUps = within(panel);
+    const back = wrapUps.getByRole('link', { name: 'Back to Play plan' });
+    await expect(back).toHaveAttribute('href', `${planWrapUpsEntry}#game-play-plan`);
+    back.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(planHeading).toHaveFocus();
+    const open = within(plan).getByRole('link', { name: 'Go to Wrap-ups' });
+    await expect(open).toHaveAttribute('href', `${planWrapUpsEntry}#game-wrap-ups`);
+    open.focus();
+    await userEvent.keyboard('{Enter}');
+    const journalHeading = wrapUps.getByRole('heading', { name: 'Wrap-ups' });
+    await waitFor(() => expect(journalHeading).toHaveFocus());
+    open.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(journalHeading).toHaveFocus();
+    await expect(planWrapUpsHistory.location.state.gamePlayCopy).toEqual(homeTarget);
+    await expect(canvas.getByRole('combobox', { name: 'View set' })).toHaveValue('71');
+    await expect(wrapUps.queryByText('An earlier private entry.')).not.toBeInTheDocument();
+    await expect(pageWrapUps).not.toHaveBeenCalled();
+    await expect(readWrapUp).not.toHaveBeenCalled();
+
+    await fireEvent.focus(panel.ownerDocument.defaultView ?? globalThis.window);
+    await userEvent.click(await wrapUps.findByRole('button', { name: 'Write a wrap-up' }));
+    await userEvent.type(
+      wrapUps.getByRole('textbox', { name: 'Where I left off' }),
+      'At the gate.',
+    );
+    back.focus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(planHeading).toHaveFocus());
+    await expect(planWrapUpsHistory.location.state.gamePlayCopy).toEqual(homeTarget);
+    open.focus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(journalHeading).toHaveFocus());
+    await expect(wrapUps.getByRole('textbox', { name: 'Where I left off' })).toHaveValue(
+      'At the gate.',
+    );
+    await expect(writeWrapUp).not.toHaveBeenCalled();
+    await expect(readWrapUp).not.toHaveBeenCalled();
+  },
+};
 
 export const GameSavesAFinishGoalForAnExactSet: Story = {
   args: {

@@ -1,6 +1,14 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouterState } from '@tanstack/react-router';
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
@@ -38,8 +46,14 @@ type Props = {
   onBrowseAchievements: (setId: number) => void;
 };
 
-export function GameFinishGoal({ profiles, ...props }: Props) {
-  const id = 'game-play-plan';
+export const gamePlayPlanSection = 'game-play-plan';
+
+export function GameFinishGoal({
+  profiles,
+  sectionLink,
+  ...props
+}: Props & { sectionLink?: ReactNode }) {
+  const id = gamePlayPlanSection;
   const planRequested = useRouterState({
     select: ({ resolvedLocation }) => resolvedLocation?.hash === id,
   });
@@ -64,6 +78,7 @@ export function GameFinishGoal({ profiles, ...props }: Props) {
       <h2 id={id} tabIndex={-1} ref={heading}>
         Play plan
       </h2>
+      {sectionLink}
       {profile.isError && (
         <div role="status">
           <p>
