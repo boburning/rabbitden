@@ -44,6 +44,7 @@ mod ra_account;
 mod ra_checklist;
 mod ra_checklist_adoption;
 mod ra_credentials;
+mod ra_game_wrap_ups;
 mod ra_launch_mode;
 mod ra_library_games;
 mod ra_library_shelves;
@@ -1825,6 +1826,9 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             ra_player_goal::get_ra_player_goal_assessment,
             ra_player_goal::save_ra_player_goal,
             ra_player_goal::clear_ra_player_goal,
+            ra_game_wrap_ups::get_ra_game_wrap_ups,
+            ra_game_wrap_ups::get_ra_game_wrap_up,
+            ra_game_wrap_ups::save_ra_game_wrap_up,
             ra_working_on::get_ra_working_on_page,
             ra_working_on::remove_ra_working_on,
             ra_working_on::move_ra_working_on,

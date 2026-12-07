@@ -436,6 +436,7 @@ export type ShelfChecklistRevisionClient = NonNullable<
   ApplicationClient['shelfChecklistRevisions']
 >;
 export type GameContributorCreditsClient = NonNullable<ApplicationClient['readSavedGameCredits']>;
+export type GameWrapUpsClient = NonNullable<ApplicationClient['raGameWrapUps']>;
 export type RaWorkingOnClient = NonNullable<ApplicationClient['raWorkingOn']>;
 export type RaWorkingOnNotesClient = NonNullable<ApplicationClient['raWorkingOnNotes']>;
 export type RaProfileClient = NonNullable<ApplicationClient['retroAchievementsProfiles']>;
@@ -447,6 +448,25 @@ export const raSelectedProfileQueryOptions = (clientId: string, service: RaProfi
     networkMode: 'always',
     retry: false,
   });
+
+export function raProfileSelectionOptions(
+  clientId: string,
+  service: RaProfileClient,
+  cache: QueryClient,
+) {
+  const selectedKey = applicationKeys.raSelectedProfile(clientId);
+  return mutationOptions({
+    mutationKey: [...selectedKey, 'select'],
+    mutationFn: (accountUlid: string | null) => service.select(accountUlid),
+    networkMode: 'always',
+    retry: false,
+    onSuccess: async (profile) => {
+      await cache.cancelQueries({ queryKey: selectedKey, exact: true });
+      cache.setQueryData(selectedKey, profile);
+      await cache.resetQueries({ queryKey: applicationKeys.raSelectedProgress(clientId) });
+    },
+  });
+}
 
 export const raWorkingOnPageQueryOptions = (
   clientId: string,

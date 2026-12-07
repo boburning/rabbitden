@@ -1784,6 +1784,26 @@ input[type='search']::-webkit-search-cancel-button {
   padding-block: 0.5rem;
   resize: vertical;
 }
+.ra-game-wrap-up-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ra-game-wrap-ups textarea {
+  resize: vertical;
+  min-inline-size: 0;
+}
+.ra-game-wrap-ups li button {
+  block-size: auto;
+  max-inline-size: 100%;
+  white-space: normal;
+  text-align: start;
+}
+.ra-game-wrap-up-text dd {
+  margin: 0 0 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .manual-shelf-notes button {
   justify-self: start;
   max-inline-size: 100%;

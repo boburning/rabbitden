@@ -1054,6 +1054,21 @@ export const raPlayerGoal = {
   ) => unwrapCommand(await commands.clearRaPlayerGoal(gameId, accountUlid, setId, kind, mode)),
 };
 
+export const raGameWrapUps = {
+  page: async (gameId: number, accountUlid: string, after: string | null) =>
+    unwrapCommand(await commands.getRaGameWrapUps(gameId, accountUlid, after)),
+  read: async (gameId: number, accountUlid: string, entryId: string) =>
+    unwrapCommand(await commands.getRaGameWrapUp(gameId, accountUlid, entryId)),
+  save: async (
+    gameId: number,
+    accountUlid: string,
+    entryId: string,
+    leftOff: string,
+    nextStep: string,
+  ) =>
+    unwrapCommand(await commands.saveRaGameWrapUp(gameId, accountUlid, entryId, leftOff, nextStep)),
+};
+
 export const raWorkingOn = {
   move: async (
     gameId: number,

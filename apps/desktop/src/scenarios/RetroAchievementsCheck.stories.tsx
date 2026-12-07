@@ -2308,6 +2308,229 @@ const goalProfile = {
   responseSha256: 'e'.repeat(64),
 } as const;
 const goalProfileSelection = fn<GoalProfiles['selected']>(async () => goalProfile);
+type WrapUpsClient = NonNullable<ApplicationClient['raGameWrapUps']>;
+let storedWrapUp: Awaited<ReturnType<WrapUpsClient['read']>> = null;
+const writeWrapUp = fn<WrapUpsClient['save']>(
+  async (_game, _profile, entryId, leftOff, nextStep) => {
+    storedWrapUp = { entryId, leftOff, nextStep, savedAt: observedAt };
+    return { entryId, savedAt: observedAt, added: true };
+  },
+);
+const selectedWrapUpProfile = fn<GoalProfiles['selected']>(async () => goalProfile);
+const reselectWrapUpProfile = fn<GoalProfiles['select']>(async () => goalProfile);
+const readWrapUp = fn<WrapUpsClient['read']>(async () => storedWrapUp);
+const pageWrapUps = fn<WrapUpsClient['page']>(async (gameId, accountUlid) => ({
+  gameId,
+  accountUlid,
+  entries: storedWrapUp ? [{ entryId: storedWrapUp.entryId, savedAt: storedWrapUp.savedAt }] : [],
+  nextAfterEntryId: null,
+}));
+
+const wrapUpStoryArgs = {
+  initialEntry: `/game/${owningGameId}`,
+  client: {
+    ...gamePageClient,
+    retroAchievementsProfiles: {
+      selected: selectedWrapUpProfile,
+      find: async () => goalProfile,
+      select: reselectWrapUpProfile,
+    },
+    raGameWrapUps: {
+      page: pageWrapUps,
+      read: readWrapUp,
+      save: writeWrapUp,
+    },
+  },
+} satisfies NonNullable<Story['args']>;
+
+export const GameRetriesAPrivateWrapUp: Story = {
+  args: wrapUpStoryArgs,
+  beforeEach: () => {
+    storedWrapUp = null;
+    selectedWrapUpProfile.mockReset();
+    readWrapUp.mockReset();
+    pageWrapUps.mockReset();
+    reselectWrapUpProfile.mockReset();
+    reselectWrapUpProfile.mockRejectedValueOnce(
+      new Error('The profile selection could not be saved.'),
+    );
+    writeWrapUp.mockReset();
+    writeWrapUp
+      .mockRejectedValueOnce(
+        new ApplicationError({
+          code: 'database_error',
+          message: 'Could not write to the workspace.',
+        }),
+      )
+      .mockRejectedValueOnce(
+        new ApplicationError({
+          code: 'invalid_ra_account_identifier',
+          message: 'The selected RetroAchievements profile changed.',
+        }),
+      );
+  },
+  play: async ({ canvas, userEvent }) => {
+    const wrapUps = within(await canvas.findByRole('region', { name: 'Wrap-ups' }));
+    const write = wrapUps.getByRole('button', { name: 'Write a wrap-up' });
+    await userEvent.click(write);
+    const left = wrapUps.getByRole('textbox', { name: 'Where I left off' });
+    await expect(left).toHaveFocus();
+    const save = wrapUps.getByRole('button', { name: 'Save wrap-up' });
+    await expect(save).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.type(left, 'At the blue door.');
+    const next = wrapUps.getByRole('textbox', { name: 'My next step' });
+    await userEvent.type(next, 'Check the map.');
+    await userEvent.tab();
+    await expect(save).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await wrapUps.findByRole('alert')).toHaveTextContent('Couldn’t save the wrap-up.');
+    await expect(left).toHaveValue('At the blue door.');
+    await expect(next).toHaveValue('Check the map.');
+    await expect(wrapUps.queryByText('Wrap-up saved.')).not.toBeInTheDocument();
+    await expect(save).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await wrapUps.findByRole('alert')).toHaveTextContent(
+      'Your draft is ready to resume',
+    );
+    await expect(wrapUps.queryByRole('textbox')).not.toBeInTheDocument();
+    const switchBack = wrapUps.getByRole('button', { name: 'Switch back to Synthetic player' });
+    await expect(switchBack).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await wrapUps.findByText(/Couldn’t switch profiles/)).toBeVisible();
+    await expect(wrapUps.queryByRole('textbox')).not.toBeInTheDocument();
+    await userEvent.keyboard('{Enter}');
+    const restoredLeft = await wrapUps.findByRole('textbox', { name: 'Where I left off' });
+    await expect(restoredLeft).toHaveFocus();
+    await expect(restoredLeft).toHaveValue('At the blue door.');
+    await expect(wrapUps.getByRole('textbox', { name: 'My next step' })).toHaveValue(
+      'Check the map.',
+    );
+    await expect(reselectWrapUpProfile).toHaveBeenNthCalledWith(2, accountUlid);
+    await userEvent.tab();
+    await userEvent.tab();
+    await userEvent.keyboard('{Enter}');
+    await expect(await wrapUps.findByText('Wrap-up saved.')).toBeVisible();
+    await expect(wrapUps.getByRole('button', { name: 'Write a wrap-up' })).toHaveFocus();
+    const entryId = writeWrapUp.mock.calls[0]?.[2];
+    await expect(entryId).toMatch(/^[a-f0-9]{32}$/);
+    await expect(writeWrapUp).toHaveBeenNthCalledWith(
+      2,
+      owningGameId,
+      accountUlid,
+      entryId,
+      'At the blue door.',
+      'Check the map.',
+    );
+    await expect(writeWrapUp).toHaveBeenNthCalledWith(
+      3,
+      owningGameId,
+      accountUlid,
+      entryId,
+      'At the blue door.',
+      'Check the map.',
+    );
+    await expect(pageWrapUps).not.toHaveBeenCalled();
+    await expect(wrapUps.queryByRole('button', { name: /^Read wrap-up/ })).not.toBeInTheDocument();
+    const history = wrapUps.getByText('Earlier wrap-ups', { selector: 'summary' });
+    await userEvent.click(history);
+    const open = await wrapUps.findByRole('button', { name: /^Read wrap-up/ });
+    await expect(readWrapUp).not.toHaveBeenCalled();
+    await expect(wrapUps.queryByText('At the blue door.')).not.toBeInTheDocument();
+    await userEvent.click(open);
+    await expect(await wrapUps.findByText('At the blue door.')).toBeVisible();
+    await expect(wrapUps.getByText('Check the map.')).toBeVisible();
+    await expect(readWrapUp).toHaveBeenCalledWith(owningGameId, accountUlid, entryId);
+    await userEvent.click(history);
+    await waitFor(async () =>
+      expect(wrapUps.queryByText('At the blue door.')).not.toBeInTheDocument(),
+    );
+    let rejectChanged: (error: Error) => void = () => {};
+    pageWrapUps.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          rejectChanged = reject;
+        }),
+    );
+    await userEvent.click(history);
+    await expect(await wrapUps.findByText('Reading earlier wrap-ups…')).toBeVisible();
+    await expect(wrapUps.queryByRole('button', { name: /^Read wrap-up/ })).not.toBeInTheDocument();
+    rejectChanged(
+      new ApplicationError({
+        code: 'invalid_ra_account_identifier',
+        message: 'The selected RetroAchievements profile changed.',
+      }),
+    );
+    await expect(await wrapUps.findByRole('alert')).toHaveTextContent(
+      'The selected RetroAchievements profile changed.',
+    );
+    await expect(wrapUps.queryByText('At the blue door.')).not.toBeInTheDocument();
+  },
+};
+
+export const GameConcealsRejectedWrapUpDuringProfileRefresh: Story = {
+  args: wrapUpStoryArgs,
+  beforeEach: () => {
+    storedWrapUp = null;
+    selectedWrapUpProfile.mockReset();
+    reselectWrapUpProfile.mockReset();
+    pageWrapUps.mockReset();
+    pageWrapUps.mockRejectedValueOnce(
+      new ApplicationError({
+        code: 'invalid_ra_account_identifier',
+        message: 'The selected RetroAchievements profile changed.',
+      }),
+    );
+  },
+  play: async ({ canvas, userEvent }) => {
+    const wrapUps = within(await canvas.findByRole('region', { name: 'Wrap-ups' }));
+    await userEvent.click(wrapUps.getByRole('button', { name: 'Write a wrap-up' }));
+    await userEvent.type(
+      wrapUps.getByRole('textbox', { name: 'Where I left off' }),
+      'Hold this draft.',
+    );
+    await userEvent.click(wrapUps.getByText('Earlier wrap-ups', { selector: 'summary' }));
+    await expect(await wrapUps.findByRole('alert')).toHaveTextContent(
+      'Your draft is ready to resume',
+    );
+    await expect(wrapUps.queryByRole('textbox')).not.toBeInTheDocument();
+    const differentProfile = {
+      ...goalProfile,
+      accountUlid: '00000000000000000000000ABD',
+      displayName: 'Different fixture profile',
+    };
+    const selectedReads = selectedWrapUpProfile.mock.calls.length;
+    let resolveProfile: () => void = () => {};
+    selectedWrapUpProfile.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveProfile = () => resolve(differentProfile);
+        }),
+    );
+    try {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await waitFor(() => expect(selectedWrapUpProfile).toHaveBeenCalledTimes(selectedReads + 1));
+      await expect(pageWrapUps).toHaveBeenCalledTimes(1);
+      await expect(wrapUps.queryByRole('textbox')).not.toBeInTheDocument();
+      resolveProfile();
+      await expect(
+        wrapUps.getByRole('button', { name: 'Switch back to Synthetic player' }),
+      ).toBeVisible();
+      await expect(wrapUps.queryByRole('textbox')).not.toBeInTheDocument();
+      await userEvent.click(
+        wrapUps.getByRole('button', { name: 'Switch back to Synthetic player' }),
+      );
+      await expect(await wrapUps.findByRole('textbox', { name: 'Where I left off' })).toHaveValue(
+        'Hold this draft.',
+      );
+      await expect(pageWrapUps).toHaveBeenCalledTimes(1);
+    } finally {
+      resolveProfile();
+      focusManager.setFocused(undefined);
+    }
+  },
+};
+
 let storedGoal: Awaited<ReturnType<GoalClient['read']>> = null;
 const readGoal = fn<GoalClient['read']>(async (_gameId, account) =>
   storedGoal?.accountUlid === account ? storedGoal : null,

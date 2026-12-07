@@ -1,7 +1,9 @@
+use rabbitden_core::{Error, LibraryLocation};
 use serde_json::{Value, json};
 use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 use std::{
     fs,
+    num::NonZeroU32,
     process::{Command, Output, Stdio},
 };
 use tempfile::TempDir;
@@ -187,6 +189,73 @@ async fn saves_wrap_ups_once_for_the_exact_profile_and_game() {
     assert_eq!(
         run(&["ra-working-on", "762", "633", "list"], 0),
         working_on_before
+    );
+
+    let location = LibraryLocation::Explicit(database);
+    let game = NonZeroU32::new(762).unwrap();
+    let pending = "abc00000000000000000000000000000";
+    run(&["ra-account", "select", OTHER], 0);
+    assert!(matches!(
+        location
+            .ra_selected_game_wrap_up(PLAYER, game, FIRST_ID)
+            .await,
+        Err(Error::InvalidRaAccountIdentifier(_))
+    ));
+    assert!(matches!(
+        location
+            .ra_selected_game_wrap_ups(PLAYER, game, 10, None)
+            .await,
+        Err(Error::InvalidRaAccountIdentifier(_))
+    ));
+    assert!(matches!(
+        location
+            .save_selected_ra_game_wrap_up(PLAYER, game, pending, "Still private", "")
+            .await,
+        Err(Error::InvalidRaAccountIdentifier(_))
+    ));
+    assert!(
+        location
+            .ra_game_wrap_up(Some(PLAYER), game, pending)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        location
+            .ra_game_wrap_up(Some(OTHER), game, pending)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        location
+            .ra_game_wrap_up(Some(PLAYER), game, FIRST_ID)
+            .await
+            .unwrap()
+            .unwrap()
+            .left_off,
+        left
+    );
+    run(&["ra-account", "select", PLAYER], 0);
+    let saved = location
+        .save_selected_ra_game_wrap_up(PLAYER, game, pending, "Still private", "")
+        .await
+        .unwrap();
+    assert!(saved.added);
+    let repeated = location
+        .save_selected_ra_game_wrap_up(PLAYER, game, pending, "Still private", "")
+        .await
+        .unwrap();
+    assert!(!repeated.added);
+    assert_eq!(saved.saved_at, repeated.saved_at);
+    assert_eq!(
+        location
+            .ra_selected_game_wrap_ups(PLAYER, game, 10, None)
+            .await
+            .unwrap()
+            .entries[0]
+            .entry_id,
+        pending
     );
 
     run(&["backup-workspace", "wrap-ups.sqlite3"], 0);

@@ -1001,6 +1001,8 @@ Use `list` to browse earlier entries, newest first. The list includes their IDs 
 
 Wrap-ups record the player's own notes. Full workspace backup and restore retains these entries alongside the saved finish goal and Working on objectives.
 
+On desktop Game, choose **Write a wrap-up**. Add **Where I left off** or **My next step** and choose **Save wrap-up**. A failed save keeps the draft available for retry. If the selected profile changed, choose **Switch back** to reopen the draft under its original profile. Open **Earlier wrap-ups** to choose a saved entry for that profile and game.
+
 ### Keep local Working on objectives
 
 Use `raden ra-working-on <game-id> <set-id> list` to read the selected saved profile's objectives in their saved order. Use `add <achievement-id>` or `remove <achievement-id>` after the set ID to change the list. Put `--account <ULID>` before the action to work with a different saved profile. Reuse `--cursor` with the same profile, game and set to continue a list page.
