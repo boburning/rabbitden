@@ -39,6 +39,7 @@ mod credentials;
 #[cfg(any(target_os = "linux", windows))]
 mod emulator_signals;
 mod memories;
+mod nes_patch;
 mod notification_profiles;
 mod ppsspp;
 mod prepared_copy_history;
@@ -761,6 +762,11 @@ enum Command {
         receipt: PathBuf,
         /// Path to the prepared file to check.
         output: PathBuf,
+    },
+    /// Review a local NES patch and save a verified copy to preparation history.
+    NesPatch {
+        #[command(subcommand)]
+        request: nes_patch::Request,
     },
     /// See saved preparation receipts and recover their copies.
     PreparedCopyHistory(prepared_copy_history::Request),
@@ -2122,6 +2128,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     if let Command::RaGameWrapUps(request) = args.command {
         return ra_game_wrap_ups::run(&location, request, args.json).await;
     }
+    if let Command::NesPatch { request } = args.command {
+        return nes_patch::run(&location, request, ra_read_limits, args.json).await;
+    }
     if let Command::PreparedCopyHistory(request) = args.command {
         return prepared_copy_history::run(&location, request, ra_read_limits, args.json).await;
     }
@@ -2385,6 +2394,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         Command::RaWorkingOn(_) => unreachable!("Working on uses its own workspace access"),
         Command::RaGameWrapUps(_) => unreachable!("wrap-ups use their own workspace access"),
+        Command::NesPatch { .. } => unreachable!("patch review uses its own workspace access"),
         Command::PreparedCopyHistory(_) => unreachable!("receipt history opens its own workspace"),
         Command::NotificationProfiles { .. } => {
             unreachable!("notification profiles use their own workspace access")
