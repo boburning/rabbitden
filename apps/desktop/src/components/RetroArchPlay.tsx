@@ -464,7 +464,7 @@ export function RetroArchPlay({
     exportSave.data &&
     exportSave.data.snapshotId === selectedSave?.id;
   const windowMessage =
-    retroArchWindow.canReturn || !directWindow
+    retroArchWindow.canReturn || !windows || (surface === 'home' && matchingActive)
       ? 'Close the RetroArch window when you finish playing.'
       : (retroArchWindow.readError ?? 'Waiting for RetroArch.');
   const activityWarning =

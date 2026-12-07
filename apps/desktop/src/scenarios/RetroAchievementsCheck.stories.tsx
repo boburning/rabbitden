@@ -7134,7 +7134,7 @@ export const CheckTheGameBoyCartridge: Story = {
       await expect(play).toHaveFocus();
       await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
       await userEvent.click(canvas.getByRole('link', { name: /^Home$/ }));
-      await expect(await canvas.findByRole('button', { name: 'Return to session' })).toBeVisible();
+      await expect(await canvas.findByRole('link', { name: 'Return to session' })).toBeVisible();
       const progress = await canvas.findByText('Saved achievement progress', {
         selector: 'summary',
       });
