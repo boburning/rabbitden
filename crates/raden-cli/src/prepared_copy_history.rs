@@ -4,7 +4,7 @@ use rabbitden_core::{
     ArchiveReadLimitOverrides, Availability, Error, LibraryLocation, RaLocalNesPatchFormat,
     RaPreparedCopyHistoryCursor, RaPreparedCopyOpen, RaPreparedCopyRecoveryInput, Result,
 };
-use std::path::PathBuf;
+use std::{num::NonZeroU32, path::PathBuf};
 
 #[derive(Args)]
 #[group(id = "patch", multiple = false)]
@@ -63,6 +63,23 @@ enum Action {
         recorded_output: String,
         /// Destination JSON file. It must not already exist.
         destination: PathBuf,
+    },
+    /// Prepare an unpatched copy and save the exact reviewed receipt.
+    Prepare {
+        /// New file inside the original copy’s registered Library folder.
+        output: PathBuf,
+        /// RetroAchievements system ID for the reviewed listing.
+        #[arg(long)]
+        system_id: NonZeroU32,
+        /// Game ID of the reviewed Supported Game Hashes listing.
+        #[arg(long)]
+        page_game_id: NonZeroU32,
+        /// Original file’s SHA-256 from the reviewed inventory entry.
+        #[arg(long, value_name = "SHA256")]
+        source_sha256: String,
+        /// Capture SHA-256 from the reviewed supported listing.
+        #[arg(long, value_name = "SHA256")]
+        listing_sha256: String,
     },
     /// Rebuild a missing copy from its saved receipt.
     Rebuild {
@@ -153,6 +170,29 @@ pub(crate) async fn run(
                     );
                 }
             }
+        }
+        Action::Prepare {
+            output,
+            system_id,
+            page_game_id,
+            source_sha256,
+            listing_sha256,
+        } => {
+            let library = location
+                .open()
+                .await?
+                .with_ra_read_limit_overrides(read_limits);
+            let preparation = library
+                .prepare_saved_cartridge_copy(
+                    &source_copy_id,
+                    system_id.get(),
+                    source_sha256,
+                    page_game_id.get(),
+                    listing_sha256,
+                    &output,
+                )
+                .await?;
+            return report_ra_preparation(&preparation, json);
         }
         Action::Rebuild { copy, patch } => {
             let input = patch.recovery_input()?;

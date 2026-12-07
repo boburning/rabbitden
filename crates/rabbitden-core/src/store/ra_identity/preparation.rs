@@ -202,7 +202,14 @@ struct ListingSelection {
     system_id: u32,
     page_game_id: u32,
     capture_sha256: Option<String>,
-    retain_receipt: bool,
+    receipt: ReceiptRetention,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReceiptRetention {
+    None,
+    InsideSourceRoot,
+    RequireInsideSourceRoot,
 }
 
 enum PreparationSource {
@@ -328,7 +335,21 @@ impl ListingSelection {
             system_id,
             page_game_id,
             capture_sha256: None,
-            retain_receipt: false,
+            receipt: ReceiptRetention::None,
+        }
+    }
+
+    fn reviewed(
+        system_id: u32,
+        page_game_id: u32,
+        capture_sha256: String,
+        receipt: ReceiptRetention,
+    ) -> Self {
+        Self {
+            system_id,
+            page_game_id,
+            capture_sha256: Some(capture_sha256),
+            receipt,
         }
     }
 
@@ -803,15 +824,48 @@ impl Library {
     ) -> Result<RaPreparation> {
         self.start_cartridge_preparation(
             copy_id,
-            ListingSelection {
+            ListingSelection::reviewed(
                 system_id,
                 page_game_id,
-                capture_sha256: Some(listing_capture_sha256),
-                retain_receipt: true,
-            },
+                listing_capture_sha256,
+                ReceiptRetention::InsideSourceRoot,
+            ),
             output,
             None,
             PreparationSource::Reviewed(source_sha256),
+        )
+        .await
+    }
+
+    /// Prepare and record an exact reviewed original inside its registered Library folder.
+    pub async fn prepare_saved_cartridge_copy(
+        &self,
+        copy_id: &str,
+        system_id: u32,
+        source_sha256: String,
+        page_game_id: u32,
+        listing_capture_sha256: String,
+        output: &Path,
+    ) -> Result<RaPreparation> {
+        if [&source_sha256, &listing_capture_sha256]
+            .into_iter()
+            .any(|value| value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        {
+            return Err(Error::InvalidStoredValue(
+                "Use the reviewed source and listing SHA-256 fingerprints".into(),
+            ));
+        }
+        self.start_cartridge_preparation(
+            copy_id,
+            ListingSelection::reviewed(
+                system_id,
+                page_game_id,
+                listing_capture_sha256.to_ascii_lowercase(),
+                ReceiptRetention::RequireInsideSourceRoot,
+            ),
+            output,
+            None,
+            PreparationSource::Reviewed(source_sha256.to_ascii_lowercase()),
         )
         .await
     }
@@ -1278,7 +1332,7 @@ impl Library {
         drop(read);
 
         // Keep staged files and receipt reservations consistent with scans and relinks.
-        let _inventory = if selection.retain_receipt
+        let _inventory = if selection.receipt != ReceiptRetention::None
             || recovery
                 .as_ref()
                 .is_some_and(PreparationRecovery::is_workspace_rebuild)
@@ -1294,11 +1348,13 @@ impl Library {
         };
 
         let selected = source.clone();
+        let requires_receipt = selection.receipt == ReceiptRetention::RequireInsideSourceRoot;
         let (staged, recovery) = tokio::task::spawn_blocking(move || {
             let staged = open_preparation_root(&selected).and_then(|_root| {
                 stage_image(
                     &output,
                     bytes,
+                    requires_receipt.then_some(Path::new(&selected.locator)),
                     recovery.as_ref().filter(|item| item.is_workspace_rebuild()),
                 )
             });
@@ -1321,7 +1377,7 @@ impl Library {
                 "The rebuilt cartridge or destination differs from the preparation receipt".into(),
             ));
         }
-        if selection.retain_receipt {
+        if selection.receipt != ReceiptRetention::None {
             let candidate = output.clone();
             let location = tokio::task::spawn_blocking(move || {
                 let parent = candidate
@@ -1365,13 +1421,13 @@ impl Library {
             return Ok(RaPreparation::PatchReferenceChanged);
         }
         // A fresh desktop preparation must leave an earlier receipt's destination available.
-        if selection.retain_receipt
+        if selection.receipt != ReceiptRetention::None
             && prepared_destination_recorded(&mut guard, &output, None).await?
         {
             return Ok(RaPreparation::DestinationRecorded { output });
         }
-        // Only an explicit desktop preparation can issue a receipt for reopening.
-        let record_receipt = selection.retain_receipt && output.starts_with(&source.locator);
+        let record_receipt =
+            selection.receipt != ReceiptRetention::None && output.starts_with(&source.locator);
         let selected = source.clone();
         let mut prepared = RaPreparedCopy {
             copy_id,
@@ -1417,7 +1473,15 @@ impl Library {
                 if record_receipt && directory_error.is_none() {
                     guard.commit().await.map_err(Error::PreparedReceiptCommit)?;
                 }
-                prepared.directory_sync_error = directory_error.map(|error| error.to_string());
+                match directory_error {
+                    Some(source) if requires_receipt => {
+                        return Err(Error::PreparedReceiptSync {
+                            path: prepared.output,
+                            source,
+                        });
+                    }
+                    error => prepared.directory_sync_error = error.map(|error| error.to_string()),
+                }
                 Ok(RaPreparation::Prepared {
                     copy: Box::new(prepared),
                 })
@@ -1594,9 +1658,15 @@ fn open_preparation_root(source: &ProbeSource) -> Result<Option<ScanRoot>> {
 fn stage_image(
     output: &Path,
     image: PreparedBytes,
+    required_root: Option<&Path>,
     rebuild: Option<&PreparationRecovery>,
 ) -> Result<(StagedOutput, PathBuf, String, usize)> {
     let output = available_destination(output)?;
+    if required_root.is_some_and(|root| !output.starts_with(root)) {
+        return Err(Error::InvalidStoredValue(
+            "Choose an output inside the original copy’s registered Library folder to save its preparation".into(),
+        ));
+    }
     require_serializable_path(&output)?;
     if let Some(rebuild) = rebuild {
         rebuild.recheck_resolved_destination(&output)?;
@@ -2631,7 +2701,7 @@ mod tests {
                     cartridge: CartridgeSystem::Nes,
                     listing: ListingSelection {
                         capture_sha256: Some(saved.capture_sha256.clone()),
-                        retain_receipt: true,
+                        receipt: ReceiptRetention::InsideSourceRoot,
                         ..ListingSelection::current(7, 99)
                     },
                     recovery: None,
