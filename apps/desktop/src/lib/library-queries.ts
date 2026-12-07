@@ -982,6 +982,78 @@ export function useActiveRetroArchLaunch(
   };
 }
 
+type RetroArchWindowScope = Pick<RetroArchPlayTarget, 'copyId' | 'sourceSha256' | 'pageGameId'>;
+
+export function useRetroArchWindow(
+  clientId: string,
+  service: RetroArchSetupClient | null,
+  scope: RetroArchWindowScope | null,
+  launchId?: number,
+) {
+  const window = useQuery({
+    queryKey: [
+      ...retroArchPlayKey(clientId),
+      'active-window',
+      scope?.copyId,
+      scope?.sourceSha256,
+      scope?.pageGameId,
+      launchId,
+    ],
+    queryFn:
+      service && scope
+        ? () => service.readActiveWindow(scope.copyId, scope.sourceSha256, scope.pageGameId)
+        : skipToken,
+    refetchInterval: service && scope ? 500 : false,
+    gcTime: 0,
+    networkMode: 'always',
+    retry: false,
+  });
+  const activation = useMutation({
+    mutationFn: async (request: RetroArchWindowScope & { windowId: number }) =>
+      service?.returnToWindow(
+        request.copyId,
+        request.sourceSha256,
+        request.pageGameId,
+        request.windowId,
+      ) ?? 'unavailable',
+    networkMode: 'always',
+    retry: false,
+  });
+  const windowId = service && scope && !window.isError ? (window.data ?? null) : null;
+  const previous = activation.variables;
+  const sameWindow =
+    windowId !== null &&
+    scope !== null &&
+    previous?.copyId === scope.copyId &&
+    previous.sourceSha256 === scope.sourceSha256 &&
+    previous.pageGameId === scope.pageGameId &&
+    previous.windowId === windowId;
+  const returning = sameWindow && activation.isPending;
+  const feedback = sameWindow
+    ? activation.error
+      ? errorMessage(activation.error)
+      : activation.data === 'denied'
+        ? 'Select RetroArch on the Windows taskbar.'
+        : activation.data === 'unavailable'
+          ? 'The RetroArch window is no longer available.'
+          : null
+    : null;
+
+  return {
+    canReturn: windowId !== null,
+    returning,
+    feedback,
+    readError: window.isError
+      ? 'Could not check the RetroArch window. Select RetroArch on the Windows taskbar.'
+      : null,
+    returnToWindow: () => {
+      if (service && scope && windowId !== null && !returning) {
+        activation.mutate({ ...scope, windowId });
+      }
+    },
+  };
+}
+
 export function useNativeRetroArchActivity(clientId: string, service: RetroArchSetupClient | null) {
   const queryClient = useQueryClient();
   const submitting = useIsMutating({ mutationKey: retroArchPlayKey(clientId) }) > 0;

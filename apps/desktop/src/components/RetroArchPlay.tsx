@@ -29,6 +29,7 @@ import {
   sameRetroArchPlayTarget,
   type retroArchPlayProfile,
   savedRetroArchQueryOptions,
+  useRetroArchWindow,
   type RetroArchPlayOutcome,
   type RetroArchPlayTarget,
   type RetroArchSetupClient,
@@ -250,25 +251,15 @@ export function RetroArchPlay({
     : (localLaunch?.keepsCartridgeSave ?? keepLocalSave);
   const ownPending = localLaunchId !== undefined || matchingActive;
   const pending = submitting || nativeBusy;
-  const activeWindow = useQuery({
-    queryKey: [...mutationKey, 'active-window', localLaunchId],
-    queryFn:
-      windows && ownPending && pageGameId !== undefined
-        ? () => service.readActiveWindow(copyId, sourceSha256, pageGameId)
-        : skipToken,
-    refetchInterval: windows && ownPending ? 500 : false,
-    gcTime: 0,
-    networkMode: 'always',
-    retry: false,
-  });
-  const activeSessionId = ownPending && !activeWindow.isError ? activeWindow.data : null;
-  const canReturn = activeSessionId !== undefined && activeSessionId !== null;
-  const returnToWindow = useMutation({
-    mutationFn: ({ page, session }: { page: number; session: number }) =>
-      service.returnToWindow(copyId, sourceSha256, page, session),
-    networkMode: 'always',
-    retry: false,
-  });
+  const directWindow = windows && surface !== 'home';
+  const retroArchWindow = useRetroArchWindow(
+    clientId,
+    service,
+    directWindow && ownPending && pageGameId !== undefined
+      ? { copyId, sourceSha256, pageGameId }
+      : null,
+    localLaunchId,
+  );
   // The details keep the latest outcome alive after the launch observer unmounts.
   const outcome = useQuery<RetroArchPlayOutcome | null>({
     queryKey: outcomeKey,
@@ -472,31 +463,16 @@ export function RetroArchPlay({
     sameExport &&
     exportSave.data &&
     exportSave.data.snapshotId === selectedSave?.id;
-  const lastReturn = returnToWindow.variables;
-  const sameWindow =
-    canReturn &&
-    lastReturn !== undefined &&
-    lastReturn.page === pageGameId &&
-    lastReturn.session === activeSessionId;
-  const returnMessage = sameWindow
-    ? returnToWindow.error
-      ? errorMessage(returnToWindow.error)
-      : returnToWindow.data === 'denied'
-        ? 'Select RetroArch on the Windows taskbar.'
-        : null
-    : null;
   const windowMessage =
-    canReturn || !windows
+    retroArchWindow.canReturn || !windows || (surface === 'home' && matchingActive)
       ? 'Close the RetroArch window when you finish playing.'
-      : activeWindow.isError
-        ? 'Could not check the RetroArch window. Select RetroArch on the Windows taskbar.'
-        : 'Waiting for RetroArch.';
+      : (retroArchWindow.readError ?? 'Waiting for RetroArch.');
   const activityWarning =
     current.isError && nativeBusy
       ? 'Could not check the current session. Open Session to check again.'
       : null;
   const feedback = ownPending
-    ? (returnMessage ?? activityWarning ?? windowMessage)
+    ? (retroArchWindow.feedback ?? activityWarning ?? windowMessage)
     : pending
       ? (activityWarning ?? 'Another RetroArch session is in progress.')
       : expectedOwnerGameId !== undefined &&
@@ -517,8 +493,8 @@ export function RetroArchPlay({
       if (document.activeElement === link) primaryAction.current?.focus();
     };
   }, []);
-  const primaryDisabled = canReturn
-    ? sameWindow && returnToWindow.isPending
+  const primaryDisabled = retroArchWindow.canReturn
+    ? retroArchWindow.returning
     : !canStart ||
       pending ||
       !saved.data ||
@@ -638,11 +614,8 @@ export function RetroArchPlay({
         disabled={primaryDisabled}
         focusableWhenDisabled
         onClick={() => {
-          if (canReturn && pageGameId !== undefined) {
-            returnToWindow.mutate({
-              page: pageGameId,
-              session: activeSessionId,
-            });
+          if (retroArchWindow.canReturn) {
+            retroArchWindow.returnToWindow();
             return;
           }
           if (reviewCheckpoint) {
@@ -656,7 +629,7 @@ export function RetroArchPlay({
           startPlay(resumePoint != null);
         }}
       >
-        {canReturn
+        {retroArchWindow.canReturn
           ? 'Return to session'
           : hasSelection
             ? 'Play from selected save'

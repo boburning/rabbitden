@@ -5,7 +5,11 @@ import { useCallback, useRef } from 'react';
 import { RetroArchRequestDetails } from '../components/RetroArchRequestDetails';
 import { Button } from '../components/ui/button';
 import { useApplication } from '../lib/application-context';
-import { capabilitiesQueryOptions, useActiveRetroArchLaunch } from '../lib/library-queries';
+import {
+  capabilitiesQueryOptions,
+  useActiveRetroArchLaunch,
+  useRetroArchWindow,
+} from '../lib/library-queries';
 
 export function SessionScreen() {
   const { client, retroArchActivity } = useApplication();
@@ -15,8 +19,19 @@ export function SessionScreen() {
     capabilities.data,
     retroArchActivity,
   );
+  const windowScope =
+    capabilities.isSuccess && capabilities.data.emulatorLaunch && !current.isError
+      ? (launch?.target ?? null)
+      : null;
+  const retroArchWindow = useRetroArchWindow(client.id, client.retroArchSetup, windowScope);
   const heading = useRef<HTMLHeadingElement>(null);
   const retryRef = useCallback((button: HTMLButtonElement | null) => {
+    if (!button) return;
+    return () => {
+      if (document.activeElement === button) heading.current?.focus();
+    };
+  }, []);
+  const windowActionRef = useCallback((button: HTMLButtonElement | null) => {
     if (!button) return;
     return () => {
       if (document.activeElement === button) heading.current?.focus();
@@ -53,6 +68,18 @@ export function SessionScreen() {
       {launch && (
         <article ref={requestRef} className="session-launch">
           <h2>{current.isError ? 'Last checked launch request' : 'Launch request'}</h2>
+          {retroArchWindow.canReturn && (
+            <Button
+              ref={windowActionRef}
+              type="button"
+              disabled={retroArchWindow.returning}
+              focusableWhenDisabled
+              onClick={retroArchWindow.returnToWindow}
+            >
+              Show RetroArch window
+            </Button>
+          )}
+          <div role="status">{retroArchWindow.feedback ?? retroArchWindow.readError}</div>
           <RetroArchRequestDetails
             {...launch.target}
             session={launch.session}
