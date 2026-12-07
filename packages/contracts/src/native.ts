@@ -11,6 +11,7 @@ export const commands = {
 	getLibraryOverview: (options?: InvokeOptions) => typedError<LibraryOverview_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_library_overview", undefined, options)),
 	getLibraryPage: (request: LibraryPageRequest_Deserialize, options?: InvokeOptions) => typedError<LibraryPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_library_page", { request }, options)),
 	reviewLibraryDiscPlaylist: (copyId: string, sourceSha256: string, verifyFiles: boolean, options?: InvokeOptions) => typedError<DiscPlaylistInventory_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_library_disc_playlist", { copyId, sourceSha256, verifyFiles }, options)),
+	exportReviewedDiscPlaylist: (copyId: string, sourceSha256: string, copies: DiscPlaylistCopy[], destination: string, options?: InvokeOptions) => typedError<DiscPlaylistExport_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("export_reviewed_disc_playlist", { copyId, sourceSha256, copies, destination }, options)),
 	verifyLibraryDiscPlaylistTracks: (copyId: string, sourceSha256: string, options?: InvokeOptions) => typedError<DiscPlaylistTrackDetails_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("verify_library_disc_playlist_tracks", { copyId, sourceSha256 }, options)),
 	reviewLibraryCueSheet: (copyId: string, sourceSha256: string, verifyFiles: boolean, options?: InvokeOptions) => typedError<DiscCueReview_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_library_cue_sheet", { copyId, sourceSha256, verifyFiles }, options)),
 	reviewLibraryDiscGdi: (copyId: string, sourceSha256: string, verifyFiles: boolean, options?: InvokeOptions) => typedError<GdiReviewDetails_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_library_disc_gdi", { copyId, sourceSha256, verifyFiles }, options)),
@@ -587,6 +588,33 @@ export type DiscMdsReview_Serialize = {
 };
 
 export type DiscMemberVerification = "verified" | "changed" | "unavailable";
+
+export type DiscPlaylistCopy = {
+	copyId: string,
+	sha256: string,
+};
+
+export type DiscPlaylistExport = DiscPlaylistExport_Serialize | DiscPlaylistExport_Deserialize;
+
+export type DiscPlaylistExportMember = {
+	copyId: string,
+	relativePath: string,
+	sha256: string,
+};
+
+export type DiscPlaylistExport_Deserialize = {
+	output: string,
+	sha256: string,
+	members: DiscPlaylistExportMember[],
+	directorySyncError?: string | null,
+};
+
+export type DiscPlaylistExport_Serialize = {
+	output: string,
+	sha256: string,
+	members: DiscPlaylistExportMember[],
+	directorySyncError?: string,
+};
 
 export type DiscPlaylistInventory = DiscPlaylistInventory_Serialize | DiscPlaylistInventory_Deserialize;
 

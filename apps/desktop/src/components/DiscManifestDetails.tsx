@@ -23,8 +23,10 @@ import type {
   DiscTocReviewClient,
   DiscUsbExtremeReviewClient,
   DiscWbfsReviewClient,
+  ExportReviewedPlaylistClient,
 } from '../lib/library-queries';
 import { ChdParentComparison } from './ChdParentComparison';
+import { DiscPlaylistExport } from './DiscPlaylistExport';
 
 const referenceStatus = {
   unusable_path: 'Use a relative path in this folder.',
@@ -482,6 +484,7 @@ export function DiscManifestDetails({
   review,
   compareChdParent,
   verifyPlaylistTracks,
+  exportPlaylist,
   kind,
   onPlayStationVerified,
 }: {
@@ -490,6 +493,7 @@ export function DiscManifestDetails({
   review: ReviewClient;
   compareChdParent: ChdParentComparisonClient | null;
   verifyPlaylistTracks: DiscPlaylistTracksClient | null;
+  exportPlaylist: ExportReviewedPlaylistClient | undefined;
   kind: keyof typeof manifestNames;
   onPlayStationVerified: () => void;
 }) {
@@ -503,6 +507,9 @@ export function DiscManifestDetails({
     predicate: isFileVerification,
   };
   const reviewing = useIsMutating(currentReview) > 0;
+  const exportKey = ['disc-playlist-export', clientId, entry.id] as const;
+  const playlistExport = { mutationKey: exportKey, exact: true };
+  const exporting = useIsMutating(playlistExport) > 0;
   const comparisonKey = ['chd-parent-comparison', clientId, entry.id, entry.sha256] as const;
   const parentComparison = { mutationKey: comparisonKey, exact: true };
   const comparingParent = useIsMutating(parentComparison) > 0;
@@ -524,7 +531,12 @@ export function DiscManifestDetails({
     },
   });
   const inspect = (action: ReviewAction) => {
-    if (queryClient.isMutating(parentComparison) || queryClient.isMutating(currentReview)) return;
+    if (
+      queryClient.isMutating(parentComparison) ||
+      queryClient.isMutating(currentReview) ||
+      queryClient.isMutating(playlistExport)
+    )
+      return;
     if (action !== 'inventory' && queryClient.isMutating(fileVerification)) return;
     inspection.mutate(action);
   };
@@ -577,7 +589,7 @@ export function DiscManifestDetails({
         <Button
           variant="secondary"
           size="sm"
-          disabled={!available || reviewing || comparingParent}
+          disabled={!available || reviewing || comparingParent || exporting}
           focusableWhenDisabled
           onClick={() => inspect('inventory')}
         >
@@ -587,7 +599,7 @@ export function DiscManifestDetails({
           <Button
             variant="secondary"
             size="sm"
-            disabled={!available || reviewing || verifyingFiles}
+            disabled={!available || reviewing || verifyingFiles || exporting}
             focusableWhenDisabled
             onClick={() => inspect('files')}
           >
@@ -598,7 +610,7 @@ export function DiscManifestDetails({
           <Button
             variant="secondary"
             size="sm"
-            disabled={!available || reviewing || verifyingFiles}
+            disabled={!available || reviewing || verifyingFiles || exporting}
             focusableWhenDisabled
             onClick={() => inspect('tracks')}
           >
@@ -609,7 +621,21 @@ export function DiscManifestDetails({
       <p className="status-text disc-playlist-status" role="status">
         {status}
       </p>
-      {result && 'members' in result && <PlaylistFiles result={result} />}
+      {result && 'members' in result && (
+        <>
+          <PlaylistFiles result={result} />
+          {exportPlaylist && (
+            <DiscPlaylistExport
+              copyId={entry.id}
+              sourceSha256={entry.sha256}
+              mutationKey={exportKey}
+              exporting={exporting}
+              members={result.members}
+              exportPlaylist={exportPlaylist}
+            />
+          )}
+        </>
+      )}
       {result && 'trackIssues' in result && <CueFiles result={result} />}
       {result && 'sourceIssues' in result && <TocTracks result={result} />}
       {result && 'tracks' in result && !('sourceIssues' in result) && <GdiTracks result={result} />}

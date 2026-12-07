@@ -735,6 +735,9 @@ export type VerifyPreparationReceiptClient = NonNullable<
 >;
 export type LocateCartridgeClient = NonNullable<ApplicationClient['locateCartridge']>;
 export type DiscPlaylistReviewClient = NonNullable<ApplicationClient['reviewDiscPlaylist']>;
+export type ExportReviewedPlaylistClient = NonNullable<
+  ApplicationClient['exportReviewedDiscPlaylist']
+>;
 export type DiscPlaylistTracksClient = NonNullable<ApplicationClient['verifyDiscPlaylistTracks']>;
 export type CueSheetReviewClient = NonNullable<ApplicationClient['reviewCueSheet']>;
 export type DiscGdiReviewClient = NonNullable<ApplicationClient['reviewDiscGdi']>;

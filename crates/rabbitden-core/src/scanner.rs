@@ -17,7 +17,7 @@ use std::{
 mod identity;
 mod read_copy;
 mod walk;
-#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+#[cfg(any(windows, all(target_os = "linux", target_arch = "x86_64")))]
 pub(crate) use read_copy::observe_launch_copy;
 pub(crate) use read_copy::{
     CopyObservation, VerifiedCopyInput, capture_verified_copy, observe_verified_copy,
@@ -416,7 +416,7 @@ fn open_at_current_path(root: &Dir, relative: &Path) -> io::Result<fs::File> {
     open_at_current_path_with(root, relative, open_read_at)
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(windows)]
 fn hold_at_current_path(root: &Dir, relative: &Path) -> io::Result<fs::File> {
     open_at_current_path_with(root, relative, |directory, name| {
         open_read_at_with(directory, name, false)

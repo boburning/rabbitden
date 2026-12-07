@@ -24,7 +24,7 @@ mod wbfs;
 pub use ccd::{DiscCcdFile, DiscCcdReview, DiscCcdSidecar};
 pub use chd::{DiscChdHeader, DiscChdParentMatch, DiscChdParentReview, DiscChdReview};
 pub use cue::{DiscCueFile, DiscCueIndex, DiscCueReview, DiscCueTrack, DiscCueTrackIssue};
-pub use export::{DiscPlaylistExport, DiscPlaylistExportMember};
+pub use export::{DiscPlaylistCopy, DiscPlaylistExport, DiscPlaylistExportMember};
 pub use gdi::{DiscGdiInventoryTrack, DiscGdiReview, DiscGdiTrack, DiscGdiTrackExtent};
 pub use mds::{DiscMdsFile, DiscMdsReview};
 pub use ps1_pbp::DiscPbpReview;
@@ -317,14 +317,25 @@ impl Library {
         let (manifest, bytes) = self
             .read_selected_disc_manifest(copy_id, DiscManifestKind::Playlist, selected_sha256)
             .await?;
-        let references = parse_members(&bytes, Path::new(&manifest.source.relative_path))?;
+        self.review_playlist_contents(copy_id, &manifest, &bytes, check)
+            .await
+    }
+
+    async fn review_playlist_contents(
+        &self,
+        copy_id: &str,
+        manifest: &DiscManifest,
+        bytes: &[u8],
+        check: DiscFileCheck,
+    ) -> Result<DiscPlaylistReview> {
+        let references = parse_members(bytes, Path::new(&manifest.source.relative_path))?;
         let paths = references
             .iter()
             .filter_map(|entry| entry.target.as_deref())
             .filter(|target| disc_format(target))
             .collect::<Vec<_>>();
         let index = self
-            .disc_file_index(copy_id, &manifest, &paths, check)
+            .disc_file_index(copy_id, manifest, &paths, check)
             .await?;
         let members: Vec<_> = references
             .into_iter()
@@ -359,7 +370,7 @@ impl Library {
         };
         Ok(DiscPlaylistReview {
             copy_id: copy_id.into(),
-            sha256: manifest.source.sha256,
+            sha256: manifest.source.sha256.clone(),
             members,
             track_reviews,
         })

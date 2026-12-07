@@ -155,11 +155,11 @@ pub use store::{
     DiscCcdFile, DiscCcdReview, DiscCcdSidecar, DiscChdHeader, DiscChdParentMatch,
     DiscChdParentReview, DiscChdReview, DiscCueFile, DiscCueIndex, DiscCueReview, DiscCueTrack,
     DiscCueTrackIssue, DiscGdiInventoryTrack, DiscGdiReview, DiscGdiTrack, DiscGdiTrackExtent,
-    DiscMdsFile, DiscMdsReview, DiscPbpReview, DiscPlaylistExport, DiscPlaylistExportMember,
-    DiscPlaylistTrackReview, DiscTocFile, DiscTocReview, DiscTocSourceIssue, DiscTocTrack,
-    DiscUsbExtremeEntry, DiscUsbExtremeEntryStatus, DiscUsbExtremeMedia, DiscUsbExtremePart,
-    DiscUsbExtremeReview, DiscUsbExtremeSelection, DiscWbfsExtent, DiscWbfsPart, DiscWbfsReview,
-    PspHomebrewInspection,
+    DiscMdsFile, DiscMdsReview, DiscPbpReview, DiscPlaylistCopy, DiscPlaylistExport,
+    DiscPlaylistExportMember, DiscPlaylistTrackReview, DiscTocFile, DiscTocReview,
+    DiscTocSourceIssue, DiscTocTrack, DiscUsbExtremeEntry, DiscUsbExtremeEntryStatus,
+    DiscUsbExtremeMedia, DiscUsbExtremePart, DiscUsbExtremeReview, DiscUsbExtremeSelection,
+    DiscWbfsExtent, DiscWbfsPart, DiscWbfsReview, PspHomebrewInspection,
 };
 pub use store::{
     EffectiveNotificationChoice, EffectiveNotificationProfile, NotificationChoiceChange,

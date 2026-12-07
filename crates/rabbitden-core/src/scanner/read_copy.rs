@@ -234,7 +234,7 @@ pub(crate) fn observe_verified_copy(
 
 /// Verify the registered source without allowing a Windows writer to edit
 /// it until the native handoff has started.
-#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+#[cfg(any(windows, all(target_os = "linux", target_arch = "x86_64")))]
 pub(crate) fn observe_launch_copy(
     root: &Path,
     relative: &Path,
@@ -348,13 +348,21 @@ impl CopyObservation {
 
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     pub(crate) fn recheck_for_launch(&self) -> Result<()> {
-        self.recheck().map_err(|_| Error::LibraryChanged)?;
-        #[cfg(target_os = "linux")]
+        self.recheck_before_handoff()
+            .map_err(|_| Error::LibraryChanged)
+    }
+
+    pub(crate) fn recheck_before_handoff(&self) -> Result<()> {
+        self.recheck()?;
+        #[cfg(unix)]
         {
             use std::os::unix::fs::MetadataExt as _;
 
-            // Resetting mtime after an edit still advances ctime on Linux.
-            let current = self.file.metadata().map_err(|_| Error::LibraryChanged)?;
+            // Resetting the modification time after an edit still advances ctime.
+            let current = self.file.metadata().map_err(|source| Error::ScanSource {
+                path: self.root.join(&self.relative),
+                source,
+            })?;
             if self.opened.ctime() != current.ctime()
                 || self.opened.ctime_nsec() != current.ctime_nsec()
             {
@@ -429,7 +437,7 @@ mod tests {
     use super::*;
     use std::fs;
 
-    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    #[cfg(any(windows, all(target_os = "linux", target_arch = "x86_64")))]
     #[test]
     fn launch_observation_checks_for_an_edit_through_handoff() {
         let directory = tempfile::tempdir().unwrap();
@@ -449,7 +457,7 @@ mod tests {
         )
         .unwrap()
         .unwrap();
-        observation.recheck_for_launch().unwrap();
+        observation.recheck_before_handoff().unwrap();
 
         #[cfg(windows)]
         {

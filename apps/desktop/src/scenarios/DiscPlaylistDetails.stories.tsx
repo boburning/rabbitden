@@ -29,10 +29,14 @@ const fixture = createFixtureClient(
 );
 type Review = NonNullable<ApplicationClient['reviewDiscPlaylist']>;
 const review = fn<Review>();
+type ExportPlaylist = NonNullable<ApplicationClient['exportReviewedDiscPlaylist']>;
+const exportPlaylist = fn<ExportPlaylist>();
 const changed = 'The playlist changed. Rescan its folder and review the playlist again.';
 
 export const ReviewDiscOrderAndRecoverFromAnEdit: Story = {
-  args: { client: { ...fixture, reviewDiscPlaylist: review } },
+  args: {
+    client: { ...fixture, reviewDiscPlaylist: review, exportReviewedDiscPlaylist: exportPlaylist },
+  },
   beforeEach: () => {
     review.mockReset();
     review
@@ -95,6 +99,7 @@ export const ReviewDiscOrderAndRecoverFromAnEdit: Story = {
     ]) {
       await expect(canvas.getByText(status)).toBeVisible();
     }
+    await expect(canvas.queryByRole('button', { name: 'Reorder discs' })).not.toBeInTheDocument();
     await expect(inspect).toHaveFocus();
     await expect(review).toHaveBeenCalledWith(playlist.id, playlist.sha256);
     await userEvent.keyboard('{Enter}');
@@ -286,5 +291,96 @@ export const VerifiesTrackFilesBesideTheirOwnDisc: Story = {
     await expect(await canvas.findByText(changed)).toBeVisible();
     await expect(canvas.queryByRole('list', { name: 'Playlist order' })).toBeNull();
     await expect(action).toHaveFocus();
+  },
+};
+
+const reviewedCopies = [
+  { copyId: 'disc-1', sha256: '1'.repeat(64) },
+  { copyId: 'disc-2', sha256: '2'.repeat(64) },
+] as const;
+const output = '/example/Games/Second disc first.m3u';
+
+export const ReorderAndSaveANewPlaylist: Story = {
+  args: {
+    client: { ...fixture, reviewDiscPlaylist: review, exportReviewedDiscPlaylist: exportPlaylist },
+  },
+  beforeEach: () => {
+    review.mockReset();
+    review.mockResolvedValue({
+      copyId: playlist.id,
+      sha256: playlist.sha256,
+      members: ([0, 1, 0] as const).map((disc, index) => ({
+        discNumber: index + 1,
+        lineNumber: index + 2,
+        relativePath: `Disc ${disc + 1}.cue`,
+        reference: { state: 'recorded_present', ...reviewedCopies[disc] },
+      })),
+    });
+    exportPlaylist.mockReset();
+    exportPlaylist.mockResolvedValueOnce(null).mockRejectedValueOnce(new Error(changed));
+  },
+  play: async ({ canvas, userEvent }) => {
+    let finishWrite = () => {};
+    exportPlaylist.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishWrite = () =>
+            resolve({
+              output,
+              sha256: 'e'.repeat(64),
+              members: [],
+              directorySyncError: 'Sync failed',
+            });
+        }),
+    );
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orchard discs.m3u' }),
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Review playlist' }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'Reorder discs' }));
+    const draft = canvas.getByRole('list', { name: 'New disc order' });
+    const paths = (list: HTMLElement) =>
+      [...list.querySelectorAll('li strong')].map((label) => label.textContent);
+    const move = canvas.getByRole('button', { name: 'Move earlier, disc 2' });
+    move.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(move).toHaveFocus();
+    await expect(paths(draft)).toEqual(['Disc 2.cue', 'Disc 1.cue', 'Disc 1.cue']);
+    await expect(paths(canvas.getByRole('list', { name: 'Playlist order' }))).toEqual([
+      'Disc 1.cue',
+      'Disc 2.cue',
+      'Disc 1.cue',
+    ]);
+    const save = canvas.getByRole('button', { name: 'Save new playlist…' });
+    await userEvent.click(save);
+    await expect(exportPlaylist).toHaveBeenNthCalledWith(1, playlist.id, playlist.sha256, [
+      reviewedCopies[1],
+      reviewedCopies[0],
+      reviewedCopies[0],
+    ]);
+    await expect(save).not.toHaveAttribute('aria-disabled', 'true');
+    await expect(canvas.queryByText(output)).not.toBeInTheDocument();
+    await userEvent.click(save);
+    await expect(await canvas.findByText(changed)).toBeVisible();
+    await expect(paths(draft)).toEqual(['Disc 2.cue', 'Disc 1.cue', 'Disc 1.cue']);
+    await userEvent.click(save);
+    await expect(await canvas.findByText('Saving the new playlist…')).toBeVisible();
+    const inspect = canvas.getByRole('button', { name: 'Review playlist' });
+    await expect(inspect).toHaveAttribute('aria-disabled', 'true');
+    await expect(canvas.getByRole('button', { name: 'Verify disc files' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    await userEvent.click(inspect);
+    await userEvent.click(save);
+    await expect(review).toHaveBeenCalledTimes(1);
+    await expect(exportPlaylist).toHaveBeenCalledTimes(3);
+    await expect(paths(draft)).toEqual(['Disc 2.cue', 'Disc 1.cue', 'Disc 1.cue']);
+    finishWrite();
+    await expect(await canvas.findByText(output)).toBeVisible();
+    await expect(
+      canvas.getByText('The system could not confirm the write to the destination folder.'),
+    ).toBeVisible();
+    await expect(inspect).not.toHaveAttribute('aria-disabled', 'true');
   },
 };

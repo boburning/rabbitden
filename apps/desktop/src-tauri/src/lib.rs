@@ -3,21 +3,21 @@ use rabbitden_core::RaWebApi;
 use rabbitden_core::{
     ActiveRetroArchPlay, Capabilities, Channel, CopyRelink, DiscCcdReview, DiscChdHeader,
     DiscChdParentMatch, DiscCueReview, DiscGdiInventoryTrack, DiscGdiReview, DiscGdiTrackExtent,
-    DiscMdsReview, DiscMemberVerification, DiscPlaylistInventory, DiscPlaylistMember,
-    DiscPlaylistTrackReview, DiscReference, DiscTocReview, DiscUsbExtremeReview, DiscWbfsExtent,
-    ErrorCode, Library, LibraryLocation, LibraryOverview, LibraryPage, LibraryPageRequest,
-    PortableBinding, PortableCopyPage, PortableLibrary, RaAchievementProgressFilter,
-    RaAchievementProgressPage, RaGameOwnership, RaIdentification, RaSavedGame,
-    RaSelectedGameProgress, ReconciliationReport, RetroArchFiles, RetroArchPlayResult,
-    RetroArchPlayScope, RetroArchPlayTarget, RetroArchRecoveryFiles, RetroArchRecoveryKind,
-    RetroArchSession, RetroArchSetup, RetroArchSystem, RetroArchWindowReturn, RootRebindReview,
-    SaveComparison, SaveFileExport, SaveRestore, SaveSnapshotPage, ScanActivity, ScanIssuePage,
-    ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest, ScanReport, ScanUpdate,
-    WorkspaceBackup, WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
-    WorkspaceRestoreTarget, backup_restore_destination, capabilities, inspect_portable_copies,
-    inspect_portable_library, preview_workspace_replacement, preview_workspace_replacement_undo,
-    preview_workspace_restore, replace_workspace, restore_workspace_backup,
-    undo_workspace_replacement,
+    DiscMdsReview, DiscMemberVerification, DiscPlaylistCopy, DiscPlaylistExport,
+    DiscPlaylistInventory, DiscPlaylistMember, DiscPlaylistTrackReview, DiscReference,
+    DiscTocReview, DiscUsbExtremeReview, DiscWbfsExtent, ErrorCode, Library, LibraryLocation,
+    LibraryOverview, LibraryPage, LibraryPageRequest, PortableBinding, PortableCopyPage,
+    PortableLibrary, RaAchievementProgressFilter, RaAchievementProgressPage, RaGameOwnership,
+    RaIdentification, RaSavedGame, RaSelectedGameProgress, ReconciliationReport, RetroArchFiles,
+    RetroArchPlayResult, RetroArchPlayScope, RetroArchPlayTarget, RetroArchRecoveryFiles,
+    RetroArchRecoveryKind, RetroArchSession, RetroArchSetup, RetroArchSystem,
+    RetroArchWindowReturn, RootRebindReview, SaveComparison, SaveFileExport, SaveRestore,
+    SaveSnapshotPage, ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage,
+    ScanJobPageRequest, ScanReport, ScanUpdate, WorkspaceBackup, WorkspaceReplacementReceipt,
+    WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreTarget,
+    backup_restore_destination, capabilities, inspect_portable_copies, inspect_portable_library,
+    preview_workspace_replacement, preview_workspace_replacement_undo, preview_workspace_restore,
+    replace_workspace, restore_workspace_backup, undo_workspace_replacement,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -224,6 +224,27 @@ async fn review_library_disc_playlist(
         .library()
         .await?
         .inspect_selected_disc_playlist(&copy_id, &source_sha256, verify_files)
+        .await
+        .map(Some)
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn export_reviewed_disc_playlist(
+    copy_id: String,
+    source_sha256: String,
+    copies: Vec<DiscPlaylistCopy>,
+    destination: String,
+    state: State<'_, AppState>,
+) -> Result<Option<DiscPlaylistExport>, CommandError> {
+    if !cfg!(any(target_os = "linux", target_os = "macos", windows)) {
+        return Ok(None);
+    }
+    state
+        .library()
+        .await?
+        .export_reviewed_disc_playlist(copy_id, &source_sha256, copies, destination.into())
         .await
         .map(Some)
         .map_err(CommandError::inventory)
@@ -1757,6 +1778,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             get_library_overview,
             get_library_page,
             review_library_disc_playlist,
+            export_reviewed_disc_playlist,
             verify_library_disc_playlist_tracks,
             review_library_cue_sheet,
             review_library_disc_gdi,
