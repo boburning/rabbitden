@@ -235,8 +235,10 @@ export function RetroArchPlay({
       (capturedLaunch?.ownerGameId === null && verifiedUnowned));
   const localLaunchId = localLaunch?.id;
   const submitting = useIsMutating({ mutationKey: playKey }) > 0;
-  const { activeRetroArchRequest: current } = useApplication();
-  const active = current.isSuccess ? current.data : null;
+  const { retroArchActivity: current } = useApplication();
+  const activity = current.data;
+  const active = activity?.state === 'running' ? activity.request : null;
+  const nativeBusy = activity !== undefined && activity.state !== 'idle';
   const matchingActive =
     active !== null &&
     sameRetroArchPlayTarget(activeRetroArchTarget(active), playTarget) &&
@@ -247,7 +249,7 @@ export function RetroArchPlay({
     ? active.session === 'record_local_save'
     : (localLaunch?.keepsCartridgeSave ?? keepLocalSave);
   const ownPending = localLaunchId !== undefined || matchingActive;
-  const pending = submitting || active != null;
+  const pending = submitting || nativeBusy;
   const activeWindow = useQuery({
     queryKey: [...mutationKey, 'active-window', localLaunchId],
     queryFn:
@@ -489,10 +491,14 @@ export function RetroArchPlay({
       : activeWindow.isError
         ? 'Could not check the RetroArch window. Select RetroArch on the Windows taskbar.'
         : 'Waiting for RetroArch.';
+  const activityWarning =
+    current.isError && nativeBusy
+      ? 'Could not check the current session. Open Session to check again.'
+      : null;
   const feedback = ownPending
-    ? (returnMessage ?? windowMessage)
+    ? (returnMessage ?? activityWarning ?? windowMessage)
     : pending
-      ? 'Another RetroArch session is in progress.'
+      ? (activityWarning ?? 'Another RetroArch session is in progress.')
       : expectedOwnerGameId !== undefined &&
           play?.error instanceof ApplicationError &&
           play.error.code === 'library_changed'
@@ -526,7 +532,7 @@ export function RetroArchPlay({
   function canSubmitPlay() {
     return (
       canStart &&
-      active == null &&
+      !nativeBusy &&
       !isFileCheckPending?.() &&
       !queryClient.isMutating({ mutationKey: playKey })
     );

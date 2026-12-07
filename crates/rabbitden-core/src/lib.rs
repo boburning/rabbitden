@@ -69,7 +69,8 @@ pub use emulators::retroarch_session::{
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub use emulators::{ActiveLinuxPlay, play_managed_ppsspp_homebrew};
 pub use emulators::{
-    ActiveRetroArchPlay, ActiveRetroArchRequest, RetroArchPlayScope, RetroArchWindowReturn,
+    ActiveRetroArchPlay, ActiveRetroArchRequest, RetroArchActivity, RetroArchPlayScope,
+    RetroArchWindowReturn,
 };
 pub use emulators::{
     LibretroCoreDeclaration, RetroArchBuild, RetroArchFiles, RetroArchInstallation, RetroArchSetup,

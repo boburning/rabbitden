@@ -191,7 +191,7 @@ export const commands = {
 	exportRetroarchSaveReceipt: (copyId: string, sourceSha256: string, pageGameId: number, raHash: string, snapshotId: string, destination: string, options?: InvokeOptions) => typedError<SaveFileExport_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("export_retroarch_save_receipt", { copyId, sourceSha256, pageGameId, raHash, snapshotId, destination }, options)),
 	playRetroarch: (request: RetroArchPlayRequest_Deserialize, options?: InvokeOptions) => typedError<RetroArchPlayResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("play_retroarch", { request }, options)),
 	getRetroarchCheckpoint: (request: RetroArchCheckpointRequest_Deserialize, options?: InvokeOptions) => typedError<SaveSnapshot_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_checkpoint", { request }, options)),
-	getActiveRetroarchRequest: (options?: InvokeOptions) => typedError<ActiveRetroArchRequest_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_active_retroarch_request", undefined, options)),
+	getRetroarchActivity: (options?: InvokeOptions) => typedError<RetroArchActivity_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_activity", undefined, options)),
 	getRetroarchActiveWindow: (copyId: string, sourceSha256: string, pageGameId: number, options?: InvokeOptions) => typedError<number | null, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_active_window", { copyId, sourceSha256, pageGameId }, options)),
 	returnToRetroarchWindow: (copyId: string, sourceSha256: string, pageGameId: number, sessionId: number, options?: InvokeOptions) => typedError<RetroArchWindowReturn, CommandError_Serialize>(__TAURI_INVOKE("return_to_retroarch_window", { copyId, sourceSha256, pageGameId, sessionId }, options)),
 	getCapabilities: (options?: InvokeOptions) => __TAURI_INVOKE<Capabilities_Serialize>("get_capabilities", undefined, options),
@@ -2413,6 +2413,12 @@ export type ReconciliationReport_Serialize = {
 };
 
 export type RestoreDestination = { kind: "directory"; path: string } | { kind: "channel"; channel: WorkspaceChannel };
+
+export type RetroArchActivity = RetroArchActivity_Serialize | RetroArchActivity_Deserialize;
+
+export type RetroArchActivity_Deserialize = { state: "idle" } | { state: "preparing" } | { state: "running"; request: ActiveRetroArchRequest_Deserialize };
+
+export type RetroArchActivity_Serialize = { state: "idle" } | { state: "preparing" } | { state: "running"; request: ActiveRetroArchRequest_Serialize };
 
 export type RetroArchBinaryFingerprints = {
 	executableSha256: string,

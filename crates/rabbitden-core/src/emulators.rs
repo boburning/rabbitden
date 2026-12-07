@@ -41,7 +41,8 @@ mod windows_workspace;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub use active_linux_play::ActiveLinuxPlay;
 pub use active_retroarch::{
-    ActiveRetroArchPlay, ActiveRetroArchRequest, RetroArchPlayScope, RetroArchWindowReturn,
+    ActiveRetroArchPlay, ActiveRetroArchRequest, RetroArchActivity, RetroArchPlayScope,
+    RetroArchWindowReturn,
 };
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub use ppsspp::play_managed_ppsspp_homebrew;

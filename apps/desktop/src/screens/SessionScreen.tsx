@@ -8,12 +8,12 @@ import { useApplication } from '../lib/application-context';
 import { capabilitiesQueryOptions, useActiveRetroArchLaunch } from '../lib/library-queries';
 
 export function SessionScreen() {
-  const { client, activeRetroArchRequest } = useApplication();
+  const { client, retroArchActivity } = useApplication();
   const capabilities = useQuery(capabilitiesQueryOptions(client));
   const { launch, current } = useActiveRetroArchLaunch(
     client.id,
     capabilities.data,
-    activeRetroArchRequest,
+    retroArchActivity,
   );
   const heading = useRef<HTMLHeadingElement>(null);
   const retryRef = useCallback((button: HTMLButtonElement | null) => {
@@ -37,11 +37,13 @@ export function SessionScreen() {
       <p role="status">
         {capabilities.isError || current.isError
           ? 'Could not check for a current session.'
-          : launch
-            ? 'A RetroArch launch is in progress.'
-            : capabilities.isPending || (current.isPending && current.isFetching)
-              ? 'Checking for a current session…'
-              : 'No current RetroArch session.'}
+          : current.data?.state === 'preparing'
+            ? 'Preparing the RetroArch launch.'
+            : launch
+              ? 'A RetroArch launch is in progress.'
+              : capabilities.isPending || (client.retroArchSetup !== null && current.isPending)
+                ? 'Checking for a current session…'
+                : 'No current RetroArch session.'}
       </p>
       {current.isError && (
         <Button ref={retryRef} variant="secondary" onClick={() => void current.refetch()}>
@@ -50,7 +52,7 @@ export function SessionScreen() {
       )}
       {launch && (
         <article ref={requestRef} className="session-launch">
-          <h2>Launch request</h2>
+          <h2>{current.isError ? 'Last checked launch request' : 'Launch request'}</h2>
           <RetroArchRequestDetails
             {...launch.target}
             session={launch.session}

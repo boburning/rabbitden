@@ -36,8 +36,8 @@ export function GameRetroArchPlay(props: Props) {
   const [refused, setRefused] = useState<{ gameId: number; target: RetroArchPlayTarget } | null>(
     null,
   );
-  const { activeRetroArchRequest } = useApplication();
-  const { launch } = useActiveRetroArchLaunch(clientId, capabilities, activeRetroArchRequest);
+  const { retroArchActivity } = useApplication();
+  const { launch } = useActiveRetroArchLaunch(clientId, capabilities, retroArchActivity);
   const preferred = selectedCopy ?? launch?.target;
   const preferredProfile = preferred && profileForTarget(capabilities, preferred);
   const { match, saved } = useRetroArchGameMatch(

@@ -515,7 +515,7 @@ const temporaryPlayClient = {
   },
   retroArchSetup: {
     readActiveWindow: async () => null,
-    readActiveRequest: async () => null,
+    readActivity: async () => ({ state: 'idle' as const }),
     readRecentPlay: async () => null,
     readGamePlayTargets: async () => [],
     returnToWindow: async () => 'unavailable',
@@ -1989,8 +1989,7 @@ const directGamePlayClient = {
   },
 } satisfies ApplicationClient;
 
-const readRecoveredSession =
-  fn<NonNullable<ApplicationClient['retroArchSetup']>['readActiveRequest']>();
+const readRecoveredSession = fn<NonNullable<ApplicationClient['retroArchSetup']>['readActivity']>();
 
 export const SessionReadsTheRunningRequestWithoutASubmission: Story = {
   args: {
@@ -1999,26 +1998,32 @@ export const SessionReadsTheRunningRequestWithoutASubmission: Story = {
       ...directGamePlayClient,
       retroArchSetup: {
         ...directGamePlayClient.retroArchSetup,
-        readActiveRequest: readRecoveredSession,
+        readActivity: readRecoveredSession,
       },
     },
   },
   beforeEach: () => {
-    readRecoveredSession.mockReset().mockRejectedValueOnce(new Error('Session read failed'));
+    readRecoveredSession
+      .mockReset()
+      .mockRejectedValueOnce(new Error('Session read failed'))
+      .mockResolvedValueOnce({ state: 'preparing' });
     readRecoveredSession.mockResolvedValue({
-      scope: {
-        copyId: homeTarget.copyId,
-        sourceSha256: homeTarget.sourceSha256,
-        pageGameId: homeTarget.pageGameId,
+      state: 'running',
+      request: {
+        scope: {
+          copyId: homeTarget.copyId,
+          sourceSha256: homeTarget.sourceSha256,
+          pageGameId: homeTarget.pageGameId,
+        },
+        fileName: homeTarget.fileName,
+        system: homeTarget.system,
+        raHash: homeTarget.raHash,
+        listingCaptureSha256: null,
+        ownerGameId: owningGameId,
+        setup: { executable: 'retroarch.exe', core: 'fceumm_libretro.dll' },
+        session: 'record_checkpoint',
+        inputSnapshotId: 'earlier-checkpoint',
       },
-      fileName: homeTarget.fileName,
-      system: homeTarget.system,
-      raHash: homeTarget.raHash,
-      listingCaptureSha256: null,
-      ownerGameId: owningGameId,
-      setup: { executable: 'retroarch.exe', core: 'fceumm_libretro.dll' },
-      session: 'record_checkpoint',
-      inputSnapshotId: 'earlier-checkpoint',
     });
   },
   play: async ({ canvas, userEvent }) => {
@@ -2026,15 +2031,30 @@ export const SessionReadsTheRunningRequestWithoutASubmission: Story = {
     const retry = await canvas.findByRole('button', { name: 'Check current session again' });
     retry.focus();
     await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('Preparing the RetroArch launch.')).toBeVisible();
     await expect(await canvas.findByText('Load the checkpoint and keep a new one')).toBeVisible();
     const heading = canvas.getByRole('heading', { name: 'Session' });
     await expect(heading).toHaveFocus();
-    const game = canvas.getByRole('link', { name: `Open Game ${owningGameId}` });
+    readRecoveredSession.mockRejectedValue(new Error('Session refresh failed'));
+    await expect(
+      await canvas.findByRole('heading', { name: 'Last checked launch request' }),
+    ).toBeVisible();
+    await userEvent.click(canvas.getByRole('link', { name: 'Return to Home' }));
+    const active = await canvas.findByRole('link', { name: 'View current session' });
+    await expect(
+      canvas.getByText('Could not check the current session. Open Session to check again.'),
+    ).toBeVisible();
+    await expect(canvas.getByRole('button', { name: 'Play' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    await userEvent.click(active);
+    const game = await canvas.findByRole('link', { name: `Open Game ${owningGameId}` });
     await expect(game).toHaveAttribute('href', `/game/${owningGameId}`);
     game.focus();
-    readRecoveredSession.mockResolvedValue(null);
+    readRecoveredSession.mockResolvedValue({ state: 'idle' });
     await expect(await canvas.findByText('No current RetroArch session.')).toBeVisible();
-    await expect(heading).toHaveFocus();
+    await expect(canvas.getByRole('heading', { name: 'Session' })).toHaveFocus();
   },
 };
 

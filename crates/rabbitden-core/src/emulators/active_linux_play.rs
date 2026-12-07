@@ -1,4 +1,4 @@
-use super::active_retroarch::ActiveRetroArchRequest;
+use super::active_retroarch::{ActiveRetroArchRequest, RetroArchActivity};
 use {std::future::Future, tokio::sync::watch};
 
 /// Owns one launch and its cleanup during Linux desktop shutdown.
@@ -17,10 +17,13 @@ enum LinuxPlayState {
 }
 
 impl ActiveLinuxPlay {
-    pub(super) fn request(&self) -> Option<ActiveRetroArchRequest> {
+    pub(super) fn activity(&self) -> RetroArchActivity {
         match &*self.state.borrow() {
-            LinuxPlayState::Running(request) => request.as_deref().cloned(),
-            _ => None,
+            LinuxPlayState::Running(Some(request)) => RetroArchActivity::Running {
+                request: request.clone(),
+            },
+            LinuxPlayState::Running(None) => RetroArchActivity::Preparing,
+            _ => RetroArchActivity::Idle,
         }
     }
 

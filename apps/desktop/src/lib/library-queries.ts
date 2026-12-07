@@ -947,7 +947,7 @@ export function useRecentHomeRetroArchPlay(
 export function useActiveRetroArchLaunch(
   clientId: string,
   capabilities: RetroArchPlayCapabilities | undefined,
-  current: ReturnType<typeof useNativeRetroArchRequest>,
+  current: ReturnType<typeof useNativeRetroArchActivity>,
 ) {
   const submitted = useMutationState({
     filters: { mutationKey: retroArchPlayKey(clientId), status: 'pending' },
@@ -960,7 +960,7 @@ export function useActiveRetroArchLaunch(
       return retroArchPlayProfile(capabilities, play.target.system, gameBoyColor);
     })
     .at(-1);
-  const request = current.isSuccess ? current.data : null;
+  const request = current.data?.state === 'running' ? current.data.request : null;
   if (!request) return { launch: submitted, current };
 
   const target = activeRetroArchTarget(request);
@@ -982,27 +982,35 @@ export function useActiveRetroArchLaunch(
   };
 }
 
-export function useNativeRetroArchRequest(clientId: string, service: RetroArchSetupClient | null) {
+export function useNativeRetroArchActivity(clientId: string, service: RetroArchSetupClient | null) {
   const queryClient = useQueryClient();
   const submitting = useIsMutating({ mutationKey: retroArchPlayKey(clientId) }) > 0;
   const current = useQuery({
-    queryKey: [...retroArchPlayKey(clientId), 'active-request'],
-    queryFn: service?.readActiveRequest ?? skipToken,
+    queryKey: [...retroArchPlayKey(clientId), 'activity'],
+    queryFn: service?.readActivity ?? skipToken,
     networkMode: 'always',
     retry: false,
-    refetchInterval: (query) => (submitting || query.state.data ? 750 : false),
+    refetchInterval: ({ state }) =>
+      submitting || (state.data !== undefined && state.data.state !== 'idle') ? 750 : false,
   });
-  const previous = useRef({ clientId, request: current.data });
+  const previous = useRef({ clientId, activity: current.data });
   useEffect(() => {
     if (!current.isSuccess) return;
     const ended = previous.current;
-    previous.current = { clientId, request: current.data };
+    previous.current = { clientId, activity: current.data };
     // The original mutation handles its own receipt. A reloaded view only
     // learns about completion when the native reservation clears.
-    if (current.data || ended.clientId !== clientId || !ended.request || submitting) return;
-    const { copyId, sourceSha256 } = ended.request.scope;
+    if (
+      current.data.state !== 'idle' ||
+      ended.clientId !== clientId ||
+      ended.activity?.state !== 'running' ||
+      submitting
+    )
+      return;
+    const { request } = ended.activity;
+    const { copyId, sourceSha256 } = request.scope;
     const reads = [
-      [...retroArchPlayKey(clientId), copyId, sourceSha256, ended.request.system],
+      [...retroArchPlayKey(clientId), copyId, sourceSha256, request.system],
       ['retroarch-recovery-files', clientId, copyId, sourceSha256],
       applicationKeys.raGamePlayTargets(clientId),
     ];
@@ -1019,7 +1027,10 @@ export function useNativeRetroArchRequest(clientId: string, service: RetroArchSe
 }
 
 export function activeRetroArchTarget(
-  request: NonNullable<Awaited<ReturnType<RetroArchSetupClient['readActiveRequest']>>>,
+  request: Extract<
+    Awaited<ReturnType<RetroArchSetupClient['readActivity']>>,
+    { state: 'running' }
+  >['request'],
 ): RetroArchPlayTarget {
   return {
     ...request.scope,

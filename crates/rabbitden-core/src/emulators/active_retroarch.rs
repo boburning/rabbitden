@@ -42,6 +42,17 @@ pub struct ActiveRetroArchRequest {
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum RetroArchActivity {
+    Idle,
+    Preparing,
+    Running {
+        request: Box<ActiveRetroArchRequest>,
+    },
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RetroArchWindowReturn {
     Unavailable,
@@ -59,17 +70,25 @@ pub struct ActiveRetroArchPlay {
 }
 
 impl ActiveRetroArchPlay {
-    pub fn request(&self) -> Option<ActiveRetroArchRequest> {
+    pub fn activity(&self) -> RetroArchActivity {
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
         {
-            self.linux_play.request()
+            self.linux_play.activity()
         }
         #[cfg(all(windows, target_arch = "x86_64"))]
         {
-            self.state().session.as_ref()?.request.clone()
+            match self.state().session.as_ref() {
+                Some(session) => match session.request.clone() {
+                    Some(request) => RetroArchActivity::Running {
+                        request: Box::new(request),
+                    },
+                    None => RetroArchActivity::Preparing,
+                },
+                None => RetroArchActivity::Idle,
+            }
         }
         #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
-        None
+        RetroArchActivity::Idle
     }
 
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]

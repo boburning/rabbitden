@@ -62,7 +62,7 @@ function setupFixture(profile: RetroArchSetupProfile = 'windows_portable'): Appl
     }),
     retroArchSetup: {
       readActiveWindow: async () => null,
-      readActiveRequest: async () => null,
+      readActivity: async () => ({ state: 'idle' as const }),
       readRecentPlay: async () => null,
       readGamePlayTargets: async () => [],
       returnToWindow: async () => 'unavailable',
