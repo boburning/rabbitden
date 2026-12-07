@@ -1077,6 +1077,20 @@ enum Command {
         #[arg(long)]
         system_id: NonZeroU32,
     },
+    /// Review saved RetroAchievements identities in a registered desktop folder.
+    RaIdentityFolder {
+        /// Folder ID from library-overview.
+        root_id: String,
+        /// RetroAchievements system ID to use for this review.
+        #[arg(long)]
+        system_id: NonZeroU32,
+        /// Number of files to review per page, from 1 to 50.
+        #[arg(long, default_value_t = 50)]
+        page_size: u16,
+        /// Continue from the previous page's inventory cursor.
+        #[arg(long)]
+        cursor: Option<String>,
+    },
     /// Keep one registered desktop folder current while this command runs.
     WatchRoot {
         root_id: String,
@@ -3552,6 +3566,37 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 for identity in &identities {
                     println!("Copy {}", identity.copy_id);
                     print_ra_identity(identity);
+                }
+            }
+            Ok(0)
+        }
+        Command::RaIdentityFolder {
+            root_id,
+            system_id,
+            page_size,
+            cursor,
+        } => {
+            let page = library
+                .ra_identity_folder(&root_id, system_id.get(), page_size, cursor)
+                .await?;
+            if args.json {
+                emit_json(&page)?;
+            } else {
+                for entry in &page.entries {
+                    let availability = match entry.availability {
+                        Availability::Present => "present",
+                        Availability::Missing => "missing",
+                    };
+                    println!(
+                        "{} ({}, {availability})",
+                        terminal_label(&entry.relative_path),
+                        entry.identity.copy_id
+                    );
+                    print_ra_identity(&entry.identity);
+                }
+                println!("{} files on this page", page.entries.len());
+                if let Some(cursor) = &page.next_cursor {
+                    println!("Next page cursor: {cursor}");
                 }
             }
             Ok(0)

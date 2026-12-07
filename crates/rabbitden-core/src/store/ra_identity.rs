@@ -41,7 +41,7 @@ pub(super) const MAX_BPS_PATCH_BYTES: usize = 16 * 1024 * 1024;
 
 use super::ra_catalog::{self, RaListingMatch};
 use crate::{
-    Error, Library, Result, jobs,
+    Availability, Error, Library, LibraryPageRequest, Result, inventory, jobs, scan,
     scanner::{
         VerifiedCopyInput, capture_verified_copy, read_verified_copy, snapshot_verified_copy,
     },
@@ -59,7 +59,7 @@ use rabbitden_rcheevos::{
     msx_cassette_signature, neo_geo_pocket_cartridge_extension, nintendo64_cartridge_extension,
     wonderswan_cartridge_extension,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::SqliteConnection;
 use std::{
     fs::File,
@@ -476,6 +476,30 @@ pub struct RaIdentity {
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaIdentityFolderPage {
+    pub root_id: String,
+    pub system_id: u32,
+    pub revision: String,
+    pub entries: Vec<RaIdentityFolderEntry>,
+    pub next_cursor: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaIdentityFolderEntry {
+    pub relative_path: String,
+    pub availability: Availability,
+    pub identity: RaIdentity,
+}
+
+#[derive(Deserialize, Serialize)]
+struct RaIdentityFolderCursor {
+    system_id: u32,
+    inventory_cursor: String,
+}
+
+#[derive(Debug, Serialize)]
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum RaIdentityState {
@@ -687,6 +711,72 @@ impl Library {
         }
         read.commit().await?;
         Ok(identities)
+    }
+
+    /// Review one unfiltered desktop folder page using only the published inventory and saved catalog.
+    pub async fn ra_identity_folder(
+        &self,
+        root_id: &str,
+        system_id: u32,
+        page_size: u16,
+        cursor: Option<String>,
+    ) -> Result<RaIdentityFolderPage> {
+        if !(1..=50).contains(&page_size) || system_id == 0 {
+            return Err(Error::InvalidLibraryPage(
+                "Choose a page size of 1 to 50 and a positive RetroAchievements system ID",
+            ));
+        }
+        let inventory_cursor = cursor
+            .map(|cursor| {
+                let cursor: RaIdentityFolderCursor =
+                    serde_json::from_str(&cursor).map_err(|_| {
+                        Error::InvalidLibraryPage("The identity page cursor is invalid")
+                    })?;
+                if cursor.system_id != system_id {
+                    return Err(Error::InvalidLibraryPage(
+                        "The identity page cursor belongs to a different RetroAchievements system",
+                    ));
+                }
+                Ok(cursor.inventory_cursor)
+            })
+            .transpose()?;
+        let mut read = self.pool.begin().await?;
+        scan::registered_desktop_path(&mut *read, root_id).await?;
+        let page = inventory::page_in_snapshot(
+            &mut read,
+            LibraryPageRequest {
+                root_id: Some(root_id.into()),
+                availability: None,
+                query: None,
+                page_size,
+                cursor: inventory_cursor,
+            },
+        )
+        .await?;
+        let mut entries = Vec::with_capacity(page.entries.len());
+        for entry in page.entries {
+            entries.push(RaIdentityFolderEntry {
+                identity: interpret(&mut read, &entry.id, system_id).await?,
+                relative_path: entry.relative_path,
+                availability: entry.availability,
+            });
+        }
+        read.commit().await?;
+        Ok(RaIdentityFolderPage {
+            root_id: root_id.into(),
+            system_id,
+            revision: page.revision,
+            entries,
+            next_cursor: page
+                .next_cursor
+                .map(|inventory_cursor| {
+                    serde_json::to_string(&RaIdentityFolderCursor {
+                        system_id,
+                        inventory_cursor,
+                    })
+                })
+                .transpose()?,
+        })
     }
 
     async fn read_ra_probe(

@@ -51,8 +51,15 @@ struct Cursor {
     entry_id: String,
 }
 
-pub(crate) async fn page(
-    pool: &SqlitePool,
+pub(crate) async fn page(pool: &SqlitePool, request: LibraryPageRequest) -> Result<LibraryPage> {
+    let mut transaction = pool.begin().await?;
+    let page = page_in_snapshot(&mut transaction, request).await?;
+    transaction.commit().await?;
+    Ok(page)
+}
+
+pub(crate) async fn page_in_snapshot(
+    read: &mut SqliteConnection,
     mut request: LibraryPageRequest,
 ) -> Result<LibraryPage> {
     if !(1..=MAX_PAGE_SIZE).contains(&request.page_size) {
@@ -66,16 +73,14 @@ pub(crate) async fn page(
         .map(|query| query.trim().to_lowercase())
         .filter(|query| !query.is_empty());
 
-    let mut transaction = pool.begin().await?;
-    let revision = published_revision(&mut transaction).await?;
-    let (path, id) = position(&mut transaction, &request, revision).await?;
+    let revision = published_revision(read).await?;
+    let (path, id) = position(read, &request, revision).await?;
     let limit = usize::from(request.page_size) + 1;
     let rows = if let Some(query) = &request.query {
-        search_rows(&mut transaction, &request, query, path, id, limit).await?
+        search_rows(read, &request, query, path, id, limit).await?
     } else {
-        page_rows(&mut transaction, &request, &path, &id, limit).await?
+        page_rows(read, &request, &path, &id, limit).await?
     };
-    transaction.commit().await?;
 
     let page_size = usize::from(request.page_size);
     let next_cursor = if rows.len() > page_size {
