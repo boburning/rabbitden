@@ -2,6 +2,12 @@
 
 Original bootstrap recorded 2026-12-02. Product: **RAbbitDen**. CLI: **RADen**, invoked as **`raden`**. The earlier `rden` name is superseded; no old alias ships. F0 is the original preparatory baseline. Later slices are summarized below and in their linked issues. The original F1 production-foundation milestone requires its own integrated acceptance evidence.
 
+## Prototype v30 requirement alignment — 2026-12-06
+
+The [published prototype](https://retroachievements-hub-concept.boburning.chatgpt.site/#home) is version **30**, source **`28e4643ac360fec6896fda32c3f0ebfebda9866b`**, published December 6, 2026 (America/New_York). The [versioned reference](research/prototype/v30/ARCHIVE.md) records the v29/supplied-Next2 comparison, accepted refinements, remaining seven comparative advantages and unresolved narrow Creator leaderboard overflow. The private artifact was not independently refreshed.
+
+This update aligns requirements and existing issue ownership. It adds no application behavior, changes no delivery status and adds no F1 gate. The 475 passing Node entries are prototype tests; the 94 route/state entries are an inventory. Neither substitutes for native, account or accessibility acceptance. Existing production capabilities and their dated evidence below remain intact. Older prototype references retain their original dates and verification scope.
+
 ## Rebuild a prepared copy from its original file — 2026-12-06
 
 When a prepared copy is missing, **Prepared copies** can rebuild it from the original file if its workspace receipt records a preparation without a patch. RADen uses the exported receipt with `rebuild-prepared-copy <receipt.json>`. The rebuild checks the original file, current listing and recorded output before writing to the recorded location.
