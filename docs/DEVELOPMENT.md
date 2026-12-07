@@ -522,6 +522,8 @@ Save the full `--json` result after a mixed run. Retry using `raden prepare-ra-b
 
 Run `raden verify-prepared-batch request.json previous.json` from the original working directory to check every saved receipt before retrying. RADen reports verified, changed and missing outputs, items without receipts, and outputs whose paths no longer resolve to the recorded destination. It checks the files against their saved receipts without opening a library or preparing any outputs. Use `--ra-decoded-mib` to set the per-output read limit. The command exits nonzero if any item could not be verified.
 
+The same per-output limit applies when retrying a report or resuming a checkpoint. If a saved output exceeds the limit, RADen reports the read limit and keeps the output and its receipt.
+
 Add `--checkpoint batch.jsonl` to save each item before RADen starts the next one. Choose a new file in an existing folder, separate from the batch outputs. RADen syncs complete records and stops if it cannot save one. After an interruption, run `raden prepare-ra-batch request.json --resume-checkpoint batch.jsonl --checkpoint resumed.jsonl` from the original working directory with the same request bytes. The old checkpoint stays intact. An incomplete final line is ignored. A file that appeared before its record could be saved still occupies its destination. RADen leaves that file in place and reports it during the resumed batch.
 
 Run `raden verify-prepared-batch request.json batch.jsonl --from-checkpoint` to review the saved outputs before resuming. It verifies the receipts in complete checkpoint records and reports the items that have no complete record. It preserves the checkpoint and output files.
