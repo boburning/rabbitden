@@ -51,8 +51,9 @@ export function AndroidLibrary({
       return latest;
     }, undefined);
   const accessKey = [...applicationKeys.all(clientId), 'android-folder-access'];
+  const folderAccessKey = [...accessKey, folder?.id];
   const access = useQuery({
-    queryKey: [...accessKey, folder?.id],
+    queryKey: folderAccessKey,
     queryFn: () => (folder ? inventory.folderAccess(folder.id) : null),
     enabled: Boolean(folder),
     networkMode: 'always',
@@ -98,8 +99,8 @@ export function AndroidLibrary({
   });
   const accessUnavailable = access.isSuccess && access.data === false;
   const accessAvailable = access.isSuccess && access.data === true;
-  const checkingAccess = access.isFetching && !access.isSuccess;
-  const accessFailed = access.isError && !access.isFetching;
+  const checkingAccess = access.isFetching;
+  const accessFailed = access.isError && !checkingAccess;
   const selectedScan = scan.variables?.rootId === folder?.id;
 
   return (
@@ -171,10 +172,14 @@ export function AndroidLibrary({
               <Button
                 type="button"
                 variant="secondary"
-                disabled={busy}
+                disabled={busy || checkingAccess}
                 focusableWhenDisabled
                 onClick={() => {
-                  if (queryClient.isMutating({ mutationKey, exact: true })) return;
+                  if (
+                    queryClient.isMutating({ mutationKey, exact: true }) ||
+                    queryClient.isFetching({ queryKey: folderAccessKey, exact: true })
+                  )
+                    return;
                   pick.reset();
                   scan.mutate({ rootId: folder.id, reconnect: accessUnavailable });
                 }}
@@ -200,7 +205,7 @@ export function AndroidLibrary({
           {checkingAccess && <p className="page-notice">Checking folder access…</p>}
           <div role="status">
             {accessFailed && <p className="page-notice">{errorMessage(access.error)}</p>}
-            {accessUnavailable && (
+            {accessUnavailable && !checkingAccess && (
               <p className="page-notice">
                 Folder access unavailable. Reconnect this folder to read its current files.
               </p>
@@ -212,7 +217,7 @@ export function AndroidLibrary({
               clientId={clientId}
               folder={folder}
               inventory={inventory}
-              available={accessAvailable}
+              available={accessAvailable && !checkingAccess}
             />
           ) : (
             <p>Choose this folder again to read its files.</p>

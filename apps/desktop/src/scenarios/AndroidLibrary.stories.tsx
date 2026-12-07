@@ -326,11 +326,12 @@ export const RetryFolderAccessWithSavedFiles: Story = {
             );
         }),
     );
-    checkFolderAccess.mockImplementation(
-      () =>
-        new Promise<boolean>((resolve) => {
-          confirmAccess = () => resolve(true);
-        }),
+    checkFolderAccess.mockImplementation((id) =>
+      id === rootId
+        ? new Promise<boolean>((resolve) => {
+            confirmAccess = () => resolve(true);
+          })
+        : Promise.resolve(true),
     );
   },
   play: async ({ canvas, userEvent }) => {
@@ -358,6 +359,21 @@ export const RetryFolderAccessWithSavedFiles: Story = {
     await expect(await canvas.findByRole('button', { name: 'Rescan folder' })).toBeEnabled();
     await expect(canvas.getByRole('combobox', { name: 'Folder' })).toHaveValue(rootId);
     await expect(canvas.getByText('Evening Game.nes')).toBeVisible();
+
+    // TanStack Query keeps the last result while reopening the saved folder.
+    const folder = canvas.getByRole('combobox', { name: 'Folder' });
+    await userEvent.selectOptions(folder, secondRootId);
+    await expect(await canvas.findByText('Archived Game.nes')).toBeVisible();
+    await userEvent.selectOptions(folder, rootId);
+    await expect(await canvas.findByText('Checking folder access…')).toBeVisible();
+    await expect(await canvas.findByText('Evening Game.nes')).toBeVisible();
+    const rescan = canvas.getByRole('button', { name: 'Rescan folder' });
+    await expect(rescan).toHaveAttribute('aria-disabled', 'true');
+    await waitFor(() =>
+      expect(checkFolderAccess.mock.calls).toEqual([[rootId], [rootId], [secondRootId], [rootId]]),
+    );
+    confirmAccess?.();
+    await waitFor(() => expect(rescan).not.toHaveAttribute('aria-disabled', 'true'));
   },
 };
 
