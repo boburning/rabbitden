@@ -561,21 +561,35 @@ async fn rebuilds_the_recorded_unpatched_version_at_its_verified_location() {
         copy_id: prepared.id.clone(),
         registered_path,
     };
-    let alias = games.join("linked-to-original.nes");
-    fs::hard_link(&original, &alias).unwrap();
+    let candidate = games.join("found-prepared.nes");
+    fs::hard_link(&original, &candidate).unwrap();
     assert!(matches!(
-        library.relink_saved_prepared_copy(reviewed(output.clone()), alias.clone()).await,
+        library.relink_saved_prepared_copy(reviewed(output.clone()), candidate.clone()).await,
         Err(Error::InvalidCopyRelink(message)) if message.contains("links to the original")
     ));
-    fs::remove_file(&alias).unwrap();
-    fs::write(&alias, &image).unwrap();
+    fs::remove_file(&candidate).unwrap();
+    fs::write(&candidate, &image).unwrap();
     assert!(matches!(
-        library.relink_saved_prepared_copy(reviewed(games.join("earlier-location.nes")), alias.clone()).await,
+        library.relink_saved_prepared_copy(reviewed(games.join("earlier-location.nes")), candidate.clone()).await,
         Err(Error::InvalidCopyRelink(message)) if message.contains("prepared copy moved")
     ));
     assert_eq!(library.library_overview().await.unwrap().revision, before);
     assert!(!output.exists());
-    fs::remove_file(&alias).unwrap();
+    let relink = library
+        .relink_saved_prepared_copy(reviewed(output.clone()), candidate.clone())
+        .await
+        .unwrap();
+    assert_eq!(relink.copy_id, prepared.id);
+    assert_eq!(relink.path, candidate.to_str().unwrap());
+    assert_ne!(library.library_overview().await.unwrap().revision, before);
+    assert_eq!(status(output_text)["registeredCopy"]["path"], relink.path);
+    fs::rename(&candidate, &output).unwrap();
+    library
+        .relink_saved_prepared_copy(reviewed(candidate), output.clone())
+        .await
+        .unwrap();
+    fs::remove_file(&output).unwrap();
+    let before = library.library_overview().await.unwrap().revision;
     history_command("absent", &source.id, &["status", output_text], 1);
     history_command("workspace", &prepared.id, &["status", output_text], 1);
     assert!(!root.join("absent").exists());

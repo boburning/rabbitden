@@ -90,8 +90,9 @@ impl Library {
         )
         .fetch_optional(&mut *read)
         .await?
+        .filter(|copy| reviewed_preparation.is_some() || copy.availability == "missing")
         .ok_or(Error::InvalidCopyRelink(
-            "Select the saved copy from the current Library.",
+            "Select a missing copy from the current Library.",
         ))?;
         let prepared = match reviewed_preparation {
             Some(review) if Path::new(&missing.path) == review.registered_path => {
@@ -571,7 +572,7 @@ mod tests {
     use crate::{Availability, LibraryPageRequest};
 
     #[tokio::test]
-    async fn relink_checks_the_saved_location_before_a_scan_records_the_move() {
+    async fn generic_relink_requires_a_recorded_missing_copy() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("games");
         fs::create_dir(&root).unwrap();
@@ -585,27 +586,12 @@ mod tests {
         let copy = library.snapshot().await.unwrap().entries.remove(0);
         let revision = library.library_overview().await.unwrap().revision;
         assert_eq!(copy.availability, Availability::Present);
-        fs::copy(&old, &moved).unwrap();
+        fs::rename(&old, &moved).unwrap();
         assert!(matches!(
             library.relink_cartridge(&copy.id, &copy.sha256, moved.clone()).await,
-            Err(Error::InvalidCopyRelink(message)) if message.contains("saved location")
+            Err(Error::InvalidCopyRelink(message)) if message.contains("missing copy")
         ));
         assert_eq!(library.library_overview().await.unwrap().revision, revision);
-
-        fs::remove_file(&old).unwrap();
-        let result = library
-            .relink_cartridge(&copy.id, &copy.sha256, moved.clone())
-            .await
-            .unwrap();
-        let mut entries = library.snapshot().await.unwrap().entries;
-        assert_eq!(entries.len(), 1);
-        let relocated = entries.remove(0);
-        assert_eq!(result.copy_id, copy.id);
-        assert_eq!(relocated.id, copy.id);
-        assert_eq!(relocated.sha256, copy.sha256);
-        assert_eq!(relocated.file_name, "moved.nes");
-        assert_eq!(relocated.availability, Availability::Present);
-        assert_ne!(library.library_overview().await.unwrap().revision, revision);
         assert_eq!(fs::read(moved).unwrap(), b"original cartridge");
     }
 
