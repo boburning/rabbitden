@@ -111,6 +111,11 @@ function HomeFeature(props: HomePlayProps) {
 
   return (
     <>
+      {launch && (
+        <Link ref={sessionLinkRef} className="button primary" to="/session">
+          Return to session
+        </Link>
+      )}
       {!launch && homeGameChoice && selection.isPending ? (
         <p role="status">Loading Home…</p>
       ) : !launch && homeGameChoice && selection.isError ? (
@@ -166,11 +171,6 @@ function HomeFeature(props: HomePlayProps) {
           restoreHomeChoice={Boolean(homeGameChoice && (chosen || !selection.isSuccess))}
           onPrimaryAction={onPrimaryAction}
         />
-      )}
-      {launch && (
-        <Link ref={sessionLinkRef} className="button primary" to="/session">
-          Return to session
-        </Link>
       )}
       {homeGameChoice && savedLibraryGames && (
         <HomeGameChooser
