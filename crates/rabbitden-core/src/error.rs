@@ -195,6 +195,12 @@ pub enum Error {
     Database(#[from] sqlx::Error),
     #[error("The prepared file was saved, but Library could not record its receipt: {0}")]
     PreparedReceiptCommit(#[source] sqlx::Error),
+    #[error("A prepared file exists at {}, but Library could not save its receipt because the output folder could not be synced: {source}", shown(.path))]
+    PreparedReceiptSync {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
     #[error("The local library database could not apply its migrations: {0}")]
     Migration(#[from] sqlx::migrate::MigrateError),
     #[error("Cannot open the workspace schema: {0}")]
@@ -306,9 +312,10 @@ impl Error {
             Self::RootPathInUse(_) => ErrorCode::RootPathInUse,
             Self::RebindIncomplete { .. } => ErrorCode::RebindIncomplete,
             Self::UnsupportedPath(_) => ErrorCode::UnsupportedPath,
-            Self::Io { .. } | Self::ScanSource { .. } | Self::ProviderRead(_) => {
-                ErrorCode::FilesystemError
-            }
+            Self::Io { .. }
+            | Self::ScanSource { .. }
+            | Self::ProviderRead(_)
+            | Self::PreparedReceiptSync { .. } => ErrorCode::FilesystemError,
             Self::Database(_) | Self::PreparedReceiptCommit(_) => ErrorCode::DatabaseError,
             Self::Migration(_) | Self::InvalidWorkspaceSchema(_) => ErrorCode::MigrationError,
             Self::Serialization(_) | Self::InvalidStoredValue(_) | Self::InvalidRaCapture(_) => {

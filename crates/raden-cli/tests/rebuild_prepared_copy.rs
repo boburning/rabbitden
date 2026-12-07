@@ -452,6 +452,26 @@ async fn rebuilds_the_recorded_unpatched_version_at_its_verified_location() {
             .unwrap()
             .contains("registered Library folder")
     );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let outside_dir = root.join("outside");
+        fs::create_dir(&outside_dir).unwrap();
+        fs::set_permissions(&outside_dir, fs::Permissions::from_mode(0o555)).unwrap();
+        let alias = games.join("outside-alias");
+        symlink(&outside_dir, &alias).unwrap();
+        let refused = prepare(&alias.join("aliased.nes"), &source.sha256, &capture, 1);
+        fs::remove_file(alias).unwrap();
+        fs::set_permissions(&outside_dir, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(
+            refused["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("registered Library folder")
+        );
+        assert!(fs::read_dir(outside_dir).unwrap().next().is_none());
+    }
     assert!(!output.exists() && !outside.exists());
     assert_eq!(library.library_overview().await.unwrap().revision, revision);
 

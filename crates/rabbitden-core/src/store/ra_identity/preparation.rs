@@ -1348,11 +1348,13 @@ impl Library {
         };
 
         let selected = source.clone();
+        let requires_receipt = selection.receipt == ReceiptRetention::RequireInsideSourceRoot;
         let (staged, recovery) = tokio::task::spawn_blocking(move || {
             let staged = open_preparation_root(&selected).and_then(|_root| {
                 stage_image(
                     &output,
                     bytes,
+                    requires_receipt.then_some(Path::new(&selected.locator)),
                     recovery.as_ref().filter(|item| item.is_workspace_rebuild()),
                 )
             });
@@ -1367,12 +1369,6 @@ impl Library {
             }
             Err(error) => return Err(error),
         };
-        let inside_source_root = output.starts_with(&source.locator);
-        if selection.receipt == ReceiptRetention::RequireInsideSourceRoot && !inside_source_root {
-            return Err(Error::InvalidStoredValue(
-                "Choose an output inside the original copy’s registered Library folder to save its preparation".into(),
-            ));
-        }
         if recovery
             .as_ref()
             .is_some_and(|item| !item.matches_output(&output, &output_sha256, output_bytes))
@@ -1430,7 +1426,8 @@ impl Library {
         {
             return Ok(RaPreparation::DestinationRecorded { output });
         }
-        let record_receipt = selection.receipt != ReceiptRetention::None && inside_source_root;
+        let record_receipt =
+            selection.receipt != ReceiptRetention::None && output.starts_with(&source.locator);
         let selected = source.clone();
         let mut prepared = RaPreparedCopy {
             copy_id,
@@ -1476,7 +1473,15 @@ impl Library {
                 if record_receipt && directory_error.is_none() {
                     guard.commit().await.map_err(Error::PreparedReceiptCommit)?;
                 }
-                prepared.directory_sync_error = directory_error.map(|error| error.to_string());
+                match directory_error {
+                    Some(source) if requires_receipt => {
+                        return Err(Error::PreparedReceiptSync {
+                            path: prepared.output,
+                            source,
+                        });
+                    }
+                    error => prepared.directory_sync_error = error.map(|error| error.to_string()),
+                }
                 Ok(RaPreparation::Prepared {
                     copy: Box::new(prepared),
                 })
@@ -1653,9 +1658,15 @@ fn open_preparation_root(source: &ProbeSource) -> Result<Option<ScanRoot>> {
 fn stage_image(
     output: &Path,
     image: PreparedBytes,
+    required_root: Option<&Path>,
     rebuild: Option<&PreparationRecovery>,
 ) -> Result<(StagedOutput, PathBuf, String, usize)> {
     let output = available_destination(output)?;
+    if required_root.is_some_and(|root| !output.starts_with(root)) {
+        return Err(Error::InvalidStoredValue(
+            "Choose an output inside the original copy’s registered Library folder to save its preparation".into(),
+        ));
+    }
     require_serializable_path(&output)?;
     if let Some(rebuild) = rebuild {
         rebuild.recheck_resolved_destination(&output)?;
