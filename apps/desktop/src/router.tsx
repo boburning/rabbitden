@@ -20,6 +20,7 @@ export function createApplicationRouter(history: RouterHistory = createHashHisto
 declare module '@tanstack/react-router' {
   interface HistoryState {
     gamePlayCopy?: RetroArchPlayTarget;
+    retroArchLaunchOrigin?: 'home' | 'game' | 'library';
   }
 
   interface StaticDataRouteOption {

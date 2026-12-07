@@ -469,7 +469,7 @@ export function RetroAchievementsCheck(
         }
       : undefined;
 
-  function rememberOriginCopy(event: MouseEvent<HTMLAnchorElement>) {
+  function rememberOriginCopy(event?: MouseEvent<HTMLAnchorElement>) {
     const {
       href,
       pathname,
@@ -477,12 +477,13 @@ export function RetroAchievementsCheck(
     } = router.history.location;
     if (
       pathname !== '/library' ||
-      event.defaultPrevented ||
-      event.button !== 0 ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
-      event.altKey
+      (event &&
+        (event.defaultPrevented ||
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey))
     )
       return;
     const previous = state.librarySelectedCopy;
