@@ -5121,13 +5121,13 @@ function preparedOpenRefreshFixture({
               listingTitle: patchReview.listingTitle,
               recordedAt: observedAt,
               sourceSha256: observation.fileSha256,
-              canRebuildNesIps: true,
+              rebuildPatchFormat: 'ips',
             },
           ],
           nextBefore: null,
         }),
         open,
-        rebuildNesIps: async () => null,
+        rebuildNesPatch: async () => null,
       },
     } satisfies ApplicationClient,
   };
@@ -5230,7 +5230,7 @@ export const PreparedOpenRefreshKeepsTheSelectionOnReturningToLibrary: Story = {
 
 const listSavedPreparations = fn<PreparationHistory['list']>();
 const openSavedPreparation = fn<PreparationHistory['open']>();
-const rebuildSavedPreparation = fn<PreparationHistory['rebuildNesIps']>();
+const rebuildSavedPreparation = fn<PreparationHistory['rebuildNesPatch']>();
 
 export const ReopensFromPreparedCopyHistory: Story = {
   args: {
@@ -5243,7 +5243,7 @@ export const ReopensFromPreparedCopyHistory: Story = {
       preparedCopyHistory: {
         list: listSavedPreparations,
         open: openSavedPreparation,
-        rebuildNesIps: rebuildSavedPreparation,
+        rebuildNesPatch: rebuildSavedPreparation,
       },
     },
   },
@@ -5255,7 +5255,7 @@ export const ReopensFromPreparedCopyHistory: Story = {
       listingTitle: patchReview.listingTitle,
       recordedAt: '2026-12-01T01:00:00Z',
       sourceSha256: observation.fileSha256,
-      canRebuildNesIps: true,
+      rebuildPatchFormat: 'bps' as const,
     };
     listSavedPreparations.mockReset();
     listSavedPreparations.mockRejectedValueOnce(new Error('The workspace read failed.'));
@@ -5313,6 +5313,7 @@ export const ReopensFromPreparedCopyHistory: Story = {
     await expect(canvas.queryByRole('button', { name: 'Rebuild copy' })).not.toBeInTheDocument();
     await userEvent.keyboard('{Enter}');
     const rebuild = await canvas.findByRole('button', { name: 'Rebuild copy' });
+    await expect(await canvas.findByText(/Choose the original BPS patch/)).toBeVisible();
     await userEvent.click(rebuild);
     await expect(await canvas.findByText('Patch selection canceled.')).toBeVisible();
     await expect(rebuild).toHaveFocus();
@@ -5329,6 +5330,7 @@ export const ReopensFromPreparedCopyHistory: Story = {
       copyId,
       observation.fileSha256,
       preparedCopyPath,
+      'bps',
     );
     await userEvent.keyboard('{Enter}');
     const output = await canvas.findByRole('heading', { name: preparedEntry.fileName });

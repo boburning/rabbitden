@@ -22,6 +22,7 @@ import {
   type PlayMode,
   type RaAchievementProgressFilter,
   type RaCatalogPatchReview,
+  type RaLocalNesPatchFormat,
   type RaNesPatchReview,
   type RaPlayerGoalKind,
   type RaPreparedCopy,
@@ -617,10 +618,17 @@ export const preparedCopyHistory = {
     unwrapCommand(await commands.getPreparedCopyHistory(copyId, before)),
   open: async (copyId: string, sourceSha256: string, output: string) =>
     unwrapCommand(await commands.openSavedPreparedCopy(copyId, sourceSha256, output)),
-  rebuildNesIps: async (copyId: string, sourceSha256: string, output: string) => {
-    const patch = await nesPatchPreparation.choosePatch('ips');
+  rebuildNesPatch: async (
+    copyId: string,
+    sourceSha256: string,
+    output: string,
+    format: RaLocalNesPatchFormat,
+  ) => {
+    const patch = await nesPatchPreparation.choosePatch(format);
     if (!patch) return { state: 'picker_canceled' } as const;
-    return unwrapCommand(await commands.rebuildSavedNesIps(copyId, sourceSha256, output, patch));
+    return unwrapCommand(
+      await commands.rebuildSavedNesPatch(copyId, sourceSha256, output, format, patch),
+    );
   },
 };
 
@@ -889,16 +897,16 @@ export const verifiedFamicomDiskCopy = verifiedCopyService(
 
 export const nesPatchPreparation = {
   open: openPreparedCopy,
-  choosePatch: async (format: 'bps' | 'ips') => {
-    const ips = format === 'ips';
+  choosePatch: async (format: RaLocalNesPatchFormat) => {
     const selected = await open({
-      title: ips ? 'Choose an IPS patch' : 'Choose a BPS patch',
+      title: format === 'ips' ? 'Choose an IPS patch' : 'Choose a BPS patch',
       directory: false,
       multiple: false,
       filters: [
-        ips
-          ? { name: 'IPS patch or archive', extensions: ['ips', 'zip', '7z', 'gz', 'gzip'] }
-          : { name: 'BPS patch', extensions: ['bps'] },
+        {
+          name: format.toUpperCase() + ' patch or archive',
+          extensions: [format, 'zip', '7z', 'gz', 'gzip'],
+        },
       ],
     });
     return typeof selected === 'string' ? selected : null;

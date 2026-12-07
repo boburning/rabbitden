@@ -1,8 +1,9 @@
 use rabbitden_core::{
-    ErrorCode, RaCatalogPatchReview, RaCatalogPatchReviewResult, RaNesPatchResult,
-    RaNesPatchReview, RaPreparation, RaPreparedCopyHistoryCursor, RaPreparedCopyHistoryPage,
-    RaPreparedCopyOpen, RaPreparedCopyOpenRequest, RaPreparedReceiptExport,
-    RaPreparedVerificationState, capabilities, verify_prepared_copy_with_limit_overrides,
+    ErrorCode, RaCatalogPatchReview, RaCatalogPatchReviewResult, RaLocalNesPatchFormat,
+    RaNesPatchResult, RaNesPatchReview, RaPreparation, RaPreparedCopyHistoryCursor,
+    RaPreparedCopyHistoryPage, RaPreparedCopyOpen, RaPreparedCopyOpenRequest,
+    RaPreparedReceiptExport, RaPreparedVerificationState, capabilities,
+    verify_prepared_copy_with_limit_overrides,
 };
 use std::path::Path;
 use tauri::State;
@@ -530,11 +531,12 @@ pub(crate) async fn open_saved_prepared_copy(
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn rebuild_saved_nes_ips(
+pub(crate) async fn rebuild_saved_nes_patch(
     state: State<'_, AppState>,
     source_copy_id: String,
     source_sha256: String,
     output: String,
+    format: RaLocalNesPatchFormat,
     patch: String,
 ) -> Result<Option<RaPreparation>, CommandError> {
     if !supported() {
@@ -543,7 +545,13 @@ pub(crate) async fn rebuild_saved_nes_ips(
     state
         .library()
         .await?
-        .rebuild_saved_nes_ips(&source_copy_id, &source_sha256, &output, Path::new(&patch))
+        .rebuild_saved_nes_patch(
+            &source_copy_id,
+            &source_sha256,
+            &output,
+            format,
+            Path::new(&patch),
+        )
         .await
         .map(Some)
         .map_err(CommandError::inventory)

@@ -8,10 +8,7 @@ use crate::{
     inventory,
     paths::open_no_follow,
     store::copy_relink::{FileLocation, location_is_occupied},
-    store::ra_identity::{
-        batch::RaPreparationBatchRequest,
-        receipt::{known_prepared_receipt, local_ips_source_sha256},
-    },
+    store::ra_identity::{batch::RaPreparationBatchRequest, receipt::known_prepared_receipt},
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -188,10 +185,10 @@ fn destination_parent(output: &Path) -> Result<same_file::Handle> {
 }
 
 impl Library {
-    pub(in crate::store::ra_identity) async fn prepare_recorded_nes_ips(
+    pub(in crate::store::ra_identity) async fn prepare_recorded_nes_patch(
         &self,
         request: RaPreparedCopyOpenRequest,
-        patch_path: &Path,
+        patch: PatchInput,
         receipt: Value,
         fingerprint: String,
     ) -> Result<RaPreparation> {
@@ -200,17 +197,6 @@ impl Library {
             PreparationRecovery::from_receipt(&receipt, &output)
         })
         .await??;
-        let source_sha256 = recovery
-            .receipt
-            .patch
-            .as_ref()
-            .and_then(local_ips_source_sha256)
-            .ok_or_else(|| {
-                Error::InvalidStoredValue(
-                    "Choose a receipt for a reviewed local NES IPS patch".into(),
-                )
-            })?
-            .to_owned();
         recovery.workspace_fingerprint = Some(fingerprint);
         self.start_cartridge_preparation(
             &request.source_copy_id,
@@ -221,10 +207,7 @@ impl Library {
                 retain_receipt: false,
             },
             &request.output,
-            Some(PatchInput::LocalIps {
-                path: patch_path.to_owned(),
-                source_sha256,
-            }),
+            Some(patch),
             PreparationSource::Recovery(Box::new(recovery)),
         )
         .await

@@ -1,4 +1,4 @@
-use super::{ParsedPreparationReceipt, invalid};
+use super::{ParsedPreparationReceipt, RaLocalNesPatchFormat, RecordedLocalNesPatch, invalid};
 use crate::{Library, RaPreparation, RaPreparedCopyOpen, Result};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -29,7 +29,7 @@ pub struct RaPreparedCopyHistoryItem {
     pub listing_title: String,
     pub recorded_at: String,
     pub source_sha256: String,
-    pub can_rebuild_nes_ips: bool,
+    pub rebuild_patch_format: Option<RaLocalNesPatchFormat>,
 }
 
 struct HistoryRow {
@@ -101,13 +101,16 @@ impl Library {
                 .take(PAGE_SIZE)
                 .map(|row| {
                     let receipt = row.verify(&source_copy_id)?;
-                    let can_rebuild_nes_ips = receipt.can_rebuild_nes_ips();
+                    let rebuild_patch_format = receipt
+                        .local_nes_patch()
+                        .as_ref()
+                        .map(RecordedLocalNesPatch::format);
                     Ok(RaPreparedCopyHistoryItem {
                         output: row.output_path,
                         listing_title: receipt.copy.listing.title,
                         recorded_at: row.recorded_at,
                         source_sha256: receipt.copy.source_sha256,
-                        can_rebuild_nes_ips,
+                        rebuild_patch_format,
                     })
                 })
                 .collect::<Result<_>>()?;
@@ -136,12 +139,13 @@ impl Library {
             .await
     }
 
-    /// Rebuild a missing recorded NES IPS copy from the exact local patch.
-    pub async fn rebuild_saved_nes_ips(
+    /// Rebuild a missing recorded NES copy from the exact local patch.
+    pub async fn rebuild_saved_nes_patch(
         &self,
         source_copy_id: &str,
         source_sha256: &str,
         output: &str,
+        format: RaLocalNesPatchFormat,
         patch: &Path,
     ) -> Result<RaPreparation> {
         let receipt = self
@@ -151,7 +155,7 @@ impl Library {
         if receipt.copy.source_sha256 != source_sha256 {
             return Err(invalid("The selected source has changed"));
         }
-        self.rebuild_parsed_nes_ips(receipt, patch).await
+        self.rebuild_parsed_nes_patch(receipt, format, patch).await
     }
 
     async fn saved_preparation_receipt(
@@ -256,7 +260,7 @@ mod tests {
         let item = &second.copies[0];
         assert!(!first.copies.iter().any(|entry| entry.output == item.output));
         assert_eq!(item.source_sha256, source.sha256);
-        assert!(!item.can_rebuild_nes_ips);
+        assert_eq!(item.rebuild_patch_format, None);
         assert!(outputs.contains(&item.output));
         assert!(
             library

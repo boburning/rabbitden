@@ -1848,7 +1848,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             cartridge_patch::open_prepared_copy_receipt,
             cartridge_patch::get_prepared_copy_history,
             cartridge_patch::open_saved_prepared_copy,
-            cartridge_patch::rebuild_saved_nes_ips,
+            cartridge_patch::rebuild_saved_nes_patch,
             cartridge_patch::review_catalog_patch,
             cartridge_patch::save_reviewed_catalog_patch,
             cartridge_patch::open_prepared_catalog_copy,

@@ -129,13 +129,14 @@ pub(crate) use ra_identity::SNES_SYSTEM_ID;
 pub use ra_identity::{
     ArchiveReadError, ArchiveReadLimitOverrides, ArchiveReadLimits, ArchiveResource,
     RaCatalogPatchReview, RaCatalogPatchReviewResult, RaHashProbe, RaHashStatus, RaIdentification,
-    RaIdentity, RaIdentityState, RaNesPatchResult, RaNesPatchReview, RaObservation, RaPreparation,
-    RaPreparationBatch, RaPreparationBatchItem, RaPreparationBatchItemVerification,
-    RaPreparationBatchOutcome, RaPreparationBatchRequest, RaPreparationBatchResume,
-    RaPreparationBatchVerification, RaPreparationBatchVerificationOutcome, RaPreparedCopy,
-    RaPreparedCopyHistoryCursor, RaPreparedCopyHistoryItem, RaPreparedCopyHistoryPage,
-    RaPreparedCopyOpen, RaPreparedCopyOpenRequest, RaPreparedPatch, RaPreparedReceiptExport,
-    RaPreparedVerification, RaPreparedVerificationState, verify_prepared_copy_with_limit_overrides,
+    RaIdentity, RaIdentityState, RaLocalNesPatchFormat, RaNesPatchResult, RaNesPatchReview,
+    RaObservation, RaPreparation, RaPreparationBatch, RaPreparationBatchItem,
+    RaPreparationBatchItemVerification, RaPreparationBatchOutcome, RaPreparationBatchRequest,
+    RaPreparationBatchResume, RaPreparationBatchVerification,
+    RaPreparationBatchVerificationOutcome, RaPreparedCopy, RaPreparedCopyHistoryCursor,
+    RaPreparedCopyHistoryItem, RaPreparedCopyHistoryPage, RaPreparedCopyOpen,
+    RaPreparedCopyOpenRequest, RaPreparedPatch, RaPreparedReceiptExport, RaPreparedVerification,
+    RaPreparedVerificationState, verify_prepared_copy_with_limit_overrides,
     verify_ra_preparation_batch, verify_ra_preparation_batch_from,
 };
 #[cfg(feature = "ra-web-api")]

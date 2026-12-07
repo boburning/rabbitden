@@ -18,7 +18,8 @@ import {
   usePreparedCopyOpening,
 } from '../lib/library-queries';
 
-type RebuildResult = Awaited<ReturnType<PreparedCopyHistoryClient['rebuildNesIps']>>;
+type RebuildFormat = Parameters<PreparedCopyHistoryClient['rebuildNesPatch']>[3];
+type RebuildResult = Awaited<ReturnType<PreparedCopyHistoryClient['rebuildNesPatch']>>;
 
 function needsOutputCheck(result: RebuildResult | undefined) {
   return (
@@ -100,7 +101,8 @@ export function PreparedCopyHistory({
   );
   const rebuild = useMutation({
     mutationKey: [...mutationKey, 'rebuild'],
-    mutationFn: (output: string) => service.rebuildNesIps(entry.id, entry.sha256, output),
+    mutationFn: ({ output, format }: { output: string; format: RebuildFormat }) =>
+      service.rebuildNesPatch(entry.id, entry.sha256, output, format),
     onSuccess: (result) => {
       if (needsOutputCheck(result) && document.activeElement === rebuildAction.current) {
         openAction.current?.focus({ preventScroll: true });
@@ -158,9 +160,9 @@ export function PreparedCopyHistory({
           {!!page?.copies.length && (
             <ul className="detail-history-list" aria-label="Prepared copies">
               {page.copies.map((copy) => {
-                const recovery = copy.canRebuildNesIps && copy.output === missingOutput;
+                const recovery = copy.output === missingOutput ? copy.rebuildPatchFormat : null;
                 const needsCheck =
-                  rebuild.variables === copy.output && needsOutputCheck(rebuild.data);
+                  rebuild.variables?.output === copy.output && needsOutputCheck(rebuild.data);
                 return (
                   <li key={copy.output}>
                     <strong className="path-text">{folderName(copy.output)}</strong>
@@ -194,7 +196,10 @@ export function PreparedCopyHistory({
                     </div>
                     {recovery && !needsCheck && (
                       <>
-                        <p>Choose the original IPS patch to rebuild this version.</p>
+                        <p>
+                          Choose the original {recovery.toUpperCase()} patch to rebuild this
+                          version.
+                        </p>
                         <Button
                           ref={rebuildAction}
                           type="button"
@@ -202,7 +207,9 @@ export function PreparedCopyHistory({
                           disabled={busy || history.isPlaceholderData}
                           focusableWhenDisabled
                           onClick={() => {
-                            if (!cache.isMutating({ mutationKey })) rebuild.mutate(copy.output);
+                            if (!cache.isMutating({ mutationKey })) {
+                              rebuild.mutate({ output: copy.output, format: recovery });
+                            }
                           }}
                         >
                           Rebuild copy
@@ -210,7 +217,7 @@ export function PreparedCopyHistory({
                       </>
                     )}
                     <div role="status">
-                      {rebuild.variables === copy.output &&
+                      {rebuild.variables?.output === copy.output &&
                         (rebuild.isPending ? 'Preparing to rebuild this copy…' : rebuildFeedback)}
                     </div>
                   </li>

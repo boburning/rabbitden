@@ -161,7 +161,7 @@ pub struct RaPreparedPatchCatalog {
     pub download_url: String,
 }
 
-enum PatchInput {
+pub(super) enum PatchInput {
     LocalBps(PathBuf),
     LocalIps {
         path: PathBuf,
