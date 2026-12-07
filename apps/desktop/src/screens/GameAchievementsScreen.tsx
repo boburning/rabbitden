@@ -1,6 +1,6 @@
 import { skipToken, useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router';
-import { useId, useRef } from 'react';
+import { useId, useRef, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 
@@ -11,11 +11,11 @@ import {
   OfficialGameDestination,
 } from '../components/GameContentAdvisories';
 import { GameContributorCredits } from '../components/GameContributorCredits';
-import { GameFinishGoal } from '../components/GameFinishGoal';
+import { GameFinishGoal, gamePlayPlanSection } from '../components/GameFinishGoal';
 import { GameLibraryMembership } from '../components/GameLibraryMembership';
 import { GameRetroArchPlay } from '../components/GameRetroArchPlay';
 import { GameWorkingOn } from '../components/GameWorkingOn';
-import { GameWrapUps } from '../components/GameWrapUps';
+import { GameWrapUps, gameWrapUpsSection } from '../components/GameWrapUps';
 import { LaunchModeSetting } from '../components/LaunchModeSetting';
 import { NotificationProfiles } from '../components/NotificationProfiles';
 import { RetroAchievementsProgress } from '../components/RetroAchievementsProgress';
@@ -95,6 +95,8 @@ export function GameAchievementsScreen() {
   const playCapabilities = capabilities.data;
   const workingOn = capabilities.data?.localInventory ? client.raWorkingOn : null;
   const profiles = client.retroAchievementsProfiles;
+  const goal = capabilities.data?.localInventory ? client.raPlayerGoal : null;
+  const wrapUps = capabilities.data?.localInventory ? client.raGameWrapUps : null;
   const canPlay =
     retroArchPlayProfile(playCapabilities, 'game_boy') ||
     retroArchPlayProfile(playCapabilities, 'nes_famicom') ||
@@ -261,28 +263,40 @@ export function GameAchievementsScreen() {
               }}
             />
           </GameAchievementSets>
-          {capabilities.data?.localInventory &&
-            client.raPlayerGoal &&
-            client.retroAchievementsProfiles && (
-              <GameFinishGoal
-                gameId={game.gameId}
-                clientId={client.id}
-                revision={library.overview.revision}
-                profiles={client.retroAchievementsProfiles}
-                sets={client.retroAchievementsSets}
-                service={client.raPlayerGoal}
-                onBrowseAchievements={(setId) => {
-                  void showSet(setId, true).then(() => achievements.current?.focus());
-                }}
-              />
-            )}
-          {capabilities.data?.localInventory && client.raGameWrapUps && profiles && (
+          {goal && profiles && (
+            <GameFinishGoal
+              gameId={game.gameId}
+              clientId={client.id}
+              revision={library.overview.revision}
+              profiles={profiles}
+              sets={client.retroAchievementsSets}
+              service={goal}
+              sectionLink={
+                wrapUps && (
+                  <GameSectionLink gameId={game.gameId} section={gameWrapUpsSection}>
+                    Go to Wrap-ups
+                  </GameSectionLink>
+                )
+              }
+              onBrowseAchievements={(setId) => {
+                void showSet(setId, true).then(() => achievements.current?.focus());
+              }}
+            />
+          )}
+          {wrapUps && profiles && (
             <GameWrapUps
               key={`wrap-ups-${client.id}-${game.gameId}`}
               clientId={client.id}
               gameId={game.gameId}
               profiles={profiles}
-              service={client.raGameWrapUps}
+              service={wrapUps}
+              sectionLink={
+                goal && (
+                  <GameSectionLink gameId={game.gameId} section={gamePlayPlanSection}>
+                    Back to Play plan
+                  </GameSectionLink>
+                )
+              }
             />
           )}
           {result.isSuccess && capabilities.data?.localInventory && client.launchModePreference && (
@@ -329,5 +343,48 @@ export function GameAchievementsScreen() {
         Open Library
       </Link>
     </div>
+  );
+}
+
+function GameSectionLink({
+  gameId,
+  section,
+  children,
+}: {
+  gameId: number;
+  section: string;
+  children: ReactNode;
+}) {
+  const alreadyActive = useLocation({ select: (location) => location.hash === section });
+  return (
+    <Link
+      className="text-button"
+      to="/game/$gameId"
+      params={{ gameId: String(gameId) }}
+      hash={section}
+      search={true}
+      state={true}
+      activeOptions={{ exact: true, includeHash: true }}
+      activeProps={{ 'aria-current': 'location' }}
+      onClick={(event) => {
+        if (
+          !alreadyActive ||
+          event.defaultPrevented ||
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey
+        )
+          return;
+        const heading = event.currentTarget.ownerDocument.getElementById(section);
+        if (!heading) return;
+        event.preventDefault();
+        heading.focus({ preventScroll: true });
+        heading.scrollIntoView({ block: 'start' });
+      }}
+    >
+      {children}
+    </Link>
   );
 }
