@@ -557,7 +557,7 @@ export const ZoomAMemoryImageAndCloseItWithBlind: Story = {
       name: 'Saved with the memory “The narrator was the final boss”',
     });
     const width = () => picture.getBoundingClientRect().width;
-    await expect(zoom).toHaveTextContent(/^Fitted to the window, \d+%$/);
+    await expect(zoom).toHaveTextContent(/^Fitted to the window$/);
     const fitted = width();
     await expect(fitted).toBeLessThan(3200);
     // From the fitted view, zooming out makes the image smaller and zooming in larger.

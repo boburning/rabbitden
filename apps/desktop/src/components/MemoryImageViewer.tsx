@@ -118,7 +118,7 @@ export function MemoryImageViewer({ title, src, open, onOpenChange }: Props) {
           <Button
             type="button"
             variant="secondary"
-            disabled={!ready}
+            disabled={!ready || !allowed.includes(1)}
             focusableWhenDisabled
             onClick={() => zoomTo(1)}
           >
@@ -131,7 +131,8 @@ export function MemoryImageViewer({ title, src, open, onOpenChange }: Props) {
             : !ready
               ? 'Opening the image…'
               : scale === null
-                ? `Fitted to the window, ${percent(current)}`
+                ? // No percentage here: it changes as the window resizes and would repeat.
+                  'Fitted to the window'
                 : `Zoom ${percent(scale)}`}
         </p>
         {/* The scroll area takes focus so arrow keys pan a zoomed image. */}
