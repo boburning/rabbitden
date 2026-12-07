@@ -932,6 +932,16 @@ On a saved RetroAchievements game page, use **Game launch mode** to request **Ha
 
 `raden set-launch-mode clear --game-id <game-id>` removes the override so the game uses the workspace default. Without a game ID, `clear` removes the workspace default, and game overrides still apply. Full workspace backups preserve both choices. A future launch can use the preferred mode as its requested mode. The emulator supplies any observed mode.
 
+### Save notification profiles
+
+A notification profile stores achievement notification choices for one scope: **Everywhere**, one device, one game, or one game on one device. A device is a name you choose, such as `Handheld`, of up to 64 characters. Names match exactly after surrounding spaces are removed. A game is a RetroAchievements game ID.
+
+`raden notification-profiles set` changes the Everywhere profile. Add `--device <name>`, `--game <game-id>`, or both to change a narrower profile. The choices are `--placement`, `--size`, `--badge`, `--text`, `--sound`, `--challenge-indicators`, `--measured-progress` and `--leaderboard-notices`. `--preset quiet-story`, `achievement-hunt` or `leaderboard-session` fills the badge, text, sound, challenge, measured-progress and leaderboard choices. Other options in the same command replace the preset's values. A preset does not change placement or size. Give a choice the value `inherit` to remove it from that profile. When a profile has no choices left, it is removed.
+
+`raden notification-profiles effective --game <game-id> --device <name>` shows each resulting choice and the profile that supplied it. Each choice comes from the first profile that sets it, in this order: game on this device, game, device, Everywhere. A choice that no profile sets uses the default: bottom right, medium, badge on, title and description, sound on, challenge indicators on, measured progress on, and leaderboard notices off. Use `show` to read one exact profile, `remove` to delete one, and `list` to browse saved profiles. Pass the printed `--after` token to continue a list.
+
+These are saved RAbbitDen preferences. RADen does not apply them to an emulator or change RetroAchievements settings, and the sound choice plays no sound. Emulator support needs a separately qualified adapter. A display choice cannot turn off a runtime service that the selected play mode requires. Full workspace backup, restore and replacement keep the saved profiles.
+
 ### Save a game's achievement sets
 
 `raden refresh-ra-game-sets <game-id>` requests one game's set catalog from RetroAchievements V2. It sends the saved device-local Web API key in the `X-API-Key` header. RADen records the source and the time the request began. If the refresh fails, RADen keeps the last complete catalog. Local subset choices stay saved when either a refresh or an import changes the list. [Upstream API tests](https://github.com/RetroAchievements/RAWeb/blob/1c22ea314ee40118a357593f36bc2b5b765d65eb/tests/Feature/Api/V2/AchievementSetsTest.php#L154-L191)
