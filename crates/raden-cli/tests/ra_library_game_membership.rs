@@ -259,12 +259,22 @@ async fn adopts_a_reviewed_revision_without_overwriting_personal_shelf_edits() {
 }
 
 fn write_game_fixture(temp: &TempDir, file: &str, id: u32, title: &str) -> std::io::Result<()> {
+    write_system_game_fixture(temp, file, id, title, (4, "Game Boy"))
+}
+
+fn write_system_game_fixture(
+    temp: &TempDir,
+    file: &str,
+    id: u32,
+    title: &str,
+    system: (u32, &str),
+) -> std::io::Result<()> {
     let route = format!("/game/{id}");
     let page = json!({
         "component": "game/[game]", "url": route,
         "props": {
             "game": {
-                "id": id, "title": title, "system": {"id": 4, "name": "Game Boy"},
+                "id": id, "title": title, "system": {"id": system.0, "name": system.1},
                 "achievementsPublished": 0, "releases": []
             },
             "backingGame": {"id": id}, "initialView": "achievements",
@@ -537,6 +547,70 @@ async fn archives_and_restores_the_same_adopted_shelf_with_scoped_paging() {
         shelf(&["notes", id], 0),
         json!({"notes":"Private shelf note"})
     );
+}
+
+#[test]
+fn previews_active_library_members_in_one_system_before_paging() {
+    let temp = TempDir::new().unwrap();
+    let run = |args: &[&str], expected| raden_json(&temp, args, expected).unwrap();
+    let preview = |args: &[&str]| {
+        run(
+            &[&["ra-library-games", "--system-id", "4"][..], args].concat(),
+            0,
+        )
+    };
+    assert_eq!(
+        run(&["ra-library-games", "--system-id", "4"], 1)["error"]["code"],
+        "filesystem_error"
+    );
+    assert!(!temp.path().join("isolated workspace").exists());
+
+    for (id, title, system) in [
+        (80, "Fixture 100%_finish", (7, "NES/Famicom")),
+        (81, "Fixture 100%_finish", (4, "Game Boy")),
+        (82, "Fixture second", (4, "Game Boy")),
+        (83, "Other title", (4, "Game Boy")),
+    ] {
+        write_system_game_fixture(&temp, "game.html", id, title, system).unwrap();
+        run(
+            &[
+                "ra-library-game",
+                &id.to_string(),
+                "save",
+                "game.html",
+                "--captured-at",
+                "2026-01-01T00:00:00Z",
+            ],
+            0,
+        );
+    }
+    let removed = run(&["ra-library-game", "81", "remove"], 0);
+    let database = temp.path().join("isolated workspace/library.sqlite3");
+    let before = fs::read(&database).unwrap();
+    assert_eq!(preview(&["--query", "%_"])["games"], json!([]));
+    assert_eq!(preview(&["--query", "80"])["games"], json!([]));
+    let first_active = preview(&["--query", "fixture", "--limit", "1"]);
+    assert_eq!(first_active["games"][0]["gameId"], 82);
+    assert!(first_active["nextAfterGameId"].is_null());
+    assert_eq!(fs::read(&database).unwrap(), before);
+
+    run(
+        &[
+            "ra-library-game",
+            "81",
+            "undo",
+            removed["removalId"].as_str().unwrap(),
+        ],
+        0,
+    );
+    let first = preview(&["--query", "  FiXtUrE  ", "--limit", "1"]);
+    assert_eq!(first["games"][0]["gameId"], 81);
+    assert_eq!(first["nextAfterGameId"], 81);
+    let next = preview(&["--query", "fixture", "--limit", "1", "--after", "81"]);
+    assert_eq!(next["games"][0]["gameId"], 82);
+    assert!(next["nextAfterGameId"].is_null());
+    assert_eq!(preview(&["--query", "%_"])["games"], first["games"]);
+    assert_eq!(preview(&["--query", "83"])["games"][0]["gameId"], 83);
 }
 
 #[test]

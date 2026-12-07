@@ -1,9 +1,10 @@
 use super::ra_catalog::{RaPublicGameOverview, inspect_ra_public_game_overview, invalid};
-use crate::{Error, Library, Result};
+use super::ra_public_set_routes::route_database_path;
+use crate::{Error, Library, LibraryLocation, Result, schema};
 use jiff::Timestamp;
 use serde::Serialize;
 use sqlx::SqliteConnection;
-use std::path::Path;
+use std::{num::NonZeroU32, path::Path};
 
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
@@ -35,6 +36,32 @@ pub struct RaLibraryGamePage {
 pub enum RaLibraryGameUndo {
     Restored { membership: RaLibraryGameMembership },
     Unavailable,
+}
+
+impl LibraryLocation {
+    /// Preview matching active Library members in an existing workspace without writing it.
+    pub async fn preview_ra_library_games(
+        &self,
+        system_id: NonZeroU32,
+        query: Option<&str>,
+        after_game_id: Option<u32>,
+        page_size: u16,
+    ) -> Result<RaLibraryGamePage> {
+        let path = route_database_path(self)?;
+        let pool = schema::open_read_only(&path).await?;
+        let mut read = pool.begin().await?;
+        if !schema::inspect_workspace(&mut read, &path).await? {
+            return Err(Error::InvalidWorkspaceSchema(
+                "Open this workspace in RAbbitDen to update it before previewing Library matches.",
+            ));
+        }
+        let page =
+            read_library_game_page(&mut read, page_size, after_game_id, query, Some(system_id))
+                .await?;
+        read.commit().await?;
+        pool.close().await;
+        Ok(page)
+    }
 }
 
 impl Library {
@@ -100,44 +127,14 @@ impl Library {
         after_game_id: Option<u32>,
         query: Option<&str>,
     ) -> Result<RaLibraryGamePage> {
-        if !(1..=100).contains(&page_size) || after_game_id == Some(0) {
-            return Err(Error::InvalidLibraryPage(
-                "Choose a page size between 1 and 100 and a positive game ID to continue",
-            ));
-        }
-        let after = i64::from(after_game_id.unwrap_or_default());
-        let limit = i64::from(page_size) + 1;
-        let title = query.map(str::trim).filter(|query| !query.is_empty());
-        let exact_id = title
-            .and_then(|query| query.parse::<u32>().ok())
-            .map(i64::from);
-        let mut rows = sqlx::query_as!(
-            StoredMembership,
-            "SELECT game_id, system_id, title, saved_at, source_url, captured_at, page_sha256,
-                    removed_at, removal_id
-             FROM ra_library_game_membership
-             WHERE game_id > ? AND removed_at IS NULL
-               AND (? IS NULL OR instr(lower(title), lower(?)) > 0 OR game_id = ?)
-             ORDER BY game_id LIMIT ?",
-            after,
-            title,
-            title,
-            exact_id,
-            limit
+        read_library_game_page(
+            &mut *self.pool.acquire().await?,
+            page_size,
+            after_game_id,
+            query,
+            None,
         )
-        .fetch_all(&self.pool)
-        .await?;
-        let page_size = usize::from(page_size);
-        let next_after_game_id = if rows.len() > page_size {
-            rows.truncate(page_size);
-            rows.last().map(|row| row.game_id as u32)
-        } else {
-            None
-        };
-        Ok(RaLibraryGamePage {
-            games: rows.into_iter().map(Into::into).collect(),
-            next_after_game_id,
-        })
+        .await
     }
 
     /// Save a canonical game to Library using its default public page as identity evidence.
@@ -283,6 +280,57 @@ impl Library {
         write.commit().await?;
         Ok(outcome)
     }
+}
+
+async fn read_library_game_page(
+    connection: &mut SqliteConnection,
+    page_size: u16,
+    after_game_id: Option<u32>,
+    query: Option<&str>,
+    system_id: Option<NonZeroU32>,
+) -> Result<RaLibraryGamePage> {
+    if !(1..=100).contains(&page_size) || after_game_id == Some(0) {
+        return Err(Error::InvalidLibraryPage(
+            "Choose a page size between 1 and 100 and a positive game ID to continue",
+        ));
+    }
+    let after = i64::from(after_game_id.unwrap_or_default());
+    let limit = i64::from(page_size) + 1;
+    let title = query.map(str::trim).filter(|query| !query.is_empty());
+    let exact_id = title
+        .and_then(|query| query.parse::<u32>().ok())
+        .map(i64::from);
+    let system_id = system_id.map(|id| i64::from(id.get()));
+    let mut rows = sqlx::query_as!(
+        StoredMembership,
+        "SELECT game_id, system_id, title, saved_at, source_url, captured_at, page_sha256,
+                removed_at, removal_id
+         FROM ra_library_game_membership
+         WHERE game_id > ? AND removed_at IS NULL
+           AND (? IS NULL OR system_id = ?)
+           AND (? IS NULL OR instr(lower(title), lower(?)) > 0 OR game_id = ?)
+         ORDER BY game_id LIMIT ?",
+        after,
+        system_id,
+        system_id,
+        title,
+        title,
+        exact_id,
+        limit
+    )
+    .fetch_all(connection)
+    .await?;
+    let page_size = usize::from(page_size);
+    let next_after_game_id = if rows.len() > page_size {
+        rows.truncate(page_size);
+        rows.last().map(|row| row.game_id as u32)
+    } else {
+        None
+    };
+    Ok(RaLibraryGamePage {
+        games: rows.into_iter().map(Into::into).collect(),
+        next_after_game_id,
+    })
 }
 
 pub(super) async fn read_membership(
