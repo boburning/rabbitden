@@ -182,7 +182,7 @@ pub use store::{
     RaPublicGameAdvisoryKind, RaPublicGameSetMembership, RaPublicSetRoutePage,
     RaSavedArtworkAdvisory, RaSavedPublicSetAchievements, RaSavedPublicSetAdvisories,
     RaSavedPublicSetGroups, RaSavedPublicSetRoute, RaWorkingOnAdd, RaWorkingOnEntry,
-    RaWorkingOnNoteSave, RaWorkingOnPage,
+    RaWorkingOnMove, RaWorkingOnMoveDirection, RaWorkingOnNoteSave, RaWorkingOnPage,
 };
 #[cfg(feature = "ra-public-html")]
 pub use store::{RaLibraryGameMembership, RaLibraryGamePage, RaLibraryGameUndo};

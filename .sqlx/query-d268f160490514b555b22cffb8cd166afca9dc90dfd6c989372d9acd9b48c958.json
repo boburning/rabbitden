@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT position, achievement_id FROM ra_working_on\n                     WHERE account_ulid = ? AND game_id = ? AND set_id = ? AND position < ?\n                     ORDER BY position DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "position",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_working_on",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "name": "achievement_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_working_on",
+            "name": "achievement_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "d268f160490514b555b22cffb8cd166afca9dc90dfd6c989372d9acd9b48c958"
+}

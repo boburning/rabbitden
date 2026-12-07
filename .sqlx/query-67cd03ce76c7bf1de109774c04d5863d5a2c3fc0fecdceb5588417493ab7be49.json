@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO ra_working_on_order_tokens (account_ulid, game_id, set_id, order_token)\n             VALUES (?, ?, ?, lower(hex(randomblob(16))))\n             ON CONFLICT (account_ulid, game_id, set_id)\n             DO UPDATE SET order_token = excluded.order_token",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "67cd03ce76c7bf1de109774c04d5863d5a2c3fc0fecdceb5588417493ab7be49"
+}

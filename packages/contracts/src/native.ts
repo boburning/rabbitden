@@ -82,6 +82,7 @@ export const commands = {
 	clearRaPlayerGoal: (gameId: number, accountUlid: string, setId: number, kind: RaPlayerGoalKind, mode: PlayMode, options?: InvokeOptions) => typedError<RaPlayerGoalClear, CommandError_Serialize>(__TAURI_INVOKE("clear_ra_player_goal", { gameId, accountUlid, setId, kind, mode }, options)),
 	getRaWorkingOnPage: (gameId: number, setId: number, accountUlid: string, pageSize: number, cursor: string | null, options?: InvokeOptions) => typedError<RaWorkingOnPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_working_on_page", { gameId, setId, accountUlid, pageSize, cursor }, options)),
 	removeRaWorkingOn: (gameId: number, setId: number, accountUlid: string, achievementId: number, options?: InvokeOptions) => typedError<boolean, CommandError_Serialize>(__TAURI_INVOKE("remove_ra_working_on", { gameId, setId, accountUlid, achievementId }, options)),
+	moveRaWorkingOn: (gameId: number, setId: number, accountUlid: string, achievementId: number, direction: RaWorkingOnMoveDirection, options?: InvokeOptions) => typedError<RaWorkingOnMove, CommandError_Serialize>(__TAURI_INVOKE("move_ra_working_on", { gameId, setId, accountUlid, achievementId, direction }, options)),
 	addRaWorkingOn: (gameId: number, setId: number, accountUlid: string, achievementId: number, options?: InvokeOptions) => typedError<RaWorkingOnAdd, CommandError_Serialize>(__TAURI_INVOKE("add_ra_working_on", { gameId, setId, accountUlid, achievementId }, options)),
 	getRaWorkingOnNote: (gameId: number, setId: number, accountUlid: string, achievementId: number, options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_working_on_note", { gameId, setId, accountUlid, achievementId }, options)),
 	saveRaWorkingOnNote: (gameId: number, setId: number, accountUlid: string, achievementId: number, expectedNotes: string | null, notes: string, options?: InvokeOptions) => typedError<RaWorkingOnNoteSave, CommandError_Serialize>(__TAURI_INVOKE("save_ra_working_on_note", { gameId, setId, accountUlid, achievementId, expectedNotes, notes }, options)),
@@ -1852,6 +1853,10 @@ export type RaWorkingOnEntry_Serialize = {
 	achievementId: number,
 	publishedInSavedSet: boolean | null,
 };
+
+export type RaWorkingOnMove = "moved" | "at_boundary" | "objective_not_found";
+
+export type RaWorkingOnMoveDirection = "earlier" | "later";
 
 export type RaWorkingOnNoteSave = "saved" | "objective_unavailable" | "invalid_note_length" | "note_changed";
 

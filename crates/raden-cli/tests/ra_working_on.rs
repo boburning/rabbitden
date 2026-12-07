@@ -1,4 +1,4 @@
-use rabbitden_core::{Error, Library, RaWorkingOnNoteSave};
+use rabbitden_core::{Error, Library, RaWorkingOnMoveDirection, RaWorkingOnNoteSave};
 use serde_json::{Value, json};
 use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 use std::{fs, num::NonZeroU32, process::Command};
@@ -180,6 +180,39 @@ async fn isolates_ordered_objectives_and_restores_them_when_source_membership_is
         json!({"notes":null})
     );
     assert_eq!(fs::read(&path).unwrap(), before_read);
+
+    assert_eq!(
+        run(&["ra-working-on", "42", "102", "move", "13", "earlier"], 0),
+        "at_boundary"
+    );
+    assert_eq!(
+        run(&["ra-working-on", "42", "102", "move", "999", "later"], 0),
+        "objective_not_found"
+    );
+    assert_eq!(
+        run(&["ra-working-on", "42", "102", "move", "11", "earlier"], 0),
+        "moved"
+    );
+    assert_eq!(
+        run(
+            &["ra-working-on", "42", "102", "list", "--cursor", cursor],
+            1
+        )["error"]["code"],
+        "invalid_library_page"
+    );
+    assert_eq!(
+        run(&list, 0)["entries"],
+        json!([
+            {"achievementId": 11, "publishedInSavedSet": true},
+            {"achievementId": 13, "publishedInSavedSet": true},
+            {"achievementId": 12, "publishedInSavedSet": true}
+        ])
+    );
+    assert_eq!(run(&note, 0), json!({"notes":text}));
+    assert_eq!(
+        run(&["ra-working-on", "42", "102", "move", "11", "later"], 0),
+        "moved"
+    );
     fs::write(temp.path().join("note.txt"), [0xff]).unwrap();
     assert_eq!(run(&set_note, 1)["error"]["code"], "filesystem_error");
     fs::write(temp.path().join("note.txt"), "").unwrap();
@@ -199,6 +232,19 @@ async fn isolates_ordered_objectives_and_restores_them_when_source_membership_is
         RaWorkingOnNoteSave::NoteChanged
     ));
     run(&["ra-account", "select", OTHER], 0);
+
+    assert!(matches!(
+        library
+            .move_selected_ra_working_on(
+                PLAYER,
+                game,
+                set,
+                achievement,
+                RaWorkingOnMoveDirection::Later
+            )
+            .await,
+        Err(Error::InvalidRaAccountIdentifier(_))
+    ));
     assert!(matches!(
         library
             .save_selected_ra_working_on_note(PLAYER, game, set, achievement, Some(text), "")
@@ -227,10 +273,21 @@ async fn isolates_ordered_objectives_and_restores_them_when_source_membership_is
     .await
     .unwrap();
     db.close().await.unwrap();
+
+    assert_eq!(
+        run(&["ra-working-on", "42", "102", "move", "12", "earlier"], 0),
+        "moved"
+    );
+    assert_eq!(
+        run(&["ra-working-on", "42", "102", "move", "12", "later"], 0),
+        "moved"
+    );
     assert_eq!(
         run(&["ra-working-on", "42", "102", "add", "13"], 0),
         "already_added"
     );
+    let before_removal = run(&["ra-working-on", "42", "102", "list", "--limit", "1"], 0);
+    let cursor = before_removal["nextCursor"].as_str().unwrap();
     assert_eq!(
         run(&["ra-working-on", "42", "102", "remove", "13"], 0),
         true
@@ -248,6 +305,17 @@ async fn isolates_ordered_objectives_and_restores_them_when_source_membership_is
             {"achievementId": 11, "publishedInSavedSet": null},
             {"achievementId": 12, "publishedInSavedSet": null}
         ])
+    );
+    assert_eq!(
+        run(&["ra-working-on", "42", "102", "move", "12", "earlier"], 0),
+        "moved"
+    );
+    assert_eq!(
+        run(
+            &["ra-working-on", "42", "102", "list", "--cursor", cursor],
+            1
+        )["error"]["code"],
+        "invalid_library_page"
     );
     assert_eq!(run(&note, 0), json!({"notes":text}));
     fs::write(temp.path().join("note.txt"), revised).unwrap();
@@ -297,6 +365,11 @@ async fn isolates_ordered_objectives_and_restores_them_when_source_membership_is
     assert_eq!(destination(&clear_note, 0), false);
     assert_eq!(destination(&note, 0), json!({"notes":null}));
     assert_eq!(run(&note, 0), json!({"notes":revised}));
+    let ordered_page = run(&["ra-working-on", "42", "102", "list", "--limit", "1"], 0);
+    assert_eq!(
+        destination(&["ra-working-on", "42", "102", "list", "--limit", "1"], 0),
+        ordered_page
+    );
     let mut restored = SqliteConnection::connect_with(
         &SqliteConnectOptions::new()
             .filename(temp.path().join("destination/library.sqlite3"))

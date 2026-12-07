@@ -18,6 +18,8 @@ import {
 import { GameWorkingOnNote } from './GameWorkingOnNote';
 import { LibraryPageNavigation } from './LibraryPageNavigation';
 
+type MoveDirection = Parameters<RaWorkingOnClient['move']>[4];
+
 type Props = {
   clientId: string;
   gameId: number;
@@ -117,6 +119,7 @@ function WorkingOnPage({
   });
   const [reloading, setReloading] = useState(false);
   const [draft, setDraft] = useState('');
+  const [reordering, setReordering] = useState(false);
   const [note, setNote] = useState<{ achievementId: number; trigger: HTMLElement } | null>(null);
   const [noteProfileChanged, setNoteProfileChanged] = useState(false);
   const invalidateNoteProfile = useCallback(
@@ -190,12 +193,33 @@ function WorkingOnPage({
       }
     },
   });
+  async function restartPages() {
+    await cache.cancelQueries({ queryKey: scope });
+    await cache.invalidateQueries({ queryKey: scope, refetchType: 'none' });
+    setPagination({ cursors: [null], index: 0 });
+    if (index === 0) await page.refetch();
+  }
+
+  const movement = useMutation({
+    mutationKey: [...scope, 'move'],
+    mutationFn: ({
+      achievementId,
+      direction,
+    }: {
+      achievementId: number;
+      direction: MoveDirection;
+    }) => service.move(gameId, setId, accountUlid, achievementId, direction),
+    networkMode: 'always',
+    retry: false,
+    onSuccess: restartPages,
+  });
   const busy = useIsMutating({ mutationKey: scope }) > 0;
   const profileChanged =
     noteProfileChanged ||
     isProfileError(page.error) ||
     isProfileError(removal.error) ||
-    isProfileError(addition.error);
+    isProfileError(addition.error) ||
+    isProfileError(movement.error);
   const data = profileChanged ? undefined : page.data;
   const next = data?.nextCursor;
   const canNavigate = !page.isFetching && !profileChanged && !busy && !reloading;
@@ -208,12 +232,14 @@ function WorkingOnPage({
   function add() {
     if (addAchievement === undefined || mutationBlocked()) return;
     removal.reset();
+    movement.reset();
     addition.mutate(addAchievement);
   }
 
   function remove(achievementId: number, button: HTMLElement) {
     if (mutationBlocked()) return;
     addition.reset();
+    movement.reset();
     const hadFocus = document.activeElement === button;
     const restoreFocus = () => {
       if (
@@ -231,6 +257,30 @@ function WorkingOnPage({
     });
   }
 
+  function move(achievementId: number, direction: MoveDirection, button: HTMLElement) {
+    if (note || page.isError || page.isFetching || mutationBlocked()) return;
+    removal.reset();
+    addition.reset();
+    const hadFocus = document.activeElement === button;
+    const restoreFocus = () => {
+      if (
+        hadFocus &&
+        (document.activeElement === button || document.activeElement === document.body)
+      ) {
+        focusHeading(false);
+      }
+    };
+    movement.mutate(
+      { achievementId, direction },
+      {
+        onSuccess: restoreFocus,
+        onError: (error) => {
+          if (isProfileError(error)) restoreFocus();
+        },
+      },
+    );
+  }
+
   async function reload(button: HTMLElement) {
     if (mutationBlocked()) return;
     reloadInProgress.current = true;
@@ -240,8 +290,14 @@ function WorkingOnPage({
       if ((await refreshProfile()) === accountUlid) {
         removal.reset();
         addition.reset();
+        movement.reset();
         setNoteProfileChanged(false);
-        await page.refetch();
+        if (page.error instanceof ApplicationError && page.error.code === 'invalid_library_page') {
+          if (hadFocus && document.activeElement === button) focusHeading();
+          await restartPages();
+        } else {
+          await page.refetch();
+        }
       } else if (
         hadFocus &&
         (document.activeElement === button || document.activeElement === document.body)
@@ -299,13 +355,65 @@ function WorkingOnPage({
             `Achievement ${addition.variables} is absent from the saved published set.`}
         </p>
       )}
+      {movement.isError && (
+        <p role="status">Couldn’t move the objective. {errorMessage(movement.error)}</p>
+      )}
+      {movement.isSuccess && (
+        <p role="status">
+          {movement.data === 'moved' && `Moved achievement ${movement.variables.achievementId}.`}
+          {movement.data === 'at_boundary' && 'The objective is already at that end of the list.'}
+          {movement.data === 'objective_not_found' && 'The objective is absent from Working on.'}
+        </p>
+      )}
+      {!!data?.entries.length && (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          disabled={note !== null || busy || page.isFetching || reloading || page.isError}
+          focusableWhenDisabled
+          onClick={() => setReordering(!reordering)}
+        >
+          {reordering ? 'Done reordering' : 'Reorder objectives'}
+        </Button>
+      )}
       {data?.entries.length ? (
         <ol className="ra-working-on-entries">
-          {data.entries.map((entry) => (
+          {data.entries.map((entry, entryIndex) => (
             <li key={entry.achievementId}>
               <div className="ra-working-on-row">
                 <span>Achievement {entry.achievementId}</span>
-                {notes && (
+                {reordering && (
+                  <span className="ra-working-on-moves">
+                    <Button
+                      type="button"
+                      variant="link"
+                      size="sm"
+                      aria-label={`Move earlier, achievement ${entry.achievementId}`}
+                      disabled={!canNavigate || !!page.error || (index === 0 && entryIndex === 0)}
+                      focusableWhenDisabled
+                      onClick={(event) => move(entry.achievementId, 'earlier', event.currentTarget)}
+                    >
+                      Move earlier
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="link"
+                      size="sm"
+                      aria-label={`Move later, achievement ${entry.achievementId}`}
+                      disabled={
+                        !canNavigate ||
+                        !!page.error ||
+                        (!next && entryIndex === data.entries.length - 1)
+                      }
+                      focusableWhenDisabled
+                      onClick={(event) => move(entry.achievementId, 'later', event.currentTarget)}
+                    >
+                      Move later
+                    </Button>
+                  </span>
+                )}
+                {notes && !reordering && (
                   <Button
                     type="button"
                     variant="link"
@@ -320,17 +428,19 @@ function WorkingOnPage({
                     Edit note
                   </Button>
                 )}
-                <Button
-                  type="button"
-                  variant="link"
-                  size="sm"
-                  aria-label={`Remove achievement ${entry.achievementId} from Working on`}
-                  disabled={busy || page.isFetching || reloading}
-                  focusableWhenDisabled
-                  onClick={(event) => remove(entry.achievementId, event.currentTarget)}
-                >
-                  Remove
-                </Button>
+                {!reordering && (
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    aria-label={`Remove achievement ${entry.achievementId} from Working on`}
+                    disabled={busy || page.isFetching || reloading}
+                    focusableWhenDisabled
+                    onClick={(event) => remove(entry.achievementId, event.currentTarget)}
+                  >
+                    Remove
+                  </Button>
+                )}
               </div>
               {entry.publishedInSavedSet === false && <p>Absent from the saved published set.</p>}
               {entry.publishedInSavedSet === null && <p>Saved set membership unavailable.</p>}

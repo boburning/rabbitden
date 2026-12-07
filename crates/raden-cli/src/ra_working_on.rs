@@ -1,6 +1,9 @@
 use crate::{emit_json, terminal_label};
-use clap::{Args, Subcommand};
-use rabbitden_core::{LibraryLocation, RaWorkingOnAdd, RaWorkingOnNoteSave, Result};
+use clap::{Args, Subcommand, ValueEnum};
+use rabbitden_core::{
+    LibraryLocation, RaWorkingOnAdd, RaWorkingOnMove, RaWorkingOnMoveDirection,
+    RaWorkingOnNoteSave, Result,
+};
 use std::{num::NonZeroU32, path::PathBuf};
 
 #[derive(Args)]
@@ -16,7 +19,7 @@ pub(crate) struct Request {
 
 #[derive(Subcommand)]
 enum Action {
-    /// Read objectives in the order they were added.
+    /// Read objectives in their saved order.
     List {
         #[arg(long, default_value_t = 50, value_parser = clap::value_parser!(u16).range(1..=100))]
         limit: u16,
@@ -28,12 +31,24 @@ enum Action {
     Add { achievement_id: NonZeroU32 },
     /// Remove an achievement from this plan.
     Remove { achievement_id: NonZeroU32 },
+    /// Move an objective earlier or later in this plan.
+    Move {
+        achievement_id: NonZeroU32,
+        #[arg(value_enum)]
+        direction: MoveDirection,
+    },
     /// Read or change private notes for this objective.
     Notes {
         achievement_id: NonZeroU32,
         #[command(subcommand)]
         change: Option<NotesChange>,
     },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum MoveDirection {
+    Earlier,
+    Later,
 }
 
 #[derive(Subcommand)]
@@ -176,6 +191,34 @@ pub(crate) async fn run(location: &LibraryLocation, request: &Request, json: boo
                 Ok(0)
             }
         },
+        Action::Move {
+            achievement_id,
+            direction,
+        } => {
+            let direction = match direction {
+                MoveDirection::Earlier => RaWorkingOnMoveDirection::Earlier,
+                MoveDirection::Later => RaWorkingOnMoveDirection::Later,
+            };
+            let result = location
+                .open()
+                .await?
+                .move_ra_working_on(account, *game_id, *set_id, *achievement_id, direction)
+                .await?;
+            if json {
+                emit_json(&result)?;
+            } else {
+                match result {
+                    RaWorkingOnMove::Moved => println!("Moved achievement {achievement_id}."),
+                    RaWorkingOnMove::AtBoundary => println!(
+                        "Achievement {achievement_id} is already at the end of the list in that direction."
+                    ),
+                    RaWorkingOnMove::ObjectiveNotFound => {
+                        println!("Achievement {achievement_id} is absent from Working on.")
+                    }
+                }
+            }
+            Ok(0)
+        }
         Action::Remove { achievement_id } => {
             let removed = location
                 .open()

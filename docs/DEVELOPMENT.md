@@ -989,11 +989,13 @@ On desktop, open **Saved finish goals** in your Library to browse the selected p
 
 ### Keep local Working on objectives
 
-Use `raden ra-working-on <game-id> <set-id> list` to read the selected saved profile's objectives in the order you added them. Use `add <achievement-id>` or `remove <achievement-id>` after the set ID to change the list. Put `--account <ULID>` before the action to work with a different saved profile. Reuse `--cursor` with the same profile, game and set to continue a list page.
+Use `raden ra-working-on <game-id> <set-id> list` to read the selected saved profile's objectives in their saved order. Use `add <achievement-id>` or `remove <achievement-id>` after the set ID to change the list. Put `--account <ULID>` before the action to work with a different saved profile. Reuse `--cursor` with the same profile, game and set to continue a list page.
 
 A new objective needs the achievement's exact ID in that set's saved published membership. Use `raden --json ra-public-set-route achievements <game-id> <set-id>` to inspect that evidence. Import an exact selected-set page with a complete list when the IDs are unavailable. Adding an existing objective keeps its place. A newer capture can change whether an objective is listed by the source. RADen keeps the objective visible and lets you remove it while the source is unavailable.
 
 In the desktop Game **Working on** list, open **Add by achievement ID** to add an achievement from the viewed set’s saved published membership. Use **Remove** next to an objective to take it out of the selected profile and exact set. Its private note stays available if you add the same objective again.
+
+Choose **Reorder objectives**, then use **Move earlier** or **Move later** beside a saved objective. The list returns to its first page after a move. An objective can move even when its saved publication evidence is unavailable. In RADen, run `raden ra-working-on <game-id> <set-id> move <achievement-id> earlier` or `later`, then list from the first page. Moving an objective keeps its note, saved finish goal and other plans.
 
 Choose **Edit note** next to an objective to open its private note. To clear the saved note, erase its text and choose **Clear saved note**. The objective stays in Working on. A failed write keeps the draft in the editor. If another client changes the saved note, the editor keeps the draft and lets you load the saved version before editing again.
 
