@@ -509,6 +509,76 @@ button {
   color: var(--muted);
   font-size: 0.75rem;
 }
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.workspace-search {
+  gap: 0.8rem;
+  max-block-size: 100dvh;
+}
+
+.workspace-search > .search-field {
+  flex: 0 0 auto;
+}
+
+.workspace-search h2 {
+  margin-inline-end: 2.25rem;
+}
+
+.workspace-search-results {
+  min-block-size: 0;
+  overflow-y: auto;
+  padding: 0.25rem;
+}
+
+.workspace-search-results section + section {
+  margin-top: 1rem;
+}
+
+.workspace-search-results h3 {
+  margin-bottom: 0.35rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.workspace-search-results [data-workspace-search-result] {
+  display: flex;
+  align-items: center;
+  min-block-size: 2.75rem;
+  width: 100%;
+  gap: 0.5rem;
+  padding: 0.45rem 0.5rem;
+  border-radius: 0.4rem;
+  color: var(--text);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.workspace-search-results [data-workspace-search-result]:is(:hover, :focus-visible) {
+  background: var(--surface-hover);
+}
+
+.workspace-search-guide {
+  display: grid;
+  gap: 0.75rem;
+  overflow-y: auto;
+}
+
+.workspace-search-guide code {
+  overflow-wrap: anywhere;
+}
+
+.workspace-search-guide-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .controller-hint {
   margin: 0;
   padding: 8px 34px;
@@ -3300,6 +3370,15 @@ input[type='search']::-webkit-search-cancel-button {
   .breadcrumb {
     gap: 8px;
   }
+  .topbar-actions {
+    gap: 0.15rem;
+  }
+
+  .topbar .workspace-search-trigger {
+    min-inline-size: 2.75rem;
+    min-block-size: 2.75rem;
+  }
+
   .environment-label {
     min-inline-size: 0;
     font-size: 0.75rem;
@@ -3469,6 +3548,21 @@ input[type='search']::-webkit-search-cancel-button {
     gap: 12px;
   }
 }
+
+@media (max-width: 400px) {
+  .topbar .breadcrumb {
+    min-inline-size: 0;
+  }
+
+  .topbar .breadcrumb > :is(span, svg) {
+    display: none;
+  }
+
+  .topbar .breadcrumb strong {
+    overflow-wrap: anywhere;
+  }
+}
+
 @container file-list (max-width: 620px) {
   .file-table .folder-column {
     display: none;
