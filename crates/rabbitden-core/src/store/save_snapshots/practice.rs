@@ -243,11 +243,12 @@ async fn with_source(
     )
     .fetch_optional(connection)
     .await?;
-    let state = SaveHistoryCopyState::from_inventory(
-        entry.as_ref().map(|entry| entry.sha256.as_str()),
-        entry.as_ref().map(|entry| entry.available),
-        &snapshot.copy_sha256,
-    );
+    let state = match &entry {
+        None => SaveHistoryCopyState::Unavailable,
+        Some(entry) if !entry.available => SaveHistoryCopyState::Missing,
+        Some(entry) if entry.sha256 != snapshot.copy_sha256 => SaveHistoryCopyState::EarlierVersion,
+        Some(_) => SaveHistoryCopyState::Current,
+    };
     let scanned_original_path = entry
         .filter(|_| state == SaveHistoryCopyState::Current)
         .map(|entry| entry.path);

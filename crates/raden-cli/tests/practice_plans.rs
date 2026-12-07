@@ -81,6 +81,14 @@ fn practice_attempts_keep_the_exact_original_across_replacement_and_undo() {
     assert_eq!(stale["originalSnapshot"], snapshot);
     assert_eq!(stale["scannedCopyState"], "earlier_version");
     assert!(stale["scannedOriginalPath"].is_null());
+    fs::remove_file(&cartridge).unwrap();
+    run(&["scan", "games"], 0);
+    let missing = practice(&["show", plan_id], 0);
+    assert_eq!(missing["originalSnapshot"], snapshot);
+    assert_eq!(missing["scannedCopyState"], "missing");
+    assert!(missing["scannedOriginalPath"].is_null());
+    fs::write(&cartridge, b"new cartridge version").unwrap();
+    run(&["scan", "games"], 0);
     fs::write(&notes, "After the scan").unwrap();
     let latest = practice(&["record", plan_id, "attempt.txt"], 0);
     assert_eq!(latest["attempt"], 12);

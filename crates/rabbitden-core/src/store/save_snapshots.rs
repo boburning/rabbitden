@@ -188,17 +188,6 @@ pub enum SaveHistoryCopyState {
     Unavailable,
 }
 
-impl SaveHistoryCopyState {
-    fn from_inventory(sha256: Option<&str>, available: Option<bool>, saved_sha256: &str) -> Self {
-        match sha256 {
-            None => Self::Unavailable,
-            Some(sha256) if sha256 != saved_sha256 => Self::EarlierVersion,
-            Some(_) if available == Some(true) => Self::Current,
-            Some(_) => Self::Missing,
-        }
-    }
-}
-
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -959,11 +948,14 @@ impl Library {
             .into_iter()
             .take(PAGE_SIZE)
             .map(|row| {
-                let copy_state = SaveHistoryCopyState::from_inventory(
-                    row.current_sha256.as_deref(),
-                    row.copy_available,
-                    &row.copy_sha256,
-                );
+                let copy_state = match row.current_sha256.as_deref() {
+                    None => SaveHistoryCopyState::Unavailable,
+                    Some(sha256) if sha256 != row.copy_sha256 => {
+                        SaveHistoryCopyState::EarlierVersion
+                    }
+                    Some(_) if row.copy_available == Some(true) => SaveHistoryCopyState::Current,
+                    Some(_) => SaveHistoryCopyState::Missing,
+                };
                 SaveHistoryEntry {
                     snapshot: SaveSnapshot {
                         id: row.id,
