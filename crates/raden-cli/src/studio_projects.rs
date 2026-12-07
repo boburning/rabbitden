@@ -34,7 +34,7 @@ pub(crate) enum Request {
     },
     /// Show missing project references and local plan items to review.
     Attention { project_id: String },
-    /// Read or edit the project’s private set plan.
+    /// Read, edit, or review earlier versions of the project’s private set plan.
     Plan {
         project_id: String,
         #[command(subcommand)]
@@ -65,6 +65,17 @@ pub(crate) enum Request {
 
 #[derive(Subcommand)]
 pub(crate) enum PlanAction {
+    /// List saved revisions, newest first.
+    History {
+        /// Continue before a revision number shown by the previous page.
+        #[arg(long, value_parser = clap::value_parser!(i64).range(1..))]
+        before: Option<i64>,
+    },
+    /// Read the exact text from an earlier revision.
+    Revision {
+        #[arg(value_parser = clap::value_parser!(i64).range(1..))]
+        revision: i64,
+    },
     /// Edit either section of an active project’s set plan.
     Edit {
         /// Replace intended coverage from a UTF-8 text file.
@@ -215,6 +226,49 @@ pub(crate) async fn run(location: &LibraryLocation, request: Request, json: bool
         Request::Plan { project_id, change } => {
             let plan = match change {
                 None => location.studio_set_plan(&project_id).await?,
+                Some(PlanAction::History { before }) => {
+                    let page = location.studio_plan_revisions(&project_id, before).await?;
+                    if json {
+                        emit_json(&page)?;
+                    } else {
+                        if page.revisions.is_empty() {
+                            println!("No plan revisions on this page.");
+                        }
+                        for revision in page.revisions {
+                            let sections =
+                                match (revision.has_coverage, revision.has_open_questions) {
+                                    (true, true) => "Coverage and open questions",
+                                    (true, false) => "Coverage",
+                                    (false, true) => "Open questions",
+                                    (false, false) => "Both sections cleared",
+                                };
+                            println!(
+                                "Revision {} · {} · {sections}",
+                                revision.revision, revision.updated_at
+                            );
+                        }
+                        if let Some(before) = page.next_before {
+                            println!("Read the next page with --before {before}.");
+                        }
+                    }
+                    return Ok(0);
+                }
+                Some(PlanAction::Revision { revision }) => {
+                    let plan = location.studio_plan_revision(&project_id, revision).await?;
+                    if json {
+                        emit_json(&plan)?;
+                    } else {
+                        println!("Set plan revision {} · {}", plan.revision, plan.updated_at);
+                        if plan.coverage.is_none() && plan.open_questions.is_none() {
+                            println!("Both sections cleared.");
+                        }
+                        print_plan_sections(
+                            plan.coverage.as_deref(),
+                            plan.open_questions.as_deref(),
+                        );
+                    }
+                    return Ok(0);
+                }
                 Some(PlanAction::Edit {
                     coverage,
                     clear_coverage,

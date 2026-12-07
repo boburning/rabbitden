@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO studio_plan_revisions (project_id, revision, coverage, open_questions, updated_at)\n         SELECT ?, COALESCE(MAX(revision), 0) + 1, ?, ?, ?\n         FROM studio_plan_revisions WHERE project_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "776c7d300cee7f95283f7261401bd88dfb9d7e6334d122c01741c9fdb9388c0c"
+}

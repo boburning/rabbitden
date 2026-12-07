@@ -240,8 +240,12 @@ async fn keeps_independent_project_identity_through_archive_and_workspace_restor
     assert_eq!(run(&["show", original_id], 0), original);
 
     let read_plan = |workspace| projects(workspace, &["plan", original_id], 0);
+    let history = |workspace| projects(workspace, &["plan", original_id, "history"], 0);
+    let revision =
+        |workspace, number| projects(workspace, &["plan", original_id, "revision", number], 0);
     let empty = read_plan("workspace");
     assert!(empty["updatedAt"].is_null() && empty["coverage"].is_null());
+    assert_eq!(history("workspace")["revisions"], json!([]));
     let coverage = "Opening route\r\nEnding coverage";
     let questions = "What should count during a replay?\n";
     std::fs::write(temp.path().join("coverage.txt"), coverage).unwrap();
@@ -262,6 +266,12 @@ async fn keeps_independent_project_identity_through_archive_and_workspace_restor
     assert!(plan["updatedAt"].is_string());
     assert_eq!(run(&plan_edit, 0), plan);
     assert_eq!(read_plan("workspace"), plan);
+    let first_history = history("workspace");
+    assert_eq!(
+        first_history["revisions"],
+        json!([{"revision": 1, "updatedAt": plan["updatedAt"],
+                "hasCoverage": true, "hasOpenQuestions": true}])
+    );
     assert_eq!(run(&["show", original_id], 0), original);
 
     let archived = run(&["archive", original_id], 0);
@@ -272,6 +282,8 @@ async fn keeps_independent_project_identity_through_archive_and_workspace_restor
     assert!(archived["archivedAt"].is_string());
     assert_eq!(run(&["archive", original_id], 0), archived);
     assert_eq!(read_plan("workspace"), plan);
+    assert_eq!(history("workspace"), first_history);
+    assert_eq!(revision("workspace", "1")["coverage"], coverage);
     assert_eq!(
         run(&["plan", original_id, "edit", "--clear-coverage"], 1)["error"]["code"],
         "invalid_studio_project"
@@ -328,6 +340,7 @@ async fn keeps_independent_project_identity_through_archive_and_workspace_restor
     assert_eq!(run(&["show", original_id], 0), archived);
 
     assert_eq!(read_plan("restored"), plan);
+    assert_eq!(history("restored"), first_history);
     let updated_plan = projects(
         "restored",
         &["plan", original_id, "edit", "--clear-coverage"],
@@ -336,6 +349,9 @@ async fn keeps_independent_project_identity_through_archive_and_workspace_restor
     assert!(updated_plan["coverage"].is_null());
     assert_eq!(updated_plan["openQuestions"], questions);
     assert_eq!(read_plan("workspace"), plan);
+    let updated_history = history("restored");
+    assert_eq!(updated_history["revisions"][0]["revision"], 2);
+    assert_eq!(revision("restored", "1")["coverage"], coverage);
 
     output(
         &temp,
@@ -373,6 +389,7 @@ async fn keeps_independent_project_identity_through_archive_and_workspace_restor
     );
 
     assert_eq!(read_plan("restored"), plan);
+    assert_eq!(history("restored"), first_history);
 
     let undo = [
         "preserved.sqlite3",
@@ -399,26 +416,34 @@ async fn keeps_independent_project_identity_through_archive_and_workspace_restor
     );
     assert_eq!(projects("restored", &["show", original_id], 0), restored);
     assert_eq!(read_plan("restored"), updated_plan);
+    assert_eq!(history("restored"), updated_history);
     let cleared = projects(
         "restored",
         &["plan", original_id, "edit", "--clear-open-questions"],
         0,
     );
     assert_eq!(cleared, empty);
+    let cleared_revision = revision("restored", "3");
+    assert!(cleared_revision["coverage"].is_null() && cleared_revision["openQuestions"].is_null());
+    assert!(cleared_revision["updatedAt"].is_string());
+    assert_eq!(revision("restored", "1")["coverage"], coverage);
     assert_eq!(read_plan("workspace"), plan);
     assert_eq!(run(&["show", original_id], 0), archived);
-    // Workspace restore can supply a row whose timestamp is malformed.
+    // Workspace restore can supply a revision whose timestamp is malformed.
     let database = temp.path().join("restored/library.sqlite3");
     let mut connection =
         SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(database))
             .await
             .unwrap();
     sqlx::query(
-        "INSERT INTO studio_project_plans (project_id, coverage, updated_at) VALUES (?, ?, ?)",
+        "UPDATE studio_plan_revisions SET coverage = ?, updated_at = ?
+         WHERE project_id = ? AND revision = (SELECT MAX(revision)
+             FROM studio_plan_revisions WHERE project_id = ?)",
     )
-    .bind(original_id)
     .bind(coverage)
     .bind("invalid\u{1b}[31m")
+    .bind(original_id)
+    .bind(original_id)
     .execute(&mut connection)
     .await
     .unwrap();
@@ -436,6 +461,55 @@ async fn keeps_independent_project_identity_through_archive_and_workspace_restor
                 .contains("Invalid Studio set plan timestamp")
         );
     }
+}
+
+#[test]
+fn pages_the_earlier_plan_revisions_after_a_new_edit() {
+    let temp = tempfile::tempdir().unwrap();
+    let run = |arguments: &[&str], code| {
+        output(
+            &temp,
+            "workspace",
+            &[&["studio-projects"][..], arguments].concat(),
+            code,
+        )
+    };
+    let project = run(&["create", "Draft with revisions"], 0);
+    let id = project["projectId"].as_str().unwrap();
+    let coverage = temp.path().join("coverage.txt");
+    for revision in 1..=26 {
+        std::fs::write(&coverage, format!("Coverage {revision}\n")).unwrap();
+        run(&["plan", id, "edit", "--coverage", "coverage.txt"], 0);
+    }
+    let recent = run(&["plan", id, "history"], 0);
+    let rows = recent["revisions"].as_array().unwrap();
+    assert_eq!(rows.len(), 25);
+    assert_eq!(rows.first().unwrap()["revision"], 26);
+    assert_eq!(rows.last().unwrap()["revision"], 2);
+    assert_eq!(recent["nextBefore"], 2);
+
+    run(&["plan", id, "edit", "--clear-coverage"], 0);
+    let remaining = run(&["plan", id, "history", "--before", "2"], 0);
+    assert_eq!(
+        remaining["revisions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["revision"].as_i64().unwrap())
+            .collect::<Vec<_>>(),
+        [1],
+    );
+    assert!(remaining["nextBefore"].is_null());
+    assert_eq!(
+        run(&["plan", id, "revision", "1"], 0)["coverage"],
+        "Coverage 1\n"
+    );
+    assert!(
+        run(&["plan", id, "revision", "28"], 1)["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("revision is unavailable")
+    );
 }
 
 #[test]
@@ -649,6 +723,9 @@ fn transfers_explicit_private_plans_with_the_reviewed_project() {
     assert_eq!(imported_plan["coverage"], saved_plan["coverage"]);
     assert_eq!(imported_plan["openQuestions"], saved_plan["openQuestions"]);
     assert_eq!(imported_plan["updatedAt"], imported["createdAt"]);
+    let revisions = run("destination", &["plan", imported_id, "history"], 0);
+    assert_eq!(revisions["revisions"].as_array().unwrap().len(), 1);
+    assert_eq!(revisions["revisions"][0]["revision"], 1);
     assert_eq!(run("source", &["show", id], 0), archived);
     assert_eq!(run("source", &["plan", id], 0), saved_plan);
     assert_eq!(fs::read(package).unwrap(), exact_bytes);

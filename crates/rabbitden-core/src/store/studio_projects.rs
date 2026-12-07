@@ -14,8 +14,9 @@ pub use package::{
 };
 
 pub use plan::{
-    StudioAttentionItem, StudioPlanSectionEdit, StudioProjectAttention, StudioSetPlan,
-    StudioSetPlanEdit, read_studio_plan_section,
+    StudioAttentionItem, StudioPlanRevision, StudioPlanRevisionPage, StudioPlanRevisionSummary,
+    StudioPlanSectionEdit, StudioProjectAttention, StudioSetPlan, StudioSetPlanEdit,
+    read_studio_plan_section,
 };
 
 /// User-entered references for a local draft.

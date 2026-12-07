@@ -1,0 +1,52 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT revision, updated_at, coverage IS NOT NULL AS \"has_coverage!: bool\",\n                      open_questions IS NOT NULL AS \"has_open_questions!: bool\"\n               FROM studio_plan_revisions WHERE project_id = ? AND revision <= ?\n               ORDER BY revision DESC LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "revision",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "studio_plan_revisions",
+            "name": "revision"
+          }
+        }
+      },
+      {
+        "name": "updated_at",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "studio_plan_revisions",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "name": "has_coverage!: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "has_open_questions!: bool",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "7aae741989301cf438735905ec56d86da2aadd4359226a3a24afc890dcbbeb49"
+}

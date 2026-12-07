@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT revision, coverage, open_questions, updated_at\n         FROM studio_plan_revisions WHERE project_id = ? ORDER BY revision DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "revision",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "studio_plan_revisions",
+            "name": "revision"
+          }
+        }
+      },
+      {
+        "name": "coverage",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "studio_plan_revisions",
+            "name": "coverage"
+          }
+        }
+      },
+      {
+        "name": "open_questions",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "studio_plan_revisions",
+            "name": "open_questions"
+          }
+        }
+      },
+      {
+        "name": "updated_at",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "studio_plan_revisions",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "799a46a132cd0877ca3b0da96e382a2713835c9ddbc4cb8c6c84e1f66bbf4a14"
+}
