@@ -859,7 +859,7 @@ const recentRetroArchPlayQueryOptions = (
     retry: false,
   });
 
-export function useHomeRetroArchPlayTarget(
+export function useRecentHomeRetroArchPlay(
   clientId: string,
   service: RetroArchSetupClient,
   capabilities: RetroArchPlayCapabilities,
@@ -867,9 +867,7 @@ export function useHomeRetroArchPlayTarget(
   const includeHomeProfiles =
     capabilities.retroarchSuperNintendoTemporaryPlay === true ||
     capabilities.retroarchGameBoyAdvanceTemporaryPlay === true;
-  const recent = useQuery(recentRetroArchPlayQueryOptions(clientId, service, includeHomeProfiles));
-  const launch = useActiveRetroArchLaunch(clientId, capabilities);
-  return { recent, launch, target: launch?.target ?? recent.data };
+  return useQuery(recentRetroArchPlayQueryOptions(clientId, service, includeHomeProfiles));
 }
 
 export function useActiveRetroArchLaunch(
