@@ -126,9 +126,9 @@ pub use ra_game_sets::{RaGameSet, RaGameSets, RaSetKind};
 pub(crate) use ra_identity::GAME_BOY_ADVANCE_SYSTEM_ID;
 pub use studio_projects::{
     StudioAttentionItem, StudioDraftPackage, StudioDraftPackageExport, StudioDraftPackageReview,
-    StudioPlanSectionEdit, StudioProject, StudioProjectAttention, StudioProjectContext,
-    StudioProjectEdit, StudioProjectPage, StudioProjectReferenceEdit, StudioSetPlan,
-    StudioSetPlanEdit, read_studio_plan_section, review_studio_draft_package,
+    StudioDraftPlan, StudioPlanSectionEdit, StudioProject, StudioProjectAttention,
+    StudioProjectContext, StudioProjectEdit, StudioProjectPage, StudioProjectReferenceEdit,
+    StudioSetPlan, StudioSetPlanEdit, read_studio_plan_section, review_studio_draft_package,
 };
 // A snapshot test uses it on every platform; product code only on x64 Windows and Linux.
 pub use memories::{

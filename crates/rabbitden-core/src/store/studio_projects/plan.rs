@@ -49,14 +49,16 @@ impl<'a> StudioPlanSectionEdit<'a> {
         match self {
             Self::Keep => Ok(current),
             Self::Clear => Ok(None),
-            Self::Set(notes) if notes.len() <= MAX_NOTES_BYTES && !notes.trim().is_empty() => {
-                Ok(Some(notes))
-            }
+            Self::Set(notes) if valid_plan_section(notes) => Ok(Some(notes)),
             Self::Set(_) => Err(Error::InvalidStudioProject(
                 "Use nonempty plan text up to 64 KiB or explicitly clear the section",
             )),
         }
     }
+}
+
+pub(super) fn valid_plan_section(notes: &str) -> bool {
+    notes.len() <= MAX_NOTES_BYTES && !notes.trim().is_empty()
 }
 
 #[derive(Default)]
@@ -159,14 +161,13 @@ impl LibraryLocation {
                     Error::InvalidStoredValue("Invalid Studio set plan timestamp".into())
                 })?;
             let updated_at = format!("{:.9}", previous.map_or(now, |previous| now.max(previous)));
-            sqlx::query!(
-                "INSERT INTO studio_project_plans (project_id, coverage, open_questions, updated_at)
-                 VALUES (?, ?, ?, ?)
-                 ON CONFLICT(project_id) DO UPDATE SET coverage = excluded.coverage,
-                    open_questions = excluded.open_questions, updated_at = excluded.updated_at",
-                project_id, coverage, open_questions, updated_at,
+            write_plan(
+                &mut write,
+                &project_id,
+                coverage,
+                open_questions,
+                &updated_at,
             )
-            .execute(&mut *write)
             .await?;
         }
         let plan = read_plan(&mut write, &project_id).await?;
@@ -175,13 +176,38 @@ impl LibraryLocation {
     }
 }
 
+pub(super) async fn write_plan(
+    write: &mut SqliteConnection,
+    project_id: &str,
+    coverage: Option<&str>,
+    open_questions: Option<&str>,
+    updated_at: &str,
+) -> Result<()> {
+    sqlx::query!(
+        "INSERT INTO studio_project_plans (project_id, coverage, open_questions, updated_at)
+                 VALUES (?, ?, ?, ?)
+                 ON CONFLICT(project_id) DO UPDATE SET coverage = excluded.coverage,
+                    open_questions = excluded.open_questions, updated_at = excluded.updated_at",
+        project_id,
+        coverage,
+        open_questions,
+        updated_at,
+    )
+    .execute(write)
+    .await?;
+    Ok(())
+}
+
 struct StoredPlan {
     coverage: Option<String>,
     open_questions: Option<String>,
     updated_at: String,
 }
 
-async fn read_plan(read: &mut SqliteConnection, project_id: &str) -> Result<StudioSetPlan> {
+pub(super) async fn read_plan(
+    read: &mut SqliteConnection,
+    project_id: &str,
+) -> Result<StudioSetPlan> {
     let row = sqlx::query_as!(
         StoredPlan,
         "SELECT coverage, open_questions, updated_at FROM studio_project_plans WHERE project_id = ?",
