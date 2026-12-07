@@ -400,6 +400,8 @@ async fn rebuilds_the_recorded_unpatched_version_at_its_verified_location() {
         .unwrap();
     library.scan(&games).await.unwrap();
     let source = library.snapshot().await.unwrap().entries.remove(0);
+    let adjacent_save = games.join("source.srm");
+    fs::write(&adjacent_save, b"original cartridge save").unwrap();
     let capture = import_listing(&library, root, "2026-01-01T00:00:00Z")
         .await
         .unwrap();
@@ -763,7 +765,7 @@ async fn rebuilds_the_recorded_unpatched_version_at_its_verified_location() {
     assert_eq!(fs::read(&output).unwrap(), image);
     assert_eq!(fs::read(&relocated).unwrap(), image);
     assert_eq!(fs::read(original).unwrap(), image);
-    assert_eq!(fs::read(receipt).unwrap(), receipt_bytes);
+    assert_eq!(fs::read(&receipt).unwrap(), receipt_bytes);
 
     let after_open = library.library_overview().await.unwrap().revision;
     image[16] = 1;
@@ -773,5 +775,43 @@ async fn rebuilds_the_recorded_unpatched_version_at_its_verified_location() {
         library.library_overview().await.unwrap().revision,
         after_open
     );
-    assert_eq!(fs::read(relocated).unwrap(), image);
+    assert_eq!(fs::read(&relocated).unwrap(), image);
+
+    // The same inventory row can later record different bytes at its path.
+    library.scan(&games).await.unwrap();
+    fs::remove_file(&relocated).unwrap();
+    library.scan(&games).await.unwrap();
+    let after_scan = library.library_overview().await.unwrap().revision;
+    let changed = status(output_text);
+    assert_eq!(changed["registeredCopy"]["copyId"], prepared.id);
+    assert_eq!(
+        changed["registeredCopy"]["lastRecordedAvailability"],
+        "missing"
+    );
+    assert_eq!(
+        changed["registeredCopy"]["storedFingerprintMatchesReceipt"],
+        false
+    );
+    let status_text = Command::new(env!("CARGO_BIN_EXE_raden"))
+        .current_dir(root)
+        .args([
+            "--data-dir",
+            "workspace",
+            "prepared-copy-history",
+            &source.id,
+            "status",
+            output_text,
+        ])
+        .output()
+        .unwrap();
+    assert!(status_text.status.success());
+    let status_text = String::from_utf8(status_text.stdout).unwrap();
+    assert!(status_text.contains("stored fingerprint differs from the receipt"));
+    assert!(!status_text.contains("run raden relink-cartridge"));
+    assert_eq!(
+        library.library_overview().await.unwrap().revision,
+        after_scan
+    );
+    assert_eq!(fs::read(&receipt).unwrap(), receipt_bytes);
+    assert_eq!(fs::read(adjacent_save).unwrap(), b"original cartridge save");
 }
