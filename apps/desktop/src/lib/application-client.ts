@@ -61,6 +61,7 @@ import {
   manualShelves,
   smartShelves,
   shelfChecklistRevisions,
+  exportReviewedDiscPlaylist,
   exportShelfChecklistReference,
   savedGameMembership,
   readSavedGameCredits,
@@ -213,6 +214,7 @@ export interface ApplicationClient {
   readonly verifiedMsxCassetteCopy: typeof verifiedMsxCassetteCopy | null;
   readonly locateCartridge: typeof locateCartridge | null;
   readonly reviewDiscPlaylist: typeof reviewDiscPlaylist | null;
+  readonly exportReviewedDiscPlaylist?: typeof exportReviewedDiscPlaylist;
   readonly verifyDiscPlaylistTracks: typeof verifyDiscPlaylistTracks | null;
   readonly reviewCueSheet: typeof reviewCueSheet | null;
   readonly reviewDiscGdi: typeof reviewDiscGdi | null;
@@ -326,6 +328,7 @@ const nativeClient: ApplicationClient = {
   verifiedPcEngineCopy,
   locateCartridge,
   reviewDiscPlaylist,
+  exportReviewedDiscPlaylist,
   verifyDiscPlaylistTracks,
   reviewCueSheet,
   reviewDiscGdi,

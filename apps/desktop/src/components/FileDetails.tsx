@@ -335,10 +335,12 @@ export function FileDetails({
       ) : review && manifestKind ? (
         !checkedPsp && (
           <DiscManifestDetails
+            key={`${client.id}:${entry.id}:${entry.sha256}`}
             clientId={client.id}
             entry={entry}
             review={review}
             compareChdParent={client.compareDiscChdParent}
+            exportPlaylist={client.exportReviewedDiscPlaylist}
             verifyPlaylistTracks={manifestKind === 'm3u' ? client.verifyDiscPlaylistTracks : null}
             kind={manifestKind}
             onPlayStationVerified={() => setPlayStationPbpVerified(true)}

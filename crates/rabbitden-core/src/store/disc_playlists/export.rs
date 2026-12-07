@@ -1,22 +1,27 @@
 use super::{
-    MAX_MANIFEST_BYTES, MAX_MEMBERS, ProbeSource, disc_format, has_extension, invalid,
-    probe_source, relative_target,
+    DiscFileCheck, DiscManifestKind, DiscReference, MAX_MANIFEST_BYTES, MAX_MEMBERS, ProbeSource,
+    disc_format, has_extension, invalid, probe_source, relative_target,
 };
+#[cfg(windows)]
+use crate::scanner::observe_launch_copy as observe_input_copy;
+#[cfg(not(windows))]
+use crate::scanner::observe_verified_copy as observe_input_copy;
 use crate::{
     Error, Library, Result,
     backup::{StagedOutput, available_destination, file_error},
     paths::{open_no_follow, try_claim_scan},
-    scanner::{CopyObservation, observe_verified_copy},
+    scanner::CopyObservation,
 };
 use same_file::Handle;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     io::{self, Write},
     path::{Path, PathBuf},
 };
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscPlaylistExport {
@@ -27,11 +32,20 @@ pub struct DiscPlaylistExport {
     pub directory_sync_error: Option<String>,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscPlaylistExportMember {
     pub copy_id: String,
     pub relative_path: String,
+    pub sha256: String,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscPlaylistCopy {
+    pub copy_id: String,
     pub sha256: String,
 }
 
@@ -42,12 +56,7 @@ impl Library {
         copy_ids: Vec<String>,
         destination: PathBuf,
     ) -> Result<DiscPlaylistExport> {
-        if copy_ids.is_empty() || copy_ids.len() > MAX_MEMBERS {
-            return Err(invalid("Select from 1 to 64 disc files"));
-        }
-        if !has_extension(&destination, "m3u") {
-            return Err(invalid("Choose a new file name ending in .m3u"));
-        }
+        validate_export(copy_ids.len(), &destination)?;
         let mut read = self.pool.begin().await?;
         let mut selected = Vec::with_capacity(copy_ids.len());
         for id in copy_ids {
@@ -65,9 +74,85 @@ impl Library {
         }
         read.commit().await?;
 
-        let (selected, prepared) = tokio::task::spawn_blocking(move || {
-            let prepared = prepare_playlist(&selected, &destination)?;
-            Ok::<_, Error>((selected, prepared))
+        self.publish_disc_playlist(selected, None, destination)
+            .await
+    }
+
+    /// Write a new M3U from a reviewed playlist, preserving its exact disc-copy multiset.
+    pub async fn export_reviewed_disc_playlist(
+        &self,
+        copy_id: String,
+        sha256: &str,
+        copies: Vec<DiscPlaylistCopy>,
+        destination: PathBuf,
+    ) -> Result<DiscPlaylistExport> {
+        validate_export(copies.len(), &destination)?;
+        let kind = DiscManifestKind::Playlist;
+        let (manifest, bytes) = self
+            .read_selected_disc_manifest(&copy_id, kind, Some(sha256))
+            .await?;
+        let review = self
+            .review_playlist_contents(&copy_id, &manifest, &bytes, DiscFileCheck::Inventory)
+            .await?;
+        let mut expected = Vec::with_capacity(review.members.len());
+        let mut paths = HashMap::new();
+        for member in review.members {
+            let (DiscReference::RecordedPresent { copy_id, sha256 }, Some(path)) =
+                (member.reference, member.relative_path)
+            else {
+                return Err(invalid(
+                    "Every playlist entry must resolve to a present disc copy",
+                ));
+            };
+            paths.insert(copy_id.clone(), path);
+            expected.push(DiscPlaylistCopy { copy_id, sha256 });
+        }
+        let mut requested: Vec<_> = copies.iter().collect();
+        requested.sort_unstable();
+        expected.sort_unstable();
+        if !requested.into_iter().eq(&expected) {
+            return Err(invalid(
+                "The reviewed disc copies changed. Review the playlist again",
+            ));
+        }
+
+        let mut read = self.pool.begin().await?;
+        let mut selected = Vec::with_capacity(copies.len());
+        for copy in copies {
+            let source = probe_source(&mut read, &copy.copy_id)
+                .await?
+                .filter(|source| {
+                    source.availability == "present"
+                        && source.sha256 == copy.sha256
+                        && paths.get(&copy.copy_id) == Some(&source.relative_path)
+                        && source.root_id == manifest.source.root_id
+                        && source.locator == manifest.source.locator
+                        && source.windows_ntfs_identity == manifest.source.windows_ntfs_identity
+                })
+                .ok_or_else(|| {
+                    invalid("The reviewed disc copies changed. Review the playlist again")
+                })?;
+            selected.push((copy.copy_id, source));
+        }
+        read.commit().await?;
+        self.publish_disc_playlist(selected, Some((copy_id, manifest.source)), destination)
+            .await
+    }
+
+    async fn publish_disc_playlist(
+        &self,
+        selected: Vec<(String, ProbeSource)>,
+        reviewed_playlist: Option<(String, ProbeSource)>,
+        destination: PathBuf,
+    ) -> Result<DiscPlaylistExport> {
+        let (selected, reviewed_playlist, prepared) = tokio::task::spawn_blocking(move || {
+            let mut prepared = prepare_playlist(&selected, &destination)?;
+            if let Some((_, source)) = &reviewed_playlist {
+                let observation = observe_playlist_file(source)?
+                    .ok_or_else(|| DiscManifestKind::Playlist.changed())?;
+                prepared.observations.push(observation);
+            }
+            Ok::<_, Error>((selected, reviewed_playlist, prepared))
         })
         .await??;
         // Scanning the destination root must not see private publication files.
@@ -83,6 +168,11 @@ impl Library {
                     "A selected disc changed in the library. Rescan and select it again",
                 ));
             }
+        }
+        if let Some((id, source)) = &reviewed_playlist
+            && probe_source(&mut guard, id).await?.as_ref() != Some(source)
+        {
+            return Err(DiscManifestKind::Playlist.changed());
         }
         let published = tokio::task::spawn_blocking(move || {
             let result = prepared.publish();
@@ -113,14 +203,16 @@ impl PreparedPlaylist {
         file.file()
             .write_all(self.text.as_bytes())
             .map_err(|error| file_error(file.path(), error))?;
-        for observation in &self.observations {
-            observation.recheck()?;
-        }
-        if directory_handle(parent)? != self.parent_identity {
-            return Err(invalid("The destination folder changed before publication"));
-        }
         self.receipt.directory_sync_error = file
-            .publish_with_directory_sync(&self.destination)?
+            .publish_with_check(&self.destination, || {
+                for observation in &self.observations {
+                    observation.recheck_before_handoff()?;
+                }
+                if directory_handle(parent)? != self.parent_identity {
+                    return Err(invalid("The destination folder changed before publication"));
+                }
+                Ok(())
+            })?
             .map(|error| error.to_string());
         Ok(self.receipt)
     }
@@ -170,16 +262,7 @@ fn prepare_playlist(
             return Err(invalid("The playlist exceeds 64 KiB"));
         }
         if verified.insert(id) {
-            let size = u64::try_from(source.size_bytes)
-                .map_err(|_| Error::InvalidStoredValue("Negative disc size".into()))?;
-            let observation = observe_verified_copy(
-                root,
-                path,
-                size,
-                &source.sha256,
-                source.windows_ntfs_identity.as_deref(),
-            )?
-            .ok_or_else(|| {
+            let observation = observe_playlist_file(source)?.ok_or_else(|| {
                 file_error(
                     &root.join(path),
                     io::Error::other(
@@ -212,6 +295,28 @@ fn prepare_playlist(
     })
 }
 
+fn validate_export(member_count: usize, destination: &Path) -> Result<()> {
+    if !(1..=MAX_MEMBERS).contains(&member_count) {
+        return Err(invalid("Select from 1 to 64 disc files"));
+    }
+    if !has_extension(destination, "m3u") {
+        return Err(invalid("Choose a new file name ending in .m3u"));
+    }
+    Ok(())
+}
+
+fn observe_playlist_file(source: &ProbeSource) -> Result<Option<CopyObservation>> {
+    let size = u64::try_from(source.size_bytes)
+        .map_err(|_| Error::InvalidStoredValue("Negative playlist input size".into()))?;
+    observe_input_copy(
+        Path::new(&source.locator),
+        Path::new(&source.relative_path),
+        size,
+        &source.sha256,
+        source.windows_ntfs_identity.as_deref(),
+    )
+}
+
 fn destination_parent(path: &Path) -> Result<&Path> {
     path.parent()
         .ok_or_else(|| invalid("Choose an existing destination folder"))
@@ -228,8 +333,9 @@ mod tests {
     use super::*;
     use std::fs;
 
+    #[cfg(unix)]
     #[test]
-    fn publication_refuses_a_disc_changed_after_its_hash_was_verified() {
+    fn publication_refuses_a_disc_changed_with_its_timestamp_preserved() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().canonicalize().unwrap();
         let disc = root.join("Disc.chd");
@@ -245,11 +351,103 @@ mod tests {
             availability: "present".into(),
         };
         let prepared = prepare_playlist(&[("disc".into(), evidence)], &output).unwrap();
-        fs::write(&disc, b"changed source version").unwrap();
-        assert!(prepared.publish().is_err());
+        let modified = fs::metadata(&disc).unwrap().modified().unwrap();
+        fs::write(&disc, b"other version").unwrap();
+        fs::File::open(&disc)
+            .unwrap()
+            .set_times(fs::FileTimes::new().set_modified(modified))
+            .unwrap();
+        assert!(matches!(prepared.publish(), Err(Error::LibraryChanged)));
         assert!(!output.exists());
-        assert_eq!(fs::read(&disc).unwrap(), b"changed source version");
+        assert_eq!(fs::read(&disc).unwrap(), b"other version");
         assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+    }
+
+    #[tokio::test]
+    async fn reviewed_export_preserves_repeated_copies_and_rejects_stale_evidence() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("games");
+        fs::create_dir(&root).unwrap();
+        let first = root.join("First.chd");
+        let second = root.join("Second.chd");
+        let original = root.join("Original.m3u");
+        let exported = root.join("Reviewed.m3u");
+        let rejected = root.join("Rejected.m3u");
+        let original_text = b"First.chd\nSecond.chd\nFirst.chd\n";
+        fs::write(&first, b"aaa").unwrap();
+        fs::write(&second, b"bbb").unwrap();
+        fs::write(&original, original_text).unwrap();
+        let library = Library::open(temp.path().join("library.sqlite3"))
+            .await
+            .unwrap();
+        library.scan(&root).await.unwrap();
+        let snapshot = library.snapshot().await.unwrap();
+        let entry = |name| {
+            snapshot
+                .entries
+                .iter()
+                .find(|file| file.file_name == name)
+                .unwrap()
+        };
+        let reviewed = entry("Original.m3u");
+        let disc = |name| {
+            let file = entry(name);
+            DiscPlaylistCopy {
+                copy_id: file.id.clone(),
+                sha256: file.sha256.clone(),
+            }
+        };
+        let reordered = || vec![disc("Second.chd"), disc("First.chd"), disc("First.chd")];
+        let receipt = library
+            .export_reviewed_disc_playlist(
+                reviewed.id.clone(),
+                &reviewed.sha256,
+                reordered(),
+                exported.clone(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            fs::read(&exported).unwrap(),
+            b"#EXTM3U\n./Second.chd\n./First.chd\n./First.chd\n"
+        );
+        assert_eq!(receipt.members.len(), 3);
+        assert_eq!(fs::read(&original).unwrap(), original_text);
+        assert_eq!(fs::read(&first).unwrap(), b"aaa");
+        assert_eq!(fs::read(&second).unwrap(), b"bbb");
+
+        for invalid_order in [
+            vec![disc("First.chd"), disc("Second.chd")],
+            vec![disc("Second.chd"), disc("Second.chd"), disc("First.chd")],
+        ] {
+            let error = library
+                .export_reviewed_disc_playlist(
+                    reviewed.id.clone(),
+                    &reviewed.sha256,
+                    invalid_order,
+                    rejected.clone(),
+                )
+                .await
+                .unwrap_err();
+            assert!(matches!(error, Error::InvalidDiscPlaylist(_)));
+            assert!(!rejected.exists());
+        }
+
+        fs::write(&second, b"ccc").unwrap();
+        library.scan(&root).await.unwrap();
+        let error = library
+            .export_reviewed_disc_playlist(
+                reviewed.id.clone(),
+                &reviewed.sha256,
+                reordered(),
+                rejected.clone(),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(error, Error::InvalidDiscPlaylist(_)));
+        assert!(!rejected.exists());
+        assert_eq!(fs::read(&original).unwrap(), original_text);
+        assert_eq!(fs::read(&second).unwrap(), b"ccc");
     }
 
     #[tokio::test]

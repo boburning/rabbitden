@@ -19,6 +19,7 @@ import {
   commands,
   events,
   type CommandError,
+  type DiscPlaylistCopy,
   type NotificationChoices,
   type PlayMode,
   type RaAchievementProgressFilter,
@@ -94,6 +95,24 @@ export async function reviewDiscPlaylist(
   verifyFiles = false,
 ) {
   return unwrapCommand(await commands.reviewLibraryDiscPlaylist(copyId, sourceSha256, verifyFiles));
+}
+
+export async function exportReviewedDiscPlaylist(
+  copyId: string,
+  sourceSha256: string,
+  copies: DiscPlaylistCopy[],
+) {
+  const destination = await save({
+    title: 'Save new disc playlist',
+    defaultPath: 'disc-order.m3u',
+    filters: [{ name: 'M3U playlist', extensions: ['m3u'] }],
+  });
+  if (!destination) return null;
+  const receipt = unwrapCommand(
+    await commands.exportReviewedDiscPlaylist(copyId, sourceSha256, copies, destination),
+  );
+  if (!receipt) throw new Error('Saving a disc playlist is unavailable on this device.');
+  return receipt;
 }
 
 export async function verifyDiscPlaylistTracks(copyId: string, sourceSha256: string) {

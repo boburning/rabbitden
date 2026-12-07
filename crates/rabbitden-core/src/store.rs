@@ -66,12 +66,12 @@ pub use disc_playlists::{
     DiscCcdFile, DiscCcdReview, DiscCcdSidecar, DiscChdHeader, DiscChdParentMatch,
     DiscChdParentReview, DiscChdReview, DiscCueFile, DiscCueIndex, DiscCueReview, DiscCueTrack,
     DiscCueTrackIssue, DiscGdiInventoryTrack, DiscGdiReview, DiscGdiTrack, DiscGdiTrackExtent,
-    DiscMdsFile, DiscMdsReview, DiscMemberVerification, DiscPbpReview, DiscPlaylistExport,
-    DiscPlaylistExportMember, DiscPlaylistInventory, DiscPlaylistMember, DiscPlaylistReview,
-    DiscPlaylistTrackReview, DiscReference, DiscTocFile, DiscTocReview, DiscTocSourceIssue,
-    DiscTocTrack, DiscUsbExtremeEntry, DiscUsbExtremeEntryStatus, DiscUsbExtremeMedia,
-    DiscUsbExtremePart, DiscUsbExtremeReview, DiscUsbExtremeSelection, DiscWbfsExtent,
-    DiscWbfsPart, DiscWbfsReview,
+    DiscMdsFile, DiscMdsReview, DiscMemberVerification, DiscPbpReview, DiscPlaylistCopy,
+    DiscPlaylistExport, DiscPlaylistExportMember, DiscPlaylistInventory, DiscPlaylistMember,
+    DiscPlaylistReview, DiscPlaylistTrackReview, DiscReference, DiscTocFile, DiscTocReview,
+    DiscTocSourceIssue, DiscTocTrack, DiscUsbExtremeEntry, DiscUsbExtremeEntryStatus,
+    DiscUsbExtremeMedia, DiscUsbExtremePart, DiscUsbExtremeReview, DiscUsbExtremeSelection,
+    DiscWbfsExtent, DiscWbfsPart, DiscWbfsReview,
 };
 pub use last_retroarch_play::{LastRetroArchPlay, RetroArchPlayTarget, RetroArchPlayTargetSystem};
 pub use launch_mode::{LaunchModePreference, PlayMode};
