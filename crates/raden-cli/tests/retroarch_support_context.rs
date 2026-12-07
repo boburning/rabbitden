@@ -113,10 +113,17 @@ async fn preserves_local_play_evidence_when_saved_listing_context_changes() {
     );
     assert!(text.contains("Version/Commit\n  1.20.0"));
     assert!(text.contains("Present in the nightly version\n  I don't know"));
-    assert_eq!(
-        draft("absent-workspace", false, "1.20.0\u{202e}", 1)["error"]["code"],
-        "invalid_stored_data"
-    );
+    for version in [
+        "\u{a0}",
+        "1.20.0\u{2028}build",
+        "1.20.0\u{2029}build",
+        "1.20.0\u{202e}",
+    ] {
+        assert_eq!(
+            draft("absent-workspace", false, version, 1)["error"]["code"],
+            "invalid_stored_data"
+        );
+    }
     assert_eq!(
         draft("workspace", true, "1.20.0", 0)["historicalPlay"]["state"],
         "no_saved_play"

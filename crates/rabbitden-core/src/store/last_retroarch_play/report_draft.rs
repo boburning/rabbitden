@@ -104,7 +104,12 @@ impl LibraryLocation {
 
 fn report_field(text: &str) -> Result<String> {
     let text = text.trim_matches(' ');
-    if text.is_empty() || text.chars().count() > 160 || text.chars().any(is_hidden_character) {
+    if text.trim().is_empty()
+        || text.chars().count() > 160
+        || text
+            .chars()
+            .any(|ch| is_hidden_character(ch) || matches!(ch, '\u{2028}' | '\u{2029}'))
+    {
         return Err(Error::InvalidStoredValue(
             "Supply a visible version and platform, each at most 160 characters".into(),
         ));
