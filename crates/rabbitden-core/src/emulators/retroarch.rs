@@ -280,7 +280,7 @@ async fn prepare_handoff_target(
     scope: &RetroArchPlayScope,
     context: &crate::RetroArchSaveContext,
     system: RetroArchSystem,
-) -> Result<(crate::RaPreparedCopy, tempfile::TempDir, PathBuf)> {
+) -> Result<(crate::RaPreparedCopy, RetroArchWorkspace, PathBuf)> {
     let system_setup = RetroArchSetupSystem::from(system);
     let setup = super::retroarch_setup::read_retroarch_setup(channel, system_setup)
         .await?
@@ -1675,7 +1675,12 @@ fn observe(
 }
 
 #[cfg(target_os = "linux")]
-fn temporary_session(_library: &Library, _channel: Option<Channel>) -> Result<tempfile::TempDir> {
+type RetroArchWorkspace = tempfile::TempDir;
+#[cfg(windows)]
+type RetroArchWorkspace = super::windows_workspace::SessionWorkspace;
+
+#[cfg(target_os = "linux")]
+fn temporary_session(_library: &Library, _channel: Option<Channel>) -> Result<RetroArchWorkspace> {
     tempfile::Builder::new()
         .prefix("raden-retroarch-")
         .permissions(fs::Permissions::from_mode(0o700))
@@ -1684,10 +1689,7 @@ fn temporary_session(_library: &Library, _channel: Option<Channel>) -> Result<te
 }
 
 #[cfg(windows)]
-fn temporary_session(
-    library: &Library,
-    channel: Option<Channel>,
-) -> Result<super::windows_workspace::SessionWorkspace> {
+fn temporary_session(library: &Library, channel: Option<Channel>) -> Result<RetroArchWorkspace> {
     let cache = crate::channel::hold_retroarch_cache(channel, library.database_path())?;
     let path = cache.path.clone();
     super::windows_workspace::SessionWorkspace::new(
