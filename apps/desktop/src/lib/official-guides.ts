@@ -1,4 +1,25 @@
-export const officialGuides = [
+export type OfficialGuide = {
+  id: string;
+  title: string;
+  href: string;
+  publisher: 'RetroAchievements' | 'Libretro';
+  summary: string;
+  workspace?: 'retroachievements' | 'emulators';
+  review?: { path: string; draft?: true };
+};
+
+const reviewedDocs = {
+  revision: '6baeb57192906fcb18e84c7fae398dbfca0ff86d',
+  date: '2026-12-01',
+};
+
+export function reviewedGuideAddress(path: string) {
+  return `https://github.com/RetroAchievements/docs/blob/${reviewedDocs.revision}/docs/${path}.md`;
+}
+
+export const guideReviewDate = reviewedDocs.date;
+
+export const officialGuides: readonly OfficialGuide[] = [
   {
     id: 'retroachievements',
     title: 'RetroAchievements documentation',
@@ -14,6 +35,7 @@ export const officialGuides = [
     publisher: 'RetroAchievements',
     summary: 'Look up emulator and core support for your system.',
     workspace: 'emulators',
+    review: { path: 'general/emulator-support-and-issues' },
   },
   {
     id: 'libretro',
@@ -23,6 +45,54 @@ export const officialGuides = [
     summary: 'Find core support, input settings, and save file guidance.',
     workspace: 'emulators',
   },
-] as const;
+  {
+    id: 'how-achievements-work',
+    title: 'How RetroAchievements works',
+    href: 'https://docs.retroachievements.org/general/how-ra-works.html',
+    publisher: 'RetroAchievements',
+    summary: 'Learn how achievement sets, leaderboards, and Rich Presence work.',
+    workspace: 'retroachievements',
+    review: { path: 'general/how-ra-works' },
+  },
+  {
+    id: 'achievement-development',
+    title: 'Getting started as an achievement developer',
+    href: 'https://docs.retroachievements.org/developer-docs/getting-started-as-an-achievement-developer.html',
+    publisher: 'RetroAchievements',
+    summary:
+      'Learn how to find a signal in game memory, write achievement conditions, and test them.',
+    review: { path: 'developer-docs/getting-started-as-an-achievement-developer' },
+  },
+  {
+    id: 'retroachievements-faq',
+    title: 'RetroAchievements FAQ',
+    href: 'https://docs.retroachievements.org/general/faq.html',
+    publisher: 'RetroAchievements',
+    summary: 'Find help with account recovery, missing unlocks, and achievement bug reports.',
+    review: { path: 'general/faq' },
+  },
+  {
+    id: 'ways-to-contribute',
+    title: 'Ways to contribute to RetroAchievements',
+    href: 'https://docs.retroachievements.org/general/ways-to-contribute.html',
+    publisher: 'RetroAchievements',
+    summary: 'Explore testing, feedback, artwork, and documentation contributions.',
+    review: { path: 'general/ways-to-contribute' },
+  },
+  {
+    id: 'retroachievements-setup',
+    title: 'RetroAchievements setup guide',
+    href: 'https://docs.retroachievements.org/general/setup-guide.html',
+    publisher: 'RetroAchievements',
+    summary: 'See the draft setup guide. Most emulator sections were pending at review.',
+    workspace: 'emulators',
+    review: { path: 'general/setup-guide', draft: true },
+  },
+];
 
-export type OfficialGuide = (typeof officialGuides)[number];
+export const guideStartingPoints = [
+  { label: 'Play with RetroAchievements', id: 'how-achievements-work' },
+  { label: 'Create achievements', id: 'achievement-development' },
+  { label: 'Get support', id: 'retroachievements-faq' },
+  { label: 'Contribute to RetroAchievements', id: 'ways-to-contribute' },
+];
