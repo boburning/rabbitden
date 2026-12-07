@@ -1023,6 +1023,12 @@ enum Command {
         save: PathBuf,
         output: PathBuf,
     },
+    /// Export or receive a reviewed RetroArch cartridge save.
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    CartridgeSaveHandoff {
+        #[command(subcommand)]
+        command: saves::handoff::Command,
+    },
     /// Find or export verified RetroArch files kept after a workspace save failed.
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     RetroarchRecovery {
@@ -2167,6 +2173,16 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     if let Command::RetroarchRecovery { command } = &args.command {
         return Box::pin(saves::recover(location, command, args.json)).await;
     }
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    if let Command::CartridgeSaveHandoff { command } = &args.command {
+        return Box::pin(saves::handoff::run(
+            &location,
+            command,
+            ra_read_limits,
+            args.json,
+        ))
+        .await;
+    }
     if let Command::RetroarchSupportContext { copy_id } = &args.command {
         let context = location.retroarch_support_context(copy_id).await?;
         if args.json {
@@ -2507,6 +2523,10 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             unreachable!("recovery files use their own workspace access")
         }
         Command::RaManualUnlockDraft(_) => unreachable!("manual unlock drafts use no workspace"),
+        #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+        Command::CartridgeSaveHandoff { .. } => {
+            unreachable!("cartridge save handoff uses its own workspace access")
+        }
         Command::RetroarchSupportContext { .. } => {
             unreachable!("support context reads an existing workspace")
         }

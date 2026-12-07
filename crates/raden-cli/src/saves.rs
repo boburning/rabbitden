@@ -1,6 +1,10 @@
 use super::{Command, emit_json};
 use rabbitden_core::{LibraryLocation, Result, SaveRestore};
 use std::path::Path;
+
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+pub(super) mod handoff;
+
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 use {
     clap::{Args, Subcommand, ValueEnum},
