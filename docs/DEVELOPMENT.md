@@ -373,6 +373,8 @@ Use `edit <shelf-id> --from <revision> --name <name>` with the desired filters t
 
 In desktop **Library**, open **Smart shelves** and select a saved rule to see its current matches. Back from Game restores the rule, page and result focus. If another process edits the rule, choose **First page** to reopen the new revision.
 
+Use **New smart shelf** to save a rule, or **Edit rule** to change its name and filters. Leave a filter blank to include all values for that field. If another process saved a newer revision, review the current rule and choose whether to keep your draft or load the saved fields before trying again.
+
 Create a manual shelf with `raden ra-library-shelf create "Weekend games"`. Copy the shelf ID from the result or find it with `raden ra-library-shelf list`. Use `raden ra-library-shelf add <shelf-id> <game-id>` to add an active saved Library game. Read the shelf with `raden ra-library-shelf show <shelf-id>`. The list and game page accept `--limit` and print the value to pass to `--after` for the next page.
 
 In desktop **Library**, open **Manual shelves** and choose an active shelf. Its games keep their saved order. An entry removed from the wider Library still opens its Game page and shows **Removed from Library**. Back from a Game page returns to the same shelf page. If a shelf is archived or missing, choose **All shelves** to return to the active list.

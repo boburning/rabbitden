@@ -36,6 +36,7 @@ pub struct RaSmartLibraryShelfMatches {
     pub next_cursor: Option<String>,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum RaSmartLibraryShelfEdit {

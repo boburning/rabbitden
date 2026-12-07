@@ -71,6 +71,8 @@ export const commands = {
 	getManualShelfGames: (shelfId: string, after: string | null, options?: InvokeOptions) => typedError<ManualShelfGamePage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_manual_shelf_games", { shelfId, after }, options)),
 	getSmartShelves: (after: string | null, options?: InvokeOptions) => typedError<RaSmartLibraryShelfPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_smart_shelves", { after }, options)),
 	getSmartShelfMatches: (shelfId: string, cursor: string | null, options?: InvokeOptions) => typedError<RaSmartLibraryShelfMatches_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_smart_shelf_matches", { shelfId, cursor }, options)),
+	createSmartShelf: (draft: SmartShelfRuleDraft_Deserialize, options?: InvokeOptions) => typedError<RaSmartLibraryShelf_Serialize, CommandError_Serialize>(__TAURI_INVOKE("create_smart_shelf", { draft }, options)),
+	editSmartShelf: (shelfId: string, expectedRevision: string, draft: SmartShelfRuleDraft_Deserialize, options?: InvokeOptions) => typedError<RaSmartLibraryShelfEdit_Serialize, CommandError_Serialize>(__TAURI_INVOKE("edit_smart_shelf", { shelfId, expectedRevision, draft }, options)),
 	createManualShelf: (name: string, options?: InvokeOptions) => typedError<RaLibraryShelf, CommandError_Serialize>(__TAURI_INVOKE("create_manual_shelf", { name }, options)),
 	addManualShelfGame: (shelfId: string, gameId: number, options?: InvokeOptions) => typedError<boolean, CommandError_Serialize>(__TAURI_INVOKE("add_manual_shelf_game", { shelfId, gameId }, options)),
 	removeManualShelfGame: (shelfId: string, gameId: number, options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("remove_manual_shelf_game", { shelfId, gameId }, options)),
@@ -2133,6 +2135,12 @@ export type RaSetKind = "base" | "bonus" | "challenge" | "specialty" | "exclusiv
 
 export type RaSmartLibraryShelf = RaSmartLibraryShelf_Serialize | RaSmartLibraryShelf_Deserialize;
 
+export type RaSmartLibraryShelfEdit = RaSmartLibraryShelfEdit_Serialize | RaSmartLibraryShelfEdit_Deserialize;
+
+export type RaSmartLibraryShelfEdit_Deserialize = { state: "saved"; shelf: RaSmartLibraryShelf_Deserialize } | { state: "changed"; shelf: RaSmartLibraryShelf_Deserialize };
+
+export type RaSmartLibraryShelfEdit_Serialize = { state: "saved"; shelf: RaSmartLibraryShelf_Serialize } | { state: "changed"; shelf: RaSmartLibraryShelf_Serialize };
+
 export type RaSmartLibraryShelfMatches = RaSmartLibraryShelfMatches_Serialize | RaSmartLibraryShelfMatches_Deserialize;
 
 export type RaSmartLibraryShelfMatches_Deserialize = {
@@ -2701,6 +2709,20 @@ export type ScanUpdate = {
 	rootPath: string,
 	state: ScanJobState,
 	filesExamined: number,
+};
+
+export type SmartShelfRuleDraft = SmartShelfRuleDraft_Serialize | SmartShelfRuleDraft_Deserialize;
+
+export type SmartShelfRuleDraft_Deserialize = {
+	name: string,
+	systemId?: number | null,
+	query?: string | null,
+};
+
+export type SmartShelfRuleDraft_Serialize = {
+	name: string,
+	systemId: number | null,
+	query: string | null,
 };
 
 export type WbfsContinuationDetails = WbfsContinuationDetails_Serialize | WbfsContinuationDetails_Deserialize;

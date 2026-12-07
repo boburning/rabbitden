@@ -257,6 +257,13 @@ export const smartShelves = {
   list: async (after: string | null) => unwrapCommand(await commands.getSmartShelves(after)),
   matches: async (shelfId: string, cursor: string | null) =>
     unwrapCommand(await commands.getSmartShelfMatches(shelfId, cursor)),
+  create: async (draft: Parameters<typeof commands.createSmartShelf>[0]) =>
+    unwrapCommand(await commands.createSmartShelf(draft)),
+  edit: async (
+    shelfId: string,
+    expectedRevision: string,
+    draft: Parameters<typeof commands.editSmartShelf>[2],
+  ) => unwrapCommand(await commands.editSmartShelf(shelfId, expectedRevision, draft)),
 };
 
 export const manualShelves = {
