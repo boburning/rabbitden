@@ -5707,6 +5707,15 @@ export const PlayTheEarlierCartridgeSaveSelectedInLibraryHistory: Story = {
       observation.raHash,
       'older-saves',
     );
+    await userEvent.selectOptions(choice, recoveredCartridgeSave.id);
+    await userEvent.click(start);
+    await confirmRetroArchLaunch(userEvent);
+    await expect(loaded.launch).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        inputSnapshotId: recoveredCartridgeSave.id,
+        reviewedSnapshotSha256: recoveredCartridgeSave.sha256,
+      }),
+    );
     await userEvent.selectOptions(choice, '');
     await userEvent.click(canvas.getByRole('button', { name: 'Play and keep a save' }));
     await confirmRetroArchLaunch(userEvent);

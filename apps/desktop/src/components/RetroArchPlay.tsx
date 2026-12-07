@@ -585,7 +585,7 @@ export function RetroArchPlay({
       fromCheckpoint && id === reviewedCheckpointId
         ? resumePoint
         : hasSelection
-          ? selectedReviewedSave
+          ? selectedSave
           : null;
     const request: LaunchRequest = {
       command: {
