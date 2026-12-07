@@ -120,7 +120,12 @@ function WorkingOnPage({
   const [reloading, setReloading] = useState(false);
   const [draft, setDraft] = useState('');
   const [reordering, setReordering] = useState(false);
-  const [note, setNote] = useState<{ achievementId: number; trigger: HTMLElement } | null>(null);
+  const [note, setNote] = useState<{
+    achievementId: number;
+    index: number;
+  } | null>(null);
+  const notePanelId = useId();
+  const activeNoteTrigger = useRef<HTMLButtonElement>(null);
   const [noteProfileChanged, setNoteProfileChanged] = useState(false);
   const invalidateNoteProfile = useCallback(
     (restoreFocus: boolean) => {
@@ -221,6 +226,20 @@ function WorkingOnPage({
     isProfileError(addition.error) ||
     isProfileError(movement.error);
   const data = profileChanged ? undefined : page.data;
+  const openNote = !profileChanged && notes ? note : null;
+  const objectives = data?.entries ?? [];
+  const noteOutsidePage =
+    openNote && !objectives.some((entry) => entry.achievementId === openNote.achievementId)
+      ? openNote
+      : null;
+  // Keep the same mounted editor if a fresh page no longer contains this objective.
+  const rows = [...objectives];
+  if (noteOutsidePage) {
+    rows.splice(noteOutsidePage.index, 0, {
+      achievementId: noteOutsidePage.achievementId,
+      publishedInSavedSet: null,
+    });
+  }
   const next = data?.nextCursor;
   const canNavigate = !page.isFetching && !profileChanged && !busy && !reloading;
   const addAchievement = publicId(draft.trim());
@@ -377,75 +396,108 @@ function WorkingOnPage({
           {reordering ? 'Done reordering' : 'Reorder objectives'}
         </Button>
       )}
-      {data?.entries.length ? (
+      {rows.length > 0 ? (
         <ol className="ra-working-on-entries">
-          {data.entries.map((entry, entryIndex) => (
-            <li key={entry.achievementId}>
-              <div className="ra-working-on-row">
-                <span>Achievement {entry.achievementId}</span>
-                {reordering && (
-                  <span className="ra-working-on-moves">
+          {rows.map((entry, entryIndex) => {
+            const isOutsidePage = noteOutsidePage?.achievementId === entry.achievementId;
+            const isEditing = openNote?.achievementId === entry.achievementId;
+            return (
+              <li key={entry.achievementId}>
+                <div className="ra-working-on-row">
+                  <span>Achievement {entry.achievementId}</span>
+                  {!isOutsidePage && reordering && (
+                    <span className="ra-working-on-moves">
+                      <Button
+                        type="button"
+                        variant="link"
+                        size="sm"
+                        aria-label={`Move earlier, achievement ${entry.achievementId}`}
+                        disabled={!canNavigate || !!page.error || (index === 0 && entryIndex === 0)}
+                        focusableWhenDisabled
+                        onClick={(event) =>
+                          move(entry.achievementId, 'earlier', event.currentTarget)
+                        }
+                      >
+                        Move earlier
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="link"
+                        size="sm"
+                        aria-label={`Move later, achievement ${entry.achievementId}`}
+                        disabled={
+                          !canNavigate || !!page.error || (!next && entryIndex === rows.length - 1)
+                        }
+                        focusableWhenDisabled
+                        onClick={(event) => move(entry.achievementId, 'later', event.currentTarget)}
+                      >
+                        Move later
+                      </Button>
+                    </span>
+                  )}
+                  {notes && !isOutsidePage && !reordering && (
                     <Button
                       type="button"
                       variant="link"
                       size="sm"
-                      aria-label={`Move earlier, achievement ${entry.achievementId}`}
-                      disabled={!canNavigate || !!page.error || (index === 0 && entryIndex === 0)}
+                      aria-label={`Edit note for achievement ${entry.achievementId}`}
+                      ref={isEditing ? activeNoteTrigger : undefined}
+                      aria-expanded={isEditing}
+                      aria-controls={isEditing ? notePanelId : undefined}
+                      disabled={note !== null || busy || page.isFetching || reloading}
                       focusableWhenDisabled
-                      onClick={(event) => move(entry.achievementId, 'earlier', event.currentTarget)}
-                    >
-                      Move earlier
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="link"
-                      size="sm"
-                      aria-label={`Move later, achievement ${entry.achievementId}`}
-                      disabled={
-                        !canNavigate ||
-                        !!page.error ||
-                        (!next && entryIndex === data.entries.length - 1)
+                      onClick={() =>
+                        setNote({ achievementId: entry.achievementId, index: entryIndex })
                       }
-                      focusableWhenDisabled
-                      onClick={(event) => move(entry.achievementId, 'later', event.currentTarget)}
                     >
-                      Move later
+                      Edit note
                     </Button>
-                  </span>
+                  )}
+                  {!isOutsidePage && !reordering && (
+                    <Button
+                      type="button"
+                      variant="link"
+                      size="sm"
+                      aria-label={`Remove achievement ${entry.achievementId} from Working on`}
+                      disabled={busy || page.isFetching || reloading}
+                      focusableWhenDisabled
+                      onClick={(event) => remove(entry.achievementId, event.currentTarget)}
+                    >
+                      Remove
+                    </Button>
+                  )}
+                </div>
+                {isOutsidePage ? (
+                  <p>This objective is no longer on the current page.</p>
+                ) : (
+                  <>
+                    {entry.publishedInSavedSet === false && (
+                      <p>Absent from the saved published set.</p>
+                    )}
+                    {entry.publishedInSavedSet === null && <p>Saved set membership unavailable.</p>}
+                  </>
                 )}
-                {notes && !reordering && (
-                  <Button
-                    type="button"
-                    variant="link"
-                    size="sm"
-                    aria-label={`Edit note for achievement ${entry.achievementId}`}
-                    disabled={note !== null || busy || page.isFetching || reloading}
-                    focusableWhenDisabled
-                    onClick={(event) =>
-                      setNote({ achievementId: entry.achievementId, trigger: event.currentTarget })
-                    }
-                  >
-                    Edit note
-                  </Button>
+                {notes && openNote && isEditing && (
+                  <GameWorkingOnNote
+                    clientId={clientId}
+                    gameId={gameId}
+                    setId={setId}
+                    accountUlid={accountUlid}
+                    id={notePanelId}
+                    achievementId={openNote.achievementId}
+                    service={notes}
+                    onProfileChanged={invalidateNoteProfile}
+                    onScopeClosed={focusHeading}
+                    onClose={() => {
+                      if (activeNoteTrigger.current?.isConnected) activeNoteTrigger.current.focus();
+                      else focusHeading(false);
+                      setNote(null);
+                    }}
+                  />
                 )}
-                {!reordering && (
-                  <Button
-                    type="button"
-                    variant="link"
-                    size="sm"
-                    aria-label={`Remove achievement ${entry.achievementId} from Working on`}
-                    disabled={busy || page.isFetching || reloading}
-                    focusableWhenDisabled
-                    onClick={(event) => remove(entry.achievementId, event.currentTarget)}
-                  >
-                    Remove
-                  </Button>
-                )}
-              </div>
-              {entry.publishedInSavedSet === false && <p>Absent from the saved published set.</p>}
-              {entry.publishedInSavedSet === null && <p>Saved set membership unavailable.</p>}
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ol>
       ) : (
         data && (
@@ -472,23 +524,6 @@ function WorkingOnPage({
                   })
               : undefined
           }
-        />
-      )}
-      {!profileChanged && notes && note && (
-        <GameWorkingOnNote
-          clientId={clientId}
-          gameId={gameId}
-          setId={setId}
-          accountUlid={accountUlid}
-          achievementId={note.achievementId}
-          service={notes}
-          onProfileChanged={invalidateNoteProfile}
-          onScopeClosed={focusHeading}
-          onClose={() => {
-            if (note.trigger.isConnected) note.trigger.focus();
-            else focusHeading(false);
-            setNote(null);
-          }}
         />
       )}
       {!profileChanged && (

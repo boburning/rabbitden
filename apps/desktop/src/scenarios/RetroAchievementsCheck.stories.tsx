@@ -3741,6 +3741,7 @@ export const GameAddsAnObjectiveToTheViewedWorkingOnSet: Story = {
 
 type WorkingOnNotes = NonNullable<ApplicationClient['raWorkingOnNotes']>;
 let savedObjectiveNote = 'Synthetic private note for the Base objective.';
+let noteObjectivePresent = true;
 let notifyNoteScanCompleted: (() => void) | undefined;
 const readObjectiveNote = fn<WorkingOnNotes['read']>(async (_, setId) =>
   setId === 70 && savedObjectiveNote ? savedObjectiveNote : null,
@@ -3772,7 +3773,9 @@ export const GameEditsOnePrivateWorkingOnNote: Story = {
             ? {
                 ...page,
                 entries: [
-                  ...page.entries,
+                  ...page.entries.filter(
+                    (entry) => noteObjectivePresent || entry.achievementId !== 7001,
+                  ),
                   ...Array.from({ length: 19 }, (_, offset) => ({
                     achievementId: 7201 + offset,
                     publishedInSavedSet: true,
@@ -3796,6 +3799,7 @@ export const GameEditsOnePrivateWorkingOnNote: Story = {
   },
   beforeEach: () => {
     savedObjectiveNote = 'Synthetic private note for the Base objective.';
+    noteObjectivePresent = true;
     readWorkingOn.mockReset();
     workingOnProfile.mockReset();
     readObjectiveNote.mockReset();
@@ -3814,6 +3818,9 @@ export const GameEditsOnePrivateWorkingOnNote: Story = {
       await plan.findByRole('region', { name: 'Private note for achievement 7001' }),
     );
     const note = await editor.findByRole('textbox', { name: 'Private note' });
+    const row = trigger.closest('li');
+    await expect(row).toContainElement(editor.getByRole('heading'));
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
     await expect(editor.getByRole('heading')).toHaveFocus();
     const inViewport = (element: HTMLElement) => {
       const { top, bottom } = element.getBoundingClientRect();
@@ -3919,6 +3926,36 @@ export const GameEditsOnePrivateWorkingOnNote: Story = {
     ).toBeVisible();
     await expect(plan.queryByRole('textbox', { name: 'Private note' })).not.toBeInTheDocument();
     await expect(plan.getByRole('heading', { name: 'Working on' })).toHaveFocus();
+  },
+};
+
+export const GameKeepsTheDraftWhenItsObjectiveLeavesThePage: Story = {
+  ...GameEditsOnePrivateWorkingOnNote,
+  play: async ({ canvas, userEvent }) => {
+    const plan = within(await canvas.findByRole('region', { name: 'Working on' }));
+    const trigger = await plan.findByRole('button', { name: 'Edit note for achievement 7001' });
+    await userEvent.click(trigger);
+    const note = await plan.findByRole('textbox', { name: 'Private note' });
+    await userEvent.clear(note);
+    await userEvent.type(note, 'Keep this unfinished draft.');
+    const row = trigger.closest('li');
+    noteObjectivePresent = false;
+    await userEvent.click(plan.getByRole('button', { name: 'Reload objectives' }));
+    await expect(
+      await plan.findByText('This objective is no longer on the current page.'),
+    ).toBeVisible();
+    await expect(row).toContainElement(note);
+    await expect(note).toHaveValue('Keep this unfinished draft.');
+    await expect(saveObjectiveNote).not.toHaveBeenCalled();
+
+    noteObjectivePresent = true;
+    await userEvent.click(plan.getByRole('button', { name: 'Reload objectives' }));
+    const restored = await plan.findByRole('button', { name: 'Edit note for achievement 7001' });
+    await expect(note).toHaveValue('Keep this unfinished draft.');
+    await expect(restored).not.toBe(trigger);
+    await userEvent.click(plan.getByRole('button', { name: 'Close note' }));
+    await expect(note).not.toBeInTheDocument();
+    await expect(restored).toHaveFocus();
   },
 };
 
