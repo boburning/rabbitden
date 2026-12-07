@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT output_path, recorded_at, receipt_sha256, receipt_json AS \"receipt_json!\"\n                   FROM prepared_copy_receipts\n                   WHERE source_copy_id = ? AND receipt_json IS NOT NULL\n                   ORDER BY recorded_at DESC, output_path DESC LIMIT ?",
+  "query": "SELECT receipt.output_path, receipt.recorded_at, receipt.receipt_sha256,\n                      receipt.receipt_json AS \"receipt_json!\", entry.path AS \"relocated_output?\"\n               FROM prepared_copy_receipts AS receipt\n               LEFT JOIN library_entries AS entry ON entry.id = receipt.output_copy_id\n               WHERE receipt.source_copy_id = ? AND receipt.output_path = ?\n                 AND receipt.receipt_json IS NOT NULL",
   "describe": {
     "columns": [
       {
@@ -46,6 +46,17 @@
             "name": "receipt_json"
           }
         }
+      },
+      {
+        "name": "relocated_output?",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_entries",
+            "name": "path"
+          }
+        }
       }
     ],
     "parameters": {
@@ -55,8 +66,9 @@
       false,
       false,
       false,
+      true,
       true
     ]
   },
-  "hash": "f9224bee84b19558502a3a4feb3bee81cca4b952e73e6f72c47cbac982ec179a"
+  "hash": "f5f91179b98e96c54cf053a722ae619f5b8c1f8496d0a89c03394c33db8b2e8c"
 }

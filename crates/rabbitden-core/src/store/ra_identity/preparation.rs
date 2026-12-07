@@ -10,7 +10,7 @@ use super::{
     SEGA32X_SYSTEM_ID, SG1000_SYSTEM_ID, SNES_SYSTEM_ID, SUPERVISION_SYSTEM_ID, UZEBOX_SYSTEM_ID,
     VECTREX_SYSTEM_ID, VIRTUAL_BOY_SYSTEM_ID, WONDERSWAN_SYSTEM_ID, apple2_desktop_extension,
     archive, decode_verified_cartridge, probe_source, read_cartridge_source,
-    receipt::{prepared_destination_recorded, record_prepared_receipt},
+    receipt::{prepared_destination_alias, prepared_destination_recorded, record_prepared_receipt},
     selected_listing, verified_arduboy_package, verified_seekable_cartridge,
 };
 use crate::{
@@ -20,6 +20,7 @@ use crate::{
     inventory,
     paths::try_claim_scan,
     scanner::{ScanRoot, observe_verified_copy, open_current_copy_root},
+    store::copy_relink::FileLocation,
 };
 use rabbitden_rcheevos::{VALIDATOR_REVISION, VERSION};
 use serde::Serialize;
@@ -1271,10 +1272,11 @@ impl Library {
         }
         drop(read);
 
-        // Keep staged rebuild files outside concurrent inventory observations.
-        let _inventory = if recovery
-            .as_ref()
-            .is_some_and(PreparationRecovery::is_workspace_rebuild)
+        // Keep staged files and receipt reservations consistent with scans and relinks.
+        let _inventory = if selection.retain_receipt
+            || recovery
+                .as_ref()
+                .is_some_and(PreparationRecovery::is_workspace_rebuild)
         {
             let database = self.database_path.clone();
             Some(
@@ -1314,6 +1316,20 @@ impl Library {
                 "The rebuilt cartridge or destination differs from the preparation receipt".into(),
             ));
         }
+        if selection.retain_receipt {
+            let candidate = output.clone();
+            let location = tokio::task::spawn_blocking(move || {
+                let parent = candidate
+                    .parent()
+                    .ok_or_else(|| Error::UnsupportedPath(candidate.clone()))?;
+                FileLocation::capture_destination(&candidate, parent).map(std::sync::Arc::new)
+            })
+            .await??;
+            let mut read = self.pool.acquire().await?;
+            if prepared_destination_alias(&mut read, &location, None).await? {
+                return Ok(RaPreparation::DestinationRecorded { output });
+            }
+        }
         let mut guard = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         if probe_source(&mut guard, &copy_id).await?.as_ref() != Some(&source) {
             return Ok(rejected(RaHashStatus::CopyChanged));
@@ -1344,7 +1360,9 @@ impl Library {
             return Ok(RaPreparation::PatchReferenceChanged);
         }
         // A fresh desktop preparation must leave an earlier receipt's destination available.
-        if selection.retain_receipt && prepared_destination_recorded(&mut guard, &output).await? {
+        if selection.retain_receipt
+            && prepared_destination_recorded(&mut guard, &output, None).await?
+        {
             return Ok(RaPreparation::DestinationRecorded { output });
         }
         // Only an explicit desktop preparation can issue a receipt for reopening.
@@ -2664,10 +2682,26 @@ mod tests {
         .await
         .unwrap();
         let recover = async |workspace_rebuild: bool| {
+            let placement = if workspace_rebuild {
+                let mut read = library.pool.acquire().await.unwrap();
+                Some(
+                    crate::store::ra_identity::receipt::RecordedPlacement::find(
+                        &mut read,
+                        &entry.id,
+                        &copy.output,
+                        &fingerprint,
+                    )
+                    .await
+                    .unwrap()
+                    .unwrap(),
+                )
+            } else {
+                None
+            };
             let recovery = PreparationRecovery::from_receipt(
                 &serde_json::to_value(&result).unwrap(),
                 &copy.output,
-                workspace_rebuild.then(|| fingerprint.clone()),
+                placement,
             )
             .unwrap();
             let reference = library

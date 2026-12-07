@@ -28,6 +28,7 @@ pub struct RaPreparedCopyHistoryPage {
 #[serde(rename_all = "camelCase")]
 pub struct RaPreparedCopyHistoryItem {
     pub output: String,
+    pub relocated_output: Option<String>,
     pub listing_title: String,
     pub recorded_at: String,
     pub source_sha256: String,
@@ -36,6 +37,7 @@ pub struct RaPreparedCopyHistoryItem {
 
 struct HistoryRow {
     output_path: String,
+    relocated_output: Option<String>,
     recorded_at: String,
     receipt_sha256: String,
     receipt_json: Vec<u8>,
@@ -67,11 +69,13 @@ impl Library {
         let rows = if let Some(before) = before {
             sqlx::query_as!(
                 HistoryRow,
-                r#"SELECT output_path, recorded_at, receipt_sha256, receipt_json AS "receipt_json!"
-                   FROM prepared_copy_receipts
-                   WHERE source_copy_id = ? AND receipt_json IS NOT NULL
-                     AND (recorded_at, output_path) < (?, ?)
-                   ORDER BY recorded_at DESC, output_path DESC LIMIT ?"#,
+                r#"SELECT receipt.output_path, receipt.recorded_at, receipt.receipt_sha256,
+                          receipt.receipt_json AS "receipt_json!", entry.path AS "relocated_output?"
+                   FROM prepared_copy_receipts AS receipt
+                   LEFT JOIN library_entries AS entry ON entry.id = receipt.output_copy_id
+                   WHERE receipt.source_copy_id = ? AND receipt.receipt_json IS NOT NULL
+                     AND (receipt.recorded_at, receipt.output_path) < (?, ?)
+                   ORDER BY receipt.recorded_at DESC, receipt.output_path DESC LIMIT ?"#,
                 source_copy_id,
                 before.recorded_at,
                 before.output,
@@ -82,10 +86,12 @@ impl Library {
         } else {
             sqlx::query_as!(
                 HistoryRow,
-                r#"SELECT output_path, recorded_at, receipt_sha256, receipt_json AS "receipt_json!"
-                   FROM prepared_copy_receipts
-                   WHERE source_copy_id = ? AND receipt_json IS NOT NULL
-                   ORDER BY recorded_at DESC, output_path DESC LIMIT ?"#,
+                r#"SELECT receipt.output_path, receipt.recorded_at, receipt.receipt_sha256,
+                          receipt.receipt_json AS "receipt_json!", entry.path AS "relocated_output?"
+                   FROM prepared_copy_receipts AS receipt
+                   LEFT JOIN library_entries AS entry ON entry.id = receipt.output_copy_id
+                   WHERE receipt.source_copy_id = ? AND receipt.receipt_json IS NOT NULL
+                   ORDER BY receipt.recorded_at DESC, receipt.output_path DESC LIMIT ?"#,
                 source_copy_id,
                 limit,
             )
@@ -107,8 +113,11 @@ impl Library {
                         .recorded_recipe()
                         .as_ref()
                         .map(RecordedRecipe::route);
+                    let relocated_output =
+                        row.relocated_output.filter(|path| path != &row.output_path);
                     Ok(RaPreparedCopyHistoryItem {
                         output: row.output_path,
+                        relocated_output,
                         listing_title: receipt.copy.listing.title,
                         recorded_at: row.recorded_at,
                         source_sha256: receipt.copy.source_sha256,
@@ -166,9 +175,12 @@ impl Library {
     ) -> Result<Option<ParsedPreparationReceipt>> {
         let Some(row) = sqlx::query_as!(
             HistoryRow,
-            r#"SELECT output_path, recorded_at, receipt_sha256, receipt_json AS "receipt_json!"
-               FROM prepared_copy_receipts
-               WHERE source_copy_id = ? AND output_path = ? AND receipt_json IS NOT NULL"#,
+            r#"SELECT receipt.output_path, receipt.recorded_at, receipt.receipt_sha256,
+                      receipt.receipt_json AS "receipt_json!", entry.path AS "relocated_output?"
+               FROM prepared_copy_receipts AS receipt
+               LEFT JOIN library_entries AS entry ON entry.id = receipt.output_copy_id
+               WHERE receipt.source_copy_id = ? AND receipt.output_path = ?
+                 AND receipt.receipt_json IS NOT NULL"#,
             source_copy_id,
             output,
         )
