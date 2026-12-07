@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE prepared_copy_receipts SET output_copy_id = ?\n         WHERE source_copy_id = ? AND output_path = ? AND receipt_sha256 = ?\n           AND (output_copy_id IS NULL OR output_copy_id = ?)\n           AND NOT EXISTS (\n               SELECT 1 FROM prepared_copy_receipts\n               WHERE output_copy_id = ? AND (source_copy_id != ? OR output_path != ?)\n           )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "f99e701f7cf2234153fd088384524a809294d356a1292950daff72005d0c7be1"
+}

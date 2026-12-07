@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT receipt.output_path, receipt.source_copy_id, entry.path AS \"current_path?\"\n               FROM prepared_copy_receipts AS receipt\n               LEFT JOIN library_entries AS entry ON entry.id = receipt.output_copy_id\n               WHERE (receipt.output_path, receipt.source_copy_id) > (?, ?)\n                 AND (? IS NULL OR receipt.output_copy_id IS NOT ?)\n               ORDER BY receipt.output_path, receipt.source_copy_id LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "output_path",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "prepared_copy_receipts",
+            "name": "output_path"
+          }
+        }
+      },
+      {
+        "name": "source_copy_id",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "prepared_copy_receipts",
+            "name": "source_copy_id"
+          }
+        }
+      },
+      {
+        "name": "current_path?",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_entries",
+            "name": "path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "f3ec2c076e6ce72cee91a10954738dde1926b209297cac1ff48a38976ea2471c"
+}

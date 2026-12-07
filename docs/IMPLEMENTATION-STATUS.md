@@ -8,6 +8,13 @@ The [published prototype](https://retroachievements-hub-concept.boburning.chatgp
 
 This update aligns requirements and existing issue ownership. It adds no application behavior, changes no delivery status and adds no F1 gate. The 475 passing Node entries are prototype tests; the 94 route/state entries are an inventory. Neither substitutes for native, account or accessibility acceptance. Existing production capabilities and their dated evidence below remain intact. Older prototype references retain their original dates and verification scope.
 
+
+## Follow a verified move of a prepared copy — 2026-12-06
+
+Opening a prepared copy through its verified result or receipt records the selected Library copy ID. When you later use **Locate file** or RADen to verify its new location, **Prepared copies** follows that ID. The exported receipt retains its original path. Library can reopen the exact version at its current location. Library and RADen can rebuild it there.
+
+Production Linux on Ubuntu 26.04 x64 under WSL2 with GTK and WebKitGTK 2.52.6 upgraded an isolated schema-73 workspace and opened its earlier NES preparation. After a verified move, both the desktop history row and exported receipt reopened the same copy ID. Library and RADen rebuilt all 16,400 bytes at the moved location while a file with identical bytes at the former path kept its separate ID and bytes. A fresh preparation through a case alias was refused. The original ZIP, adjacent save, earlier 8,192-byte save and receipt kept their bytes. Focused Windows Core and RADen checks passed. [Delivery scope](https://github.com/boburning/rabbitden/issues/16#issuecomment-7470496443)
+
 ## Rebuild a prepared copy from its original file — 2026-12-06
 
 When a prepared copy is missing, **Prepared copies** can rebuild it from the original file if its workspace receipt records a preparation without a patch. RADen uses the exported receipt with `rebuild-prepared-copy <receipt.json>`. The rebuild checks the original file, current listing and recorded output before writing to the recorded location.

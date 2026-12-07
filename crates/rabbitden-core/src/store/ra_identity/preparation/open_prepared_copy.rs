@@ -1,6 +1,7 @@
 use super::{
     super::{
-        CartridgeProbe, CartridgeRead, computed_cartridge_hash, receipt::known_prepared_receipt,
+        CartridgeProbe, CartridgeRead, computed_cartridge_hash,
+        receipt::{RecordedPlacement, bind_prepared_output},
         write_ra_observation,
     },
     ArchiveReadLimits, CartridgeSystem, Library, PreparationSourceFormat, ProbeSource, Result,
@@ -22,7 +23,7 @@ use std::{
     sync::Arc,
 };
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaPreparedCopyOpenRequest {
@@ -75,13 +76,13 @@ impl Library {
         &self,
         request: RaPreparedCopyOpenRequest,
         desktop: bool,
-        receipt_fingerprint: Option<&str>,
+        placement: Option<&RecordedPlacement>,
     ) -> Result<RaPreparedCopyOpen> {
         use RaPreparedCopyOpen as Outcome;
 
         // A recorded receipt preserves its original capture. Re-entry checks the
         // same version against the current unique listing.
-        let expected_capture = receipt_fingerprint
+        let expected_capture = placement
             .is_none()
             .then_some(request.listing_capture_sha256.as_str());
 
@@ -166,16 +167,10 @@ impl Library {
             .await??
             .ok_or(Error::ScanInProgress)?;
         let mut read = self.pool.acquire().await?;
-        if let Some(fingerprint) = receipt_fingerprint
-            && !known_prepared_receipt(
-                &mut read,
-                &request.source_copy_id,
-                &request.output,
-                fingerprint,
-            )
-            .await?
-        {
-            return Ok(Outcome::ReceiptNotRecorded);
+        if let Some(placement) = placement {
+            placement
+                .require_current(&mut read, &request.source_copy_id)
+                .await?;
         }
         let Some(source) = probe_source(&mut read, &request.source_copy_id)
             .await?
@@ -194,12 +189,17 @@ impl Library {
             .ok_or_else(|| Error::UnsupportedPath(request.output.clone()))?;
         let existing = inventory::entry_at_path(&mut read, &source.root_id, relative_text).await?;
         drop(read);
-        if existing.as_ref().is_some_and(|entry| {
-            entry.id == request.source_copy_id
-                || entry.sha256 != request.output_sha256
-                || entry.size_bytes != u64::from(request.output_bytes)
-                || (entry.availability == Availability::Missing && receipt_fingerprint.is_none())
-        }) {
+        let known_copy_id = placement.and_then(RecordedPlacement::output_copy_id);
+        let acceptable = |entry: Option<&LibraryEntry>| {
+            known_copy_id.is_none_or(|id| entry.is_some_and(|entry| entry.id == id))
+                && entry.is_none_or(|entry| {
+                    entry.id != request.source_copy_id
+                        && entry.sha256 == request.output_sha256
+                        && entry.size_bytes == u64::from(request.output_bytes)
+                        && (entry.availability != Availability::Missing || placement.is_some())
+                })
+        };
+        if !acceptable(existing.as_ref()) {
             return Ok(Outcome::LocationOccupied);
         }
         let valid_extension = if format == PreparationSourceFormat::ArduboyPackage {
@@ -276,7 +276,13 @@ impl Library {
             Ok(verified) => verified,
             Err(Outcome::OutputMissing) => {
                 return self
-                    .check_missing_prepared_output(&request, root, current_id, expected_capture)
+                    .check_missing_prepared_output(
+                        &request,
+                        root,
+                        current_id,
+                        expected_capture,
+                        placement,
+                    )
                     .await;
             }
             Err(refusal) => return Ok(refusal),
@@ -303,16 +309,10 @@ impl Library {
         }
 
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        if let Some(fingerprint) = receipt_fingerprint
-            && !known_prepared_receipt(
-                &mut write,
-                &request.source_copy_id,
-                &request.output,
-                fingerprint,
-            )
-            .await?
-        {
-            return Ok(Outcome::ReceiptNotRecorded);
+        if let Some(placement) = placement {
+            placement
+                .require_current(&mut write, &request.source_copy_id)
+                .await?;
         }
         if verify_original
             && probe_source(&mut write, &request.source_copy_id)
@@ -325,6 +325,10 @@ impl Library {
         if !prepared_listing_matches(&mut write, &request, expected_capture).await? {
             return Ok(Outcome::ListingChanged);
         }
+        let existing = inventory::entry_at_path(&mut write, &source.root_id, relative_text).await?;
+        if !acceptable(existing.as_ref()) {
+            return Ok(Outcome::LocationOccupied);
+        }
         let entry = match existing {
             Some(entry) if entry.availability == Availability::Missing => {
                 inventory::restore_prepared_copy(&mut write, entry, verified.entry.scanned_at)
@@ -333,6 +337,9 @@ impl Library {
             Some(entry) => entry,
             None => inventory::insert_prepared_copy(&mut write, verified.entry).await?,
         };
+        if desktop {
+            bind_prepared_output(&mut write, &request, placement, &entry.id).await?;
+        }
         write_ra_observation(&mut write, &entry.id, request.system_id, &verified.probe).await?;
         inventory::advance_revision(&mut write).await?;
         let entry_path = entry.path.clone();
@@ -367,6 +374,7 @@ impl Library {
         root: &Path,
         current_id: &str,
         expected_capture: Option<&str>,
+        placement: Option<&RecordedPlacement>,
     ) -> Result<RaPreparedCopyOpen> {
         let output = request.output.clone();
         let root = root.to_owned();
@@ -374,6 +382,11 @@ impl Library {
             tokio::task::spawn_blocking(move || FileLocation::capture_destination(&output, &root))
                 .await??;
         let mut read = self.pool.acquire().await?;
+        if let Some(placement) = placement {
+            placement
+                .require_current(&mut read, &request.source_copy_id)
+                .await?;
+        }
         if location_is_occupied(&mut read, &Arc::new(location), current_id).await? {
             return Ok(RaPreparedCopyOpen::LocationOccupied);
         }

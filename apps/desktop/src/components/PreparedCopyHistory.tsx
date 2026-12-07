@@ -181,22 +181,23 @@ export function PreparedCopyHistory({
           {!!page?.copies.length && (
             <ul className="detail-history-list" aria-label="Prepared copies">
               {page.copies.map((copy) => {
+                const location = copy.relocatedOutput ?? copy.output;
                 const recovery = copy.output === missingOutput ? copy.recovery : null;
                 const needsCheck =
                   rebuild.variables?.output === copy.output && needsOutputCheck(rebuild.data);
                 return (
                   <li key={copy.output}>
-                    <strong className="path-text">{folderName(copy.output)}</strong>
+                    <strong className="path-text">{folderName(location)}</strong>
                     <p>
                       {copy.listingTitle} · {formatDate(copy.recordedAt)}
                     </p>
-                    <p className="path-text">{displayPath(copy.output)}</p>
+                    <p className="path-text">{displayPath(location)}</p>
                     {copy.sourceSha256 === entry.sha256 ? (
                       <Button
                         ref={recovery ? openAction : undefined}
                         type="button"
                         variant="secondary"
-                        aria-label={`Open prepared copy ${displayPath(copy.output)}`}
+                        aria-label={`Open prepared copy ${displayPath(location)}`}
                         disabled={busy || history.isPlaceholderData}
                         focusableWhenDisabled
                         onClick={() => {

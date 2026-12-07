@@ -1,4 +1,7 @@
-use super::psp_homebrew::read_homebrew_zip;
+use super::{
+    psp_homebrew::read_homebrew_zip,
+    ra_identity::{prepared_destination_alias, prepared_destination_recorded},
+};
 use crate::{
     Error, Library, Result,
     backup::file_error,
@@ -24,6 +27,7 @@ pub struct CopyRelink {
 }
 
 struct MissingCopy {
+    path: String,
     locator: String,
     relative_path: String,
     sha256: String,
@@ -45,7 +49,7 @@ impl Library {
             .ok_or(Error::ScanInProgress)?;
         let missing = sqlx::query_as!(
             MissingCopy,
-            "SELECT root.locator, entry.relative_path, entry.sha256, entry.size_bytes,
+            "SELECT entry.path, root.locator, entry.relative_path, entry.sha256, entry.size_bytes,
                     root.windows_ntfs_identity
              FROM library_entries AS entry JOIN library_roots AS root ON root.id = entry.root_id
              WHERE entry.id = ? AND entry.sha256 = ? AND entry.availability = 'missing'
@@ -59,34 +63,54 @@ impl Library {
             "Select a missing copy from the current Library.",
         ))?;
         let database = self.database_path.clone();
-        let verified =
-            tokio::task::spawn_blocking(move || verify_location(&missing, &selected, &database))
-                .await??;
-        let occupied = {
-            let mut read = self.pool.acquire().await?;
-            location_is_occupied(&mut read, &verified.location, copy_id).await?
-        };
+        let (verified, missing) = tokio::task::spawn_blocking(move || {
+            let verified = verify_location(&missing, &selected, &database)?;
+            Ok::<_, Error>((verified, missing))
+        })
+        .await??;
+        let mut read = self.pool.acquire().await?;
+        if prepared_destination_alias(&mut read, &verified.location, Some(copy_id)).await? {
+            return Err(Error::InvalidCopyRelink(
+                "Library saved that location for another prepared copy.",
+            ));
+        }
+        let occupied = location_is_occupied(&mut read, &verified.location, copy_id).await?;
+        drop(read);
         if occupied {
             return Err(Error::InvalidCopyRelink(
                 "Library already tracks a copy at the selected location.",
             ));
         }
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        if prepared_destination_recorded(&mut write, Path::new(&verified.path), Some(copy_id))
+            .await?
+        {
+            return Err(Error::InvalidCopyRelink(
+                "Library saved that location for another prepared copy.",
+            ));
+        }
         let checked_at = jobs::now();
-        sqlx::query!(
+        let updated = sqlx::query!(
             "UPDATE library_entries
              SET path = ?, relative_path = ?, file_name = ?, extension = ?,
                  availability = 'present', scanned_at = ?
-             WHERE id = ?",
+             WHERE id = ? AND sha256 = ? AND path = ? AND availability = 'missing'",
             verified.path,
             verified.relative_path,
             verified.file_name,
             verified.extension,
             checked_at,
             copy_id,
+            expected_sha256,
+            missing.path,
         )
         .execute(&mut *write)
         .await?;
+        if updated.rows_affected() != 1 {
+            return Err(Error::InvalidCopyRelink(
+                "The missing copy changed. Select it again.",
+            ));
+        }
         inventory::advance_revision(&mut write).await?;
         let verified = tokio::task::spawn_blocking(move || {
             verified.observation.recheck()?;
@@ -377,7 +401,11 @@ impl FileLocation {
         Ok(())
     }
 
-    fn matches_entry(&self, bound: &Path) -> bool {
+    pub(super) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub(super) fn matches_entry(&self, bound: &Path) -> bool {
         if bound == self.path {
             return true;
         }

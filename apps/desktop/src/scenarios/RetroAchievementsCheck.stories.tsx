@@ -5480,6 +5480,7 @@ function preparedOpenRefreshFixture({
               listingTitle: patchReview.listingTitle,
               recordedAt: observedAt,
               sourceSha256: observation.fileSha256,
+              relocatedOutput: null,
               recovery: { kind: 'local_nes', format: 'ips' },
             },
           ],
@@ -5614,6 +5615,7 @@ export const ReopensFromPreparedCopyHistory: Story = {
       listingTitle: patchReview.listingTitle,
       recordedAt: '2026-12-01T01:00:00Z',
       sourceSha256: observation.fileSha256,
+      relocatedOutput: null,
       recovery: { kind: 'local_nes', format: 'bps' } as const,
     };
     listSavedPreparations.mockReset();
@@ -5718,6 +5720,7 @@ export const RetriesARecordedCatalogPatch: Story = {
               listingTitle: patchReview.listingTitle,
               recordedAt: observedAt,
               sourceSha256: observation.fileSha256,
+              relocatedOutput: null,
               recovery: { kind: 'catalog_bps' },
             },
           ],
@@ -5784,6 +5787,8 @@ export const RetriesARecordedCatalogPatch: Story = {
   },
 };
 
+const relocatedPreparedPath = '/games/moved/' + preparedEntry.fileName;
+
 export const RebuildsAPreparedCopyFromItsOriginal: Story = {
   args: {
     client: {
@@ -5800,6 +5805,7 @@ export const RebuildsAPreparedCopyFromItsOriginal: Story = {
               listingTitle: patchReview.listingTitle,
               recordedAt: observedAt,
               sourceSha256: observation.fileSha256,
+              relocatedOutput: relocatedPreparedPath,
               recovery: { kind: 'from_original' },
             },
           ],
@@ -5813,14 +5819,18 @@ export const RebuildsAPreparedCopyFromItsOriginal: Story = {
   beforeEach: () => {
     resetProgressScenario();
     openSavedPreparation.mockReset();
-    openSavedPreparation
-      .mockResolvedValueOnce({ state: 'output_missing' })
-      .mockResolvedValueOnce({ state: 'opened', entry: preparedEntry });
+    openSavedPreparation.mockResolvedValueOnce({ state: 'output_missing' }).mockResolvedValueOnce({
+      state: 'opened',
+      entry: { ...preparedEntry, path: relocatedPreparedPath },
+    });
     rebuildSavedPreparation.mockReset();
     const { patch: _patch, ...copy } = savedNesCopy.copy;
     rebuildSavedPreparation
       .mockResolvedValueOnce({ state: 'copy_rejected', reason: { state: 'copy_changed' } })
-      .mockResolvedValueOnce({ state: 'prepared', copy });
+      .mockResolvedValueOnce({
+        state: 'prepared',
+        copy: { ...copy, output: relocatedPreparedPath },
+      });
   },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(
@@ -5828,9 +5838,14 @@ export const RebuildsAPreparedCopyFromItsOriginal: Story = {
     );
     await userEvent.click(await canvas.findByText('Prepared copies', { selector: 'summary' }));
     const open = await canvas.findByRole('button', {
-      name: 'Open prepared copy ' + preparedCopyPath,
+      name: 'Open prepared copy ' + relocatedPreparedPath,
     });
     await userEvent.click(open);
+    await expect(openSavedPreparation).toHaveBeenCalledWith(
+      copyId,
+      observation.fileSha256,
+      preparedCopyPath,
+    );
     const rebuild = await canvas.findByRole('button', { name: 'Rebuild copy' });
     await expect(
       await canvas.findByText('Rebuild this version from the original file.'),
