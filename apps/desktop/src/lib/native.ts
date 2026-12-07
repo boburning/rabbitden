@@ -29,8 +29,8 @@ import {
   type RaPreparedCopy,
   type RaPreparedCopyHistoryCursor,
   type RaPreparedCopyOpenRequest,
-  type RaPreparedPatchRecovery,
-  type RaPreparedPatchRecoveryInput,
+  type RaPreparedCopyRecovery,
+  type RaPreparedCopyRecoveryInput,
   type RaWorkingOnMoveDirection,
   type RestoreDestination,
   type SaveComparison,
@@ -637,13 +637,15 @@ export const preparedCopyHistory = {
     copyId: string,
     sourceSha256: string,
     output: string,
-    recovery: RaPreparedPatchRecovery,
+    recovery: RaPreparedCopyRecovery,
   ) => {
-    let input: RaPreparedPatchRecoveryInput = { kind: 'catalog_bps' };
+    let input: RaPreparedCopyRecoveryInput;
     if (recovery.kind === 'local_nes') {
       const patch = await nesPatchPreparation.choosePatch(recovery.format);
       if (!patch) return { state: 'picker_canceled' } as const;
       input = { ...recovery, patch };
+    } else {
+      input = recovery;
     }
     return unwrapCommand(
       await commands.rebuildSavedPreparedCopy(copyId, sourceSha256, output, input),

@@ -42,7 +42,7 @@ pub(super) fn valid_ips_source_sha256(digest: &str) -> bool {
 }
 
 pub use open_prepared_copy::{RaPreparedCopyOpen, RaPreparedCopyOpenRequest};
-pub(super) use recovery::{PreparationRecovery, RecordedRebuildPatch};
+pub(super) use recovery::{PreparationRecovery, RecordedRebuild};
 pub use reviewed_catalog_patch::{RaCatalogPatchReview, RaCatalogPatchReviewResult};
 pub use reviewed_nes_patch::{RaNesPatchResult, RaNesPatchReview};
 
@@ -1091,37 +1091,45 @@ impl Library {
         }
         let system_id = listing.system_id;
         let path = Path::new(&source.relative_path);
-        let format = match &selection {
-            PreparationSource::Current => PreparationSourceFormat::Auto,
+        let (format, reviewed) = match &selection {
+            PreparationSource::Current => (Some(PreparationSourceFormat::Auto), false),
             PreparationSource::Recovery(recovery) => {
                 if recovery.source_sha256() != source.sha256 {
                     return Ok(rejected(RaHashStatus::CopyChanged));
                 }
                 recovery.require_workspace_folder(&source)?;
-                PreparationSourceFormat::Auto
+                if recovery.is_workspace_rebuild() && patch.is_none() {
+                    (
+                        PreparationSourceFormat::for_reviewed_copy(system_id, path),
+                        true,
+                    )
+                } else {
+                    (Some(PreparationSourceFormat::Auto), false)
+                }
             }
             PreparationSource::Reviewed(expected_sha256) => {
                 if *expected_sha256 != source.sha256 {
                     return Ok(rejected(RaHashStatus::CopyChanged));
                 }
-                let Some(format) = PreparationSourceFormat::for_reviewed_copy(system_id, path)
-                else {
-                    return Ok(rejected(RaHashStatus::UnsupportedFormat));
-                };
-                format
+                (
+                    PreparationSourceFormat::for_reviewed_copy(system_id, path),
+                    true,
+                )
             }
             #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
             PreparationSource::RawRetroArch => {
                 if !raw_retroarch_extension(system_id, path) {
                     return Ok(rejected(RaHashStatus::UnsupportedFormat));
                 }
-                PreparationSourceFormat::Raw
+                (Some(PreparationSourceFormat::Raw), false)
             }
+        };
+        let Some(format) = format else {
+            return Ok(rejected(RaHashStatus::UnsupportedFormat));
         };
         let Some(cartridge) = CartridgeSystem::for_system(system_id) else {
             return Ok(rejected(RaHashStatus::UnsupportedSystem));
         };
-        let reviewed = matches!(selection, PreparationSource::Reviewed(_));
         let desktop_ds_extension = if reviewed {
             desktop_nintendo_ds_extension(cartridge)
         } else {
@@ -2541,7 +2549,7 @@ mod tests {
     #[cfg(feature = "ra-web-api")]
     #[tokio::test]
     async fn recorded_catalog_copy_preserves_inventory_during_scans_and_route_changes() {
-        use crate::{RaLocalNesPatchFormat, RaPreparedPatchRecovery, RaPreparedPatchRecoveryInput};
+        use crate::{RaLocalNesPatchFormat, RaPreparedCopyRecovery, RaPreparedCopyRecoveryInput};
 
         let work = tempfile::tempdir().unwrap();
         let games = work.path().join("games");
@@ -2620,8 +2628,8 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            history.copies[0].patch_recovery,
-            Some(RaPreparedPatchRecovery::CatalogBps)
+            history.copies[0].recovery,
+            Some(RaPreparedCopyRecovery::CatalogBps)
         );
 
         let exported = work.path().join("prepared.json");
@@ -2639,7 +2647,7 @@ mod tests {
             library
                 .rebuild_prepared_copy(
                     &exported,
-                    RaPreparedPatchRecoveryInput::LocalNes {
+                    RaPreparedCopyRecoveryInput::LocalNes {
                         format: RaLocalNesPatchFormat::Bps,
                         patch: work.path().join("not-the-catalog.bps"),
                     }
@@ -2728,7 +2736,7 @@ mod tests {
                     &entry.id,
                     &entry.sha256,
                     output,
-                    RaPreparedPatchRecoveryInput::CatalogBps,
+                    RaPreparedCopyRecoveryInput::CatalogBps,
                 )
                 .await
                 .unwrap(),
@@ -2736,7 +2744,7 @@ mod tests {
         ));
         assert!(matches!(
             library
-                .rebuild_prepared_copy(&exported, RaPreparedPatchRecoveryInput::CatalogBps)
+                .rebuild_prepared_copy(&exported, RaPreparedCopyRecoveryInput::CatalogBps)
                 .await
                 .unwrap(),
             RaPreparation::PatchReferenceChanged

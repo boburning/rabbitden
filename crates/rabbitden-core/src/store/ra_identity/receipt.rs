@@ -1,7 +1,7 @@
 use super::{
     ArchiveReadError, ArchiveReadLimitOverrides, ArchiveReadLimits, ArchiveResource,
     CartridgeSystem, RaHashStatus, hash_decoded_cartridge, hash_seekable_cartridge,
-    preparation::{PatchInput, RecordedRebuildPatch, valid_ips_source_sha256},
+    preparation::{PatchInput, RecordedRebuild, valid_ips_source_sha256},
 };
 use crate::{
     Error, Library, RaListingMatch, RaPreparation, RaPreparedCopy, RaPreparedCopyOpen,
@@ -132,11 +132,12 @@ pub enum RaLocalNesPatchFormat {
     Ips,
 }
 
-/// The recorded patch route that can rebuild a missing copy.
+/// The recorded recipe that can rebuild a missing copy.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(tag = "kind", rename_all = "snake_case")]
-pub enum RaPreparedPatchRecovery {
+pub enum RaPreparedCopyRecovery {
+    FromOriginal,
     LocalNes { format: RaLocalNesPatchFormat },
     CatalogBps,
 }
@@ -144,7 +145,8 @@ pub enum RaPreparedPatchRecovery {
 #[derive(Deserialize)]
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(tag = "kind", rename_all = "snake_case")]
-pub enum RaPreparedPatchRecoveryInput {
+pub enum RaPreparedCopyRecoveryInput {
+    FromOriginal,
     LocalNes {
         format: RaLocalNesPatchFormat,
         patch: PathBuf,
@@ -152,36 +154,39 @@ pub enum RaPreparedPatchRecoveryInput {
     CatalogBps,
 }
 
-enum RecordedPatch<'a> {
+enum RecordedRecipe<'a> {
+    FromOriginal,
     LocalBps,
     LocalIps(&'a str),
     CatalogBps,
 }
 
-impl RecordedPatch<'_> {
-    fn route(&self) -> RaPreparedPatchRecovery {
+impl RecordedRecipe<'_> {
+    fn route(&self) -> RaPreparedCopyRecovery {
         use RaLocalNesPatchFormat::{Bps, Ips};
         match self {
-            Self::LocalBps => RaPreparedPatchRecovery::LocalNes { format: Bps },
-            Self::LocalIps(_) => RaPreparedPatchRecovery::LocalNes { format: Ips },
-            Self::CatalogBps => RaPreparedPatchRecovery::CatalogBps,
+            Self::FromOriginal => RaPreparedCopyRecovery::FromOriginal,
+            Self::LocalBps => RaPreparedCopyRecovery::LocalNes { format: Bps },
+            Self::LocalIps(_) => RaPreparedCopyRecovery::LocalNes { format: Ips },
+            Self::CatalogBps => RaPreparedCopyRecovery::CatalogBps,
         }
     }
 
-    fn input(self, input: RaPreparedPatchRecoveryInput) -> Option<RecordedRebuildPatch> {
+    fn input(self, input: RaPreparedCopyRecoveryInput) -> Option<RecordedRebuild> {
         use RaLocalNesPatchFormat::{Bps, Ips};
-        use RaPreparedPatchRecoveryInput::{CatalogBps, LocalNes};
+        use RaPreparedCopyRecoveryInput::{CatalogBps, FromOriginal, LocalNes};
         match (self, input) {
+            (Self::FromOriginal, FromOriginal) => Some(RecordedRebuild::Local(None)),
             (Self::LocalBps, LocalNes { format: Bps, patch }) => {
-                Some(RecordedRebuildPatch::Local(PatchInput::LocalBps(patch)))
+                Some(RecordedRebuild::Local(Some(PatchInput::LocalBps(patch))))
             }
             (Self::LocalIps(source_sha256), LocalNes { format: Ips, patch }) => {
-                Some(RecordedRebuildPatch::Local(PatchInput::LocalIps {
+                Some(RecordedRebuild::Local(Some(PatchInput::LocalIps {
                     path: patch,
                     source_sha256: source_sha256.to_owned(),
-                }))
+                })))
             }
-            (Self::CatalogBps, CatalogBps) => Some(RecordedRebuildPatch::CatalogBps),
+            (Self::CatalogBps, CatalogBps) => Some(RecordedRebuild::CatalogBps),
             _ => None,
         }
     }
@@ -208,8 +213,11 @@ impl ParsedPreparationReceipt {
         })
     }
 
-    fn recorded_patch(&self) -> Option<RecordedPatch<'_>> {
-        let patch = self.contents.pointer("/copy/patch")?.as_object()?;
+    fn recorded_recipe(&self) -> Option<RecordedRecipe<'_>> {
+        let Some(patch) = self.contents.pointer("/copy/patch") else {
+            return Some(RecordedRecipe::FromOriginal);
+        };
+        let patch = patch.as_object()?;
         let format = patch.get("format")?.as_str()?;
         if let Some(catalog) = patch.get("catalog") {
             return (cfg!(feature = "ra-web-api")
@@ -218,18 +226,18 @@ impl ParsedPreparationReceipt {
                 && catalog["downloadUrl"]
                     .as_str()
                     .is_some_and(|url| !url.is_empty()))
-            .then_some(RecordedPatch::CatalogBps);
+            .then_some(RecordedRecipe::CatalogBps);
         }
         if !matches!(self.cartridge, CartridgeSystem::Nes) {
             return None;
         }
         match format {
-            "bps" => Some(RecordedPatch::LocalBps),
+            "bps" => Some(RecordedRecipe::LocalBps),
             "ips" => patch
                 .get("inputSha256")?
                 .as_str()
                 .filter(|digest| valid_ips_source_sha256(digest))
-                .map(RecordedPatch::LocalIps),
+                .map(RecordedRecipe::LocalIps),
             _ => None,
         }
     }
@@ -345,11 +353,11 @@ impl Library {
             .await
     }
 
-    /// Rebuild a missing output from its workspace receipt and recorded patch route.
+    /// Rebuild a missing output from its workspace receipt and recorded recipe.
     pub async fn rebuild_prepared_copy(
         &self,
         receipt: &Path,
-        input: RaPreparedPatchRecoveryInput,
+        input: RaPreparedCopyRecoveryInput,
     ) -> Result<RaPreparation> {
         let parsed = parse_exported_preparation_receipt(receipt).await?;
         self.rebuild_parsed_prepared_copy(parsed, input).await
@@ -358,12 +366,12 @@ impl Library {
     async fn rebuild_parsed_prepared_copy(
         &self,
         parsed: ParsedPreparationReceipt,
-        input: RaPreparedPatchRecoveryInput,
+        input: RaPreparedCopyRecoveryInput,
     ) -> Result<RaPreparation> {
-        let patch = parsed
-            .recorded_patch()
+        let recipe = parsed
+            .recorded_recipe()
             .and_then(|recorded| recorded.input(input))
-            .ok_or_else(|| invalid("Choose the patch route recorded in this receipt"))?;
+            .ok_or_else(|| invalid("Choose the rebuild method recorded in this receipt"))?;
         let ParsedPreparationReceipt {
             copy,
             cartridge,
@@ -392,7 +400,7 @@ impl Library {
             ));
         }
         drop(read);
-        self.prepare_recorded_patch(request, patch, contents, fingerprint)
+        self.prepare_recorded_copy(request, recipe, contents, fingerprint)
             .await
     }
 

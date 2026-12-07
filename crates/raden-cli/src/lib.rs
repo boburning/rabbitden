@@ -18,7 +18,7 @@ use rabbitden_core::{
 };
 use rabbitden_core::{
     DiscMemberVerification, DiscPlaylistTrackReview, DiscReference, RaPatchDownload, RaPreparation,
-    RaPreparedPatchRecoveryInput, inspect_retroarch,
+    RaPreparedCopyRecoveryInput, inspect_retroarch,
 };
 use rabbitden_core::{RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault, RaSubsetPreference};
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
@@ -720,8 +720,8 @@ enum Command {
         /// Path to the prepared file to check.
         output: PathBuf,
     },
-    /// Rebuild a missing copy from its recorded desktop preparation.
-    #[command(group(clap::ArgGroup::new("patch").required(true).args(["ips_patch", "bps_patch", "catalog_patch"])))]
+    /// Rebuild a missing copy from its recorded desktop preparation. Supply a patch option when the receipt used a patch.
+    #[command(group(clap::ArgGroup::new("patch").args(["ips_patch", "bps_patch", "catalog_patch"])))]
     RebuildPreparedCopy {
         /// The exported desktop preparation receipt from this workspace.
         receipt: PathBuf,
@@ -3010,15 +3010,16 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             catalog_patch,
         } => {
             let input = match (ips_patch, bps_patch, catalog_patch) {
-                (Some(patch), None, false) => RaPreparedPatchRecoveryInput::LocalNes {
+                (Some(patch), None, false) => RaPreparedCopyRecoveryInput::LocalNes {
                     format: RaLocalNesPatchFormat::Ips,
                     patch,
                 },
-                (None, Some(patch), false) => RaPreparedPatchRecoveryInput::LocalNes {
+                (None, Some(patch), false) => RaPreparedCopyRecoveryInput::LocalNes {
                     format: RaLocalNesPatchFormat::Bps,
                     patch,
                 },
-                (None, None, true) => RaPreparedPatchRecoveryInput::CatalogBps,
+                (None, None, true) => RaPreparedCopyRecoveryInput::CatalogBps,
+                (None, None, false) => RaPreparedCopyRecoveryInput::FromOriginal,
                 _ => return Err(Error::InvalidStoredValue("Choose one patch route".into())),
             };
             let preparation = library.rebuild_prepared_copy(&receipt, input).await?;

@@ -1,5 +1,5 @@
 use super::{
-    ParsedPreparationReceipt, RaPreparedPatchRecovery, RaPreparedPatchRecoveryInput, RecordedPatch,
+    ParsedPreparationReceipt, RaPreparedCopyRecovery, RaPreparedCopyRecoveryInput, RecordedRecipe,
     invalid,
 };
 use crate::{Library, RaPreparation, RaPreparedCopyOpen, Result};
@@ -31,7 +31,7 @@ pub struct RaPreparedCopyHistoryItem {
     pub listing_title: String,
     pub recorded_at: String,
     pub source_sha256: String,
-    pub patch_recovery: Option<RaPreparedPatchRecovery>,
+    pub recovery: Option<RaPreparedCopyRecovery>,
 }
 
 struct HistoryRow {
@@ -103,14 +103,16 @@ impl Library {
                 .take(PAGE_SIZE)
                 .map(|row| {
                     let receipt = row.verify(&source_copy_id)?;
-                    let patch_recovery =
-                        receipt.recorded_patch().as_ref().map(RecordedPatch::route);
+                    let recovery = receipt
+                        .recorded_recipe()
+                        .as_ref()
+                        .map(RecordedRecipe::route);
                     Ok(RaPreparedCopyHistoryItem {
                         output: row.output_path,
                         listing_title: receipt.copy.listing.title,
                         recorded_at: row.recorded_at,
                         source_sha256: receipt.copy.source_sha256,
-                        patch_recovery,
+                        recovery,
                     })
                 })
                 .collect::<Result<_>>()?;
@@ -139,13 +141,13 @@ impl Library {
             .await
     }
 
-    /// Rebuild a missing copy from its saved receipt and exact patch route.
+    /// Rebuild a missing copy from its saved receipt and exact recipe.
     pub async fn rebuild_saved_prepared_copy(
         &self,
         source_copy_id: &str,
         source_sha256: &str,
         output: &str,
-        input: RaPreparedPatchRecoveryInput,
+        input: RaPreparedCopyRecoveryInput,
     ) -> Result<RaPreparation> {
         let receipt = self
             .saved_preparation_receipt(source_copy_id, output)
@@ -255,7 +257,7 @@ mod tests {
         let item = &second.copies[0];
         assert!(!first.copies.iter().any(|entry| entry.output == item.output));
         assert_eq!(item.source_sha256, source.sha256);
-        assert_eq!(item.patch_recovery, None);
+        assert_eq!(item.recovery, Some(RaPreparedCopyRecovery::FromOriginal));
         assert!(outputs.contains(&item.output));
         assert!(
             library
@@ -293,6 +295,32 @@ mod tests {
             panic!("expected the exact version to open after recapturing the same listing");
         };
         assert_eq!(refreshed.id, entry.id);
+
+        fs::remove_file(output_path).unwrap();
+        library.scan(&games).await.unwrap();
+        assert!(matches!(
+            open().await.unwrap(),
+            RaPreparedCopyOpen::OutputMissing
+        ));
+        let missing = library.library_overview().await.unwrap().revision;
+        assert!(matches!(
+            library
+                .rebuild_saved_prepared_copy(
+                    &source.id,
+                    &source.sha256,
+                    &item.output,
+                    RaPreparedCopyRecoveryInput::FromOriginal,
+                )
+                .await
+                .unwrap(),
+            RaPreparation::Prepared { .. }
+        ));
+        assert_eq!(fs::read(output_path).unwrap(), image);
+        assert_eq!(library.library_overview().await.unwrap().revision, missing);
+        let RaPreparedCopyOpen::Opened { entry: rebuilt } = open().await.unwrap() else {
+            panic!("expected to reopen the rebuilt version");
+        };
+        assert_eq!(rebuilt.id, entry.id);
 
         let legacy_receipt: Vec<u8> = sqlx::query_scalar(
             "SELECT receipt_json FROM prepared_copy_receipts

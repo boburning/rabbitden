@@ -30,7 +30,7 @@ pub use preparation::{
 };
 pub use receipt::{
     RaLocalNesPatchFormat, RaPreparedCopyHistoryCursor, RaPreparedCopyHistoryItem,
-    RaPreparedCopyHistoryPage, RaPreparedPatchRecovery, RaPreparedPatchRecoveryInput,
+    RaPreparedCopyHistoryPage, RaPreparedCopyRecovery, RaPreparedCopyRecoveryInput,
     RaPreparedReceiptExport, RaPreparedVerification, RaPreparedVerificationState,
     verify_prepared_copy_with_limit_overrides,
 };

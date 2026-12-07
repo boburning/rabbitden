@@ -5266,7 +5266,7 @@ function preparedOpenRefreshFixture({
               listingTitle: patchReview.listingTitle,
               recordedAt: observedAt,
               sourceSha256: observation.fileSha256,
-              patchRecovery: { kind: 'local_nes', format: 'ips' },
+              recovery: { kind: 'local_nes', format: 'ips' },
             },
           ],
           nextBefore: null,
@@ -5400,7 +5400,7 @@ export const ReopensFromPreparedCopyHistory: Story = {
       listingTitle: patchReview.listingTitle,
       recordedAt: '2026-12-01T01:00:00Z',
       sourceSha256: observation.fileSha256,
-      patchRecovery: { kind: 'local_nes', format: 'bps' } as const,
+      recovery: { kind: 'local_nes', format: 'bps' } as const,
     };
     listSavedPreparations.mockReset();
     listSavedPreparations.mockRejectedValueOnce(new Error('The workspace read failed.'));
@@ -5504,7 +5504,7 @@ export const RetriesARecordedCatalogPatch: Story = {
               listingTitle: patchReview.listingTitle,
               recordedAt: observedAt,
               sourceSha256: observation.fileSha256,
-              patchRecovery: { kind: 'catalog_bps' },
+              recovery: { kind: 'catalog_bps' },
             },
           ],
           nextBefore: null,
@@ -5560,6 +5560,81 @@ export const RetriesARecordedCatalogPatch: Story = {
       await canvas.findByText('The downloaded patch did not produce the recorded version.'),
     ).toBeVisible();
     await expect(rebuild).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText(/^Copy rebuilt\./)).toBeVisible();
+    await expect(open).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await canvas.findByRole('heading', { name: preparedEntry.fileName }),
+    ).toHaveFocus();
+  },
+};
+
+export const RebuildsAPreparedCopyFromItsOriginal: Story = {
+  args: {
+    client: {
+      ...progressClient,
+      readCapabilities: async () => ({
+        ...(await progressClient.readCapabilities()),
+        patching: true,
+      }),
+      preparedCopyHistory: {
+        list: async () => ({
+          copies: [
+            {
+              output: preparedCopyPath,
+              listingTitle: patchReview.listingTitle,
+              recordedAt: observedAt,
+              sourceSha256: observation.fileSha256,
+              recovery: { kind: 'from_original' },
+            },
+          ],
+          nextBefore: null,
+        }),
+        open: openSavedPreparation,
+        rebuild: rebuildSavedPreparation,
+      },
+    },
+  },
+  beforeEach: () => {
+    resetProgressScenario();
+    openSavedPreparation.mockReset();
+    openSavedPreparation
+      .mockResolvedValueOnce({ state: 'output_missing' })
+      .mockResolvedValueOnce({ state: 'opened', entry: preparedEntry });
+    rebuildSavedPreparation.mockReset();
+    const { patch: _patch, ...copy } = savedNesCopy.copy;
+    rebuildSavedPreparation
+      .mockResolvedValueOnce({ state: 'copy_rejected', reason: { state: 'copy_changed' } })
+      .mockResolvedValueOnce({ state: 'prepared', copy });
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    await userEvent.click(await canvas.findByText('Prepared copies', { selector: 'summary' }));
+    const open = await canvas.findByRole('button', {
+      name: 'Open prepared copy ' + preparedCopyPath,
+    });
+    await userEvent.click(open);
+    const rebuild = await canvas.findByRole('button', { name: 'Rebuild copy' });
+    await expect(
+      await canvas.findByText('Rebuild this version from the original file.'),
+    ).toBeVisible();
+    await userEvent.click(rebuild);
+    await expect(
+      await canvas.findByText(
+        'The original file changed. Restore the original version before rebuilding.',
+      ),
+    ).toBeVisible();
+    await expect(rebuild).toHaveFocus();
+    await expect(rebuildSavedPreparation).toHaveBeenCalledTimes(1);
+    await expect(rebuildSavedPreparation).toHaveBeenCalledWith(
+      copyId,
+      observation.fileSha256,
+      preparedCopyPath,
+      { kind: 'from_original' },
+    );
     await userEvent.keyboard('{Enter}');
     await expect(await canvas.findByText(/^Copy rebuilt\./)).toBeVisible();
     await expect(open).toHaveFocus();

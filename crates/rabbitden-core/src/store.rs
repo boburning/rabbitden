@@ -137,10 +137,10 @@ pub use ra_identity::{
     RaPreparationBatchResume, RaPreparationBatchVerification,
     RaPreparationBatchVerificationOutcome, RaPreparedCopy, RaPreparedCopyHistoryCursor,
     RaPreparedCopyHistoryItem, RaPreparedCopyHistoryPage, RaPreparedCopyOpen,
-    RaPreparedCopyOpenRequest, RaPreparedPatch, RaPreparedPatchRecovery,
-    RaPreparedPatchRecoveryInput, RaPreparedReceiptExport, RaPreparedVerification,
-    RaPreparedVerificationState, verify_prepared_copy_with_limit_overrides,
-    verify_ra_preparation_batch, verify_ra_preparation_batch_from,
+    RaPreparedCopyOpenRequest, RaPreparedCopyRecovery, RaPreparedCopyRecoveryInput,
+    RaPreparedPatch, RaPreparedReceiptExport, RaPreparedVerification, RaPreparedVerificationState,
+    verify_prepared_copy_with_limit_overrides, verify_ra_preparation_batch,
+    verify_ra_preparation_batch_from,
 };
 #[cfg(feature = "ra-web-api")]
 pub use ra_identity::{RaBatchCatalogPatch, RaPreparedPatchCatalog};
