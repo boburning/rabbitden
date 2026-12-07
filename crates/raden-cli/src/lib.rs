@@ -756,7 +756,7 @@ enum Command {
         /// Path to the prepared file to check.
         output: PathBuf,
     },
-    /// See saved preparation receipts, export them or rebuild their copies.
+    /// See saved preparation receipts and recover their copies.
     PreparedCopyHistory(prepared_copy_history::Request),
     /// Rebuild a missing copy from its recorded desktop preparation. Supply a patch option when the receipt used a patch.
     RebuildPreparedCopy {

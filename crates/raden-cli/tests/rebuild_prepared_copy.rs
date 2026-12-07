@@ -445,7 +445,21 @@ async fn rebuilds_the_recorded_unpatched_version_at_its_verified_location() {
         assert_eq!(result.status.code(), Some(code), "{result:?}");
         result.stdout
     };
+    let open_saved = |extra: &[&str], code| {
+        let stdout = history_command(
+            "workspace",
+            &source.id,
+            &[
+                &["open", output_text, "--source-sha256", &source.sha256][..],
+                extra,
+            ]
+            .concat(),
+            code,
+        );
+        serde_json::from_slice::<Value>(&stdout).unwrap()
+    };
     let before = library.library_overview().await.unwrap().revision;
+    assert_eq!(open_saved(&[], 1)["state"], "output_missing");
     let listing = history_command("workspace", &source.id, &["list"], 0);
     let listing: Value = serde_json::from_slice(&listing).unwrap();
     assert_eq!(listing["copies"].as_array().unwrap().len(), 1);
@@ -641,12 +655,26 @@ async fn rebuilds_the_recorded_unpatched_version_at_its_verified_location() {
     let rebuilt = rebuild_saved(&source.sha256, &[], 0);
     assert_eq!(rebuilt["copy"]["output"], relocated.to_str().unwrap());
     assert_eq!(library.library_overview().await.unwrap().revision, before);
-    let RaPreparedCopyOpen::Opened { entry: recovered } = reopen().await.unwrap() else {
-        panic!("Expected to open the rebuilt copy at the relocated path");
-    };
-    assert_eq!(recovered.id, prepared.id);
-    assert_eq!(fs::read(output).unwrap(), image);
-    assert_eq!(fs::read(relocated).unwrap(), image);
+    let limited = open_saved(&["--ra-source-mib", "1"], 1);
+    assert_eq!(limited["state"], "read_limit_exceeded");
+    assert_eq!(library.library_overview().await.unwrap().revision, before);
+    let recovered = open_saved(&[], 0);
+    assert_eq!(recovered["state"], "opened");
+    assert_eq!(recovered["entry"]["id"], prepared.id);
+    assert_eq!(recovered["entry"]["path"], relocated.to_str().unwrap());
+    assert_eq!(recovered["entry"]["availability"], "present");
+    assert_eq!(fs::read(&output).unwrap(), image);
+    assert_eq!(fs::read(&relocated).unwrap(), image);
     assert_eq!(fs::read(original).unwrap(), image);
     assert_eq!(fs::read(receipt).unwrap(), receipt_bytes);
+
+    let after_open = library.library_overview().await.unwrap().revision;
+    image[16] = 1;
+    fs::write(&relocated, &image).unwrap();
+    assert_eq!(open_saved(&[], 1)["state"], "output_changed");
+    assert_eq!(
+        library.library_overview().await.unwrap().revision,
+        after_open
+    );
+    assert_eq!(fs::read(relocated).unwrap(), image);
 }
