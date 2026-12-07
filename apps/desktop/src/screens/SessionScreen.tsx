@@ -2,27 +2,9 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useCallback, useRef } from 'react';
 
+import { RetroArchRequestDetails } from '../components/RetroArchRequestDetails';
 import { useApplication } from '../lib/application-context';
 import { capabilitiesQueryOptions, useActiveRetroArchLaunch } from '../lib/library-queries';
-
-type Launch = NonNullable<ReturnType<typeof useActiveRetroArchLaunch>>;
-
-function saveChoice({ session, hasSavedStart }: Launch) {
-  switch (session) {
-    case 'record_checkpoint':
-      return hasSavedStart
-        ? 'Continue and keep a new checkpoint'
-        : 'Start fresh and keep a checkpoint';
-    case 'record_local_save':
-      return hasSavedStart
-        ? 'Play from a cartridge save and keep a new one'
-        : 'Start fresh and keep a cartridge save';
-    case 'temporary_play':
-      return 'Temporary play';
-    case undefined:
-      return 'Unavailable';
-  }
-}
 
 export function SessionScreen() {
   const { client } = useApplication();
@@ -53,26 +35,13 @@ export function SessionScreen() {
       {launch && (
         <article ref={requestRef} className="session-launch">
           <h2>Launch request</h2>
+          <RetroArchRequestDetails
+            {...launch.target}
+            session={launch.session}
+            inputSnapshotId={launch.inputSnapshotId}
+            setup={launch.setup}
+          />
           <dl className="detail-facts">
-            <div>
-              <dt>Copy</dt>
-              <dd>
-                {launch.target.fileName}
-                <details className="session-copy-details">
-                  <summary>Copy details</summary>
-                  <dl className="detail-facts">
-                    <div>
-                      <dt>Copy ID</dt>
-                      <dd>{launch.target.copyId}</dd>
-                    </div>
-                    <div>
-                      <dt>File fingerprint (SHA-256)</dt>
-                      <dd className="fingerprint">{launch.target.sourceSha256}</dd>
-                    </div>
-                  </dl>
-                </details>
-              </dd>
-            </div>
             <div>
               <dt>Saved game at launch</dt>
               <dd>
@@ -90,10 +59,6 @@ export function SessionScreen() {
                   'Unavailable'
                 )}
               </dd>
-            </div>
-            <div>
-              <dt>Save choice</dt>
-              <dd>{saveChoice(launch)}</dd>
             </div>
           </dl>
           <p>Emulator and RetroAchievements observations are unavailable here.</p>

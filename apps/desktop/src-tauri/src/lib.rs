@@ -1491,6 +1491,7 @@ struct RetroArchPlayRequest {
     session: RetroArchSession,
     input_snapshot_id: Option<String>,
     reviewed_checkpoint_sha256: Option<String>,
+    reviewed_setup: RetroArchFiles,
     system: RetroArchSetupSystem,
     expected_owner_game_id: Option<u32>,
     #[serde(default)]
@@ -1520,6 +1521,7 @@ async fn play_retroarch(
         session,
         input_snapshot_id,
         reviewed_checkpoint_sha256,
+        reviewed_setup,
         system,
         expected_owner_game_id,
         require_unowned,
@@ -1549,6 +1551,7 @@ async fn play_retroarch(
                     session,
                     input_snapshot_id: input_snapshot_id.as_deref(),
                     reviewed_checkpoint_sha256: reviewed_checkpoint_sha256.as_deref(),
+                    reviewed_setup: &reviewed_setup,
                     expected_owner_game_id,
                     require_unowned,
                 },
@@ -1563,6 +1566,7 @@ async fn play_retroarch(
         session,
         input_snapshot_id: input_snapshot_id.as_deref(),
         reviewed_checkpoint_sha256: reviewed_checkpoint_sha256.as_deref(),
+        reviewed_setup: &reviewed_setup,
         expected_owner_game_id,
         require_unowned,
     };

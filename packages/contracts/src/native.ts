@@ -2361,6 +2361,7 @@ export type RetroArchPlayRequest_Deserialize = {
 	session: RetroArchSession,
 	inputSnapshotId?: string | null,
 	reviewedCheckpointSha256?: string | null,
+	reviewedSetup: RetroArchFiles,
 	system: RetroArchSetupSystem,
 	expectedOwnerGameId?: number | null,
 	requireUnowned?: boolean,
@@ -2374,6 +2375,7 @@ export type RetroArchPlayRequest_Serialize = {
 	session: RetroArchSession,
 	inputSnapshotId: string | null,
 	reviewedCheckpointSha256: string | null,
+	reviewedSetup: RetroArchFiles,
 	system: RetroArchSetupSystem,
 	expectedOwnerGameId: number | null,
 	requireUnowned: boolean,
@@ -2382,9 +2384,9 @@ export type RetroArchPlayRequest_Serialize = {
 
 export type RetroArchPlayResult = RetroArchPlayResult_Serialize | RetroArchPlayResult_Deserialize;
 
-export type RetroArchPlayResult_Deserialize = { state: "unsupported_platform" } | { state: "setup_required" } | { state: "already_running" } | { state: "copy_rejected"; reason: RaHashStatus_Deserialize } | { state: "listing_unverified" } | { state: "staging_refused" } | { state: "process_exited"; receipt: RetroArchSessionReceipt_Deserialize; completed: boolean } | { state: "interrupted" } | { state: "timed_out" };
+export type RetroArchPlayResult_Deserialize = { state: "unsupported_platform" } | { state: "setup_required" } | { state: "setup_changed" } | { state: "already_running" } | { state: "copy_rejected"; reason: RaHashStatus_Deserialize } | { state: "listing_unverified" } | { state: "staging_refused" } | { state: "process_exited"; receipt: RetroArchSessionReceipt_Deserialize; completed: boolean } | { state: "interrupted" } | { state: "timed_out" };
 
-export type RetroArchPlayResult_Serialize = { state: "unsupported_platform" } | { state: "setup_required" } | { state: "already_running" } | { state: "copy_rejected"; reason: RaHashStatus_Serialize } | { state: "listing_unverified" } | { state: "staging_refused" } | { state: "process_exited"; receipt: RetroArchSessionReceipt_Serialize; completed: boolean } | { state: "interrupted" } | { state: "timed_out" };
+export type RetroArchPlayResult_Serialize = { state: "unsupported_platform" } | { state: "setup_required" } | { state: "setup_changed" } | { state: "already_running" } | { state: "copy_rejected"; reason: RaHashStatus_Serialize } | { state: "listing_unverified" } | { state: "staging_refused" } | { state: "process_exited"; receipt: RetroArchSessionReceipt_Serialize; completed: boolean } | { state: "interrupted" } | { state: "timed_out" };
 
 /**  A copy and listing that can be passed to the checked RetroArch launch. */
 export type RetroArchPlayTarget = RetroArchPlayTarget_Serialize | RetroArchPlayTarget_Deserialize;

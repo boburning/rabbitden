@@ -7,6 +7,7 @@ import { SUPER_NINTENDO_SYSTEM_ID } from '../lib/library-queries';
 import { sampleLibrary } from '../lib/samples';
 import { ApplicationScenario } from './ApplicationScenario';
 import { unavailableAchievementDates } from './library-scenarios';
+import { confirmRetroArchLaunch } from './retroarch-scenarios';
 
 const meta = {
   component: ApplicationScenario,
@@ -240,6 +241,7 @@ export const RequiresAFreshCheckAfterAPlayRefusal: Story = {
       );
       try {
         await userEvent.click(launch);
+        await confirmRetroArchLaunch(userEvent);
         await expect(
           await canvas.findByText('Close the RetroArch window when you finish playing.'),
         ).toBeVisible();
@@ -256,14 +258,16 @@ export const RequiresAFreshCheckAfterAPlayRefusal: Story = {
 
     await playWhileChecking('listing_unverified', 2);
     await expect(play).toHaveBeenCalledWith(
-      'snes-smc',
-      '4'.repeat(64),
-      910000003,
-      'temporary_play',
-      null,
-      'super_nintendo',
-      null,
-      'b'.repeat(64),
+      expect.objectContaining({
+        copyId: 'snes-smc',
+        sourceSha256: '4'.repeat(64),
+        pageGameId: 910000003,
+        session: 'temporary_play',
+        inputSnapshotId: null,
+        system: 'super_nintendo',
+        expectedOwnerGameId: null,
+        rawListingCaptureSha256: 'b'.repeat(64),
+      }),
     );
     await expect(
       await canvas.findByText(
@@ -339,6 +343,7 @@ export const WindowsSuperNintendoReturnsToItsWindow: Story = {
     );
     launch.focus();
     await userEvent.keyboard('{Enter}');
+    await confirmRetroArchLaunch(userEvent);
     try {
       const active = await canvas.findByRole('button', { name: 'Return to session' });
       await expect(readWindowsSession).toHaveBeenCalledWith('snes-smc', '4'.repeat(64), 910000003);
@@ -355,14 +360,16 @@ export const WindowsSuperNintendoReturnsToItsWindow: Story = {
       finish();
     }
     await expect(play).toHaveBeenCalledWith(
-      'snes-smc',
-      '4'.repeat(64),
-      910000003,
-      'temporary_play',
-      null,
-      'super_nintendo',
-      null,
-      'b'.repeat(64),
+      expect.objectContaining({
+        copyId: 'snes-smc',
+        sourceSha256: '4'.repeat(64),
+        pageGameId: 910000003,
+        session: 'temporary_play',
+        inputSnapshotId: null,
+        system: 'super_nintendo',
+        expectedOwnerGameId: null,
+        rawListingCaptureSha256: 'b'.repeat(64),
+      }),
     );
     await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
   },
@@ -399,45 +406,53 @@ export const LibraryKeepsAndResumesTheSameSuperNintendoCopy: Story = {
         : null,
     );
     playCheckpoint.mockReset();
-    playCheckpoint.mockImplementation(async (copy, source, page, session, inputSnapshotId) => {
-      checkpoint = {
-        id: 'synthetic-snes-checkpoint',
+    playCheckpoint.mockImplementation(
+      async ({
         copyId: copy,
-        copySha256: source,
-        fileName: 'cartridge.state.auto',
-        capturedAt: '2026-12-03T12:00:00Z',
-        sizeBytes: 823432,
-        sha256: 'd'.repeat(64),
-      };
-      return {
-        state: 'process_exited',
-        completed: true,
-        receipt: {
-          session,
+        sourceSha256: source,
+        pageGameId: page,
+        session,
+        inputSnapshotId,
+      }) => {
+        checkpoint = {
+          id: 'synthetic-snes-checkpoint',
           copyId: copy,
-          pageGameId: page,
-          sourceSha256: source,
-          contentSha256: source,
-          raHash: 'c'.repeat(32),
-          listingCaptureSha256: 'b'.repeat(64),
-          executable: '/opt/retroarch',
-          core: '/opt/snes9x_libretro.so',
-          exitCode: 0,
-          exitSuccess: true,
-          observation: {
-            retroarchVersion: '1.20.0',
-            contentLoadReported: true,
-            differentContentLoadReported: false,
-            coreInitializationReported: true,
-            linuxX11DisplayServerReported: true,
-            contentRunReported: true,
-            logTruncated: false,
+          copySha256: source,
+          fileName: 'cartridge.state.auto',
+          capturedAt: '2026-12-03T12:00:00Z',
+          sizeBytes: 823432,
+          sha256: 'd'.repeat(64),
+        };
+        return {
+          state: 'process_exited',
+          completed: true,
+          receipt: {
+            session,
+            copyId: copy,
+            pageGameId: page,
+            sourceSha256: source,
+            contentSha256: source,
+            raHash: 'c'.repeat(32),
+            listingCaptureSha256: 'b'.repeat(64),
+            executable: '/opt/retroarch',
+            core: '/opt/snes9x_libretro.so',
+            exitCode: 0,
+            exitSuccess: true,
+            observation: {
+              retroarchVersion: '1.20.0',
+              contentLoadReported: true,
+              differentContentLoadReported: false,
+              coreInitializationReported: true,
+              linuxX11DisplayServerReported: true,
+              contentRunReported: true,
+              logTruncated: false,
+            },
+            ...(inputSnapshotId ? { inputSnapshotId, checkpointLoadConfirmed: true } : {}),
+            checkpointCapture: { state: 'stored', snapshot: checkpoint },
           },
-          ...(inputSnapshotId ? { inputSnapshotId, checkpointLoadConfirmed: true } : {}),
-          checkpointCapture: { state: 'stored', snapshot: checkpoint },
-        },
-      };
-    });
+        };
+      },
+    );
   },
   play: async ({ canvas, userEvent }) => {
     const checkedCopy = async (extension: 'SFC' | 'SMC') => {
@@ -458,19 +473,22 @@ export const LibraryKeepsAndResumesTheSameSuperNintendoCopy: Story = {
     const action = await canvas.findByRole('button', { name: 'Play and keep a checkpoint' });
     action.focus();
     await userEvent.keyboard('{Enter}');
+    await confirmRetroArchLaunch(userEvent);
     await expect(await canvas.findByText('Saved a checkpoint for this game.')).toBeVisible();
     const resume = await canvas.findByRole('button', { name: 'Continue playing' });
     await expect(resume).toHaveFocus();
     await expect(playCheckpoint).toHaveBeenNthCalledWith(
       1,
-      'snes-smc',
-      '4'.repeat(64),
-      910000003,
-      'record_checkpoint',
-      null,
-      'super_nintendo',
-      null,
-      'b'.repeat(64),
+      expect.objectContaining({
+        copyId: 'snes-smc',
+        sourceSha256: '4'.repeat(64),
+        pageGameId: 910000003,
+        session: 'record_checkpoint',
+        inputSnapshotId: null,
+        system: 'super_nintendo',
+        expectedOwnerGameId: null,
+        rawListingCaptureSha256: 'b'.repeat(64),
+      }),
     );
 
     await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
@@ -489,14 +507,16 @@ export const LibraryKeepsAndResumesTheSameSuperNintendoCopy: Story = {
     await userEvent.keyboard('{Enter}');
     await expect(playCheckpoint).toHaveBeenNthCalledWith(
       2,
-      'snes-smc',
-      '4'.repeat(64),
-      910000003,
-      'record_checkpoint',
-      'synthetic-snes-checkpoint',
-      'super_nintendo',
-      null,
-      'b'.repeat(64),
+      expect.objectContaining({
+        copyId: 'snes-smc',
+        sourceSha256: '4'.repeat(64),
+        pageGameId: 910000003,
+        session: 'record_checkpoint',
+        inputSnapshotId: 'synthetic-snes-checkpoint',
+        system: 'super_nintendo',
+        expectedOwnerGameId: null,
+        rawListingCaptureSha256: 'b'.repeat(64),
+      }),
     );
   },
 };
@@ -560,35 +580,41 @@ export const HomeReplaysTheCheckedSuperNintendoCartridge: Story = {
     });
     firstAction.focus();
     await userEvent.keyboard('{Enter}');
+    await confirmRetroArchLaunch(userEvent);
     await expect(play).toHaveBeenCalledTimes(1);
     await expect(play).toHaveBeenLastCalledWith(
-      recentTarget.copyId,
-      recentTarget.sourceSha256,
-      recentTarget.pageGameId,
-      'temporary_play',
-      null,
-      'super_nintendo',
-      null,
-      recentTarget.listingCaptureSha256,
-      true,
+      expect.objectContaining({
+        copyId: recentTarget.copyId,
+        sourceSha256: recentTarget.sourceSha256,
+        pageGameId: recentTarget.pageGameId,
+        session: 'temporary_play',
+        inputSnapshotId: null,
+        system: 'super_nintendo',
+        expectedOwnerGameId: null,
+        rawListingCaptureSha256: recentTarget.listingCaptureSha256,
+        requireUnowned: true,
+      }),
     );
     await waitFor(() => expect(firstAction).not.toBeInTheDocument());
     const retry = await canvas.findByRole('button', { name: 'Play' });
     await waitFor(() => expect(retry).not.toHaveAttribute('aria-disabled', 'true'));
     play.mockResolvedValueOnce({ state: 'interrupted' });
     await userEvent.click(retry);
+    await confirmRetroArchLaunch(userEvent);
     await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
     await expect(play).toHaveBeenCalledTimes(2);
     await expect(play).toHaveBeenLastCalledWith(
-      recentTarget.copyId,
-      recentTarget.sourceSha256,
-      recentTarget.pageGameId,
-      'temporary_play',
-      null,
-      'super_nintendo',
-      null,
-      updatedCapture,
-      true,
+      expect.objectContaining({
+        copyId: recentTarget.copyId,
+        sourceSha256: recentTarget.sourceSha256,
+        pageGameId: recentTarget.pageGameId,
+        session: 'temporary_play',
+        inputSnapshotId: null,
+        system: 'super_nintendo',
+        expectedOwnerGameId: null,
+        rawListingCaptureSha256: updatedCapture,
+        requireUnowned: true,
+      }),
     );
     await expect(retry).toHaveFocus();
   },
@@ -719,18 +745,21 @@ export const LibraryResumesTheEarlierCheckpointSelectedInHistory: Story = {
     );
     await expect(startReviewedCheckpoint).not.toHaveBeenCalled();
     await userEvent.click(canvas.getByRole('button', { name: 'Play from start' }));
+    await confirmRetroArchLaunch(userEvent);
     await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
     await expect(startReviewedCheckpoint).toHaveBeenCalledTimes(1);
     await expect(startReviewedCheckpoint).toHaveBeenLastCalledWith(
-      recentTarget.copyId,
-      recentTarget.sourceSha256,
-      recentTarget.pageGameId,
-      'temporary_play',
-      null,
-      'super_nintendo',
-      null,
-      recentTarget.listingCaptureSha256,
-      true,
+      expect.objectContaining({
+        copyId: recentTarget.copyId,
+        sourceSha256: recentTarget.sourceSha256,
+        pageGameId: recentTarget.pageGameId,
+        session: 'temporary_play',
+        inputSnapshotId: null,
+        system: 'super_nintendo',
+        expectedOwnerGameId: null,
+        rawListingCaptureSha256: recentTarget.listingCaptureSha256,
+        requireUnowned: true,
+      }),
     );
 
     let finishPlay: (() => void) | undefined;
@@ -742,18 +771,21 @@ export const LibraryResumesTheEarlierCheckpointSelectedInHistory: Story = {
     );
     try {
       await userEvent.click(start);
+      await confirmRetroArchLaunch(userEvent);
       await waitFor(() => expect(startReviewedCheckpoint).toHaveBeenCalledTimes(2));
       await expect(startReviewedCheckpoint).toHaveBeenLastCalledWith(
-        recentTarget.copyId,
-        recentTarget.sourceSha256,
-        recentTarget.pageGameId,
-        'record_checkpoint',
-        reviewedCheckpoint.id,
-        'super_nintendo',
-        null,
-        recentTarget.listingCaptureSha256,
-        true,
-        reviewedCheckpoint.sha256,
+        expect.objectContaining({
+          copyId: recentTarget.copyId,
+          sourceSha256: recentTarget.sourceSha256,
+          pageGameId: recentTarget.pageGameId,
+          session: 'record_checkpoint',
+          inputSnapshotId: reviewedCheckpoint.id,
+          system: 'super_nintendo',
+          expectedOwnerGameId: null,
+          rawListingCaptureSha256: recentTarget.listingCaptureSha256,
+          requireUnowned: true,
+          reviewedCheckpointSha256: reviewedCheckpoint.sha256,
+        }),
       );
       const sessionLink = { name: 'View current session' };
       await expect(await canvas.findByRole('link', sessionLink)).toBeVisible();
@@ -799,14 +831,16 @@ export const HomeContinuesTheExactSuperNintendoCheckpoint: Story = {
     await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
     await expect(play).toHaveBeenCalledTimes(1);
     await expect(play).toHaveBeenCalledWith(
-      recentTarget.copyId,
-      recentTarget.sourceSha256,
-      recentTarget.pageGameId,
-      'record_checkpoint',
-      homeCheckpoint.id,
-      recentTarget.system,
-      currentOwner.gameId,
-      recentTarget.listingCaptureSha256,
+      expect.objectContaining({
+        copyId: recentTarget.copyId,
+        sourceSha256: recentTarget.sourceSha256,
+        pageGameId: recentTarget.pageGameId,
+        session: 'record_checkpoint',
+        inputSnapshotId: homeCheckpoint.id,
+        system: recentTarget.system,
+        expectedOwnerGameId: currentOwner.gameId,
+        rawListingCaptureSha256: recentTarget.listingCaptureSha256,
+      }),
     );
   },
 };
@@ -879,6 +913,7 @@ export const HomeRecoversAfterCheckingTheSameSuperNintendoCopy: Story = {
     const firstAction = await canvas.findByRole('button', { name: 'Play' });
     await waitFor(() => expect(firstAction).not.toHaveAttribute('aria-disabled', 'true'));
     await userEvent.click(firstAction);
+    await confirmRetroArchLaunch(userEvent);
     await expect(
       await canvas.findByText(
         'The selected copy could not be verified. Check the file again before playing.',
@@ -897,17 +932,20 @@ export const HomeRecoversAfterCheckingTheSameSuperNintendoCopy: Story = {
     await waitFor(() => expect(retry).not.toHaveAttribute('aria-disabled', 'true'));
     play.mockResolvedValueOnce({ state: 'interrupted' });
     await userEvent.click(retry);
+    await confirmRetroArchLaunch(userEvent);
     await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
     await expect(play).toHaveBeenLastCalledWith(
-      recentTarget.copyId,
-      recentTarget.sourceSha256,
-      recentTarget.pageGameId,
-      'temporary_play',
-      null,
-      'super_nintendo',
-      null,
-      recentTarget.listingCaptureSha256,
-      true,
+      expect.objectContaining({
+        copyId: recentTarget.copyId,
+        sourceSha256: recentTarget.sourceSha256,
+        pageGameId: recentTarget.pageGameId,
+        session: 'temporary_play',
+        inputSnapshotId: null,
+        system: 'super_nintendo',
+        expectedOwnerGameId: null,
+        rawListingCaptureSha256: recentTarget.listingCaptureSha256,
+        requireUnowned: true,
+      }),
     );
   },
 };

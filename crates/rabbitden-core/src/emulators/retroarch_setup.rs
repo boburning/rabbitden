@@ -129,6 +129,13 @@ pub struct SavedRetroArchSetup {
     pub last_check: Option<RetroArchSetupCheck>,
 }
 
+impl SavedRetroArchSetup {
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    pub(super) fn matches_launch_files(&self, reviewed: &RetroArchFiles) -> bool {
+        self.executable == reviewed.executable && self.core == reviewed.core
+    }
+}
+
 impl From<SavedRetroArchSetup> for RetroArchFiles {
     fn from(setup: SavedRetroArchSetup) -> Self {
         Self {
