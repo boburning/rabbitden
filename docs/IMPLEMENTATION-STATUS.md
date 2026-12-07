@@ -2,6 +2,12 @@
 
 Original bootstrap recorded 2026-12-02. Product: **RAbbitDen**. CLI: **RADen**, invoked as **`raden`**. The earlier `rden` name is superseded; no old alias ships. F0 is the original preparatory baseline. Later slices are summarized below and in their linked issues. The original F1 production-foundation milestone requires its own integrated acceptance evidence.
 
+## Reopen a prepared copy after a listing refresh — 2026-12-06
+
+Library can reopen an existing result from a workspace-recorded receipt when the current listing still uniquely confirms the same game and cartridge hash. The app verifies the original and the separate output. The original receipt keeps the listing captured during preparation.
+
+Production Linux on Ubuntu 26.04 x64 under WSL2 with GTK and WebKitGTK 2.52.6 reopened the same prepared English DINOPREHÍS! copy after a new capture of the same public listing. RADen exported all 8,192 bytes of its earlier save. After a controlled newer capture withdrew the prepared hash, Library refused to open the copy and kept the file, inventory and prior save intact. [Delivery scope](https://github.com/boburning/rabbitden/issues/14#issuecomment-7469720311) · [Public listing](https://retroachievements.org/game/30164/hashes)
+
 ## Rebuild a missing catalog-patched copy — 2026-12-06
 
 **Prepared copies** can rebuild a missing output from its recorded RAPatches archive. The app checks the saved listing and patch route before it downloads. It verifies the archive, cartridge and output against the receipt. RADen can use the exported receipt with `rebuild-prepared-copy <receipt.json> --catalog-patch`.

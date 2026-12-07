@@ -209,17 +209,13 @@ mod tests {
             .find(|entry| entry.file_name == "original.nes")
             .unwrap();
         let capture_path = temp.path().join("listing.json");
-        fs::write(
-            &capture_path,
-            serde_json::json!({
-                "formatVersion": 1, "systemId": 7, "pageGameId": 99, "listedHashCount": 1,
-                "capturedAt": "2026-01-01T00:00:00Z", "title": "Synthetic NES cartridge",
-                "sourceUrl": "https://retroachievements.org/game/99/hashes",
-                "hashes": [{"md5": rabbitden_rcheevos::hash_ines(&image).unwrap(), "labels": []}]
-            })
-            .to_string(),
-        )
-        .unwrap();
+        let mut listing = serde_json::json!({
+            "formatVersion": 1, "systemId": 7, "pageGameId": 99, "listedHashCount": 1,
+            "capturedAt": "2026-01-01T00:00:00Z", "title": "Synthetic NES cartridge",
+            "sourceUrl": "https://retroachievements.org/game/99/hashes",
+            "hashes": [{"md5": rabbitden_rcheevos::hash_ines(&image).unwrap(), "labels": []}]
+        });
+        fs::write(&capture_path, listing.to_string()).unwrap();
         let capture = library.import_ra_capture(&capture_path).await.unwrap();
         let before = library.library_overview().await.unwrap().revision;
         let mut outputs = Vec::new();
@@ -289,6 +285,15 @@ mod tests {
         assert_eq!(entry.path, item.output);
         assert_ne!(entry.id, source.id);
 
+        listing["capturedAt"] = "2026-01-02T00:00:00Z".into();
+        fs::write(&capture_path, listing.to_string()).unwrap();
+        let current = library.import_ra_capture(&capture_path).await.unwrap();
+        assert_ne!(current.capture_sha256, capture.capture_sha256);
+        let RaPreparedCopyOpen::Opened { entry: refreshed } = open().await.unwrap() else {
+            panic!("expected the exact version to open after recapturing the same listing");
+        };
+        assert_eq!(refreshed.id, entry.id);
+
         let legacy_receipt: Vec<u8> = sqlx::query_scalar(
             "SELECT receipt_json FROM prepared_copy_receipts
              WHERE source_copy_id = ? AND output_path = ?",
@@ -298,6 +303,11 @@ mod tests {
         .fetch_one(&library.pool)
         .await
         .unwrap();
+        let receipt: serde_json::Value = serde_json::from_slice(&legacy_receipt).unwrap();
+        assert_eq!(
+            receipt["copy"]["listing"]["captureSha256"],
+            capture.capture_sha256
+        );
         sqlx::query(
             "UPDATE prepared_copy_receipts SET receipt_json = NULL, recorded_at = ''
              WHERE source_copy_id = ? AND output_path = ?",
@@ -313,14 +323,24 @@ mod tests {
         ));
         let exported = temp.path().join("legacy-receipt.json");
         fs::write(&exported, legacy_receipt).unwrap();
-        let RaPreparedCopyOpen::Opened { entry: reopened } = library
-            .open_prepared_copy_receipt(&exported, &source.id, &source.sha256)
-            .await
-            .unwrap()
-        else {
+        let open_export =
+            || library.open_prepared_copy_receipt(&exported, &source.id, &source.sha256);
+        let RaPreparedCopyOpen::Opened { entry: reopened } = open_export().await.unwrap() else {
             panic!("expected an older exported receipt to open its copy");
         };
         assert_eq!(reopened.id, entry.id);
+
+        listing["capturedAt"] = "2026-01-03T00:00:00Z".into();
+        listing["hashes"][0]["md5"] = "f".repeat(32).into();
+        fs::write(&capture_path, listing.to_string()).unwrap();
+        library.import_ra_capture(&capture_path).await.unwrap();
+        let no_match = library.library_overview().await.unwrap().revision;
+        assert!(matches!(
+            open_export().await.unwrap(),
+            RaPreparedCopyOpen::ListingChanged
+        ));
+        assert_eq!(library.library_overview().await.unwrap().revision, no_match);
+        assert_eq!(fs::read(output_path).unwrap(), image);
 
         assert_eq!(fs::read(original).unwrap(), image);
         assert_eq!(fs::read(save).unwrap(), b"original save");

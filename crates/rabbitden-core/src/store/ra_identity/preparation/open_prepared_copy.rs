@@ -322,7 +322,12 @@ impl Library {
             &request.ra_hash,
         )
         .await?;
-        if listing.is_none_or(|listing| listing.capture_sha256 != request.listing_capture_sha256) {
+        // The recorded receipt keeps the original capture as provenance. Reopen the
+        // same verified bytes when the current listing still uniquely confirms them.
+        if listing.is_none_or(|listing| {
+            receipt_fingerprint.is_none()
+                && listing.capture_sha256 != request.listing_capture_sha256
+        }) {
             return Ok(Outcome::ListingChanged);
         }
         let entry = match existing {
