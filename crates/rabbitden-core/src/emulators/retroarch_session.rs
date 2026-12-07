@@ -24,6 +24,9 @@ pub enum RetroArchSession {
     TemporaryPlay,
     RecordLocalSave,
     RecordCheckpoint,
+    /// ADR 0007: Casual play signed in with the stored token. Windows x64
+    /// Game Boy only; it records no save or checkpoint.
+    TrackedCasual,
 }
 
 #[derive(Serialize)]
@@ -75,6 +78,10 @@ pub struct RetroArchSessionReceipt {
     pub cleanup_warning: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub play_record_warning: Option<String>,
+    /// The stored tracked sign-in was deleted because the session showed it
+    /// must be set up again.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub tracked_sign_in_removed: bool,
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
@@ -111,6 +118,8 @@ pub(super) struct RuntimeObservation {
     pub(super) linux_x11_display_server_reported: Option<bool>,
     pub(super) content_run_reported: bool,
     pub(super) log_truncated: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) tracking: Option<super::retroarch::TrackedObservation>,
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
@@ -128,6 +137,11 @@ impl RetroArchSessionResult {
 }
 
 impl RetroArchSessionReceipt {
+    /// What a tracked session's log reported, for a tracked session only.
+    pub fn tracking(&self) -> Option<&super::retroarch::TrackedObservation> {
+        self.observation.tracking.as_ref()
+    }
+
     pub(super) fn completed(&self) -> bool {
         self.exit_success
             && self.observation.content_load_reported
@@ -388,7 +402,9 @@ pub async fn play_saved_raw_cartridge(
     let supported = match session {
         RetroArchSession::TemporaryPlay => input_snapshot_id.is_none(),
         RetroArchSession::RecordCheckpoint => true,
-        RetroArchSession::HeadlessProbe | RetroArchSession::RecordLocalSave => false,
+        RetroArchSession::HeadlessProbe
+        | RetroArchSession::RecordLocalSave
+        | RetroArchSession::TrackedCasual => false,
     };
     if !supported {
         return Ok(RetroArchPlayResult::UnsupportedPlatform);

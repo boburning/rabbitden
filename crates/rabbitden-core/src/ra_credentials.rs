@@ -111,6 +111,39 @@ impl RaCredentialStore {
         .await
     }
 
+    /// Read the stored pair for a tracked RetroArch session.
+    #[cfg(all(windows, target_arch = "x86_64", feature = "ra-web-api"))]
+    pub(crate) async fn load_tracked_retroarch(&self) -> Result<TrackedRetroArchCredential> {
+        #[derive(serde::Deserialize)]
+        struct StoredPair {
+            account_ulid: String,
+            user: String,
+            token: String,
+        }
+        self.with_store(|service| {
+            let secret = match native_entry(service, TRACKED_RETROARCH_ACCOUNT)?.get_secret() {
+                Ok(secret) => Zeroizing::new(secret),
+                Err(keyring_core::Error::NoEntry) => {
+                    return Err(Error::InvalidCredentialInput(
+                        "Set up tracked RetroArch play with raden ra-credentials set-up-tracked",
+                    ));
+                }
+                Err(_) => return Err(Error::CredentialStoreUnavailable),
+            };
+            let pair: StoredPair = serde_json::from_slice(&secret).map_err(|_| {
+                Error::InvalidCredentialInput(
+                    "Set up tracked RetroArch play again with raden ra-credentials set-up-tracked",
+                )
+            })?;
+            Ok(TrackedRetroArchCredential {
+                account_ulid: pair.account_ulid,
+                user: pair.user,
+                token: Zeroizing::new(pair.token),
+            })
+        })
+        .await
+    }
+
     /// Delete the tracked RetroArch pair. RetroAchievements keeps the token
     /// valid; deleting it here only stops RAbbitDen from using it.
     pub async fn remove_tracked_retroarch(&self) -> Result<RaCredentialStatus> {

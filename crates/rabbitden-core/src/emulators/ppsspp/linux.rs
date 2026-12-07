@@ -131,7 +131,7 @@ pub async fn play_ppsspp_homebrew(
             source.recheck_for_launch()?;
             control.write_all(b"play\n").await.map_err(sandbox_error)?;
             drop((source, launch));
-            collect_exit(child.wait(), stderr, &mut log, MAX_LOG_BYTES).await.map_err(sandbox_error)
+            collect_exit(child.wait(), stderr, &mut log, MAX_LOG_BYTES, |_: &[u8]| {}).await.map_err(sandbox_error)
         } => outcome,
     };
     let (exit, output_complete) = match outcome {

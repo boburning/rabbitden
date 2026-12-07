@@ -2891,7 +2891,12 @@ export type RetroArchSaveContext_Serialize = {
 	handoff?: SaveHandoffOrigin,
 };
 
-export type RetroArchSession = "headless_probe" | "temporary_play" | "record_local_save" | "record_checkpoint";
+export type RetroArchSession = "headless_probe" | "temporary_play" | "record_local_save" | "record_checkpoint" | 
+/**
+ *  ADR 0007: Casual play signed in with the stored token. Windows x64
+ *  Game Boy only; it records no save or checkpoint.
+ */
+"tracked_casual";
 
 export type RetroArchSessionReceipt = RetroArchSessionReceipt_Serialize | RetroArchSessionReceipt_Deserialize;
 
@@ -2915,6 +2920,11 @@ export type RetroArchSessionReceipt_Deserialize = {
 	checkpointLoadConfirmed?: boolean | null,
 	cleanupWarning?: string | null,
 	playRecordWarning?: string | null,
+	/**
+	 *  The stored tracked sign-in was deleted because the session showed it
+	 *  must be set up again.
+	 */
+	trackedSignInRemoved: boolean,
 };
 
 export type RetroArchSessionReceipt_Serialize = {
@@ -2937,6 +2947,11 @@ export type RetroArchSessionReceipt_Serialize = {
 	checkpointLoadConfirmed?: boolean,
 	cleanupWarning?: string,
 	playRecordWarning?: string,
+	/**
+	 *  The stored tracked sign-in was deleted because the session showed it
+	 *  must be set up again.
+	 */
+	trackedSignInRemoved?: boolean,
 };
 
 export type RetroArchSetup = { state: "unsupported_platform" } | { state: "rejected"; reason: string } | { state: "unqualified_build"; retroarchVersion: string; executableMatches: boolean; coreMatches: boolean } | { state: "qualified"; retroarchVersion: string };
@@ -3005,6 +3020,7 @@ export type RuntimeObservation_Deserialize = {
 	linuxX11DisplayServerReported?: boolean | null,
 	contentRunReported: boolean,
 	logTruncated: boolean,
+	tracking?: TrackedObservation_Deserialize | null,
 };
 
 export type RuntimeObservation_Serialize = {
@@ -3016,6 +3032,7 @@ export type RuntimeObservation_Serialize = {
 	linuxX11DisplayServerReported?: boolean,
 	contentRunReported: boolean,
 	logTruncated: boolean,
+	tracking?: TrackedObservation_Serialize,
 };
 
 export type SaveComparison = {
@@ -3342,6 +3359,79 @@ export type SmartShelfRuleDraft_Serialize = {
 	systemId: number | null,
 	query: string | null,
 };
+
+export type TrackedGameLoad = {
+	gameId: number,
+	hardcore: boolean,
+	spectating: boolean,
+};
+
+export type TrackedGameState = { state: "unknown" } | { state: "identified"; gameId: number; raHash: string } | { state: "not_recognized" };
+
+/**  What a tracked session's log reported. Log lines carry no source time. */
+export type TrackedObservation = TrackedObservation_Serialize | TrackedObservation_Deserialize;
+
+/**  What a tracked session's log reported. Log lines carry no source time. */
+export type TrackedObservation_Deserialize = {
+	/**
+	 *  Whether the host line named the official HTTPS host. `None` means no
+	 *  host line appeared.
+	 */
+	officialHttpsHost?: boolean | null,
+	signIn: TrackedSignInState,
+	/**
+	 *  Whether the signed-in display name equals the stored name. `None`
+	 *  means no successful sign-in was logged.
+	 */
+	displayNameMatches?: boolean | null,
+	game: TrackedGameState,
+	loaded?: TrackedGameLoad | null,
+	/**  A later line enabled spectator mode, so no unlocks are submitted. */
+	spectatorModeEnabled: boolean,
+	/**
+	 *  The log shows a signed-in Casual session for the stored account
+	 *  that can submit unlocks.
+	 */
+	tracked: boolean,
+	/**  The stored pair must be deleted and set up again. */
+	setUpAgain: boolean,
+};
+
+/**  What a tracked session's log reported. Log lines carry no source time. */
+export type TrackedObservation_Serialize = {
+	/**
+	 *  Whether the host line named the official HTTPS host. `None` means no
+	 *  host line appeared.
+	 */
+	officialHttpsHost: boolean | null,
+	signIn: TrackedSignInState,
+	/**
+	 *  Whether the signed-in display name equals the stored name. `None`
+	 *  means no successful sign-in was logged.
+	 */
+	displayNameMatches: boolean | null,
+	game: TrackedGameState,
+	loaded: TrackedGameLoad | null,
+	/**  A later line enabled spectator mode, so no unlocks are submitted. */
+	spectatorModeEnabled: boolean,
+	/**
+	 *  The log shows a signed-in Casual session for the stored account
+	 *  that can submit unlocks.
+	 */
+	tracked: boolean,
+	/**  The stored pair must be deleted and set up again. */
+	setUpAgain: boolean,
+};
+
+export type TrackedSignInState = 
+/**  No sign-in line appeared. */
+"not_attempted" | 
+/**  RetroArch started the token sign-in and logged no result. */
+"started" | "succeeded" | 
+/**  The server rejected the stored pair with the recorded wording. */
+"rejected" | 
+/**  Sign-in failed for a reason that is not established. */
+"failed";
 
 export type WbfsContinuationDetails = WbfsContinuationDetails_Serialize | WbfsContinuationDetails_Deserialize;
 

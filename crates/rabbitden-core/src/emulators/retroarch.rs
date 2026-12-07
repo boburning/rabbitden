@@ -30,6 +30,9 @@ use tokio::process::{Child, ChildStderr, Command};
 mod checkpoint;
 #[cfg(target_os = "linux")]
 mod linux;
+mod tracked;
+use tracked::TrackedSignIn;
+pub use tracked::{TrackedGameLoad, TrackedGameState, TrackedObservation, TrackedSignInState};
 #[cfg(windows)]
 mod windows;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -356,11 +359,12 @@ impl RetroArchSession {
         match self {
             Self::HeadlessProbe => HEADLESS_SETTINGS,
             #[cfg(target_os = "linux")]
-            Self::TemporaryPlay | Self::RecordLocalSave | Self::RecordCheckpoint => {
-                linux::WINDOWED_SETTINGS
-            }
+            Self::TemporaryPlay
+            | Self::RecordLocalSave
+            | Self::RecordCheckpoint
+            | Self::TrackedCasual => linux::WINDOWED_SETTINGS,
             #[cfg(windows)]
-            Self::TemporaryPlay | Self::RecordLocalSave => WINDOWED_SETTINGS,
+            Self::TemporaryPlay | Self::RecordLocalSave | Self::TrackedCasual => WINDOWED_SETTINGS,
             #[cfg(windows)]
             Self::RecordCheckpoint => WINDOWED_SETTINGS,
         }
@@ -395,6 +399,56 @@ pub async fn play_retroarch_game_boy(
         }),
     )
     .await
+}
+
+/// Play a listed Game Boy cartridge in Casual with the stored tracked
+/// sign-in (ADR 0007). RetroArch's own client signs in and submits; RAbbitDen
+/// sends no RetroAchievements request during the session.
+#[cfg(all(windows, target_arch = "x86_64", feature = "ra-web-api"))]
+pub async fn play_retroarch_game_boy_tracked(
+    library: &Library,
+    channel: Option<Channel>,
+    selection: RetroArchSelection<'_>,
+    cancelled: impl Future<Output = ()>,
+) -> Result<RetroArchSessionResult> {
+    let location = channel.map_or_else(
+        || crate::LibraryLocation::Explicit(library.database_path().to_owned()),
+        crate::LibraryLocation::Channel,
+    );
+    let store = crate::ra_credentials::RaCredentialStore::for_workspace(&location)?;
+    let sign_in = store.load_tracked_retroarch().await?;
+    let selected = library.selected_ra_account().await?;
+    if selected.is_none_or(|profile| profile.account_ulid != sign_in.account_ulid) {
+        return Err(Error::InvalidRaAccountIdentifier(
+            "The tracked sign-in belongs to another account. Select that account or set up tracked play again",
+        ));
+    }
+    let mut result = run_retroarch_content(
+        library,
+        channel,
+        selection,
+        RetroArchSession::TrackedCasual,
+        cancelled,
+        None,
+        RetroArchContent::Tracked(TrackedSignIn {
+            user: &sign_in.user,
+            token: &sign_in.token,
+        }),
+    )
+    .await?;
+    drop(sign_in);
+    if let RetroArchSessionResult::ProcessExited { receipt, .. } = &mut result
+        && receipt
+            .observation
+            .tracking
+            .as_ref()
+            .is_some_and(|tracking| tracking.set_up_again)
+    {
+        // A failure here leaves the pair stored; the next session reports
+        // the same evidence again.
+        receipt.tracked_sign_in_removed = store.remove_tracked_retroarch().await.is_ok();
+    }
+    Ok(result)
 }
 
 /// Play a verified raw Game Boy Color cartridge in a private x64 session.
@@ -595,6 +649,15 @@ impl RawCartridge {
 
 pub(super) enum RetroArchContent<'a> {
     Standard(Option<RetroArchProbe<'a>>),
+    /// An unpatched Game Boy cartridge in a tracked Casual session.
+    #[cfg_attr(
+        not(all(windows, target_arch = "x86_64", feature = "ra-web-api")),
+        allow(
+            dead_code,
+            reason = "Only the Windows x64 tracked entry point constructs it; the runner handles it everywhere"
+        )
+    )]
+    Tracked(TrackedSignIn<'a>),
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     GameBoyColor(Option<&'a str>),
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
@@ -621,6 +684,23 @@ pub(super) async fn run_retroarch_content(
     managed: Option<ManagedRetroArchPlay<'_>>,
     content: RetroArchContent<'_>,
 ) -> Result<RetroArchSessionResult> {
+    // ADR 0007: only the qualified Windows x64 Game Boy pair runs a tracked
+    // Casual session, from an unpatched copy with no save or checkpoint.
+    let tracked = match &content {
+        RetroArchContent::Tracked(sign_in) => Some(*sign_in),
+        _ => None,
+    };
+    let tracked_session = matches!(session, RetroArchSession::TrackedCasual);
+    if tracked_session != tracked.is_some()
+        || tracked_session
+            && (!cfg!(all(windows, target_arch = "x86_64"))
+                || selection.input_snapshot_id.is_some()
+                || managed.is_some())
+    {
+        return Err(Error::InvalidEmulatorInstallation(
+            "Tracked play requires the verified Windows x64 RetroArch and Gambatte setup with an unpatched Game Boy copy",
+        ));
+    }
     let (active, expected_owner_game_id, require_unowned, reviewed_snapshot_sha256) = managed
         .map_or((None, None, false, None), |play| {
             (
@@ -687,7 +767,7 @@ pub(super) async fn run_retroarch_content(
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     let (game_boy_color, raw_listing_capture) = match &content {
         RetroArchContent::GameBoyColor(capture) => (true, *capture),
-        RetroArchContent::Standard(_) => (false, None),
+        RetroArchContent::Standard(_) | RetroArchContent::Tracked(_) => (false, None),
         RetroArchContent::Raw(_, capture) => (false, *capture),
     };
     #[cfg(all(windows, not(target_arch = "x86_64")))]
@@ -700,6 +780,9 @@ pub(super) async fn run_retroarch_content(
             CartridgeProfile::Standard(RetroArchSystem::NesFamicom),
             None,
         ),
+        RetroArchContent::Tracked(_) => {
+            (CartridgeProfile::Standard(RetroArchSystem::GameBoy), None)
+        }
         #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
         RetroArchContent::GameBoyColor(_) => {
             (CartridgeProfile::Standard(RetroArchSystem::GameBoy), None)
@@ -958,18 +1041,29 @@ pub(super) async fn run_retroarch_content(
     let checkpoint_settings = format!(
         "\nsavestate_auto_load = \"{load_checkpoint}\"\nsavestate_auto_save = \"{save_checkpoint}\"\n"
     );
-    fs::write(
-        &config,
+    // A tracked session replaces `cheevos_enable = "false"` instead of adding
+    // a second value for the same key.
+    let (isolation, tracked_settings) = match &tracked {
+        Some(sign_in) => (
+            ISOLATION_SETTINGS.replace("cheevos_enable = \"false\"\n", ""),
+            Some(tracked::tracked_settings(sign_in)?),
+        ),
+        None => (ISOLATION_SETTINGS.to_owned(), None),
+    };
+    let config_text = zeroize::Zeroizing::new(
         [
             session.settings(),
-            ISOLATION_SETTINGS,
+            &isolation,
             supplemental,
             core_metadata,
             &checkpoint_settings,
+            tracked_settings.as_deref().map_or("", String::as_str),
         ]
         .concat(),
-    )
-    .map_err(|error| file_error(&config, error))?;
+    );
+    drop(tracked_settings);
+    fs::write(&config, config_text.as_bytes()).map_err(|error| file_error(&config, error))?;
+    drop(config_text);
 
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     let active_file_name;
@@ -1296,8 +1390,25 @@ pub(super) async fn run_retroarch_content(
         });
     }
     let mut log = Vec::new();
+    // ADR 0007: RetroArch has read the token by the time it starts signing
+    // in, so delete the token-bearing configuration then. Removing the
+    // session workspace and the Windows recovery still cover every other path.
+    let mut config_pending = tracked_session;
+    let mut sign_in = tracked::SignInWatch::default();
+    let delete_config_after_sign_in_starts = |log: &[u8]| {
+        if config_pending && sign_in.started(log) {
+            config_pending = false;
+            let _ = fs::remove_file(&config);
+        }
+    };
     let execution = async {
-        let result = collect_exit(child.wait(), stderr, &mut log, MAX_LOG_BYTES);
+        let result = collect_exit(
+            child.wait(),
+            stderr,
+            &mut log,
+            MAX_LOG_BYTES,
+            delete_config_after_sign_in_starts,
+        );
         match session {
             RetroArchSession::HeadlessProbe => timeout(TIMEOUT, result).await.ok(),
             _ => Some(result.await),
@@ -1326,7 +1437,13 @@ pub(super) async fn run_retroarch_content(
         }
     };
     drop(child);
-    let observation = observe(&log, log_complete, session, cartridge_name);
+    let observation = observe(
+        &log,
+        log_complete,
+        session,
+        cartridge_name,
+        tracked.as_ref().map(|sign_in| sign_in.user),
+    );
     let mut receipt = RetroArchSessionReceipt {
         session,
         copy_id: copy.copy_id,
@@ -1354,6 +1471,7 @@ pub(super) async fn run_retroarch_content(
         checkpoint_load_confirmed: None,
         cleanup_warning: None,
         play_record_warning: None,
+        tracked_sign_in_removed: false,
     };
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     if let Some((save, scope, order)) = linux_play {
@@ -1616,6 +1734,7 @@ fn observe(
     log_complete: bool,
     session: RetroArchSession,
     cartridge_name: &str,
+    tracked_user: Option<&str>,
 ) -> RuntimeObservation {
     let expected_content = format!("\"{cartridge_name}\".");
     let log_truncated = !log_complete || log.len() > MAX_LOG_BYTES;
@@ -1630,6 +1749,7 @@ fn observe(
         linux_x11_display_server_reported: (cfg!(target_os = "linux") && windowed).then_some(false),
         content_run_reported: false,
         log_truncated,
+        tracking: tracked_user.map(|user| tracked::observe_tracking(&log, user)),
     };
     for line in log.lines() {
         if let Some(version) = line.strip_prefix("[INFO] Version: ") {
@@ -1887,6 +2007,7 @@ mod tests {
                 true,
                 RetroArchSession::TemporaryPlay,
                 GAME_BOY_CARTRIDGE,
+                None,
             )
         };
         let observed = observe_window(format!("{content}{core}{x11}{run}"));
@@ -1923,7 +2044,7 @@ mod tests {
         let mut log = Vec::new();
         let (exit, complete) = timeout(
             Duration::from_secs(5),
-            collect_exit(child.wait(), stderr, &mut log, MAX_LOG_BYTES),
+            collect_exit(child.wait(), stderr, &mut log, MAX_LOG_BYTES, |_: &[u8]| {}),
         )
         .await
         .unwrap()
@@ -1942,6 +2063,7 @@ mod tests {
             true,
             RetroArchSession::HeadlessProbe,
             NES_CARTRIDGE,
+            None,
         );
         assert!(observed.content_load_reported);
         assert!(!observed.different_content_load_reported);
@@ -1954,6 +2076,7 @@ mod tests {
             true,
             RetroArchSession::HeadlessProbe,
             GAME_BOY_CARTRIDGE,
+            None,
         );
         assert!(observed.content_load_reported);
         assert!(observed.core_initialization_reported);
@@ -1964,6 +2087,7 @@ mod tests {
             true,
             RetroArchSession::HeadlessProbe,
             NES_CARTRIDGE,
+            None,
         );
         assert!(!observed.content_load_reported);
         assert!(observed.different_content_load_reported);

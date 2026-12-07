@@ -13,6 +13,9 @@ pub(super) async fn collect_exit(
     mut stderr: impl AsyncRead + Unpin,
     log: &mut Vec<u8>,
     limit: usize,
+    // Called with the collected log after each read, so a caller can act on
+    // a line while the emulator is still running.
+    mut on_read: impl FnMut(&[u8]),
 ) -> io::Result<(ExitStatus, bool)> {
     let drain = async {
         let mut chunk = [0; 4096];
@@ -23,6 +26,7 @@ pub(super) async fn collect_exit(
             }
             let remaining = limit + 1 - log.len();
             log.extend_from_slice(&chunk[..read.min(remaining)]);
+            on_read(log);
         }
     };
     tokio::pin!(drain, status);
