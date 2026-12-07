@@ -656,7 +656,10 @@ impl Library {
         launch_order: i64,
     ) -> Result<crate::RetroArchSaveCapture> {
         use crate::{
-            RetroArchSaveCapture, emulators::retroarch_recovery::CheckpointRecoveryRecord,
+            RetroArchSaveCapture,
+            emulators::retroarch_recovery::{
+                CheckpointRecoveryRecord, CheckpointWorkspace, workspace_binding,
+            },
         };
 
         let file_name = snapshot_file_name(file.path)?;
@@ -678,8 +681,11 @@ impl Library {
         let checkpoint = (context.format == crate::emulators::retroarch_session::CHECKPOINT_FORMAT)
             .then(|| {
                 CheckpointRecoveryRecord::new(
-                    copy_id,
-                    source_sha256,
+                    CheckpointWorkspace {
+                        binding: &workspace_binding(&self.database_path, channel),
+                        copy_id,
+                        source_sha256,
+                    },
                     file_name,
                     jobs::now(),
                     launch_order,
@@ -742,9 +748,11 @@ impl Library {
     ) -> Result<SaveSnapshot> {
         let location = match channel {
             Some(channel) => {
-                if super::resolve_database_path(&channel.checked_database_path()?)?
-                    != self.database_path
-                {
+                let database = channel.checked_database_path()?;
+                let canonical = tokio::fs::canonicalize(&database)
+                    .await
+                    .map_err(|error| file_error(&database, error))?;
+                if canonical != self.database_path {
                     return Err(invalid("Open the workspace that kept this checkpoint"));
                 }
                 crate::LibraryLocation::Channel(channel)
@@ -942,6 +950,26 @@ impl Library {
         let manual_fingerprint = copy_sha256.filter(|_| capture.is_none());
         let launch_order = capture.as_ref().and_then(|capture| capture.launch_order);
         let context = capture.as_ref().map(|capture| Json(capture.context));
+        if let Some(order) = launch_order
+            && !sqlx::query_scalar!(
+                r#"SELECT EXISTS(
+                       SELECT 1 FROM library_entries CROSS JOIN retroarch_play_order
+                       WHERE library_entries.id = ? AND library_entries.sha256 = ?
+                       AND retroarch_play_order.singleton = 1
+                       AND ? > invalid_through_order AND ? <= last_order
+                   ) AS "current!: bool""#,
+                copy_id,
+                copy_sha256,
+                order,
+                order,
+            )
+            .fetch_one(&mut *write)
+            .await?
+        {
+            return Err(invalid(
+                "The workspace changed before it could store the RetroArch save",
+            ));
+        }
         if let Some(id) = checkpoint_id
             && let Some(existing) = read_snapshot_summary(&mut write, id).await?
         {
@@ -970,11 +998,6 @@ impl Library {
                FROM library_entries WHERE id = ?
                AND (? IS NULL OR (
                    sha256 = ?
-                   AND EXISTS (SELECT 1 FROM retroarch_play_order
-                       WHERE singleton = 1 AND ? > invalid_through_order AND ? <= last_order)
-               ))
-               AND (? IS NULL OR (
-                   sha256 = ?
                    AND EXISTS (
                        SELECT 1 FROM library_roots
                        WHERE library_roots.id = library_entries.root_id
@@ -985,7 +1008,7 @@ impl Library {
                          context as "context: Json<RetroArchSaveContext>""#,
             checkpoint_id, copy_sha256, file_name, captured_at, size_bytes, save.fingerprint.sha256, save.content,
             launch_order, context as _, context as _, launch_order, copy_id,
-            launch_order, copy_sha256, launch_order, launch_order, manual_fingerprint, manual_fingerprint
+            manual_fingerprint, manual_fingerprint
         )
         .fetch_optional(&mut *write)
         .await?

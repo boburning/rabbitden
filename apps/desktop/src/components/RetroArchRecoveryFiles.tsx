@@ -46,20 +46,21 @@ export function RetroArchRecoveryFiles({
     networkMode: 'always',
     retry: false,
   });
+  const refreshChangedRecovery = (error: Error) => {
+    if (
+      error instanceof ApplicationError &&
+      (error.code === 'invalid_save_snapshot' || error.code === 'filesystem_error')
+    ) {
+      void queryClient.invalidateQueries({ queryKey, exact: true });
+    }
+  };
   const exportFile = useMutation({
     mutationKey: [...saveFileKey, 'export-recovery'],
     mutationFn: (request: Parameters<RetroArchSetupClient['exportRecovery']>) =>
       service.exportRecovery(...request),
     networkMode: 'always',
     retry: false,
-    onError: (error) => {
-      if (
-        error instanceof ApplicationError &&
-        (error.code === 'invalid_save_snapshot' || error.code === 'filesystem_error')
-      ) {
-        void queryClient.invalidateQueries({ queryKey, exact: true });
-      }
-    },
+    onError: refreshChangedRecovery,
   });
   const keepCheckpoint = useMutation({
     mutationKey: [...saveFileKey, 'keep-recovery-checkpoint'],
@@ -68,6 +69,7 @@ export function RetroArchRecoveryFiles({
     networkMode: 'always',
     retry: false,
     onSuccess: (saved) => (saved ? onCheckpointKept?.() : undefined),
+    onError: refreshChangedRecovery,
   });
   const { truncated, changed, unreadable } = recovery.data ?? {};
   const files = recovery.isError ? [] : (recovery.data?.files ?? []);

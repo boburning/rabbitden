@@ -3,6 +3,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, waitFor } from 'storybook/test';
 
 import { createFixtureClient, type ApplicationClient } from '../lib/application-client';
+import { ApplicationError } from '../lib/errors';
 import { SUPER_NINTENDO_SYSTEM_ID } from '../lib/library-queries';
 import { sampleLibrary } from '../lib/samples';
 import { ApplicationScenario } from './ApplicationScenario';
@@ -545,6 +546,7 @@ const recoveryPath = '/fixture/recovery/retained.state.auto';
 const recoveryRecord = 'f'.repeat(64);
 const keepRecovered = fn<SetupClient['keepRecoveredCheckpoint']>();
 let checkpointKept = false;
+let recoveryRecordVerified = true;
 
 export const LibraryKeepsAReviewedCheckpointRecoveryRecord: Story = {
   args: {
@@ -576,7 +578,7 @@ export const LibraryKeepsAReviewedCheckpointRecoveryRecord: Story = {
               path: recoveryPath,
               savedSha256: recoveredCheckpoint.sha256,
               sizeBytes: recoveredCheckpoint.sizeBytes,
-              checkpointRecordSha256: recoveryRecord,
+              ...(recoveryRecordVerified ? { checkpointRecordSha256: recoveryRecord } : {}),
             },
           ],
           truncated: false,
@@ -590,8 +592,15 @@ export const LibraryKeepsAReviewedCheckpointRecoveryRecord: Story = {
   beforeEach: () => {
     identities.clear();
     checkpointKept = false;
+    recoveryRecordVerified = true;
     keepRecovered.mockReset();
-    keepRecovered.mockRejectedValueOnce(new Error('The recovery record changed.'));
+    keepRecovered.mockImplementationOnce(async () => {
+      recoveryRecordVerified = false;
+      throw new ApplicationError({
+        code: 'invalid_save_snapshot',
+        message: 'The recovery record changed.',
+      });
+    });
     keepRecovered.mockImplementation(async () => {
       checkpointKept = true;
       return recoveredCheckpoint;
@@ -603,10 +612,10 @@ export const LibraryKeepsAReviewedCheckpointRecoveryRecord: Story = {
     );
     await userEvent.click(await canvas.findByRole('button', { name: 'Check file' }));
     await expect(await canvas.findByText('Listed as compatible')).toBeVisible();
-    await userEvent.click(canvas.getByText('Checkpoint', { selector: 'summary' }));
-    await userEvent.click(
-      await canvas.findByText('Checkpoint recovery files', { selector: 'summary' }),
-    );
+    const checkpoint = canvas.getByText('Checkpoint', { selector: 'summary' });
+    await userEvent.click(checkpoint);
+    const recovery = await canvas.findByText('Checkpoint recovery files', { selector: 'summary' });
+    await userEvent.click(recovery);
     await expect(
       canvas.getAllByRole('button', { name: 'Export recovery checkpoint' }),
     ).toHaveLength(2);
@@ -614,15 +623,21 @@ export const LibraryKeepsAReviewedCheckpointRecoveryRecord: Story = {
     keep.focus();
     await userEvent.keyboard('{Enter}');
     await expect(await canvas.findByText('The recovery record changed.')).toBeVisible();
-    await expect(keep).toHaveFocus();
+    await waitFor(() => expect(keep).not.toBeInTheDocument());
+    await expect(recovery).toHaveFocus();
     await expect(
       canvas.queryByRole('button', { name: 'Continue playing' }),
     ).not.toBeInTheDocument();
 
+    recoveryRecordVerified = true;
+    await userEvent.click(checkpoint);
+    await userEvent.click(checkpoint);
+    const retry = await canvas.findByRole('button', { name: 'Keep checkpoint in Save history' });
+    retry.focus();
     await userEvent.keyboard('{Enter}');
     await expect(await canvas.findByText('Kept the checkpoint in Save history.')).toBeVisible();
     await expect(await canvas.findByRole('button', { name: 'Continue playing' })).toBeVisible();
-    await expect(keep).toHaveFocus();
+    await expect(retry).toHaveFocus();
     await expect(keepRecovered).toHaveBeenLastCalledWith(
       recentTarget.copyId,
       recentTarget.sourceSha256,

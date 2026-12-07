@@ -1,6 +1,6 @@
 use super::reader;
 use crate::{
-    Error, Result, RetroArchSaveContext,
+    Channel, Error, Result, RetroArchSaveContext,
     backup::{StagedOutput, file_error},
     fingerprint::LocalFingerprint,
 };
@@ -14,17 +14,35 @@ use std::{
 const RECORD_VERSION: u32 = 1;
 const MAX_RECORD_BYTES: u64 = 16 * 1024;
 
-#[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RecordFile<T> {
-    payload_name: String,
-    checkpoint: T,
+pub(super) struct EncodedRecord {
+    bytes: Vec<u8>,
+    pub(super) sha256: String,
+}
+
+pub(crate) struct CheckpointWorkspace<'a> {
+    pub(crate) binding: &'a str,
+    pub(crate) copy_id: &'a str,
+    pub(crate) source_sha256: &'a str,
+}
+
+pub(crate) fn workspace_binding(database: &Path, channel: Option<Channel>) -> String {
+    let mut hash = Sha256::new();
+    hash.update(b"rabbitden-checkpoint-workspace-v1");
+    hash.update(
+        channel
+            .map_or("explicit", Channel::application_id)
+            .as_bytes(),
+    );
+    hash.update([0]);
+    hash.update(database.as_os_str().as_encoded_bytes());
+    hex::encode(hash.finalize())
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CheckpointRecoveryRecord {
     version: u32,
+    workspace_binding: String,
     pub(crate) copy_id: String,
     pub(crate) source_sha256: String,
     pub(crate) file_name: String,
@@ -37,8 +55,7 @@ pub(crate) struct CheckpointRecoveryRecord {
 
 impl CheckpointRecoveryRecord {
     pub(crate) fn new(
-        copy_id: &str,
-        source_sha256: &str,
+        workspace: CheckpointWorkspace<'_>,
         file_name: &str,
         captured_at: String,
         launch_order: i64,
@@ -47,8 +64,9 @@ impl CheckpointRecoveryRecord {
     ) -> Self {
         Self {
             version: RECORD_VERSION,
-            copy_id: copy_id.into(),
-            source_sha256: source_sha256.into(),
+            workspace_binding: workspace.binding.into(),
+            copy_id: workspace.copy_id.into(),
+            source_sha256: workspace.source_sha256.into(),
             file_name: file_name.into(),
             captured_at,
             launch_order,
@@ -62,6 +80,7 @@ impl CheckpointRecoveryRecord {
     pub(crate) fn snapshot_id(&self) -> String {
         let mut hash = Sha256::new();
         hash.update(b"rabbitden-checkpoint-recovery-v1");
+        hash.update(self.workspace_binding.as_bytes());
         hash.update(self.copy_id.as_bytes());
         hash.update(self.source_sha256.as_bytes());
         hash.update(self.launch_order.to_le_bytes());
@@ -71,14 +90,14 @@ impl CheckpointRecoveryRecord {
 
     fn belongs_to(
         &self,
-        copy_id: &str,
-        source_sha256: &str,
+        workspace: CheckpointWorkspace<'_>,
         saved_sha256: &str,
         size_bytes: u64,
     ) -> bool {
         self.version == RECORD_VERSION
-            && self.copy_id == copy_id
-            && self.source_sha256 == source_sha256
+            && self.workspace_binding == workspace.binding
+            && self.copy_id == workspace.copy_id
+            && self.source_sha256 == workspace.source_sha256
             && self.saved_sha256 == saved_sha256
             && self.size_bytes == size_bytes
             && self.launch_order > 0
@@ -94,13 +113,36 @@ pub(super) fn record_error() -> Error {
     Error::InvalidSaveSnapshot("The checkpoint recovery record could not be verified")
 }
 
+pub(super) fn is_record_sha256(hash: &str) -> bool {
+    hash.len() == 64
+        && hash
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+pub(super) fn encode(record: &CheckpointRecoveryRecord) -> Result<EncodedRecord> {
+    let bytes = serde_json::to_vec(record).map_err(|_| record_error())?;
+    if bytes.len() as u64 > MAX_RECORD_BYTES {
+        return Err(record_error());
+    }
+    let sha256 = hex::encode(Sha256::digest(&bytes));
+    Ok(EncodedRecord { bytes, sha256 })
+}
+
 pub(super) fn read(
     payload: &Path,
-    copy_id: &str,
-    source_sha256: &str,
+    workspace: CheckpointWorkspace<'_>,
     saved_sha256: &str,
     size_bytes: u64,
 ) -> Result<(CheckpointRecoveryRecord, String)> {
+    let expected_sha256 = payload
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.strip_suffix(".state.auto"))
+        .and_then(|name| name.rsplit_once('-'))
+        .map(|(_, sha256)| sha256)
+        .filter(|sha256| is_record_sha256(sha256))
+        .ok_or_else(record_error)?;
     let path = record_path(payload);
     let mut bytes = Vec::new();
     reader::open_file(&path)
@@ -108,44 +150,30 @@ pub(super) fn read(
         .take(MAX_RECORD_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(|error| file_error(&path, error))?;
-    if bytes.len() as u64 > MAX_RECORD_BYTES {
-        return Err(record_error());
-    }
-    let file: RecordFile<CheckpointRecoveryRecord> =
-        serde_json::from_slice(&bytes).map_err(|_| record_error())?;
-    if payload.file_name().and_then(|name| name.to_str()) != Some(file.payload_name.as_str())
-        || !file
-            .checkpoint
-            .belongs_to(copy_id, source_sha256, saved_sha256, size_bytes)
+    if bytes.len() as u64 > MAX_RECORD_BYTES
+        || hex::encode(Sha256::digest(&bytes)) != expected_sha256
     {
         return Err(record_error());
     }
-    Ok((file.checkpoint, hex::encode(Sha256::digest(&bytes))))
+    let record: CheckpointRecoveryRecord =
+        serde_json::from_slice(&bytes).map_err(|_| record_error())?;
+    if !record.belongs_to(workspace, saved_sha256, size_bytes) {
+        return Err(record_error());
+    }
+    Ok((record, expected_sha256.into()))
 }
 
 pub(super) fn publish<T>(
     payload: &Path,
-    record: &CheckpointRecoveryRecord,
+    record: &EncodedRecord,
     check_binding: impl FnOnce() -> Result<T>,
 ) -> Result<()> {
     let output = record_path(payload);
-    let payload_name = payload
-        .file_name()
-        .and_then(|name| name.to_str())
-        .ok_or_else(record_error)?;
-    let bytes = serde_json::to_vec(&RecordFile {
-        payload_name: payload_name.into(),
-        checkpoint: record,
-    })
-    .map_err(|_| record_error())?;
-    if bytes.len() as u64 > MAX_RECORD_BYTES {
-        return Err(record_error());
-    }
     let directory = output.parent().ok_or_else(record_error)?;
     let stage = StagedOutput::new(directory)?;
     stage
         .file()
-        .write_all(&bytes)
+        .write_all(&record.bytes)
         .map_err(|error| file_error(stage.path(), error))?;
     if let Some(error) = stage.publish_with_check(&output, check_binding)? {
         return Err(file_error(&output, error));

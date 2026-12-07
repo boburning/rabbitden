@@ -126,21 +126,39 @@ mod reader;
 mod checkpoint;
 
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-pub(crate) use checkpoint::CheckpointRecoveryRecord;
+pub(crate) use checkpoint::{CheckpointRecoveryRecord, CheckpointWorkspace, workspace_binding};
+
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+fn current_workspace_binding(location: &LibraryLocation) -> Result<String> {
+    let (database, channel) = match location {
+        LibraryLocation::Channel(channel) => (channel.checked_database_path()?, Some(*channel)),
+        LibraryLocation::Explicit(database) => (database.clone(), None),
+    };
+    let canonical = std::fs::canonicalize(&database)
+        .map_err(|error| crate::backup::file_error(&database, error))?;
+    Ok(workspace_binding(&canonical, channel))
+}
 
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 fn add_checkpoint_records(
     files: &mut RetroArchRecoveryFiles,
     directory: &std::path::Path,
+    location: &LibraryLocation,
     copy_id: &str,
     source_sha256: &str,
 ) {
+    let Ok(binding) = current_workspace_binding(location) else {
+        return;
+    };
     for file in &mut files.files {
         if let Some(name) = std::path::Path::new(&file.path).file_name() {
             file.checkpoint_record_sha256 = checkpoint::read(
                 &directory.join(name),
-                copy_id,
-                source_sha256,
+                CheckpointWorkspace {
+                    binding: &binding,
+                    copy_id,
+                    source_sha256,
+                },
                 &file.saved_sha256,
                 u64::from(file.size_bytes),
             )
@@ -167,8 +185,11 @@ fn read_checkpoint_and_payload(
         })?;
     let (record, observed_sha256) = checkpoint::read(
         source,
-        copy_id,
-        source_sha256,
+        CheckpointWorkspace {
+            binding: &current_workspace_binding(location)?,
+            copy_id,
+            source_sha256,
+        },
         saved_sha256,
         save.fingerprint.size_bytes,
     )?;
@@ -252,7 +273,7 @@ mod windows {
             recovery_checksum(name, kind)
         })?;
         if matches!(kind, RetroArchRecoveryKind::Checkpoint) {
-            add_checkpoint_records(&mut files, &folder.path, copy_id, source_sha256);
+            add_checkpoint_records(&mut files, &folder.path, location, copy_id, source_sha256);
         }
         Ok(files)
     }
@@ -355,8 +376,14 @@ mod windows {
                 .and_then(|name| name.to_str())
                 .and_then(|name| name.strip_prefix(".recovery-"))
                 .ok_or_else(|| Error::UnsupportedPath(pending.clone()))?;
+            let record = record
+                .as_ref()
+                .and_then(|record| checkpoint::encode(record).ok());
+            let identity = record
+                .as_ref()
+                .map_or(nonce, |record| record.sha256.as_str());
             let destination = folder.path.join(format!(
-                "{FILE_PREFIX}{}-{nonce}{}",
+                "{FILE_PREFIX}{}-{identity}{}",
                 fingerprint.sha256,
                 kind.suffix()
             ));
@@ -418,14 +445,17 @@ mod windows {
     }
 
     fn recovery_checksum(name: &str, kind: RetroArchRecoveryKind) -> Option<&str> {
-        let (checksum, nonce) = name
+        let (checksum, identity) = name
             .strip_prefix(FILE_PREFIX)?
             .strip_suffix(kind.suffix())?
             .split_once('-')?;
+        let nonce = identity.len() == NONCE_LENGTH
+            && identity.bytes().all(|byte| byte.is_ascii_alphanumeric());
+        let checkpoint = matches!(kind, RetroArchRecoveryKind::Checkpoint)
+            && checkpoint::is_record_sha256(identity);
         (checksum.len() == 64
             && checksum.bytes().all(|byte| byte.is_ascii_hexdigit())
-            && nonce.len() == NONCE_LENGTH
-            && nonce.bytes().all(|byte| byte.is_ascii_alphanumeric()))
-        .then_some(checksum)
+            && (nonce || checkpoint))
+            .then_some(checksum)
     }
 }

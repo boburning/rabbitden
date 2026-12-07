@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS(\n                       SELECT 1 FROM library_entries CROSS JOIN retroarch_play_order\n                       WHERE library_entries.id = ? AND library_entries.sha256 = ?\n                       AND retroarch_play_order.singleton = 1\n                       AND ? > invalid_through_order AND ? <= last_order\n                   ) AS \"current!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "current!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4533d5a76bde28d5d6bf8450164b5da64ff427bafeddd2bbb139803f61cfd896"
+}
