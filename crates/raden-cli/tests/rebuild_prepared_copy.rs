@@ -383,9 +383,10 @@ async fn rebuilds_the_recorded_bps_and_refuses_another_patch_with_the_same_outpu
 }
 
 #[tokio::test]
-async fn rebuilds_the_recorded_unpatched_version_without_a_patch_argument() {
+async fn rebuilds_the_recorded_unpatched_version_at_its_verified_location() {
     let temp = tempfile::tempdir().unwrap();
-    let root = temp.path();
+    let root = fs::canonicalize(temp.path()).unwrap();
+    let root = root.as_path();
     let games = root.join("games");
     fs::create_dir(&games).unwrap();
     let original = games.join("source.nes");
@@ -402,28 +403,158 @@ async fn rebuilds_the_recorded_unpatched_version_without_a_patch_argument() {
         .unwrap();
     let output = games.join("prepared.nes");
     let result = library
-        .prepare_reviewed_nes_copy(&source.id, source.sha256.clone(), 111, capture, &output)
+        .prepare_reviewed_nes_copy(
+            &source.id,
+            source.sha256.clone(),
+            111,
+            capture.clone(),
+            &output,
+        )
         .await
         .unwrap();
-    assert!(matches!(result, RaPreparation::Prepared { .. }));
+    let RaPreparation::Prepared { copy } = &result else {
+        panic!("Expected a recorded preparation: {result:?}");
+    };
+    let output = copy.output.clone();
     let receipt = root.join("unpatched.json");
-    fs::write(&receipt, serde_json::to_vec(&result).unwrap()).unwrap();
+    let receipt_bytes = serde_json::to_vec(&result).unwrap();
+    fs::write(&receipt, &receipt_bytes).unwrap();
+    let output_text = output.to_str().unwrap();
+    let reopen = || library.open_saved_prepared_copy(&source.id, &source.sha256, output_text);
+    let opened = reopen().await.unwrap();
+    let RaPreparedCopyOpen::Opened { entry: prepared } = opened else {
+        panic!("Expected the recorded copy to open: {opened:?}");
+    };
     fs::remove_file(&output).unwrap();
 
-    let rebuilt = Command::new(env!("CARGO_BIN_EXE_raden"))
-        .current_dir(root)
-        .args([
-            "--data-dir",
-            "workspace",
-            "--json",
-            "rebuild-prepared-copy",
-            "unpatched.json",
-        ])
-        .output()
+    let rebuild = |code| {
+        let result = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(root)
+            .args([
+                "--data-dir",
+                "workspace",
+                "--json",
+                "rebuild-prepared-copy",
+                "unpatched.json",
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(code), "{result:?}");
+        serde_json::from_slice::<Value>(&result.stdout).unwrap()
+    };
+    assert_eq!(rebuild(0)["state"], "prepared");
+    assert_eq!(fs::read(&output).unwrap(), image);
+
+    // A separate preparation with no inventory row still reserves its destination.
+    let reserved = games.join("reserved.nes");
+    assert!(matches!(
+        library
+            .prepare_reviewed_nes_copy(
+                &source.id,
+                source.sha256.clone(),
+                111,
+                capture.clone(),
+                &reserved
+            )
+            .await
+            .unwrap(),
+        RaPreparation::Prepared { .. }
+    ));
+    fs::remove_file(&reserved).unwrap();
+
+    let in_transit = root.join("in-transit.nes");
+    fs::rename(&output, &in_transit).unwrap();
+    let relocated = games.join("moved/prepared.nes");
+    fs::create_dir(relocated.parent().unwrap()).unwrap();
+    library.scan(&games).await.unwrap();
+    fs::copy(&in_transit, &reserved).unwrap();
+    assert!(matches!(
+        library
+            .relink_cartridge(&prepared.id, &prepared.sha256, reserved.clone())
+            .await,
+        Err(rabbitden_core::Error::InvalidCopyRelink(_))
+    ));
+    // Relinking a separately scanned copy cannot bind a receipt that was never opened.
+    library.scan(&games).await.unwrap();
+    let separate = library
+        .snapshot()
+        .await
+        .unwrap()
+        .entries
+        .into_iter()
+        .find(|entry| entry.path == reserved.to_str().unwrap())
         .unwrap();
-    assert!(rebuilt.status.success(), "{rebuilt:?}");
-    let result: Value = serde_json::from_slice(&rebuilt.stdout).unwrap();
-    assert_eq!(result["state"], "prepared");
+    fs::rename(&reserved, root.join("separate-in-transit.nes")).unwrap();
+    library.scan(&games).await.unwrap();
+    let separate_location = games.join("moved/separate.nes");
+    fs::rename(root.join("separate-in-transit.nes"), &separate_location).unwrap();
+    library
+        .relink_cartridge(&separate.id, &separate.sha256, separate_location)
+        .await
+        .unwrap();
+    fs::rename(in_transit, &relocated).unwrap();
+    let moved = library
+        .relink_cartridge(&prepared.id, &prepared.sha256, relocated)
+        .await
+        .unwrap();
+    let relocated = std::path::PathBuf::from(moved.path);
+
+    let history = library
+        .prepared_copy_history(&source.id, None)
+        .await
+        .unwrap();
+    let record = history
+        .copies
+        .iter()
+        .find(|item| item.output == output_text)
+        .unwrap();
+    assert_eq!(record.relocated_output.as_deref(), relocated.to_str());
+    let separate_record = history
+        .copies
+        .iter()
+        .find(|item| item.output == reserved.to_str().unwrap())
+        .unwrap();
+    assert!(separate_record.relocated_output.is_none());
+    let RaPreparedCopyOpen::Opened { entry: moved } = reopen().await.unwrap() else {
+        panic!("Expected history to open the relocated result");
+    };
+    assert_eq!(moved.id, prepared.id);
+    assert_eq!(moved.path, relocated.to_str().unwrap());
+    assert_eq!(rebuild(1)["state"], "output_exists");
+    assert!(!output.exists());
+
+    // A separate matching file at the old path cannot stand in for the relocated copy.
+    fs::write(&output, &image).unwrap();
+    fs::remove_file(&relocated).unwrap();
+    library.scan(&games).await.unwrap();
+    assert!(matches!(
+        reopen().await.unwrap(),
+        RaPreparedCopyOpen::OutputMissing
+    ));
+    let before = library.library_overview().await.unwrap().revision;
+    assert!(matches!(
+        library
+            .prepare_reviewed_nes_copy(
+                &source.id,
+                source.sha256.clone(),
+                111,
+                capture,
+                &relocated.with_file_name("PREPARED.NES"),
+            )
+            .await
+            .unwrap(),
+        RaPreparation::DestinationRecorded { .. }
+    ));
+    assert!(!relocated.exists());
+    let rebuilt = rebuild(0);
+    assert_eq!(rebuilt["copy"]["output"], relocated.to_str().unwrap());
+    assert_eq!(library.library_overview().await.unwrap().revision, before);
+    let RaPreparedCopyOpen::Opened { entry: recovered } = reopen().await.unwrap() else {
+        panic!("Expected to open the rebuilt copy at the relocated path");
+    };
+    assert_eq!(recovered.id, prepared.id);
     assert_eq!(fs::read(output).unwrap(), image);
+    assert_eq!(fs::read(relocated).unwrap(), image);
     assert_eq!(fs::read(original).unwrap(), image);
+    assert_eq!(fs::read(receipt).unwrap(), receipt_bytes);
 }

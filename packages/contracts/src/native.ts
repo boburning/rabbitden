@@ -1862,6 +1862,7 @@ export type RaPreparedCopyHistoryItem = RaPreparedCopyHistoryItem_Serialize | Ra
 
 export type RaPreparedCopyHistoryItem_Deserialize = {
 	output: string,
+	relocatedOutput?: string | null,
 	listingTitle: string,
 	recordedAt: string,
 	sourceSha256: string,
@@ -1870,6 +1871,7 @@ export type RaPreparedCopyHistoryItem_Deserialize = {
 
 export type RaPreparedCopyHistoryItem_Serialize = {
 	output: string,
+	relocatedOutput: string | null,
 	listingTitle: string,
 	recordedAt: string,
 	sourceSha256: string,

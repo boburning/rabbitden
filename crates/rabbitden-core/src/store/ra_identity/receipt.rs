@@ -26,9 +26,12 @@ use std::{
 const MAX_RECEIPT_BYTES: usize = 64 * 1024;
 
 mod history;
+mod placement;
 pub use history::{
     RaPreparedCopyHistoryCursor, RaPreparedCopyHistoryItem, RaPreparedCopyHistoryPage,
 };
+pub(super) use placement::{RecordedPlacement, bind_prepared_output};
+pub(in crate::store) use placement::{prepared_destination_alias, prepared_destination_recorded};
 
 #[derive(Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
@@ -346,10 +349,23 @@ impl Library {
         if changed_version(&copy.recorded, cartridge).is_some() {
             return Ok(RaPreparedCopyOpen::ReceiptVersionChanged);
         }
-        let Some(request) = copy.into_open_request() else {
+        let Some(mut request) = copy.into_open_request() else {
             return Ok(RaPreparedCopyOpen::ReadLimitExceeded);
         };
-        self.open_prepared_copy(request, true, Some(&fingerprint))
+        let mut read = self.pool.acquire().await?;
+        let Some(placement) = RecordedPlacement::find(
+            &mut read,
+            &request.source_copy_id,
+            &request.output,
+            &fingerprint,
+        )
+        .await?
+        else {
+            return Ok(RaPreparedCopyOpen::ReceiptNotRecorded);
+        };
+        drop(read);
+        request.output = placement.destination().to_owned();
+        self.open_prepared_copy(request, true, Some(&placement))
             .await
     }
 
@@ -383,24 +399,21 @@ impl Library {
                 "The receipt uses a different cartridge check version",
             ));
         }
-        let request = copy
+        let mut request = copy
             .into_open_request()
             .ok_or_else(|| invalid("The receipt exceeds the preparation size limit"))?;
         let mut read = self.pool.acquire().await?;
-        if !known_prepared_receipt(
+        let placement = RecordedPlacement::find(
             &mut read,
             &request.source_copy_id,
             &request.output,
             &fingerprint,
         )
         .await?
-        {
-            return Err(invalid(
-                "Choose a preparation receipt recorded in this workspace",
-            ));
-        }
+        .ok_or_else(|| invalid("Choose a preparation receipt recorded in this workspace"))?;
         drop(read);
-        self.prepare_recorded_copy(request, recipe, contents, fingerprint)
+        request.output = placement.destination().to_owned();
+        self.prepare_recorded_copy(request, recipe, contents, placement)
             .await
     }
 
@@ -474,43 +487,6 @@ pub(super) async fn record_prepared_receipt(
     .execute(transaction)
     .await?;
     Ok(())
-}
-
-pub(super) async fn prepared_destination_recorded(
-    transaction: &mut SqliteConnection,
-    output: &Path,
-) -> Result<bool> {
-    let path = output
-        .to_str()
-        .ok_or_else(|| Error::UnsupportedPath(output.to_owned()))?;
-    Ok(sqlx::query_scalar!(
-        r#"SELECT EXISTS(SELECT 1 FROM prepared_copy_receipts WHERE output_path = ?) AS "recorded!: bool""#,
-        path,
-    )
-    .fetch_one(transaction)
-    .await?)
-}
-
-pub(super) async fn known_prepared_receipt(
-    transaction: &mut SqliteConnection,
-    source_copy_id: &str,
-    output: &Path,
-    fingerprint: &str,
-) -> Result<bool> {
-    let output = output
-        .to_str()
-        .ok_or_else(|| Error::UnsupportedPath(output.to_owned()))?;
-    Ok(sqlx::query_scalar!(
-        r#"SELECT EXISTS(
-            SELECT 1 FROM prepared_copy_receipts
-            WHERE source_copy_id = ? AND output_path = ? AND receipt_sha256 = ?
-        ) AS "known!: bool""#,
-        source_copy_id,
-        output,
-        fingerprint,
-    )
-    .fetch_one(transaction)
-    .await?)
 }
 
 fn receipt_fingerprint(receipt: &mut Value) -> Result<String> {

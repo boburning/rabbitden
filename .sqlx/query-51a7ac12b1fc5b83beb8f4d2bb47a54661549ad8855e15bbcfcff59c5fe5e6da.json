@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT receipt.output_copy_id, entry.path AS \"current_path?\"\n               FROM prepared_copy_receipts AS receipt\n               LEFT JOIN library_entries AS entry ON entry.id = receipt.output_copy_id\n               WHERE receipt.source_copy_id = ? AND receipt.output_path = ?\n                 AND receipt.receipt_sha256 = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "output_copy_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "prepared_copy_receipts",
+            "name": "output_copy_id"
+          }
+        }
+      },
+      {
+        "name": "current_path?",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_entries",
+            "name": "path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "51a7ac12b1fc5b83beb8f4d2bb47a54661549ad8855e15bbcfcff59c5fe5e6da"
+}

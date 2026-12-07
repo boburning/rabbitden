@@ -8,7 +8,7 @@ use crate::{
     inventory,
     paths::open_no_follow,
     store::copy_relink::{FileLocation, location_is_occupied},
-    store::ra_identity::{batch::RaPreparationBatchRequest, receipt::known_prepared_receipt},
+    store::ra_identity::{batch::RaPreparationBatchRequest, receipt::RecordedPlacement},
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -41,27 +41,41 @@ struct RecoveryReceipt {
 pub(in crate::store::ra_identity) struct PreparationRecovery {
     receipt: RecoveryReceipt,
     parent: same_file::Handle,
-    workspace_fingerprint: Option<String>,
+    placement: Option<RecordedPlacement>,
 }
 
 impl PreparationRecovery {
     pub(in crate::store::ra_identity) fn from_receipt(
         receipt: &Value,
         destination: &Path,
-        workspace_fingerprint: Option<String>,
+        placement: Option<RecordedPlacement>,
     ) -> Result<Self> {
         let receipt = RecoveryReceipt::deserialize(&receipt["copy"]).map_err(|error| {
             Error::InvalidStoredValue(format!("Invalid preparation recovery evidence. {error}"))
         })?;
-        if receipt.output != destination {
+        if receipt.output
+            != placement
+                .as_ref()
+                .map_or(destination, RecordedPlacement::original)
+            || placement
+                .as_ref()
+                .is_some_and(|placement| placement.destination() != destination)
+        {
             return Err(Error::RootBindingChanged);
         }
         let parent = destination_parent(destination)?;
         Ok(Self {
             receipt,
             parent,
-            workspace_fingerprint,
+            placement,
         })
+    }
+
+    fn destination(&self) -> &Path {
+        self.placement.as_ref().map_or(
+            self.receipt.output.as_path(),
+            RecordedPlacement::destination,
+        )
     }
 
     pub(super) fn source_sha256(&self) -> &str {
@@ -73,17 +87,17 @@ impl PreparationRecovery {
     }
 
     pub(super) fn matches_output(&self, output: &Path, sha256: &str, bytes: usize) -> bool {
-        self.receipt.output == output
+        self.destination() == output
             && self.receipt.output_sha256 == sha256
             && self.receipt.output_bytes == bytes
     }
 
     pub(super) fn recheck_destination(&self) -> Result<()> {
-        self.recheck_resolved_destination(&resolve_destination_path(&self.receipt.output)?)
+        self.recheck_resolved_destination(&resolve_destination_path(self.destination())?)
     }
 
     pub(super) fn recheck_resolved_destination(&self, resolved: &Path) -> Result<()> {
-        if resolved != self.receipt.output || destination_parent(resolved)? != self.parent {
+        if resolved != self.destination() || destination_parent(resolved)? != self.parent {
             return Err(Error::RootBindingChanged);
         }
         Ok(())
@@ -134,18 +148,20 @@ impl PreparationRecovery {
         copy_id: &str,
         source: &ProbeSource,
     ) -> Result<()> {
-        let Some(fingerprint) = &self.workspace_fingerprint else {
+        let Some(placement) = &self.placement else {
             return Ok(());
         };
-        let output = &self.receipt.output;
-        if !known_prepared_receipt(connection, copy_id, output, fingerprint).await? {
-            return Err(Error::InvalidStoredValue(
-                "Choose a preparation receipt recorded in this workspace".into(),
-            ));
-        }
+        placement.require_current(connection, copy_id).await?;
+        let output = self.destination();
         let existing =
             inventory::entry_at_path(connection, &source.root_id, self.relative_output(source)?)
                 .await?;
+        if placement
+            .output_copy_id()
+            .is_some_and(|id| existing.as_ref().is_none_or(|entry| entry.id != id))
+        {
+            return Err(recorded_location_conflict());
+        }
         if existing.as_ref().is_some_and(|entry| {
             entry.id == copy_id
                 || entry.sha256 != self.receipt.output_sha256
@@ -153,7 +169,7 @@ impl PreparationRecovery {
         }) {
             return Err(recorded_location_conflict());
         }
-        let output = output.clone();
+        let output = output.to_owned();
         let root = PathBuf::from(&source.locator);
         let location =
             tokio::task::spawn_blocking(move || FileLocation::capture_destination(&output, &root))
@@ -166,7 +182,7 @@ impl PreparationRecovery {
     }
 
     pub(super) fn is_workspace_rebuild(&self) -> bool {
-        self.workspace_fingerprint.is_some()
+        self.placement.is_some()
     }
 
     pub(super) fn require_workspace_folder(&self, source: &ProbeSource) -> Result<()> {
@@ -177,8 +193,7 @@ impl PreparationRecovery {
     }
 
     fn relative_output(&self, source: &ProbeSource) -> Result<&str> {
-        self.receipt
-            .output
+        self.destination()
             .strip_prefix(&source.locator)
             .ok()
             .and_then(Path::to_str)
@@ -228,11 +243,11 @@ impl Library {
         request: RaPreparedCopyOpenRequest,
         recipe: RecordedRebuild,
         receipt: Value,
-        fingerprint: String,
+        placement: RecordedPlacement,
     ) -> Result<RaPreparation> {
         let output = request.output.clone();
         let recovery = tokio::task::spawn_blocking(move || {
-            PreparationRecovery::from_receipt(&receipt, &output, Some(fingerprint))
+            PreparationRecovery::from_receipt(&receipt, &output, Some(placement))
         })
         .await??;
         let listing = ListingSelection::current(request.system_id, request.page_game_id);

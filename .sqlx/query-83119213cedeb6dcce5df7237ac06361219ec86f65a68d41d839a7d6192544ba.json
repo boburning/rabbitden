@@ -1,11 +1,22 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT root.locator, entry.relative_path, entry.sha256, entry.size_bytes,\n                    root.windows_ntfs_identity\n             FROM library_entries AS entry JOIN library_roots AS root ON root.id = entry.root_id\n             WHERE entry.id = ? AND entry.sha256 = ? AND entry.availability = 'missing'\n               AND root.storage_kind = 'desktop_directory'",
+  "query": "SELECT entry.path, root.locator, entry.relative_path, entry.sha256, entry.size_bytes,\n                    root.windows_ntfs_identity\n             FROM library_entries AS entry JOIN library_roots AS root ON root.id = entry.root_id\n             WHERE entry.id = ? AND entry.sha256 = ? AND entry.availability = 'missing'\n               AND root.storage_kind = 'desktop_directory'",
   "describe": {
     "columns": [
       {
-        "name": "locator",
+        "name": "path",
         "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_entries",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "name": "locator",
+        "ordinal": 1,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -16,7 +27,7 @@
       },
       {
         "name": "relative_path",
-        "ordinal": 1,
+        "ordinal": 2,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -27,7 +38,7 @@
       },
       {
         "name": "sha256",
-        "ordinal": 2,
+        "ordinal": 3,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -38,7 +49,7 @@
       },
       {
         "name": "size_bytes",
-        "ordinal": 3,
+        "ordinal": 4,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -49,7 +60,7 @@
       },
       {
         "name": "windows_ntfs_identity",
-        "ordinal": 4,
+        "ordinal": 5,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -67,8 +78,9 @@
       false,
       false,
       false,
+      false,
       true
     ]
   },
-  "hash": "14e53902857c08cd5f70f50c79dbf6b5b74165546c341d8fd01a267fcfbebb4a"
+  "hash": "83119213cedeb6dcce5df7237ac06361219ec86f65a68d41d839a7d6192544ba"
 }

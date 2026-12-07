@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT (\n               EXISTS(SELECT 1 FROM prepared_copy_receipts\n                      WHERE output_path = ? AND (? IS NULL OR output_copy_id IS NOT ?))\n               OR EXISTS(SELECT 1 FROM library_entries AS entry\n                         JOIN prepared_copy_receipts AS receipt ON receipt.output_copy_id = entry.id\n                         WHERE entry.path = ? AND (? IS NULL OR entry.id != ?))\n           ) AS \"recorded!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "recorded!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "fed6a4263008e0ce2d203f0764ce9e2964e4967111039214a9b21c1ca356191d"
+}

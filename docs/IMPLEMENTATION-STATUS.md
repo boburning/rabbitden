@@ -2,6 +2,12 @@
 
 Original bootstrap recorded 2026-12-02. Product: **RAbbitDen**. CLI: **RADen**, invoked as **`raden`**. The earlier `rden` name is superseded; no old alias ships. F0 is the original preparatory baseline. Later slices are summarized below and in their linked issues. The original F1 production-foundation milestone requires its own integrated acceptance evidence.
 
+## Follow a verified move of a prepared copy — 2026-12-06
+
+Opening a prepared copy through its verified result or receipt records the selected Library copy ID. When you later use **Locate file** or RADen to verify its new location, **Prepared copies** follows that ID. The exported receipt retains its original path. Library can reopen the exact version at its current location. Library and RADen can rebuild it there.
+
+Production Linux on Ubuntu 26.04 x64 under WSL2 with GTK and WebKitGTK 2.52.6 upgraded an isolated schema-73 workspace and opened its earlier NES preparation. After a verified move, both the desktop history row and exported receipt reopened the same copy ID. Library and RADen rebuilt all 16,400 bytes at the moved location while a file with identical bytes at the former path kept its separate ID and bytes. A fresh preparation through a case alias was refused. The original ZIP, adjacent save, earlier 8,192-byte save and receipt kept their bytes. Focused Windows Core and RADen checks passed. [Delivery scope](https://github.com/boburning/rabbitden/issues/16#issuecomment-7470496443)
+
 ## Rebuild a prepared copy from its original file — 2026-12-06
 
 When a prepared copy is missing, **Prepared copies** can rebuild it from the original file if its workspace receipt records a preparation without a patch. RADen uses the exported receipt with `rebuild-prepared-copy <receipt.json>`. The rebuild checks the original file, current listing and recorded output before writing to the recorded location.
