@@ -11,6 +11,11 @@ use tokio::io::AsyncReadExt;
 
 use super::{ra_identity::supports_cartridge_system, ra_supported_files::is_rapatches_archive};
 
+mod listing_matches;
+
+pub use listing_matches::RaListingMatchPage;
+pub(super) use listing_matches::matches;
+
 #[cfg(feature = "ra-public-html")]
 mod android;
 #[cfg(feature = "ra-public-html")]
@@ -472,35 +477,6 @@ impl Capture {
         }
         Ok(())
     }
-}
-
-pub(super) async fn matches(
-    read: &mut SqliteConnection,
-    system_id: i64,
-    ra_hash: &str,
-) -> Result<Vec<RaListingMatch>> {
-    sqlx::query!(
-        "SELECT c.page_game_id, c.title, c.captured_at, c.capture_sha256, h.labels
-         FROM ra_catalog_hashes h JOIN ra_catalog_captures c USING (system_id, page_game_id)
-         WHERE h.system_id = ? AND h.ra_hash = ? ORDER BY h.page_game_id LIMIT 2",
-        system_id,
-        ra_hash,
-    )
-    .fetch_all(read)
-    .await?
-    .into_iter()
-    .map(|row| {
-        Ok(RaListingMatch {
-            page_game_id: u32::try_from(row.page_game_id)
-                .map_err(|_| Error::InvalidStoredValue("Invalid RA listing page ID".into()))?,
-            title: row.title,
-            source_url: source_url(row.page_game_id),
-            captured_at: row.captured_at,
-            capture_sha256: row.capture_sha256,
-            labels: serde_json::from_str(&row.labels)?,
-        })
-    })
-    .collect()
 }
 
 pub(super) fn source_url(page_game_id: i64) -> String {

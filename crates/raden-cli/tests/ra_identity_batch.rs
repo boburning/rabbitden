@@ -66,12 +66,12 @@ fn reviews_the_same_saved_cohort_after_a_catalog_changes() {
     let first_hash = identify(first);
     let second_hash = identify(second);
     assert_ne!(first_hash, second_hash);
-    let import = |hash, captured_at| {
+    let import_page = |system_id, game_id, hash, captured_at| {
         let capture = json!({
-            "formatVersion": 1, "systemId": 7, "pageGameId": 42,
-            "sourceUrl": "https://retroachievements.org/game/42/hashes",
-            "title": "Synthetic listing", "capturedAt": captured_at,
-            "listedHashCount": 1, "hashes": [{"md5": hash, "labels": []}]
+            "formatVersion": 1, "systemId": system_id, "pageGameId": game_id,
+            "sourceUrl": format!("https://retroachievements.org/game/{game_id}/hashes"),
+            "title": format!("Synthetic listing {game_id}"), "capturedAt": captured_at,
+            "listedHashCount": 1, "hashes": [{"md5": hash, "labels": ["fixture"]}]
         });
         fs::write(
             temp.path().join("listing.json"),
@@ -80,6 +80,7 @@ fn reviews_the_same_saved_cohort_after_a_catalog_changes() {
         .unwrap();
         run(&["import-ra-capture", "listing.json"])
     };
+    let import = |hash, captured_at| import_page(7, 42, hash, captured_at);
     let review = || {
         run(&[
             "ra-identity-batch",
@@ -232,6 +233,89 @@ fn reviews_the_same_saved_cohort_after_a_catalog_changes() {
         ],
         "invalid_library_page",
     );
+    let first_conflict = import_page(7, 17, &second_hash, "2026-01-03T00:00:00Z");
+    import_page(7, 104, &second_hash, "2026-01-03T00:00:00Z");
+    import_page(4, 77, &second_hash, "2026-01-03T00:00:00Z");
+    assert_eq!(
+        run(&["ra-identity", second, "--system-id", "7"])["state"],
+        "multiple_listings"
+    );
+    let args = [
+        "ra-listing-matches",
+        &second_hash,
+        "--system-id",
+        "7",
+        "--page-size",
+        "2",
+    ];
+    let revision = run(&["library-overview"])["revision"].clone();
+    let page = run(&args);
+    assert_eq!(page["revision"], revision);
+    assert_eq!(page["listings"][0]["pageGameId"], 17);
+    assert_eq!(page["listings"][0]["title"], "Synthetic listing 17");
+    assert_eq!(
+        page["listings"][0]["sourceUrl"],
+        "https://retroachievements.org/game/17/hashes"
+    );
+    assert_eq!(
+        page["listings"][0]["captureSha256"],
+        first_conflict["captureSha256"]
+    );
+    assert_eq!(page["listings"][0]["labels"], json!(["fixture"]));
+    assert_eq!(page["listings"][1]["pageGameId"], 42);
+    let match_cursor = page["nextCursor"].as_str().unwrap();
+    let next = [&args[..], &["--cursor", match_cursor]].concat();
+    let following = run(&next);
+    assert_eq!(following["listings"].as_array().unwrap().len(), 1);
+    assert_eq!(following["listings"][0]["pageGameId"], 104);
+    assert!(following["nextCursor"].is_null());
+    assert_eq!(
+        run(&["ra-listing-matches", &second_hash, "--system-id", "4"])["listings"][0]["pageGameId"],
+        77
+    );
+    failure(
+        &[
+            "ra-listing-matches",
+            &second_hash,
+            "--system-id",
+            "4",
+            "--cursor",
+            match_cursor,
+        ],
+        "invalid_library_page",
+    );
+    let output = temp.path().join("games/prepared.nes");
+    let prepare = [
+        "prepare-ra-copy",
+        second,
+        "--system-id",
+        "7",
+        "--page-game-id",
+        "42",
+        "--output",
+        output.to_str().unwrap(),
+    ];
+    let refused = command(&prepare);
+    assert_eq!(refused.status.code(), Some(1));
+    let refused: Value = serde_json::from_slice(&refused.stdout).unwrap();
+    assert_eq!(refused["state"], "listing_unverified");
+    assert!(!output.exists());
+    assert_eq!(run(&["library-overview"])["revision"], revision);
+
+    let different_hash = "0".repeat(32);
+    import_page(7, 17, &different_hash, "2026-01-04T00:00:00Z");
+    import_page(7, 104, &different_hash, "2026-01-04T00:00:00Z");
+    failure(&next, "library_changed");
+    let unique = run(&args);
+    assert_eq!(unique["listings"].as_array().unwrap().len(), 1);
+    assert_eq!(unique["listings"][0]["pageGameId"], 42);
+    assert_eq!(
+        run(&["ra-identity", second, "--system-id", "7"])["state"],
+        "listed_compatible"
+    );
+    assert_eq!(run(&prepare)["state"], "prepared");
+    assert!(output.is_file());
+
     let mut excessive = vec!["ra-identity-batch", "--system-id", "7"];
     excessive.extend([first; 51]);
     assert!(!command(&excessive).status.success());

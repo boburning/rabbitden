@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT c.page_game_id, c.title, c.captured_at, c.capture_sha256, h.labels\n         FROM ra_catalog_hashes h JOIN ra_catalog_captures c USING (system_id, page_game_id)\n         WHERE h.system_id = ? AND h.ra_hash = ? ORDER BY h.page_game_id LIMIT 2",
+  "query": "SELECT c.page_game_id, c.title, c.captured_at, c.capture_sha256, h.labels\n         FROM ra_catalog_hashes AS h INDEXED BY ra_catalog_match\n         CROSS JOIN ra_catalog_captures AS c USING (system_id, page_game_id)\n         WHERE h.system_id = ? AND h.ra_hash = ? AND h.page_game_id >= ?\n         ORDER BY h.page_game_id LIMIT ?",
   "describe": {
     "columns": [
       {
@@ -60,7 +60,7 @@
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 4
     },
     "nullable": [
       false,
@@ -70,5 +70,5 @@
       false
     ]
   },
-  "hash": "50b405c02beac0aa030d7108b70d2aa511f640cf7953d94fafc5f7fcbf25ce96"
+  "hash": "93faa0dc10ff771cb7cdf772be17045e4ce3fbf45f1860bb0d3306e2937c5ab0"
 }
