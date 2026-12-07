@@ -39,6 +39,7 @@ export function SessionScreen() {
             {...launch.target}
             session={launch.session}
             inputSnapshotId={launch.inputSnapshotId}
+            savedStartAt={launch.savedStartAt}
             setup={launch.setup}
           />
           <dl className="detail-facts">

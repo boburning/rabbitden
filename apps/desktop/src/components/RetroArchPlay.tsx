@@ -48,6 +48,7 @@ type PlayCommand = Parameters<RetroArchSetupClient['play']>[0];
 type LaunchRequest = {
   command: PlayCommand;
   fileName: string;
+  savedStartAt: string | null;
   checkpointPrefix: readonly unknown[];
   outcomeKey: readonly unknown[];
   playTarget: RetroArchPlayTarget | null;
@@ -396,6 +397,7 @@ export function RetroArchPlay({
     checkpointCapture?.state === 'failed' ? checkpointCapture.retainedFile : null;
   const canExportCheckpoint = surface !== 'home' && (!gameBoyColor || surface === 'library');
   const setupRequired = saved.data === null;
+  const reviewChangedSetup = play?.result?.state === 'setup_changed';
   const needsCopyCheck = rawCartridge
     ? retroArchCopyRefused(play?.result, play?.error ?? null)
     : surface !== 'library' &&
@@ -551,11 +553,17 @@ export function RetroArchPlay({
         reviewedSetup: { executable: saved.data.executable, core: saved.data.core },
       },
       fileName,
+      savedStartAt:
+        (fromCheckpoint
+          ? resumePoint?.capturedAt
+          : hasSelection
+            ? selectedSave?.capturedAt
+            : undefined) ?? null,
       checkpointPrefix,
       outcomeKey,
       playTarget: playTarget ?? null,
     };
-    if (fromCheckpoint && reviewedCheckpointId === undefined) {
+    if (fromCheckpoint && reviewedCheckpointId === undefined && !reviewChangedSetup) {
       launch.mutate(request);
     } else {
       returnFromReview.current =
@@ -645,7 +653,9 @@ export function RetroArchPlay({
                 : resumePoint
                   ? reviewedCheckpointId
                     ? 'Play from selected checkpoint'
-                    : 'Continue playing'
+                    : reviewChangedSetup
+                      ? 'Review launch'
+                      : 'Continue playing'
                   : shouldKeepCheckpoint
                     ? 'Play and keep a checkpoint'
                     : hasCheckpointScope && checkpoint.isPending
@@ -676,6 +686,7 @@ export function RetroArchPlay({
         }}
       >
         <SheetContent
+          className="retroarch-launch-review"
           data-controller-dialog=""
           initialFocus={backFromReview}
           finalFocus={() =>
@@ -683,41 +694,55 @@ export function RetroArchPlay({
           }
           showCloseButton={false}
         >
-          <SheetTitle>Review RetroArch launch</SheetTitle>
-          <SheetDescription>Your original game and saves stay in their folders.</SheetDescription>
-          {review && (
-            <RetroArchRequestDetails
-              fileName={review.fileName}
-              copyId={review.command.copyId}
-              sourceSha256={review.command.sourceSha256}
-              pageGameId={review.command.pageGameId}
-              session={review.command.session}
-              inputSnapshotId={review.command.inputSnapshotId ?? null}
-              setup={review.command.reviewedSetup}
-            />
-          )}
-          {reviewChanged && <p role="status">The launch details changed. Open the review again.</p>}
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              disabled={reviewChanged || primaryDisabled}
-              focusableWhenDisabled
-              onClick={() => {
-                if (!review || reviewChanged || primaryDisabled || !canSubmitPlay()) return;
-                confirmedReview.current = review;
-                setReview(null);
-              }}
-            >
-              Start RetroArch
-            </Button>
-            <SheetClose
-              render={
-                <Button ref={backFromReview} type="button" variant="secondary" aria-label="Back" />
-              }
-            >
-              Back
-            </SheetClose>
+          <header>
+            <SheetTitle>Review RetroArch launch</SheetTitle>
+            <SheetDescription>Your original game and saves stay in their folders.</SheetDescription>
+          </header>
+          <div className="retroarch-launch-review-details">
+            {review && (
+              <RetroArchRequestDetails
+                fileName={review.fileName}
+                copyId={review.command.copyId}
+                sourceSha256={review.command.sourceSha256}
+                pageGameId={review.command.pageGameId}
+                session={review.command.session}
+                inputSnapshotId={review.command.inputSnapshotId ?? null}
+                savedStartAt={review.savedStartAt}
+                setup={review.command.reviewedSetup}
+              />
+            )}
           </div>
+          <footer>
+            {reviewChanged && (
+              <p role="status">The launch details changed. Open the review again.</p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                disabled={reviewChanged || primaryDisabled}
+                focusableWhenDisabled
+                onClick={() => {
+                  if (!review || reviewChanged || primaryDisabled || !canSubmitPlay()) return;
+                  confirmedReview.current = review;
+                  setReview(null);
+                }}
+              >
+                Start RetroArch
+              </Button>
+              <SheetClose
+                render={
+                  <Button
+                    ref={backFromReview}
+                    type="button"
+                    variant="secondary"
+                    aria-label="Back"
+                  />
+                }
+              >
+                Back
+              </SheetClose>
+            </div>
+          </footer>
         </SheetContent>
       </Sheet>
       {canViewSession && (

@@ -1,4 +1,4 @@
-import { displayPath } from '../lib/format';
+import { displayPath, formatDate } from '../lib/format';
 import type { RetroArchSetupClient } from '../lib/library-queries';
 
 type PlayCommand = Parameters<RetroArchSetupClient['play']>[0];
@@ -28,6 +28,7 @@ export function RetroArchRequestDetails({
   pageGameId,
   session,
   inputSnapshotId,
+  savedStartAt,
   setup,
 }: {
   fileName: string;
@@ -36,6 +37,7 @@ export function RetroArchRequestDetails({
   pageGameId: number;
   session: PlayCommand['session'] | undefined;
   inputSnapshotId: string | null;
+  savedStartAt: string | null;
   setup: PlayCommand['reviewedSetup'] | undefined;
 }) {
   return (
@@ -67,6 +69,11 @@ export function RetroArchRequestDetails({
         <dt>Save choice</dt>
         <dd>
           {saveChoice(session, inputSnapshotId)}
+          {savedStartAt && (
+            <time className="block" dateTime={savedStartAt}>
+              Saved {formatDate(savedStartAt)}
+            </time>
+          )}
           {inputSnapshotId && (
             <details>
               <summary>Selected save ID</summary>

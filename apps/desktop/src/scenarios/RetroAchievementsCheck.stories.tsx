@@ -4940,6 +4940,68 @@ const checkpointPlay = fn<NonNullable<ApplicationClient['retroArchSetup']>['play
   state: 'interrupted',
 }));
 
+const previousCheckpointSetup = {
+  executable: 'C:\\Example\\retroarch.exe',
+  core: 'C:\\Example\\fceumm_libretro.dll',
+};
+const replacementCheckpointSetup = {
+  executable: 'C:\\Replacement\\retroarch.exe',
+  core: 'C:\\Replacement\\fceumm_libretro.dll',
+};
+const readChangedCheckpointSetup =
+  fn<NonNullable<ApplicationClient['retroArchSetup']>['readSaved']>();
+
+export const ReviewAChangedSetupBeforeContinuing: Story = {
+  args: {
+    client: {
+      ...temporaryPlayClient,
+      retroArchSetup: {
+        ...temporaryPlayClient.retroArchSetup,
+        readSaved: readChangedCheckpointSetup,
+        readCheckpoint: async () => checkpoint,
+        play: checkpointPlay,
+      },
+    },
+  },
+  beforeEach: () => {
+    readChangedCheckpointSetup.mockReset().mockResolvedValue(previousCheckpointSetup);
+    checkpointPlay.mockReset().mockResolvedValue({ state: 'interrupted' });
+    checkpointPlay.mockImplementationOnce(async () => {
+      readChangedCheckpointSetup.mockResolvedValue(replacementCheckpointSetup);
+      return { state: 'setup_changed' };
+    });
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    await userEvent.click(await canvas.findByRole('button', { name: 'Continue playing' }));
+    await expect(
+      await canvas.findByText('RetroArch setup changed. Review the launch again.'),
+    ).toBeVisible();
+    await expect(checkpointPlay).toHaveBeenCalledTimes(1);
+    await expect(checkpointPlay).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        reviewedSetup: previousCheckpointSetup,
+        inputSnapshotId: checkpoint.id,
+      }),
+    );
+    await userEvent.click(await canvas.findByRole('button', { name: 'Review launch' }));
+    const review = within(await findRetroArchLaunchReview());
+    await expect(review.getByText(/Replacement.*retroarch\.exe/)).toBeVisible();
+    await expect(review.getByText(/^Saved /)).toHaveAttribute('datetime', checkpoint.capturedAt);
+    await expect(checkpointPlay).toHaveBeenCalledTimes(1);
+    await confirmRetroArchLaunch(userEvent);
+    await expect(checkpointPlay).toHaveBeenCalledTimes(2);
+    await expect(checkpointPlay).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        reviewedSetup: replacementCheckpointSetup,
+        inputSnapshotId: checkpoint.id,
+      }),
+    );
+  },
+};
+
 export const ContinueFromVerifiedCheckpoint: Story = {
   args: {
     client: {

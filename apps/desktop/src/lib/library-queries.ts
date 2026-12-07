@@ -830,6 +830,7 @@ export function retroArchLaunchFromRequest(request: unknown):
       ownerGameId: number | null | undefined;
       session: Parameters<RetroArchSetupClient['play']>[0]['session'] | undefined;
       inputSnapshotId: string | null;
+      savedStartAt: string | null;
       setup: { executable: string; core: string } | undefined;
     }
   | undefined {
@@ -881,6 +882,10 @@ export function retroArchLaunchFromRequest(request: unknown):
       inputSnapshotId:
         'inputSnapshotId' in command && typeof command.inputSnapshotId === 'string'
           ? command.inputSnapshotId
+          : null,
+      savedStartAt:
+        'savedStartAt' in request && typeof request.savedStartAt === 'string'
+          ? request.savedStartAt
           : null,
       setup:
         setup &&
