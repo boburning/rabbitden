@@ -51,6 +51,7 @@ mod ra_library_shelves;
 mod ra_player_goal;
 mod ra_public_catalog;
 mod ra_sets;
+mod ra_smart_library_shelves;
 mod ra_working_on;
 mod save_handoff;
 
@@ -1812,6 +1813,8 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             ra_player_goal::get_ra_player_goal,
             ra_library_shelves::get_manual_shelves,
             ra_library_shelves::get_manual_shelf_games,
+            ra_smart_library_shelves::get_smart_shelves,
+            ra_smart_library_shelves::get_smart_shelf_matches,
             ra_library_shelves::create_manual_shelf,
             ra_library_shelves::add_manual_shelf_game,
             ra_library_shelves::remove_manual_shelf_game,

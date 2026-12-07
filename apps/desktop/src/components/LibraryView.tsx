@@ -12,6 +12,7 @@ import { LibraryFinishGoals } from './LibraryFinishGoals';
 import { LibraryInventory } from './LibraryInventory';
 import { ManualLibraryShelves } from './ManualLibraryShelves';
 import { SavedLibraryGames } from './SavedLibraryGames';
+import { SmartLibraryShelves } from './SmartLibraryShelves';
 import { VerifyPreparationReceipt } from './VerifyPreparationReceipt';
 
 interface Props {
@@ -72,6 +73,9 @@ export function LibraryView({ search, onSearchChange }: Props) {
           revisions={client.shelfChecklistRevisions}
           exportReference={client.exportShelfChecklistReference}
         />
+      )}
+      {canScan && !search.folder && client.smartShelves && (
+        <SmartLibraryShelves clientId={client.id} service={client.smartShelves} />
       )}
       {canScan && !search.folder && client.savedLibraryGames && (
         <SavedLibraryGames clientId={client.id} service={client.savedLibraryGames} />

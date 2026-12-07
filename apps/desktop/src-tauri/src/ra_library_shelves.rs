@@ -48,7 +48,7 @@ impl From<RaLibraryShelfGamePage> for ManualShelfGamePage {
     }
 }
 
-fn require_desktop() -> Result<(), CommandError> {
+pub(super) fn require_desktop() -> Result<(), CommandError> {
     if !capabilities().local_inventory {
         return Err(CommandError::inventory(Error::InvalidRaLibraryShelf(
             "Open the desktop app to browse saved shelves.",

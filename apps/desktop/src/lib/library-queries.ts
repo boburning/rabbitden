@@ -47,6 +47,8 @@ export const applicationKeys = {
     [...applicationKeys.library(clientId), 'saved-library-games'] as const,
   manualShelves: (clientId: string) =>
     [...applicationKeys.savedLibraryGames(clientId), 'manual-shelves'] as const,
+  smartShelves: (clientId: string) =>
+    [...applicationKeys.savedLibraryGames(clientId), 'smart-shelves'] as const,
   savedGameMembership: (clientId: string) =>
     [...applicationKeys.library(clientId), 'saved-game-membership'] as const,
   homeGameChoice: (clientId: string) =>

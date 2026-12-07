@@ -8,6 +8,7 @@ use serde::Serialize;
 use sqlx::{Sqlite, SqliteConnection, Transaction};
 use std::num::NonZeroU32;
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RaSmartLibraryShelf {
@@ -18,6 +19,7 @@ pub struct RaSmartLibraryShelf {
     pub query: Option<String>,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RaSmartLibraryShelfPage {
@@ -25,6 +27,7 @@ pub struct RaSmartLibraryShelfPage {
     pub next_after_shelf_id: Option<String>,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RaSmartLibraryShelfMatches {

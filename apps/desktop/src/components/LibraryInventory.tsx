@@ -17,7 +17,7 @@ import {
 } from '../lib/library-queries';
 import {
   libraryPageRequest,
-  manualShelfPaginationState,
+  shelfPaginationState,
   validateLibrarySearch,
 } from '../lib/library-search';
 import type { LibrarySearch } from '../lib/library-search';
@@ -199,7 +199,7 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
       state: (current) => ({
         ...(cursor ? { libraryPages: { scope: pageScope, cursor, previous: prior } } : {}),
         ...(current.savedLibraryPages ? { savedLibraryPages: current.savedLibraryPages } : {}),
-        ...manualShelfPaginationState(current),
+        ...shelfPaginationState(current),
       }),
     });
   }

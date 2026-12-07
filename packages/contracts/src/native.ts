@@ -68,6 +68,8 @@ export const commands = {
 	getRaPlayerGoal: (gameId: number, accountUlid: string, options?: InvokeOptions) => typedError<RaPlayerGoal | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_player_goal", { gameId, accountUlid }, options)),
 	getManualShelves: (after: string | null, archived: boolean, options?: InvokeOptions) => typedError<RaLibraryShelfPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_manual_shelves", { after, archived }, options)),
 	getManualShelfGames: (shelfId: string, after: string | null, options?: InvokeOptions) => typedError<ManualShelfGamePage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_manual_shelf_games", { shelfId, after }, options)),
+	getSmartShelves: (after: string | null, options?: InvokeOptions) => typedError<RaSmartLibraryShelfPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_smart_shelves", { after }, options)),
+	getSmartShelfMatches: (shelfId: string, cursor: string | null, options?: InvokeOptions) => typedError<RaSmartLibraryShelfMatches_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_smart_shelf_matches", { shelfId, cursor }, options)),
 	createManualShelf: (name: string, options?: InvokeOptions) => typedError<RaLibraryShelf, CommandError_Serialize>(__TAURI_INVOKE("create_manual_shelf", { name }, options)),
 	addManualShelfGame: (shelfId: string, gameId: number, options?: InvokeOptions) => typedError<boolean, CommandError_Serialize>(__TAURI_INVOKE("add_manual_shelf_game", { shelfId, gameId }, options)),
 	removeManualShelfGame: (shelfId: string, gameId: number, options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("remove_manual_shelf_game", { shelfId, gameId }, options)),
@@ -1939,6 +1941,50 @@ export type RaSelectedGameProgress_Serialize = {
 };
 
 export type RaSetKind = "base" | "bonus" | "challenge" | "specialty" | "exclusive" | "planned_bonus" | "planned_challenge" | "planned_specialty";
+
+export type RaSmartLibraryShelf = RaSmartLibraryShelf_Serialize | RaSmartLibraryShelf_Deserialize;
+
+export type RaSmartLibraryShelfMatches = RaSmartLibraryShelfMatches_Serialize | RaSmartLibraryShelfMatches_Deserialize;
+
+export type RaSmartLibraryShelfMatches_Deserialize = {
+	shelf: RaSmartLibraryShelf_Deserialize,
+	games: RaLibraryGameMembership_Deserialize[],
+	nextCursor?: string | null,
+};
+
+export type RaSmartLibraryShelfMatches_Serialize = {
+	shelf: RaSmartLibraryShelf_Serialize,
+	games: RaLibraryGameMembership_Serialize[],
+	nextCursor: string | null,
+};
+
+export type RaSmartLibraryShelfPage = RaSmartLibraryShelfPage_Serialize | RaSmartLibraryShelfPage_Deserialize;
+
+export type RaSmartLibraryShelfPage_Deserialize = {
+	shelves: RaSmartLibraryShelf_Deserialize[],
+	nextAfterShelfId?: string | null,
+};
+
+export type RaSmartLibraryShelfPage_Serialize = {
+	shelves: RaSmartLibraryShelf_Serialize[],
+	nextAfterShelfId: string | null,
+};
+
+export type RaSmartLibraryShelf_Deserialize = {
+	shelfId: string,
+	revision: string,
+	name: string,
+	systemId?: number | null,
+	query?: string | null,
+};
+
+export type RaSmartLibraryShelf_Serialize = {
+	shelfId: string,
+	revision: string,
+	name: string,
+	systemId: number | null,
+	query: string | null,
+};
 
 export type RaSupportedFileSource = {
 	gameId: number,
