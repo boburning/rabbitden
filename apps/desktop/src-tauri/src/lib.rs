@@ -1819,6 +1819,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             ra_smart_library_shelves::get_smart_shelf_matches,
             ra_smart_library_shelves::create_smart_shelf,
             ra_smart_library_shelves::edit_smart_shelf,
+            ra_smart_library_shelves::preview_smart_shelf_rule,
             ra_library_shelves::create_manual_shelf,
             ra_library_shelves::add_manual_shelf_game,
             ra_library_shelves::remove_manual_shelf_game,

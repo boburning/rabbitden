@@ -47,6 +47,17 @@ impl LibraryLocation {
         after_game_id: Option<u32>,
         page_size: u16,
     ) -> Result<RaLibraryGamePage> {
+        self.preview_ra_library_membership(Some(system_id), query, after_game_id, page_size)
+            .await
+    }
+
+    pub(super) async fn preview_ra_library_membership(
+        &self,
+        system_id: Option<NonZeroU32>,
+        query: Option<&str>,
+        after_game_id: Option<u32>,
+        page_size: u16,
+    ) -> Result<RaLibraryGamePage> {
         let path = route_database_path(self)?;
         let pool = schema::open_read_only(&path).await?;
         let mut read = pool.begin().await?;
@@ -56,8 +67,7 @@ impl LibraryLocation {
             ));
         }
         let page =
-            read_library_game_page(&mut read, page_size, after_game_id, query, Some(system_id))
-                .await?;
+            read_library_game_page(&mut read, page_size, after_game_id, query, system_id).await?;
         read.commit().await?;
         pool.close().await;
         Ok(page)

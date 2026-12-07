@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { createMemoryHistory } from '@tanstack/react-router';
-import { expect, fn, waitFor, within } from 'storybook/test';
+import { expect, fireEvent, fn, waitFor, within } from 'storybook/test';
 
 import { createFixtureClient, type ApplicationClient } from '../lib/application-client';
 import { ApplicationError } from '../lib/errors';
@@ -73,6 +73,9 @@ function shelfFixture(initial = '/library') {
     smartShelves: {
       list,
       matches,
+      preview: async () => {
+        throw new Error('Unexpected preview');
+      },
       create: async () => {
         throw new Error('Unexpected create');
       },
@@ -399,5 +402,84 @@ export const AFinishedCreateKeepsTheUsersBackDestination: Story = {
     await expect(await canvas.findByRole('button', { name: 'Saved after Back' })).toBeVisible();
     await expect(canvas.getByRole('heading', { name: 'Saved smart shelves' })).toBeVisible();
     await expect(fixture.history.location.href).not.toContain(fixture.id);
+  },
+};
+
+function previewFixture() {
+  const base = authoringFixture();
+  const preview = fn<SmartShelves['preview']>(async (systemId, query, after) => {
+    const matches = [first, second].filter(
+      (game) =>
+        (systemId === null || game.systemId === systemId) &&
+        (after === null || game.gameId > after) &&
+        (query === null || game.title.includes(query) || String(game.gameId) === query),
+    );
+    return {
+      games: matches.slice(0, 1),
+      nextAfterGameId: matches.length > 1 ? (matches[0]?.gameId ?? null) : null,
+    };
+  });
+  return {
+    ...base,
+    client: {
+      ...base.client,
+      smartShelves: { ...base.client.smartShelves, preview },
+    },
+    preview,
+  };
+}
+
+export const PreviewsOnlyTheUncommittedCurrentRule: Story = {
+  loaders: [() => ({ fixture: previewFixture() })],
+  render: (args, { loaded }) => {
+    const fixture = loaded.fixture as ReturnType<typeof previewFixture>;
+    return <ApplicationScenario {...args} client={fixture.client} history={fixture.history} />;
+  },
+  play: async ({ canvas, userEvent, loaded }) => {
+    const fixture = loaded.fixture as ReturnType<typeof previewFixture>;
+    await userEvent.click(await canvas.findByRole('button', { name: 'Smart shelves' }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'New smart shelf' }));
+    const query = canvas.getByRole('textbox', { name: 'Game title or RA ID' });
+    await userEvent.type(query, 'Evening');
+    await expect(fixture.preview).not.toHaveBeenCalled();
+    const trigger = canvas.getByRole('button', { name: 'Preview matches' });
+    trigger.focus();
+    await userEvent.keyboard('{Enter}');
+    const preview = within(await canvas.findByRole('region', { name: 'Draft matches' }));
+    await expect(preview.getByRole('heading', { name: 'Draft matches' })).toHaveFocus();
+    await expect(await preview.findByText('Evening Colors · RA 81')).toBeVisible();
+    await expect(fixture.preview).toHaveBeenLastCalledWith(null, 'Evening', null);
+    await userEvent.click(preview.getByRole('button', { name: 'Next page' }));
+    await expect(await preview.findByText('Evening Walk · RA 82')).toBeVisible();
+    await expect(fixture.preview).toHaveBeenLastCalledWith(null, 'Evening', 81);
+
+    const system = canvas.getByRole('spinbutton', { name: 'RetroAchievements system ID' });
+    await fireEvent.input(system);
+    await expect(canvas.queryByRole('region', { name: 'Draft matches' })).not.toBeInTheDocument();
+    await userEvent.click(trigger);
+    await expect(await canvas.findByText('Evening Colors · RA 81')).toBeVisible();
+
+    await userEvent.clear(query);
+    await userEvent.type(query, '82');
+    await expect(canvas.queryByRole('region', { name: 'Draft matches' })).not.toBeInTheDocument();
+    await userEvent.type(
+      canvas.getByRole('spinbutton', { name: 'RetroAchievements system ID' }),
+      '4',
+    );
+    fixture.preview.mockRejectedValueOnce(new Error('The preview read was interrupted.'));
+    await userEvent.click(trigger);
+    const exact = within(await canvas.findByRole('region', { name: 'Draft matches' }));
+    await expect(await exact.findByRole('alert')).toHaveTextContent('Couldn’t preview the draft.');
+    await userEvent.click(exact.getByRole('button', { name: 'Retry preview' }));
+    await expect(await exact.findByText('Evening Walk · RA 82')).toBeVisible();
+    await expect(fixture.preview).toHaveBeenLastCalledWith(4, '82', null);
+
+    await userEvent.clear(query);
+    await userEvent.type(query, 'No matching game');
+    await userEvent.click(trigger);
+    await expect(await canvas.findByText('No Library games match this draft.')).toBeVisible();
+    await expect(canvas.getByRole('textbox', { name: 'Shelf name' })).toHaveValue('');
+    await expect(fixture.create).not.toHaveBeenCalled();
+    await expect(fixture.edit).not.toHaveBeenCalled();
   },
 };

@@ -1,8 +1,8 @@
 use super::ra_library_shelves::require_desktop;
 use crate::{AppState, CommandError};
 use rabbitden_core::{
-    Error, RaSmartLibraryShelf, RaSmartLibraryShelfEdit, RaSmartLibraryShelfMatches,
-    RaSmartLibraryShelfPage,
+    Error, RaLibraryGamePage, RaSmartLibraryShelf, RaSmartLibraryShelfEdit,
+    RaSmartLibraryShelfMatches, RaSmartLibraryShelfPage,
 };
 use serde::Deserialize;
 use specta::Type;
@@ -48,17 +48,15 @@ pub(crate) struct SmartShelfRuleDraft {
     query: Option<String>,
 }
 
-impl SmartShelfRuleDraft {
-    fn system(&self) -> Result<Option<NonZeroU32>, CommandError> {
-        self.system_id
-            .map(NonZeroU32::try_from)
-            .transpose()
-            .map_err(|_| {
-                CommandError::inventory(Error::InvalidRaLibraryShelf(
-                    "Use a positive RetroAchievements system ID",
-                ))
-            })
-    }
+fn optional_system_id(system_id: Option<u32>) -> Result<Option<NonZeroU32>, CommandError> {
+    system_id
+        .map(NonZeroU32::try_from)
+        .transpose()
+        .map_err(|_| {
+            CommandError::inventory(Error::InvalidRaLibraryShelf(
+                "Use a positive RetroAchievements system ID",
+            ))
+        })
 }
 
 #[tauri::command]
@@ -70,7 +68,11 @@ pub(crate) async fn create_smart_shelf(
     require_desktop()?;
     state
         .location
-        .create_ra_smart_library_shelf(&draft.name, draft.system()?, draft.query.as_deref())
+        .create_ra_smart_library_shelf(
+            &draft.name,
+            optional_system_id(draft.system_id)?,
+            draft.query.as_deref(),
+        )
         .await
         .map_err(CommandError::inventory)
 }
@@ -90,8 +92,29 @@ pub(crate) async fn edit_smart_shelf(
             &shelf_id,
             &expected_revision,
             &draft.name,
-            draft.system()?,
+            optional_system_id(draft.system_id)?,
             draft.query.as_deref(),
+        )
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn preview_smart_shelf_rule(
+    system_id: Option<u32>,
+    query: Option<String>,
+    after_game_id: Option<u32>,
+    state: State<'_, AppState>,
+) -> Result<RaLibraryGamePage, CommandError> {
+    require_desktop()?;
+    state
+        .location
+        .preview_ra_smart_shelf_rule(
+            optional_system_id(system_id)?,
+            query.as_deref(),
+            after_game_id,
+            PAGE_SIZE,
         )
         .await
         .map_err(CommandError::inventory)

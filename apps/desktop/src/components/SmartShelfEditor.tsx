@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 
 import { ApplicationError, errorMessage } from '../lib/errors';
 import { applicationKeys, type SmartShelvesClient } from '../lib/library-queries';
+import { SmartShelfDraftPreview } from './SmartShelfDraftPreview';
 
 type SmartShelfRule = Awaited<ReturnType<SmartShelvesClient['create']>>;
 
@@ -68,10 +69,14 @@ function isRuleValidation(error: unknown) {
 function SmartShelfEditor({ clientId, service, rule, onClose, onChecked, onSaved }: EditorProps) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
+  const systemInput = useRef<HTMLInputElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const updated = useRef<HTMLHeadingElement>(null);
   const [expected, setExpected] = useState(rule?.revision ?? '');
   const [draft, setDraft] = useState(() => fields(rule));
+  const [preview, setPreview] = useState<{ systemId: number | null; query: string | null } | null>(
+    null,
+  );
   const cache = useQueryClient();
   const key = applicationKeys.smartShelves(clientId);
   const mutationKey = [...key, 'save'] as const;
@@ -107,13 +112,17 @@ function SmartShelfEditor({ clientId, service, rule, onClose, onChecked, onSaved
 
   function accept(latest: SmartShelfRule, useLatest: boolean) {
     setExpected(latest.revision);
-    if (useLatest) setDraft(fields(latest));
+    if (useLatest) {
+      setDraft(fields(latest));
+      setPreview(null);
+    }
     save.reset();
     input.current?.focus();
   }
 
   function update(field: keyof typeof draft, value: string) {
     setDraft((current) => ({ ...current, [field]: value }));
+    if (field === 'query') setPreview(null);
     if (save.isError && !unconfirmed) save.reset();
   }
 
@@ -157,6 +166,7 @@ function SmartShelfEditor({ clientId, service, rule, onClose, onChecked, onSaved
       />
       <label htmlFor={`${id}-system`}>RetroAchievements system ID</label>
       <Input
+        ref={systemInput}
         id={`${id}-system`}
         type="number"
         min={1}
@@ -165,6 +175,7 @@ function SmartShelfEditor({ clientId, service, rule, onClose, onChecked, onSaved
         placeholder="All systems"
         value={draft.system}
         readOnly={pending}
+        onInput={() => setPreview(null)}
         onChange={(event) => update('system', event.currentTarget.value)}
       />
       <label htmlFor={`${id}-query`}>Game title or RA ID</label>
@@ -191,6 +202,25 @@ function SmartShelfEditor({ clientId, service, rule, onClose, onChecked, onSaved
         >
           {pending ? 'Saving smart shelf…' : 'Save smart shelf'}
         </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          disabled={pending}
+          aria-controls={`${id}-preview`}
+          aria-expanded={preview !== null}
+          onClick={() => {
+            if (preview) setPreview(null);
+            else if (systemInput.current?.reportValidity()) {
+              setPreview({
+                systemId: draft.system === '' ? null : Number(draft.system),
+                query: draft.query.trim() || null,
+              });
+            }
+          }}
+        >
+          Preview matches
+        </Button>
         {unconfirmed && (
           <Button type="button" size="sm" variant="secondary" onClick={onChecked}>
             Check saved shelves
@@ -206,6 +236,16 @@ function SmartShelfEditor({ clientId, service, rule, onClose, onChecked, onSaved
         >
           Cancel
         </Button>
+      </div>
+      <div id={`${id}-preview`}>
+        {preview && (
+          <SmartShelfDraftPreview
+            clientId={clientId}
+            service={service}
+            id={`${id}-matches`}
+            {...preview}
+          />
+        )}
       </div>
       {conflict && (
         <section className="smart-shelf-conflict" aria-labelledby={`${id}-conflict`}>

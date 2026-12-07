@@ -3,7 +3,10 @@ use super::{
     ra_library_shelves::{normalize_shelf_id, validated_shelf_name},
     ra_public_set_routes::route_database_path,
 };
-use crate::{Error, LibraryLocation, RaLibraryGameMembership, Result, backup::file_error, schema};
+use crate::{
+    Error, LibraryLocation, RaLibraryGameMembership, RaLibraryGamePage, Result, backup::file_error,
+    schema,
+};
 use serde::Serialize;
 use sqlx::{Sqlite, SqliteConnection, Transaction};
 use std::num::NonZeroU32;
@@ -116,6 +119,18 @@ impl LibraryLocation {
         .try_into()?;
         write.commit().await?;
         Ok(RaSmartLibraryShelfEdit::Saved { shelf })
+    }
+
+    /// Preview current membership for an unsaved rule without altering the workspace.
+    pub async fn preview_ra_smart_shelf_rule(
+        &self,
+        system_id: Option<NonZeroU32>,
+        query: Option<&str>,
+        after_game_id: Option<u32>,
+        limit: u16,
+    ) -> Result<RaLibraryGamePage> {
+        self.preview_ra_library_membership(system_id, validated_query(query)?, after_game_id, limit)
+            .await
     }
 
     /// List saved queries by stable shelf ID.
