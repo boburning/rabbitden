@@ -24,7 +24,7 @@ pub(crate) enum Request {
         game: Option<NonZeroU32>,
         #[arg(long, value_enum, default_value_t = Switch::Off)]
         favorite: Switch,
-        /// Hide the title and note in lists until spoilers are revealed.
+        /// Hide the title in lists until spoilers are revealed.
         #[arg(long, value_enum, default_value_t = Switch::Off)]
         spoiler: Switch,
         /// A PNG, JPEG, WebP or GIF image of 8 MiB or less.
@@ -108,7 +108,7 @@ impl From<Switch> for bool {
     }
 }
 
-const LOCAL_ONLY: &str = "Memories are private local records. They are not shared, and they do not change points, awards or playtime.";
+const LOCAL_ONLY: &str = "Memories are private local records. They are not shared, and they do not change points, awards, sessions or playtime.";
 
 pub(crate) async fn run(location: &LibraryLocation, request: Request, json: bool) -> Result<u8> {
     match request {

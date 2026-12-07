@@ -232,19 +232,36 @@ fn saves_private_memories_with_spoiler_hiding_versions_and_image_copies() {
         "invalid_memory"
     );
 
+    // An edit that leaves out the image keeps it.
+    let kept = run(
+        &[
+            "edit",
+            &id(&first),
+            "--expected-updated-at",
+            text(&edited["updatedAt"]),
+            "--favorite",
+            "on",
+        ],
+        0,
+    );
+    assert_eq!(kept["favorite"], true);
+    assert_eq!(kept["imageType"], edited["imageType"]);
+    assert_eq!(kept["imageBytes"], edited["imageBytes"]);
+
     // Removing the image keeps the memory.
     let without = run(
         &[
             "edit",
             &id(&first),
             "--expected-updated-at",
-            text(&edited["updatedAt"]),
+            text(&kept["updatedAt"]),
             "--remove-image",
         ],
         0,
     );
     assert!(without["imageType"].is_null());
     assert_eq!(without["title"], edited["title"]);
+    assert_eq!(without["favorite"], true);
 
     // Backup, restore and replacement carry memories and their images.
     let workspace =

@@ -998,13 +998,13 @@ These are saved RAbbitDen preferences. Neither RADen nor the desktop app applies
 
 A memory is a private local record: a calendar day, a title, an optional note, an optional RetroAchievements game ID, and an optional image. Mark it as a favorite or as a spoiler. Memories are not shared and do not change points, awards, sessions or playtime. The day is the day you choose, not a measured play time.
 
-`raden memories add --day <YYYY-MM-DD> --title <text>` saves a memory. The title has up to 120 visible characters, and `--note` has up to 64 KiB of text. Add `--game <game-id>`, `--favorite on` or `--spoiler on` as needed. `--image <file>` copies a PNG, JPEG, WebP or GIF image of 8 MiB or less into the workspace. RADen identifies the image type from the file's contents, not its name, and never changes the original file.
+`raden memories add --day <YYYY-MM-DD> --title <text>` saves a memory. The title has up to 120 characters without control, bidirectional or zero-width characters, and `--note` has up to 64 KiB of text. Add `--game <game-id>`, `--favorite on` or `--spoiler on` as needed. `--image <file>` copies a PNG, JPEG, WebP or GIF image of 8 MiB or less into the workspace. RADen identifies the image type from the file's contents, not its name, and never changes the original file.
 
 `raden memories list` shows memories, newest day first. Add `--game <game-id>` or `--favorites` to narrow the list, and pass the printed `--after` ID to continue. A list hides a spoiler memory's title until you add `--reveal-spoilers`. `raden memories show <memory-id>` shows one memory in full, including a spoiler's title and note.
 
 `raden memories edit <memory-id> --expected-updated-at <updated>` changes the options you give and keeps the rest. Use `--no-game` to remove the game, `--image <file>` to replace the image, and `--remove-image` to remove it. `raden memories remove <memory-id> --expected-updated-at <updated>` removes the memory and its image. Both commands are refused if the memory changed after the `updated` value you read. Read it again with `show`, then retry.
 
-`raden memories export-image <memory-id> --to <file>` writes a copy of the image to a new file and never replaces an existing file. Exporting creates a local file; it does not publish or share the image. Full workspace backup, restore and replacement keep memories and their images.
+`raden memories export-image <memory-id> --to <file>` writes a copy of the image to a new file. It never replaces an existing file and refuses one with `backup_destination_in_use`, the same code a workspace backup uses. Exporting creates a local file; it does not publish or share the image. Full workspace backup, restore and replacement keep memories and their images.
 
 ### Save a game's achievement sets
 

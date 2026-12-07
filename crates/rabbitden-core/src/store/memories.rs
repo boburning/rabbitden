@@ -1,7 +1,10 @@
 //! Private memories: a dated title and note, an optional game and an optional imported image.
 //! They are local records only. They cannot create points, awards, sessions or playtime.
 
-use super::{private_notes::MAX_NOTES_BYTES, ra_public_set_routes::route_database_path};
+use super::{
+    notification_profiles::is_hidden_character, private_notes::MAX_NOTES_BYTES,
+    ra_public_set_routes::route_database_path,
+};
 use crate::{
     Error, LibraryLocation, Result,
     backup::{StagedOutput, available_destination, file_error},
@@ -245,6 +248,8 @@ impl LibraryLocation {
             MemoryImageChange::Remove => Some(None),
             MemoryImageChange::Keep => None,
         };
+        // A missing workspace has no memory to edit, so do not create one.
+        self.open_memories().await?.commit().await?;
         let library = self.open().await?;
         let mut write = library.pool.begin_with("BEGIN IMMEDIATE").await?;
         require_version(&mut write, &memory_id, expected_updated_at).await?;
@@ -440,11 +445,13 @@ fn byte_count(len: usize) -> u32 {
 
 fn normalize(fields: MemoryFields) -> Result<MemoryFields> {
     let day = fields.day.trim();
-    let parsed: Date = day
-        .parse()
-        .map_err(|_| Error::InvalidMemory("Enter the day as YYYY-MM-DD"))?;
+    // jiff also reads a date with a time part; a memory's day is only the date.
+    let parsed: Date = Some(day)
+        .filter(|day| day.len() == 10)
+        .and_then(|day| day.parse().ok())
+        .ok_or(Error::InvalidMemory("Enter the day as YYYY-MM-DD"))?;
     let day = parsed.to_string();
-    if day.len() != 10 {
+    if day.len() != 10 || parsed.year() < 1 {
         return Err(Error::InvalidMemory(
             "Choose a day from the years 0001 to 9999",
         ));
@@ -456,7 +463,7 @@ fn normalize(fields: MemoryFields) -> Result<MemoryFields> {
     if title.chars().count() > MAX_TITLE_CHARS {
         return Err(Error::InvalidMemory("Keep the title within 120 characters"));
     }
-    if title.chars().any(char::is_control) {
+    if title.chars().any(is_hidden_character) {
         return Err(Error::InvalidMemory(
             "Use only visible characters and spaces in the title",
         ));
@@ -532,5 +539,45 @@ fn image_type(bytes: &[u8]) -> Option<&'static str> {
         Some("image/webp")
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn refused_edits_and_day_or_title_forms_create_no_workspace() {
+        let temp = tempfile::tempdir().unwrap();
+        let database = temp.path().join("library.sqlite3");
+        let location = LibraryLocation::Explicit(database.clone());
+        let fields = |day: &str, title: &str| MemoryFields {
+            day: day.into(),
+            game_id: None,
+            title: title.into(),
+            note: String::new(),
+            favorite: false,
+            spoiler: false,
+        };
+        let id = "0123456789abcdef0123456789abcdef";
+        assert!(
+            location
+                .edit_memory(id, "x", fields("2026-12-01", "A"), MemoryImageChange::Keep)
+                .await
+                .is_err()
+        );
+        // A time part, year zero and title-only format characters are refused.
+        for (day, title) in [
+            ("2026-12-01T10:00", "A"),
+            ("0000-01-01", "A"),
+            ("2026-12-01", "\u{200b}"),
+            ("2026-12-01", "A\u{202e}B"),
+        ] {
+            assert!(matches!(
+                location.add_memory(fields(day, title), None).await,
+                Err(Error::InvalidMemory(_))
+            ));
+        }
+        assert!(!database.exists());
     }
 }
