@@ -5649,6 +5649,13 @@ export const PlayTheEarlierCartridgeSaveSelectedInLibraryHistory: Story = {
       const client: ApplicationClient = {
         ...temporaryPlayClient,
         id: 'play-reviewed-earlier-cartridge-save',
+        retroAchievements: {
+          ...temporaryPlayClient.retroAchievements,
+          read: async () => ({
+            identity: compatible,
+            ownership: { state: 'matched', game: indexedGame },
+          }),
+        },
         saveHistory: {
           list: async () => ({
             entries: [
@@ -5690,6 +5697,7 @@ export const PlayTheEarlierCartridgeSaveSelectedInLibraryHistory: Story = {
         inputSnapshotId: inputSaveId,
         reviewedSnapshotSha256: cartridgeSave.sha256,
         session: 'record_local_save',
+        expectedOwnerGameId: indexedGame.gameId,
       }),
     );
     await expect(loaded.readHistory).not.toHaveBeenCalledWith(

@@ -1213,7 +1213,7 @@ Select **Compare saves**, then choose two records. Use **Earlier saves** or **Ne
 
 Choose **Review saved copy** to open the exact Library copy or locate it when missing. The history keeps entries for earlier file versions visible. Review opens **Save snapshots** for manual files and the existing RetroArch controls for a recorded emulator save.
 
-From a cartridge save review, choose **Play from selected save**. RAbbitDen checks the chosen bytes and their recorded copy, game and emulator setup before opening RetroArch. If the save changed, reopen it from **Save history**. To start a new game and keep its save, choose **A fresh game** under **Cartridge saves**.
+From a cartridge save review, choose **Play from selected save**. RAbbitDen checks the chosen bytes, their recorded copy, RetroAchievements listing and emulator setup before opening RetroArch. When the copy has a verified game match, the launch checks that match separately. If the save changed, reopen it from **Save history**. To start a new game and keep its save, choose **A fresh game** under **Cartridge saves**.
 
 From a checkpoint review, choose **Play from selected checkpoint**. RAbbitDen checks the selected record against its copy, current game listing, owner and emulator setup. A newer checkpoint does not replace the one you chose. If the selected checkpoint cannot be verified, choose **Play from start** when the same copy, listing and owner still qualify. The ordinary **Continue playing** action uses the latest qualified checkpoint.
 

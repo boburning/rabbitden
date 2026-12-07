@@ -424,6 +424,8 @@ export function RetroArchPlay({
   const canReviewSave = reviewingCartridgeSave
     ? hasSaveScope
     : reviewedCheckpointId !== undefined && hasCheckpointScope;
+  // Cartridge records use the listing and hash. The native launch checks the current game owner separately.
+  const recordedOwner = reviewingCartridgeSave ? null : (expectedOwnerGameId ?? null);
   const currentSaveContext =
     !reviewedContext ||
     (canReviewSave &&
@@ -432,7 +434,7 @@ export function RetroArchPlay({
       reviewedContext.systemId === saveReview?.checkedSystemId &&
       reviewedContext.pageGameId === pageGameId &&
       reviewedContext.raHash === raHash &&
-      (reviewedContext.ownerGameId ?? null) === (expectedOwnerGameId ?? null) &&
+      (reviewedContext.ownerGameId ?? null) === recordedOwner &&
       reviewedContext.accountObserved == null &&
       reviewedContext.modeObserved == null);
   const canStart =
