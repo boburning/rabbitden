@@ -1,6 +1,9 @@
 use crate::{emit_json, terminal_label};
 use clap::{Args, Subcommand};
-use rabbitden_core::{LibraryLocation, Result, StudioProject, StudioProjectContext};
+use rabbitden_core::{
+    LibraryLocation, Result, StudioProject, StudioProjectContext, StudioProjectEdit,
+    StudioProjectReferenceEdit,
+};
 use std::num::NonZeroU32;
 
 #[derive(Subcommand)]
@@ -22,6 +25,12 @@ pub(crate) enum Request {
     },
     /// Read a project by its stable ID.
     Show { project_id: String },
+    /// Edit the title or references of an active draft.
+    Edit {
+        project_id: String,
+        #[command(flatten)]
+        edit: ProjectEditArguments,
+    },
     /// Move an active draft into the archive.
     Archive { project_id: String },
     /// Return an archived draft to the active inventory.
@@ -41,6 +50,49 @@ pub(crate) struct ProjectContext {
     set_id: Option<NonZeroU32>,
 }
 
+#[derive(Args)]
+pub(crate) struct ProjectEditArguments {
+    /// New draft title.
+    #[arg(long)]
+    title: Option<String>,
+    /// New RetroAchievements system ID.
+    #[arg(long, conflicts_with = "clear_system_id")]
+    system_id: Option<NonZeroU32>,
+    /// Clear the saved system reference.
+    #[arg(long)]
+    clear_system_id: bool,
+    /// New RetroAchievements game ID.
+    #[arg(long, conflicts_with = "clear_game_id")]
+    game_id: Option<NonZeroU32>,
+    /// Clear the saved game reference.
+    #[arg(long)]
+    clear_game_id: bool,
+    /// New RetroAchievements set ID.
+    #[arg(long, conflicts_with = "clear_set_id")]
+    set_id: Option<NonZeroU32>,
+    /// Clear the saved set reference.
+    #[arg(long)]
+    clear_set_id: bool,
+}
+
+impl ProjectEditArguments {
+    fn edit(&self) -> StudioProjectEdit<'_> {
+        use StudioProjectReferenceEdit as Reference;
+
+        let reference = |id, clear| match (id, clear) {
+            (Some(id), _) => Reference::Set(id),
+            (None, true) => Reference::Clear,
+            (None, false) => Reference::Keep,
+        };
+        StudioProjectEdit {
+            title: self.title.as_deref(),
+            system_id: reference(self.system_id, self.clear_system_id),
+            game_id: reference(self.game_id, self.clear_game_id),
+            set_id: reference(self.set_id, self.clear_set_id),
+        }
+    }
+}
+
 pub(crate) async fn run(location: &LibraryLocation, request: Request, json: bool) -> Result<u8> {
     let project = match request {
         Request::Create { title, context } => {
@@ -56,6 +108,11 @@ pub(crate) async fn run(location: &LibraryLocation, request: Request, json: bool
                 .await?
         }
         Request::Show { project_id } => location.studio_project(&project_id).await?,
+        Request::Edit { project_id, edit } => {
+            location
+                .edit_studio_project(&project_id, edit.edit())
+                .await?
+        }
         Request::Archive { project_id } => {
             location
                 .set_studio_project_archived(&project_id, true)

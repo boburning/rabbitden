@@ -18,6 +18,93 @@ fn output(temp: &TempDir, workspace: &str, args: &[&str], expected: i32) -> Valu
 }
 
 #[test]
+fn edits_active_drafts_without_replacing_their_identity_or_unselected_fields() {
+    let temp = TempDir::new().unwrap();
+    let run = |args: &[&str], expected: i32| {
+        output(
+            &temp,
+            "workspace",
+            &[&["studio-projects"][..], args].concat(),
+            expected,
+        )
+    };
+    assert_eq!(
+        run(&["edit", &"0".repeat(32), "--title", "Draft"], 1)["error"]["code"],
+        "filesystem_error"
+    );
+    assert!(!temp.path().join("workspace").exists());
+
+    let original = run(
+        &[
+            "create",
+            "Harbor draft",
+            "--system-id",
+            "4",
+            "--game-id",
+            "42",
+            "--set-id",
+            "70",
+        ],
+        0,
+    );
+    let id = original["projectId"].as_str().unwrap();
+    let edit_title = ["edit", id, "--title", "  Harbor outline  "];
+    let renamed = run(&edit_title, 0);
+    assert_eq!(renamed["projectId"], id);
+    assert_eq!(renamed["createdAt"], original["createdAt"]);
+    assert_eq!(renamed["title"], "Harbor outline");
+    assert_eq!(renamed["context"], original["context"]);
+    assert_eq!(run(&edit_title, 0), renamed);
+
+    assert_eq!(
+        run(&["edit", id, "--game-id", "99"], 1)["error"]["code"],
+        "invalid_studio_project"
+    );
+    assert_eq!(run(&["show", id], 0), renamed);
+    let retargeted = run(
+        &[
+            "edit",
+            id,
+            "--game-id",
+            "99",
+            "--clear-set-id",
+            "--clear-system-id",
+        ],
+        0,
+    );
+    assert_eq!(
+        retargeted["context"],
+        json!({"systemId": null, "gameId": 99, "setId": null})
+    );
+    let linked = run(&["edit", id, "--set-id", "88"], 0);
+    assert_eq!(
+        linked["context"],
+        json!({"systemId": null, "gameId": 99, "setId": 88})
+    );
+    assert_eq!(
+        run(&["edit", id, "--clear-game-id"], 1)["error"]["code"],
+        "invalid_studio_project"
+    );
+    assert_eq!(run(&["show", id], 0), linked);
+
+    let archived = run(&["archive", id], 0);
+    assert_eq!(
+        run(&["edit", id, "--title", "Another name"], 1)["error"]["code"],
+        "invalid_studio_project"
+    );
+    assert_eq!(run(&["show", id], 0), archived);
+    run(&["restore", id], 0);
+    let cleared = run(&["edit", id, "--clear-game-id", "--clear-set-id"], 0);
+    assert_eq!(cleared["projectId"], id);
+    assert_eq!(cleared["createdAt"], original["createdAt"]);
+    assert!(cleared["archivedAt"].is_null());
+    assert_eq!(
+        cleared["context"],
+        json!({"systemId": null, "gameId": null, "setId": null})
+    );
+}
+
+#[test]
 fn keeps_independent_project_identity_through_archive_and_workspace_restore() {
     let temp = TempDir::new().unwrap();
     let projects = |workspace: &str, args: &[&str], expected: i32| {
