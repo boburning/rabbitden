@@ -8,6 +8,8 @@ use serde::Serialize;
 use sqlx::SqliteConnection;
 use std::path::Path;
 
+const PLAN_REVISION_PAGE_SIZE: usize = 25;
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StudioSetPlan {
@@ -15,6 +17,33 @@ pub struct StudioSetPlan {
     pub coverage: Option<String>,
     pub open_questions: Option<String>,
     pub updated_at: Option<String>,
+}
+
+/// A saved revision of the private set plan.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StudioPlanRevision {
+    pub revision: i64,
+    pub coverage: Option<String>,
+    pub open_questions: Option<String>,
+    pub updated_at: String,
+}
+
+/// The presence of saved sections without reading their full text.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StudioPlanRevisionSummary {
+    pub revision: i64,
+    pub has_coverage: bool,
+    pub has_open_questions: bool,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StudioPlanRevisionPage {
+    pub revisions: Vec<StudioPlanRevisionSummary>,
+    pub next_before: Option<i64>,
 }
 
 /// The saved local references and plan gaps that can guide a Studio project review.
@@ -78,6 +107,84 @@ impl LibraryLocation {
         Ok(plan)
     }
 
+    /// Read recent plan revisions without loading the text of every revision.
+    pub async fn studio_plan_revisions(
+        &self,
+        project_id: &str,
+        before: Option<i64>,
+    ) -> Result<StudioPlanRevisionPage> {
+        let project_id = normal_project_id(project_id)?;
+        let through = match before {
+            Some(before) if before > 0 => before - 1,
+            None => i64::MAX,
+            _ => {
+                return Err(Error::InvalidStudioProject(
+                    "Choose a positive plan revision",
+                ));
+            }
+        };
+        let limit = (PLAN_REVISION_PAGE_SIZE + 1) as i64;
+        let mut read = self.open_studio_projects().await?;
+        read_project(&mut read, &project_id).await?;
+        let mut revisions = sqlx::query_as!(
+            StudioPlanRevisionSummary,
+            r#"SELECT revision, updated_at, coverage IS NOT NULL AS "has_coverage!: bool",
+                      open_questions IS NOT NULL AS "has_open_questions!: bool"
+               FROM studio_plan_revisions WHERE project_id = ? AND revision <= ?
+               ORDER BY revision DESC LIMIT ?"#,
+            project_id,
+            through,
+            limit,
+        )
+        .fetch_all(&mut *read)
+        .await?;
+        read.commit().await?;
+        let has_more = revisions.len() > PLAN_REVISION_PAGE_SIZE;
+        revisions.truncate(PLAN_REVISION_PAGE_SIZE);
+        for revision in &mut revisions {
+            revision.updated_at = format!("{:.9}", plan_timestamp(&revision.updated_at)?);
+        }
+        let next_before = revisions
+            .last()
+            .filter(|_| has_more)
+            .map(|row| row.revision);
+        Ok(StudioPlanRevisionPage {
+            revisions,
+            next_before,
+        })
+    }
+
+    /// Read an earlier version without modifying the current plan.
+    pub async fn studio_plan_revision(
+        &self,
+        project_id: &str,
+        revision: i64,
+    ) -> Result<StudioPlanRevision> {
+        let project_id = normal_project_id(project_id)?;
+        if revision <= 0 {
+            return Err(Error::InvalidStudioProject(
+                "Choose a positive plan revision",
+            ));
+        }
+        let mut read = self.open_studio_projects().await?;
+        read_project(&mut read, &project_id).await?;
+        let mut plan = sqlx::query_as!(
+            StudioPlanRevision,
+            "SELECT revision, coverage, open_questions, updated_at
+             FROM studio_plan_revisions WHERE project_id = ? AND revision = ?",
+            project_id,
+            revision,
+        )
+        .fetch_optional(&mut *read)
+        .await?
+        .ok_or(Error::InvalidStudioProject(
+            "That plan revision is unavailable",
+        ))?;
+        read.commit().await?;
+        plan.updated_at = format!("{:.9}", plan_timestamp(&plan.updated_at)?);
+        Ok(plan)
+    }
+
     /// Derive attention from the project and its set plan in one read-only snapshot.
     pub async fn studio_project_attention(
         &self,
@@ -132,51 +239,38 @@ impl LibraryLocation {
                 "Restore the archived Studio project before editing its set plan",
             ));
         }
-        let current = read_plan(&mut write, &project_id).await?;
-        let coverage = edit.coverage.apply(current.coverage.as_deref())?;
-        let open_questions = edit
-            .open_questions
-            .apply(current.open_questions.as_deref())?;
-        if coverage == current.coverage.as_deref()
-            && open_questions == current.open_questions.as_deref()
-        {
-            return Ok(current);
+        let current = latest_revision(&mut write, &project_id).await?;
+        let current_coverage = current.as_ref().and_then(|row| row.coverage.as_deref());
+        let current_questions = current
+            .as_ref()
+            .and_then(|row| row.open_questions.as_deref());
+        let coverage = edit.coverage.apply(current_coverage)?;
+        let open_questions = edit.open_questions.apply(current_questions)?;
+        if coverage == current_coverage && open_questions == current_questions {
+            return current_plan(project_id, current);
         }
 
-        if coverage.is_none() && open_questions.is_none() {
-            sqlx::query!(
-                "DELETE FROM studio_project_plans WHERE project_id = ?",
-                project_id
-            )
-            .execute(&mut *write)
-            .await?;
-        } else {
-            let now = Timestamp::now();
-            let previous = current
-                .updated_at
-                .as_deref()
-                .map(str::parse::<Timestamp>)
-                .transpose()
-                .map_err(|_| {
-                    Error::InvalidStoredValue("Invalid Studio set plan timestamp".into())
-                })?;
-            let updated_at = format!("{:.9}", previous.map_or(now, |previous| now.max(previous)));
-            write_plan(
-                &mut write,
-                &project_id,
-                coverage,
-                open_questions,
-                &updated_at,
-            )
-            .await?;
-        }
+        let now = Timestamp::now();
+        let previous = current
+            .as_ref()
+            .map(|row| plan_timestamp(&row.updated_at))
+            .transpose()?;
+        let updated_at = format!("{:.9}", previous.map_or(now, |previous| now.max(previous)));
+        append_plan_revision(
+            &mut write,
+            &project_id,
+            coverage,
+            open_questions,
+            &updated_at,
+        )
+        .await?;
         let plan = read_plan(&mut write, &project_id).await?;
         write.commit().await?;
         Ok(plan)
     }
 }
 
-pub(super) async fn write_plan(
+pub(super) async fn append_plan_revision(
     write: &mut SqliteConnection,
     project_id: &str,
     coverage: Option<&str>,
@@ -184,52 +278,64 @@ pub(super) async fn write_plan(
     updated_at: &str,
 ) -> Result<()> {
     sqlx::query!(
-        "INSERT INTO studio_project_plans (project_id, coverage, open_questions, updated_at)
-                 VALUES (?, ?, ?, ?)
-                 ON CONFLICT(project_id) DO UPDATE SET coverage = excluded.coverage,
-                    open_questions = excluded.open_questions, updated_at = excluded.updated_at",
+        "INSERT INTO studio_plan_revisions (project_id, revision, coverage, open_questions, updated_at)
+         SELECT ?, COALESCE(MAX(revision), 0) + 1, ?, ?, ?
+         FROM studio_plan_revisions WHERE project_id = ?",
         project_id,
         coverage,
         open_questions,
         updated_at,
+        project_id,
     )
     .execute(write)
     .await?;
     Ok(())
 }
 
-struct StoredPlan {
-    coverage: Option<String>,
-    open_questions: Option<String>,
-    updated_at: String,
-}
-
 pub(super) async fn read_plan(
     read: &mut SqliteConnection,
     project_id: &str,
 ) -> Result<StudioSetPlan> {
-    let row = sqlx::query_as!(
-        StoredPlan,
-        "SELECT coverage, open_questions, updated_at FROM studio_project_plans WHERE project_id = ?",
+    current_plan(
+        project_id.to_owned(),
+        latest_revision(read, project_id).await?,
+    )
+}
+
+async fn latest_revision(
+    read: &mut SqliteConnection,
+    project_id: &str,
+) -> Result<Option<StudioPlanRevision>> {
+    Ok(sqlx::query_as!(
+        StudioPlanRevision,
+        "SELECT revision, coverage, open_questions, updated_at
+         FROM studio_plan_revisions WHERE project_id = ? ORDER BY revision DESC LIMIT 1",
         project_id
     )
     .fetch_optional(read)
-    .await?;
+    .await?)
+}
+
+fn plan_timestamp(value: &str) -> Result<Timestamp> {
+    value
+        .parse::<Timestamp>()
+        .map_err(|_| Error::InvalidStoredValue("Invalid Studio set plan timestamp".into()))
+}
+
+fn current_plan(project_id: String, row: Option<StudioPlanRevision>) -> Result<StudioSetPlan> {
     let (coverage, open_questions, updated_at) = if let Some(row) = row {
-        let updated_at = row
-            .updated_at
-            .parse::<Timestamp>()
-            .map_err(|_| Error::InvalidStoredValue("Invalid Studio set plan timestamp".into()))?;
+        let updated_at = plan_timestamp(&row.updated_at)?;
+        let empty = row.coverage.is_none() && row.open_questions.is_none();
         (
             row.coverage,
             row.open_questions,
-            Some(format!("{updated_at:.9}")),
+            (!empty).then(|| format!("{updated_at:.9}")),
         )
     } else {
         (None, None, None)
     };
     Ok(StudioSetPlan {
-        project_id: project_id.to_owned(),
+        project_id,
         coverage,
         open_questions,
         updated_at,

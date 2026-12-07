@@ -1,6 +1,6 @@
 use super::{
     StudioProject, StudioProjectContext, insert_project, normal_project_id,
-    plan::{read_plan, valid_plan_section, write_plan},
+    plan::{append_plan_revision, read_plan, valid_plan_section},
     project_title, read_project, route_database_path,
 };
 use crate::{
@@ -169,7 +169,7 @@ async fn import_draft(library: &Library, draft: StudioDraftPackage) -> Result<St
     let mut write = library.pool.begin_with("BEGIN IMMEDIATE").await?;
     let project = insert_project(&mut write, &draft.title, draft.context).await?;
     if let Some(plan) = draft.plan {
-        write_plan(
+        append_plan_revision(
             &mut write,
             &project.project_id,
             plan.coverage.as_deref(),
@@ -262,7 +262,7 @@ mod tests {
             .await
             .unwrap();
         sqlx::query(
-            "CREATE TRIGGER refuse_imported_plan BEFORE INSERT ON studio_project_plans
+            "CREATE TRIGGER refuse_imported_plan BEFORE INSERT ON studio_plan_revisions
              BEGIN SELECT RAISE(ABORT, 'fixture refused the plan'); END",
         )
         .execute(&library.pool)
