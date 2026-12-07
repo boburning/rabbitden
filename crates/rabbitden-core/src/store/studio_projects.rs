@@ -7,6 +7,9 @@ use std::num::NonZeroU32;
 
 mod package;
 mod plan;
+mod trigger;
+
+pub use trigger::{StudioTriggerCheck, StudioTriggerStatus, validate_studio_trigger_file};
 
 pub use package::{
     StudioDraftPackage, StudioDraftPackageExport, StudioDraftPackageReview, StudioDraftPlan,

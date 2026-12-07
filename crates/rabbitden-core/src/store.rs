@@ -132,7 +132,8 @@ pub use studio_projects::{
     StudioDraftPlan, StudioPlanRevision, StudioPlanRevisionPage, StudioPlanRevisionSummary,
     StudioPlanSectionEdit, StudioProject, StudioProjectAttention, StudioProjectContext,
     StudioProjectEdit, StudioProjectPage, StudioProjectReferenceEdit, StudioSetPlan,
-    StudioSetPlanEdit, read_studio_plan_section, review_studio_draft_package,
+    StudioSetPlanEdit, StudioTriggerCheck, StudioTriggerStatus, read_studio_plan_section,
+    review_studio_draft_package, validate_studio_trigger_file,
 };
 // A snapshot test uses it on every platform; product code only on x64 Windows and Linux.
 pub use memories::{

@@ -8,6 +8,7 @@ mod cpc_disk;
 pub mod login;
 mod nintendo_ds;
 mod pc88_disk;
+pub mod trigger;
 pub use apple2_disk::{apple2_disk_extension, hash_apple2_disk};
 pub use arduboy::{arduboy_package_member_extension, hash_arduboy_hex, hash_arduboy_package};
 pub use cpc_disk::hash_cpc_disk;
