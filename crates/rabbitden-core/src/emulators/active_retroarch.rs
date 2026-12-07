@@ -1,6 +1,7 @@
+use super::{RetroArchFiles, RetroArchSetupSystem};
 #[cfg(all(windows, target_arch = "x86_64"))]
 use crate::Error;
-use crate::Result;
+use crate::{Result, RetroArchSession};
 use serde::Serialize;
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -14,11 +15,40 @@ use {
     std::sync::{Mutex, MutexGuard, PoisonError},
 };
 
-#[derive(Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RetroArchPlayScope {
     pub copy_id: String,
     pub source_sha256: String,
     pub page_game_id: u32,
+}
+
+/// The checked request for a managed launch whose process started.
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActiveRetroArchRequest {
+    pub scope: RetroArchPlayScope,
+    pub file_name: Option<String>,
+    pub system: RetroArchSetupSystem,
+    pub ra_hash: String,
+    pub listing_capture_sha256: Option<String>,
+    pub owner_game_id: Option<u32>,
+    pub setup: RetroArchFiles,
+    pub session: RetroArchSession,
+    pub input_snapshot_id: Option<String>,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum RetroArchActivity {
+    Idle,
+    Preparing,
+    Running {
+        request: Box<ActiveRetroArchRequest>,
+    },
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
@@ -40,6 +70,37 @@ pub struct ActiveRetroArchPlay {
 }
 
 impl ActiveRetroArchPlay {
+    pub fn activity(&self) -> RetroArchActivity {
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        {
+            self.linux_play.activity()
+        }
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        {
+            match self.state().session.as_ref() {
+                Some(session) => match session.request.clone() {
+                    Some(request) => RetroArchActivity::Running {
+                        request: Box::new(request),
+                    },
+                    None => RetroArchActivity::Preparing,
+                },
+                None => RetroArchActivity::Idle,
+            }
+        }
+        #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
+        RetroArchActivity::Idle
+    }
+
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    pub(super) fn publish_request(&self, request: ActiveRetroArchRequest) {
+        #[cfg(target_os = "linux")]
+        self.linux_play.publish_request(request);
+        #[cfg(windows)]
+        if let Some(session) = &mut self.state().session {
+            session.request = Some(request);
+        }
+    }
+
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     pub(super) fn reserve(&self, _scope: &RetroArchPlayScope) -> Option<LinuxPlayReservation<'_>> {
         self.linux_play.reserve()
@@ -103,6 +164,7 @@ struct Session {
     id: u32,
     scope: RetroArchPlayScope,
     window: Option<ProcessWindow>,
+    request: Option<ActiveRetroArchRequest>,
 }
 
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -117,6 +179,7 @@ impl ActiveRetroArchPlay {
             id: state.next_id,
             scope: scope.clone(),
             window: None,
+            request: None,
         });
         Some(PlayReservation(self))
     }

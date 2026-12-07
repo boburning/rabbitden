@@ -11,6 +11,8 @@ use crate::{
     ActiveRetroArchPlay, Channel, Error, Library, RaHashStatus, RaPreparation, Result,
     RetroArchSystem,
 };
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+use crate::{ActiveRetroArchRequest, RetroArchFiles, RetroArchPlayScope, RetroArchSetupSystem};
 use std::{
     fs,
     future::ready,
@@ -841,6 +843,8 @@ pub(super) async fn run_retroarch_content(
     )
     .map_err(|error| file_error(&config, error))?;
 
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    let active_file_name;
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     let mut launch_source = None;
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -962,8 +966,14 @@ pub(super) async fn run_retroarch_content(
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     let started_at = jiff::Timestamp::now();
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    if let Some(source) = &launch_source {
-        source.recheck_for_launch()?;
+    {
+        active_file_name = match &launch_source {
+            Some(source) => {
+                source.recheck_for_launch()?;
+                source.file_name().map(str::to_owned)
+            }
+            None => None,
+        };
     }
     #[cfg(target_os = "linux")]
     let (mut child, stderr) = start_linux_session(
@@ -1102,8 +1112,14 @@ pub(super) async fn run_retroarch_content(
         }
         let started_at = jiff::Timestamp::now();
         #[cfg(target_arch = "x86_64")]
-        if let Some(source) = &launch_source {
-            source.recheck_for_launch()?;
+        {
+            active_file_name = match &launch_source {
+                Some(source) => {
+                    source.recheck_for_launch()?;
+                    source.file_name().map(str::to_owned)
+                }
+                None => None,
+            };
         }
         let (child, stderr) = windows::start_session(
             &directory,
@@ -1123,6 +1139,32 @@ pub(super) async fn run_retroarch_content(
         }
         (child, stderr, staged, started_at, play_order)
     };
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    if let Some(active) = active {
+        let system = match profile {
+            CartridgeProfile::Standard(system) => system.into(),
+            CartridgeProfile::SuperNintendo => RetroArchSetupSystem::SuperNintendo,
+            CartridgeProfile::GameBoyAdvance => RetroArchSetupSystem::GameBoyAdvance,
+        };
+        active.publish_request(ActiveRetroArchRequest {
+            scope: RetroArchPlayScope {
+                copy_id: copy.copy_id.clone(),
+                source_sha256: copy.source_sha256.clone(),
+                page_game_id,
+            },
+            file_name: active_file_name,
+            system,
+            ra_hash: copy.ra_hash.clone(),
+            listing_capture_sha256: raw_listing_capture.map(str::to_owned),
+            owner_game_id: launch_owner,
+            setup: RetroArchFiles {
+                executable: executable.clone(),
+                core: core.clone(),
+            },
+            session,
+            input_snapshot_id: input_snapshot_id.map(str::to_owned),
+        });
+    }
     let mut log = Vec::new();
     let execution = async {
         let result = collect_exit(child.wait(), stderr, &mut log, MAX_LOG_BYTES);

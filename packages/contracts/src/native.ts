@@ -191,6 +191,7 @@ export const commands = {
 	exportRetroarchSaveReceipt: (copyId: string, sourceSha256: string, pageGameId: number, raHash: string, snapshotId: string, destination: string, options?: InvokeOptions) => typedError<SaveFileExport_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("export_retroarch_save_receipt", { copyId, sourceSha256, pageGameId, raHash, snapshotId, destination }, options)),
 	playRetroarch: (request: RetroArchPlayRequest_Deserialize, options?: InvokeOptions) => typedError<RetroArchPlayResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("play_retroarch", { request }, options)),
 	getRetroarchCheckpoint: (request: RetroArchCheckpointRequest_Deserialize, options?: InvokeOptions) => typedError<SaveSnapshot_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_checkpoint", { request }, options)),
+	getRetroarchActivity: (options?: InvokeOptions) => typedError<RetroArchActivity_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_activity", undefined, options)),
 	getRetroarchActiveWindow: (copyId: string, sourceSha256: string, pageGameId: number, options?: InvokeOptions) => typedError<number | null, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_active_window", { copyId, sourceSha256, pageGameId }, options)),
 	returnToRetroarchWindow: (copyId: string, sourceSha256: string, pageGameId: number, sessionId: number, options?: InvokeOptions) => typedError<RetroArchWindowReturn, CommandError_Serialize>(__TAURI_INVOKE("return_to_retroarch_window", { copyId, sourceSha256, pageGameId, sessionId }, options)),
 	getCapabilities: (options?: InvokeOptions) => __TAURI_INVOKE<Capabilities_Serialize>("get_capabilities", undefined, options),
@@ -202,6 +203,35 @@ export const events = {
 };
 
 /* Types */
+/**  The checked request for a managed launch whose process started. */
+export type ActiveRetroArchRequest = ActiveRetroArchRequest_Serialize | ActiveRetroArchRequest_Deserialize;
+
+/**  The checked request for a managed launch whose process started. */
+export type ActiveRetroArchRequest_Deserialize = {
+	scope: RetroArchPlayScope,
+	fileName?: string | null,
+	system: RetroArchSetupSystem,
+	raHash: string,
+	listingCaptureSha256?: string | null,
+	ownerGameId?: number | null,
+	setup: RetroArchFiles,
+	session: RetroArchSession,
+	inputSnapshotId?: string | null,
+};
+
+/**  The checked request for a managed launch whose process started. */
+export type ActiveRetroArchRequest_Serialize = {
+	scope: RetroArchPlayScope,
+	fileName: string | null,
+	system: RetroArchSetupSystem,
+	raHash: string,
+	listingCaptureSha256: string | null,
+	ownerGameId: number | null,
+	setup: RetroArchFiles,
+	session: RetroArchSession,
+	inputSnapshotId: string | null,
+};
+
 export type AndroidCopyExport = { state: "cancelled" } | { state: "busy" } | { state: "copy_unavailable" } | { state: "copy_changed" } | { state: "listing_changed" } | { state: "preparation_failed" } | { state: "destination_unavailable" } | { state: "destination_unverified" } | { state: "exported"; displayName: string; sizeBytes: number; sha256: string };
 
 export type AndroidFile = AndroidFile_Serialize | AndroidFile_Deserialize;
@@ -2384,6 +2414,12 @@ export type ReconciliationReport_Serialize = {
 
 export type RestoreDestination = { kind: "directory"; path: string } | { kind: "channel"; channel: WorkspaceChannel };
 
+export type RetroArchActivity = RetroArchActivity_Serialize | RetroArchActivity_Deserialize;
+
+export type RetroArchActivity_Deserialize = { state: "idle" } | { state: "preparing" } | { state: "running"; request: ActiveRetroArchRequest_Deserialize };
+
+export type RetroArchActivity_Serialize = { state: "idle" } | { state: "preparing" } | { state: "running"; request: ActiveRetroArchRequest_Serialize };
+
 export type RetroArchBinaryFingerprints = {
 	executableSha256: string,
 	coreSha256: string,
@@ -2451,6 +2487,12 @@ export type RetroArchPlayResult = RetroArchPlayResult_Serialize | RetroArchPlayR
 export type RetroArchPlayResult_Deserialize = { state: "unsupported_platform" } | { state: "setup_required" } | { state: "setup_changed" } | { state: "already_running" } | { state: "copy_rejected"; reason: RaHashStatus_Deserialize } | { state: "listing_unverified" } | { state: "staging_refused" } | { state: "process_exited"; receipt: RetroArchSessionReceipt_Deserialize; completed: boolean } | { state: "interrupted" } | { state: "timed_out" };
 
 export type RetroArchPlayResult_Serialize = { state: "unsupported_platform" } | { state: "setup_required" } | { state: "setup_changed" } | { state: "already_running" } | { state: "copy_rejected"; reason: RaHashStatus_Serialize } | { state: "listing_unverified" } | { state: "staging_refused" } | { state: "process_exited"; receipt: RetroArchSessionReceipt_Serialize; completed: boolean } | { state: "interrupted" } | { state: "timed_out" };
+
+export type RetroArchPlayScope = {
+	copyId: string,
+	sourceSha256: string,
+	pageGameId: number,
+};
 
 /**  A copy and listing that can be passed to the checked RetroArch launch. */
 export type RetroArchPlayTarget = RetroArchPlayTarget_Serialize | RetroArchPlayTarget_Deserialize;

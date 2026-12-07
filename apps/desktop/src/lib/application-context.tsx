@@ -6,11 +6,12 @@ import type { ApplicationClient } from './application-client';
 import { samplePreviewClient } from './application-client';
 import { ApplicationClientContext } from './client-context';
 import { errorMessage } from './errors';
-import { type ScanRequest, useLibraryData } from './library-queries';
+import { type ScanRequest, useLibraryData, useNativeRetroArchActivity } from './library-queries';
 
 interface ApplicationContextValue {
   client: ApplicationClient;
   data: ReturnType<typeof useLibraryData>;
+  retroArchActivity: ReturnType<typeof useNativeRetroArchActivity>;
   visibleError: string | null;
   scanReport: ScanReport | null;
   addFolder: () => void;
@@ -40,6 +41,7 @@ export function useApplicationController(): ApplicationContextValue {
   const preview = initialClient.environment === 'preview';
   const client = preview && previewSamples ? samplePreviewClient : initialClient;
   const data = useLibraryData(client);
+  const retroArchActivity = useNativeRetroArchActivity(client.id, client.retroArchSetup);
   const { overview, busy, busyRoot, canScan } = data;
   const currentError = data.error ? errorMessage(data.error) : null;
   const scanKey = overview.lastScan?.jobId ?? null;
@@ -133,6 +135,7 @@ export function useApplicationController(): ApplicationContextValue {
   return {
     client,
     data,
+    retroArchActivity,
     visibleError: currentError === dismissedError ? null : currentError,
     scanReport: !busyRoot && scanKey !== dismissedScan ? overview.lastScan : null,
     addFolder,

@@ -3,14 +3,25 @@ import { Link } from '@tanstack/react-router';
 import { useCallback, useRef } from 'react';
 
 import { RetroArchRequestDetails } from '../components/RetroArchRequestDetails';
+import { Button } from '../components/ui/button';
 import { useApplication } from '../lib/application-context';
 import { capabilitiesQueryOptions, useActiveRetroArchLaunch } from '../lib/library-queries';
 
 export function SessionScreen() {
-  const { client } = useApplication();
+  const { client, retroArchActivity } = useApplication();
   const capabilities = useQuery(capabilitiesQueryOptions(client));
-  const launch = useActiveRetroArchLaunch(client.id, capabilities.data);
+  const { launch, current } = useActiveRetroArchLaunch(
+    client.id,
+    capabilities.data,
+    retroArchActivity,
+  );
   const heading = useRef<HTMLHeadingElement>(null);
+  const retryRef = useCallback((button: HTMLButtonElement | null) => {
+    if (!button) return;
+    return () => {
+      if (document.activeElement === button) heading.current?.focus();
+    };
+  }, []);
   const requestRef = useCallback((article: HTMLElement | null) => {
     if (!article) return;
     return () => {
@@ -24,17 +35,24 @@ export function SessionScreen() {
         Session
       </h1>
       <p role="status">
-        {launch
-          ? 'A RetroArch launch is in progress.'
-          : capabilities.isPending
-            ? 'Checking for a current session…'
-            : capabilities.isError
-              ? 'Could not check for a current session.'
-              : 'No current RetroArch session.'}
+        {capabilities.isError || current.isError
+          ? 'Could not check for a current session.'
+          : current.data?.state === 'preparing'
+            ? 'Preparing the RetroArch launch.'
+            : launch
+              ? 'A RetroArch launch is in progress.'
+              : capabilities.isPending || (client.retroArchSetup !== null && current.isPending)
+                ? 'Checking for a current session…'
+                : 'No current RetroArch session.'}
       </p>
+      {current.isError && (
+        <Button ref={retryRef} variant="secondary" onClick={() => void current.refetch()}>
+          Check current session again
+        </Button>
+      )}
       {launch && (
         <article ref={requestRef} className="session-launch">
-          <h2>Launch request</h2>
+          <h2>{current.isError ? 'Last checked launch request' : 'Launch request'}</h2>
           <RetroArchRequestDetails
             {...launch.target}
             session={launch.session}

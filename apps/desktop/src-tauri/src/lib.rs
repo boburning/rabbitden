@@ -1722,6 +1722,14 @@ async fn get_retroarch_checkpoint(
 
 #[tauri::command]
 #[specta::specta]
+async fn get_retroarch_activity(
+    state: State<'_, AppState>,
+) -> Result<rabbitden_core::RetroArchActivity, CommandError> {
+    Ok(state.retroarch_play.activity())
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn get_retroarch_active_window(
     state: State<'_, AppState>,
     copy_id: String,
@@ -1946,6 +1954,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             export_retroarch_save_receipt,
             play_retroarch,
             get_retroarch_checkpoint,
+            get_retroarch_activity,
             get_retroarch_active_window,
             return_to_retroarch_window,
             get_capabilities
