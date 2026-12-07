@@ -58,6 +58,8 @@ Both scripts install the same driver. Its instrumentation targets `io.github.bob
 
 App selectors use the expected package; picker selectors resolve Android's `OPEN_DOCUMENT_TREE` handler. Both require the expected foreground package and a unique visible text or content-description match. Back is sent only while the picker is in the foreground. Cancellation requires picker disappearance and the expected visible result in the foreground app; UI Automator's one-second Back event wait alone does not establish that result. The keyboard scenario verifies focus on **Choose folder** before sending Enter. No fixed tab order, coordinate parsing, or accessibility XML polling drives a scenario.
 
+The production process-death test waits until Android reports saved state for the stopped Library and folder picker caller in the same task. It then stops the original process while DocumentsUI is still in front. Folder approval must return the new file in a fresh app process. Android can remove an activity if its process dies before Android saves its state. [Android 16 activity restoration](https://android.googlesource.com/platform/frameworks/base/+/android16-qpr2-release/services/core/java/com/android/server/wm/ActivityRecord.java)
+
 ## Dependency updates and local compilation
 
 The Gradle build files pin direct dependencies; Gradle lockfiles record the resolved graphs. Review the release notes and compatibility tables above before updating the cohort. Generate locks with the real dependency resolver, then compile both modules and run both Android workflows with **full_qualification** selected for storage:
