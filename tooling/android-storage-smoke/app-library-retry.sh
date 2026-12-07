@@ -1,12 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Run the Android Library journey. Retry it once, on a fresh emulator, only when
-# the crash buffer since the journey started holds the known API 36 revision 7
-# WebView renderer crash: a crash in art::KernelSupportsUffd on ART's metrics
-# thread inside WebView's sandboxed renderer. Its root cause is not established.
-# The signature does not prove that this crash caused the failure, so an
-# intermittent failure in the same attempt can pass on the retry. Without the
-# signature, or on a second failure, the run fails.
+# Retry the Android Library journey once, on a fresh emulator, after a known
+# WebView renderer or read-only smoke-control startup crash. Check the crash
+# buffer from the start of the failed journey and require each signature to
+# appear within a single crash record.
 set -euo pipefail
 
 apk=$1
@@ -22,17 +19,35 @@ if (( status == 0 )); then
   exit 0
 fi
 
-# Require both markers inside one sandboxed-renderer crash record.
-if ! "${device[@]}" logcat -b crash -d -T "$start" -v threadtime 2>/dev/null | awk '
-  /\*\*\* \*\*\* \*\*\*/ { renderer = 0 }
+if ! signature=$("${device[@]}" logcat -b crash -d -T "$start" -v threadtime 2>/dev/null | awk '
+  function finish_record() {
+    if (renderer && uffd) found_renderer = 1
+    if (query && segv && bridge && jvm) found_control = 1
+  }
+  /\*\*\* \*\*\* \*\*\*/ {
+    finish_record()
+    renderer = uffd = query = segv = bridge = jvm = 0
+  }
   /Cmdline: .*:sandboxed_process/ { renderer = 1 }
-  renderer && /art::KernelSupportsUffd/ { found = 1 }
-  END { exit found ? 0 : 1 }
-'; then
+  /art::KernelSupportsUffd/ { uffd = 1 }
+  /Cmdline: app_process(64)? \/system\/bin com\.android\.commands\.am\.Am instrument .*io\.github\.boburning\.rabbitden\.smokedriver\.SmokeControls#findControl([[:space:]]|$)/ { query = 1 }
+  /signal 11 \(SIGSEGV\)/ { segv = 1 }
+  /libnativebridge\.so \(OpenSystemLibrary[+)]/ { bridge = 1 }
+  /libart\.so \(JNI_CreateJavaVM[+)]/ { jvm = 1 }
+  END {
+    finish_record()
+    if (found_control) print "control"
+    else if (found_renderer) print "renderer"
+    else exit 1
+  }
+'); then
   exit "$status"
 fi
 
-notice='The known WebView renderer crash (art::KernelSupportsUffd) was found after the Library journey failed. Retrying once on a fresh emulator.'
+case "$signature" in
+  control) notice='The smoke-control query client crashed while starting its Java VM. Retrying the Library journey once on a fresh emulator.' ;;
+  renderer) notice='The known WebView renderer crash (art::KernelSupportsUffd) was found after the Library journey failed. Retrying once on a fresh emulator.' ;;
+esac
 printf '::warning::%s\n' "$notice"
 printf -- '- %s\n' "$notice" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 timeout --kill-after=2s 10s "${device[@]}" emu kill || true
