@@ -123,6 +123,7 @@ import {
   verifiedSupervisionCopy,
   verifiedPcEngineCopy,
   watchScanUpdates,
+  workspaceDiagnostics,
   workspaceRecovery,
   saveHandoff,
   manualSaves,
@@ -150,6 +151,7 @@ export interface ApplicationClient {
   readonly importSavedPublicCatalog: typeof importSavedPublicCatalog | null;
   readonly importSavedPublicHashPage: typeof importSavedPublicHashPage | null;
   readonly recovery: typeof workspaceRecovery | null;
+  readonly diagnostics?: typeof workspaceDiagnostics;
   readonly saveHandoff: typeof saveHandoff | null;
   readonly manualSaves: typeof manualSaves | null;
   readonly retroAchievements: typeof retroAchievements | null;
@@ -263,6 +265,7 @@ const nativeClient: ApplicationClient = {
   importSavedPublicCatalog,
   importSavedPublicHashPage,
   recovery: workspaceRecovery,
+  diagnostics: workspaceDiagnostics,
   saveHandoff,
   manualSaves,
   portable: portableFolders,

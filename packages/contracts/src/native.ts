@@ -156,6 +156,8 @@ export const commands = {
 	cancelScan: (jobId: string, options?: InvokeOptions) => typedError<ScanJob_Serialize, CommandError_Serialize>(__TAURI_INVOKE("cancel_scan", { jobId }, options)),
 	retryScan: (jobId: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("retry_scan", { jobId }, options)),
 	createWorkspaceBackup: (destination: string, options?: InvokeOptions) => typedError<WorkspaceBackup_Serialize, CommandError_Serialize>(__TAURI_INVOKE("create_workspace_backup", { destination }, options)),
+	previewWorkspaceDiagnostics: (selection: DiagnosticSelection, options?: InvokeOptions) => typedError<WorkspaceDiagnosticPreview | null, CommandError_Serialize>(__TAURI_INVOKE("preview_workspace_diagnostics", { selection }, options)),
+	exportWorkspaceDiagnostics: (selection: DiagnosticSelection, fingerprint: string, destination: string, options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("export_workspace_diagnostics", { selection, fingerprint, destination }, options)),
 	verifySaveHandoff: (receipt: string, source: string, options?: InvokeOptions) => typedError<SaveComparison | null, CommandError_Serialize>(__TAURI_INVOKE("verify_save_handoff", { receipt, source }, options)),
 	keepSaveHandoffCopy: (receipt: string, source: string, reviewed: SaveComparison, destination: string, options?: InvokeOptions) => typedError<SaveRestore_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("keep_save_handoff_copy", { receipt, source, reviewed, destination }, options)),
 	snapshotSelectedSave: (copyId: string, copySha256: string, path: string, options?: InvokeOptions) => typedError<SaveSnapshot_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("snapshot_selected_save", { copyId, copySha256, path }, options)),
@@ -431,6 +433,13 @@ export type CopyRelink = {
 	copyId: string,
 	fileName: string,
 	path: string,
+};
+
+/**  Only explicitly selected groups appear in a shared report. */
+export type DiagnosticSelection = {
+	runtime: boolean,
+	inventory: boolean,
+	scanJobs: boolean,
 };
 
 export type DiscCcdFile = DiscCcdFile_Serialize | DiscCcdFile_Deserialize;
@@ -2825,6 +2834,11 @@ export type WorkspaceChangeRequest = {
 
 /**  Selects an application identity and its platform-local storage namespace. */
 export type WorkspaceChannel = "stable" | "preview";
+
+export type WorkspaceDiagnosticPreview = {
+	contents: string,
+	fingerprint: string,
+};
 
 export type WorkspaceInventoryComparison = {
 	roots: InventoryDifferenceCounts,
