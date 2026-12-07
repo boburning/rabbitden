@@ -24,6 +24,8 @@ type Props = { clientId: string; gameId: number; service: MemoriesClient };
 /** A draft edits a new memory, or the version of a saved memory it opened. */
 type Draft = {
   memoryId: string | null;
+  /** An edit keeps the memory's saved game, even if RADen moved it after this list loaded. */
+  gameId: number | null;
   expectedUpdatedAt: string | null;
   hadImage: boolean;
   day: string;
@@ -33,10 +35,7 @@ type Draft = {
   spoiler: boolean;
   image: MemoryImageEdit;
 };
-type Write = { draft: Draft; gameId: number };
-type Focus = 'draft' | 'detail' | 'add';
-
-const MAX_TITLE = 120;
+type Focus = 'draft' | 'detail' | 'add' | 'confirm' | 'remove' | 'image';
 
 function changed(error: unknown) {
   return error instanceof ApplicationError && error.code === 'memory_changed';
@@ -71,6 +70,10 @@ export function GameMemories({ clientId, gameId, service }: Props) {
   const draftHeading = useRef<HTMLHeadingElement>(null);
   const detailHeading = useRef<HTMLHeadingElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
+  const detailSection = useRef<HTMLElement>(null);
+  const confirmButton = useRef<HTMLButtonElement>(null);
+  const removeButton = useRef<HTMLButtonElement>(null);
+  const imageButton = useRef<HTMLButtonElement>(null);
   // Move focus after the focused control unmounts, so keyboard and controller users keep their place.
   const pendingFocus = useRef<Focus | null>(null);
   const allKey = ['memories', clientId] as const;
@@ -83,7 +86,8 @@ export function GameMemories({ clientId, gameId, service }: Props) {
     queryFn: ({ pageParam }) => service.list(gameId, reveal, pageParam),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextAfter ?? undefined,
-    // Keep the list in place while showing or hiding spoilers loads the other version.
+    // Keep the list in place while the other version loads. Cards hide spoilers from
+    // `reveal` itself, so a kept revealed page never shows them after hiding.
     placeholderData: keepPreviousData,
     networkMode: 'always',
     retry: false,
@@ -97,10 +101,10 @@ export function GameMemories({ clientId, gameId, service }: Props) {
   });
   const write = useMutation({
     mutationKey,
-    mutationFn: ({ draft, gameId }: Write) => {
+    mutationFn: (draft: Draft) => {
       const fields: MemoryFields = {
         day: draft.day,
-        gameId,
+        gameId: draft.gameId,
         title: draft.title,
         note: draft.note,
         favorite: draft.favorite,
@@ -131,15 +135,31 @@ export function GameMemories({ clientId, gameId, service }: Props) {
       pendingFocus.current = 'add';
       setOpenId(null);
     },
+    onError: () => {
+      pendingFocus.current = 'remove';
+    },
     onSettled: () => {
       setConfirmRemove(false);
       return queryClient.invalidateQueries({ queryKey: allKey });
     },
   });
 
+  const openedSettled = openId !== null && !opened.isFetching;
   useEffect(() => {
-    const targets = { draft: draftHeading, detail: detailHeading, add: addButton };
-    const target = pendingFocus.current && targets[pendingFocus.current].current;
+    const targets = {
+      draft: draftHeading,
+      detail: detailHeading,
+      add: addButton,
+      confirm: confirmButton,
+      remove: removeButton,
+      image: imageButton,
+    };
+    const pending = pendingFocus.current;
+    // A memory that could not be opened has no heading, so its section takes focus instead.
+    const target =
+      pending &&
+      (targets[pending].current ??
+        (pending === 'detail' && openedSettled ? detailSection.current : null));
     if (target) {
       target.focus();
       pendingFocus.current = null;
@@ -170,6 +190,7 @@ export function GameMemories({ clientId, gameId, service }: Props) {
     pendingFocus.current = 'draft';
     setDraft({
       memoryId: null,
+      gameId,
       expectedUpdatedAt: null,
       hadImage: false,
       day: today(),
@@ -186,6 +207,7 @@ export function GameMemories({ clientId, gameId, service }: Props) {
     pendingFocus.current = 'draft';
     setDraft({
       memoryId: saved.memoryId,
+      gameId: saved.gameId,
       expectedUpdatedAt: saved.updatedAt,
       hadImage: saved.imageType !== null,
       day: saved.day,
@@ -201,6 +223,11 @@ export function GameMemories({ clientId, gameId, service }: Props) {
     if (!draft) return;
     const path = await service.chooseImage();
     if (path) setDraft((current) => current && { ...current, image: { kind: 'replace', path } });
+  }
+
+  function setImage(image: MemoryImageEdit) {
+    pendingFocus.current = 'image';
+    setDraft((current) => current && { ...current, image });
   }
 
   async function exportImage(saved: Memory) {
@@ -262,10 +289,15 @@ export function GameMemories({ clientId, gameId, service }: Props) {
       {list.isSuccess && memories.length === 0 && <p>No memories are saved for this game.</p>}
       {memories.length > 0 && (
         <ul className="memory-list" aria-label="Saved memories">
-          {memories.map((item) => (
+          {memories.map((item, index) => (
             <MemoryCard
               key={item.memoryId}
               item={item}
+              hidden={item.title === null || (item.spoiler && !reveal)}
+              sameDay={
+                memories.slice(0, index).filter((other) => other.day === item.day && other.spoiler)
+                  .length
+              }
               imageUrl={service.imageUrl}
               current={item.memoryId === openId}
               disabled={draft !== null || busy}
@@ -287,7 +319,13 @@ export function GameMemories({ clientId, gameId, service }: Props) {
       )}
 
       {openId !== null && !draft && (
-        <section className="memory-detail" aria-labelledby={`${id}-detail-heading`}>
+        <section
+          ref={detailSection}
+          className="memory-detail"
+          aria-labelledby={memory ? `${id}-detail-heading` : undefined}
+          aria-label={memory ? undefined : 'Opened memory'}
+          tabIndex={-1}
+        >
           {opened.isPending && <p role="status">Opening the memory…</p>}
           {opened.isError && (
             <p role="status">Could not open this memory. {errorMessage(opened.error)}</p>
@@ -302,12 +340,20 @@ export function GameMemories({ clientId, gameId, service }: Props) {
                 {memory.day}
                 {memory.favorite && ' · Favorite'}
                 {memory.spoiler && ' · Spoiler'}
+                {memory.imageType && ' · Has an image'}
               </p>
+              {memory.gameId !== gameId && (
+                <p>
+                  This memory now belongs to{' '}
+                  {memory.gameId === null ? 'no game' : `game ${memory.gameId}`}. Editing keeps
+                  that.
+                </p>
+              )}
               {memory.imageType && (
                 <img
                   className="memory-image"
                   src={service.imageUrl(memory.memoryId, memory.updatedAt)}
-                  alt={`Attached to ${memory.title}`}
+                  alt=""
                   decoding="async"
                 />
               )}
@@ -336,6 +382,7 @@ export function GameMemories({ clientId, gameId, service }: Props) {
                 {confirmRemove ? (
                   <>
                     <Button
+                      ref={confirmButton}
                       type="button"
                       disabled={busy}
                       focusableWhenDisabled
@@ -354,19 +401,24 @@ export function GameMemories({ clientId, gameId, service }: Props) {
                       variant="secondary"
                       disabled={busy}
                       focusableWhenDisabled
-                      onClick={() => setConfirmRemove(false)}
+                      onClick={() => {
+                        pendingFocus.current = 'remove';
+                        setConfirmRemove(false);
+                      }}
                     >
                       Keep memory
                     </Button>
                   </>
                 ) : (
                   <Button
+                    ref={removeButton}
                     type="button"
                     variant="secondary"
                     disabled={busy}
                     focusableWhenDisabled
                     onClick={() => {
                       remove.reset();
+                      pendingFocus.current = 'confirm';
                       setConfirmRemove(true);
                     }}
                   >
@@ -388,7 +440,7 @@ export function GameMemories({ clientId, gameId, service }: Props) {
             event.preventDefault();
             if (!available()) return;
             remove.reset();
-            write.mutate({ draft, gameId });
+            write.mutate(draft);
           }}
         >
           <h3 id={`${id}-draft-heading`} tabIndex={-1} ref={draftHeading}>
@@ -414,7 +466,6 @@ export function GameMemories({ clientId, gameId, service }: Props) {
                 id={`${id}-title`}
                 name="title"
                 required
-                maxLength={MAX_TITLE}
                 autoComplete="off"
                 value={draft.title}
                 onChange={(event) => setDraft({ ...draft, title: event.currentTarget.value })}
@@ -464,6 +515,7 @@ export function GameMemories({ clientId, gameId, service }: Props) {
             </p>
             <div className="ra-setup-actions">
               <Button
+                ref={imageButton}
                 type="button"
                 variant="secondary"
                 aria-describedby={`${id}-image-help`}
@@ -477,7 +529,7 @@ export function GameMemories({ clientId, gameId, service }: Props) {
                   type="button"
                   variant="secondary"
                   onClick={() =>
-                    setDraft({ ...draft, image: { kind: draft.hadImage ? 'remove' : 'keep' } })
+                    setImage({ kind: draft.image.kind === 'replace' ? 'keep' : 'remove' })
                   }
                 >
                   {draft.image.kind === 'replace' ? 'Clear chosen image' : 'Remove image'}
@@ -487,7 +539,7 @@ export function GameMemories({ clientId, gameId, service }: Props) {
                 <Button
                   type="button"
                   variant="secondary"
-                  onClick={() => setDraft({ ...draft, image: { kind: 'keep' } })}
+                  onClick={() => setImage({ kind: 'keep' })}
                 >
                   Keep saved image
                 </Button>
@@ -516,7 +568,8 @@ export function GameMemories({ clientId, gameId, service }: Props) {
       )}
 
       <div role="status">
-        {busy && <p>Saving memories…</p>}
+        {write.isPending && <p>Saving the memory…</p>}
+        {remove.isPending && <p>Removing the memory…</p>}
         {!busy && write.isError && (
           <p>
             {changed(write.error)
@@ -542,18 +595,24 @@ export function GameMemories({ clientId, gameId, service }: Props) {
 
 function MemoryCard({
   item,
+  hidden,
+  sameDay,
   imageUrl,
   current,
   disabled,
   onOpen,
 }: {
   item: MemorySummary;
+  /** Whether the title and image stay hidden; a kept revealed page may still carry them. */
+  hidden: boolean;
+  /** How many spoilers on the same day come before this one, so each has its own name. */
+  sameDay: number;
   imageUrl: MemoriesClient['imageUrl'];
   current: boolean;
   disabled: boolean;
   onOpen: () => void;
 }) {
-  const hidden = item.title === null;
+  const hiddenName = `Spoiler hidden · ${item.day}${sameDay > 0 ? ` (${sameDay + 1})` : ''}`;
   return (
     <li className="memory-card" aria-current={current || undefined}>
       {item.hasImage && !hidden ? (
@@ -576,7 +635,7 @@ function MemoryCard({
         focusableWhenDisabled
         onClick={onOpen}
       >
-        {item.title ?? `Spoiler hidden · ${item.day}`}
+        {hidden ? hiddenName : (item.title ?? hiddenName)}
       </Button>
       <span className="memory-meta">
         {item.day}

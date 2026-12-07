@@ -305,16 +305,25 @@ export const KeepPrivateMemoriesForTheSavedGame: Story = {
       expect.stringContaining('First clear'),
     ]);
     await expect(section.queryByText('The narrator was the final boss')).not.toBeInTheDocument();
-    await expect(list.queryByRole('img')).not.toBeInTheDocument();
+    const thumbnails = () =>
+      section.getByRole('list', { name: 'Saved memories' }).querySelectorAll('img');
+    await expect(thumbnails()).toHaveLength(0);
     // The other game's memory is not listed; the next page continues this game's list.
     await userEvent.click(section.getByRole('button', { name: 'Show more memories' }));
     await expect(await list.findByRole('button', { name: 'Found the hidden room' })).toBeVisible();
     await expect(section.queryByText('Another game')).not.toBeInTheDocument();
 
-    await userEvent.click(section.getByRole('checkbox', { name: 'Show spoilers in this list' }));
+    const showSpoilers = section.getByRole('checkbox', { name: 'Show spoilers in this list' });
+    await userEvent.click(showSpoilers);
     await expect(
       await list.findByRole('button', { name: 'The narrator was the final boss' }),
     ).toBeVisible();
+    await expect(thumbnails()).toHaveLength(1);
+    // Hiding spoilers again hides them at once, even while the kept list is shown.
+    await userEvent.click(showSpoilers);
+    await expect(thumbnails()).toHaveLength(0);
+    await expect(section.queryByText('The narrator was the final boss')).not.toBeInTheDocument();
+    await userEvent.click(showSpoilers);
 
     // Opening a memory is explicit, so it shows the full spoiler with its image.
     await userEvent.click(list.getByRole('button', { name: 'The narrator was the final boss' }));
@@ -322,9 +331,7 @@ export const KeepPrivateMemoriesForTheSavedGame: Story = {
       await section.findByRole('heading', { name: 'The narrator was the final boss' }),
     ).toHaveFocus();
     await expect(section.getByText('Secret ending')).toBeVisible();
-    await expect(
-      section.getByRole('img', { name: 'Attached to The narrator was the final boss' }),
-    ).toBeVisible();
+    await expect(section.getByText('2026-12-01 · Spoiler · Has an image')).toBeVisible();
     await userEvent.click(section.getByRole('button', { name: 'Save a copy of the image' }));
     await expect(await section.findByText(/RAbbitDen did not share it\./)).toBeVisible();
     await expect(exportMemoryImage).toHaveBeenCalledTimes(1);
@@ -333,14 +340,20 @@ export const KeepPrivateMemoriesForTheSavedGame: Story = {
     await userEvent.click(section.getByRole('button', { name: 'Edit memory' }));
     await expect(section.getByRole('heading', { name: 'Edit memory' })).toHaveFocus();
     await expect(section.getByText(/Keeping the saved image\./)).toBeVisible();
+    // Clearing a newly chosen image goes back to the saved one, and focus stays on the choice.
+    await userEvent.click(section.getByRole('button', { name: 'Choose image' }));
+    await expect(section.getByText(/New image: forest\.png\./)).toBeVisible();
+    await userEvent.click(section.getByRole('button', { name: 'Clear chosen image' }));
+    await expect(section.getByText(/Keeping the saved image\./)).toBeVisible();
+    await expect(section.getByRole('button', { name: 'Choose image' })).toHaveFocus();
     await userEvent.click(section.getByRole('checkbox', { name: 'Favorite' }));
     await userEvent.click(section.getByRole('button', { name: 'Save memory' }));
     await expect(await section.findByText('Memory saved.')).toBeVisible();
     await expect(editMemory.mock.calls[0]?.[3]).toEqual({ kind: 'keep' });
-    // The detail and the list card both show the saved marks.
-    await waitFor(() =>
-      expect(section.getAllByText('2026-12-01 · Favorite · Spoiler')).toHaveLength(2),
-    );
+    await expect(
+      await section.findByText('2026-12-01 · Favorite · Spoiler · Has an image'),
+    ).toBeVisible();
+    await expect(await list.findByText('2026-12-01 · Favorite · Spoiler')).toBeVisible();
 
     // A new memory copies the chosen image; the original file is not changed.
     await userEvent.click(section.getByRole('button', { name: 'Add memory' }));
@@ -362,7 +375,9 @@ export const KeepPrivateMemoriesForTheSavedGame: Story = {
 
     // Removal asks first, then removes the memory and its image.
     await userEvent.click(section.getByRole('button', { name: 'Remove memory' }));
+    await expect(section.getByRole('button', { name: 'Remove memory and image' })).toHaveFocus();
     await userEvent.click(section.getByRole('button', { name: 'Keep memory' }));
+    await expect(section.getByRole('button', { name: 'Remove memory' })).toHaveFocus();
     await expect(removeMemory).not.toHaveBeenCalled();
     await userEvent.click(section.getByRole('button', { name: 'Remove memory' }));
     await userEvent.click(section.getByRole('button', { name: 'Remove memory and image' }));

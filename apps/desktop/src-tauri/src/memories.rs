@@ -144,7 +144,7 @@ pub(super) async fn export_memory_image(
 }
 
 /// Serve memory images to the main WebView as
-/// `raden-memory://localhost/<memory-id>/<version>`, so image bytes never pass through
+/// `raden-memory://localhost/<memory-id>-<version>`, so image bytes never pass through
 /// command IPC. The version is the digits of the memory's `updatedAt`; it only gives an
 /// edited image a new address so the WebView does not reuse an earlier image.
 #[cfg(all(
@@ -171,7 +171,8 @@ pub(super) mod scheme {
         {
             return None;
         }
-        let (id, version) = uri.path().strip_prefix('/')?.split_once('/')?;
+        // `convertFileSrc` percent-encodes `/`, so the parts are joined with `-`, as icons are.
+        let (id, version) = uri.path().strip_prefix('/')?.split_once('-')?;
         let valid_id = id.len() == 32
             && id
                 .bytes()
@@ -230,25 +231,28 @@ pub(super) mod scheme {
         #[test]
         fn accepts_only_an_exact_memory_id() {
             let id = "0123456789abcdef0123456789abcdef";
-            let valid = Request::get(format!("raden-memory://localhost/{id}/20261207112614"))
+            // Built as `convertFileSrc(`${id}-${digits}`, 'raden-memory')` builds it.
+            let valid = Request::get(format!("raden-memory://localhost/{id}-20261207112614"))
                 .body(Vec::new())
                 .unwrap();
             assert_eq!(memory_id(&valid).as_deref(), Some(id));
             for url in [
                 format!("raden-memory://localhost/{id}"),
-                format!("raden-memory://localhost/{id}/1?v=1"),
-                format!("raden-memory://other/{id}/1"),
-                format!("raden-memory://localhost/{}/1", id.to_uppercase()),
-                format!("raden-memory://localhost/{id}/extra"),
-                format!("raden-memory://localhost/{id}/1/2"),
-                format!("raden-memory://localhost/{id}/{}", "1".repeat(33)),
-                format!("raden-memory://localhost/{}/1", &id[1..]),
-                "raden-memory://localhost/../library.sqlite3".to_owned(),
+                format!("raden-memory://localhost/{id}%2F1"),
+                format!("raden-memory://localhost/{id}/1"),
+                format!("raden-memory://localhost/{id}-1?v=1"),
+                format!("raden-memory://other/{id}-1"),
+                format!("raden-memory://localhost/{}-1", id.to_uppercase()),
+                format!("raden-memory://localhost/{id}-extra"),
+                format!("raden-memory://localhost/{id}-1-2"),
+                format!("raden-memory://localhost/{id}-{}", "1".repeat(33)),
+                format!("raden-memory://localhost/{}-1", &id[1..]),
+                "raden-memory://localhost/..%2Flibrary.sqlite3".to_owned(),
             ] {
                 let request = Request::get(url.as_str()).body(Vec::new()).unwrap();
                 assert_eq!(memory_id(&request), None, "{url}");
             }
-            let post = Request::post(format!("raden-memory://localhost/{id}/1"))
+            let post = Request::post(format!("raden-memory://localhost/{id}-1"))
                 .body(Vec::new())
                 .unwrap();
             assert_eq!(memory_id(&post), None);

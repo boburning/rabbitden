@@ -1253,7 +1253,8 @@ export const memories = {
   },
   /** The version gives an edited image a new address, so an earlier image is not reused. */
   imageUrl: (memoryId: string, updatedAt: string) =>
-    convertFileSrc(`${memoryId}/${updatedAt.replace(/\D/g, '').slice(0, 32)}`, 'raden-memory'),
+    // `convertFileSrc` percent-encodes `/`, so the version joins with `-`, as icon addresses do.
+    convertFileSrc(`${memoryId}-${updatedAt.replace(/\D/g, '').slice(0, 32)}`, 'raden-memory'),
 };
 
 export const retroAchievementsProfiles = {
