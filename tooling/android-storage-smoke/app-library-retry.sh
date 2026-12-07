@@ -15,7 +15,7 @@ memory_mib=$3
 script_dir=$(dirname "$0")
 device=(adb -s emulator-5554)
 
-start=$("${device[@]}" shell date '+%m-%d %H:%M:%S.000' | tr -d '\r')
+start=$("${device[@]}" shell "date '+%m-%d %H:%M:%S.000'" | tr -d '\r')
 status=0
 bash "$script_dir/app-library.sh" "$apk" "$android_build" || status=$?
 if (( status == 0 )); then
