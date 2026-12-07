@@ -4306,10 +4306,20 @@ fn print_ra_game_set_progress(review: &RaSavedGameSetProgress) {
                 captured_published_total,
                 unlocked_achievements,
                 hardcore_unlocks,
+                highest_award,
             } => {
                 println!(
                     "In saved progress, {unlocked_achievements} of {captured_published_total} unlocked in either mode. {hardcore_unlocks} in Hardcore."
                 );
+                if let Some(award) = highest_award {
+                    println!(
+                        "This capture lists {} as the highest award, granted on {}.",
+                        official_award_label(award.kind),
+                        award.awarded_at
+                    );
+                } else {
+                    println!("No award reported in this saved capture.");
+                }
                 (Some(set_evidence), Some(progress_source))
             }
             Unavailable {
@@ -4552,6 +4562,15 @@ fn achievement_type_label(kind: Option<RaAchievementType>) -> &'static str {
     }
 }
 
+fn official_award_label(kind: RaOfficialAwardKind) -> &'static str {
+    match kind {
+        RaOfficialAwardKind::Mastered => "Mastered",
+        RaOfficialAwardKind::Completed => "Completed",
+        RaOfficialAwardKind::BeatenHardcore => "Beaten (Hardcore)",
+        RaOfficialAwardKind::BeatenCasual => "Beaten (Casual)",
+    }
+}
+
 fn game_progress_output(
     progress: Option<RaAccountGameProgress>,
     json: bool,
@@ -4568,12 +4587,7 @@ fn game_progress_output(
         println!("Unlocked achievements {}", progress.unlocked_achievements);
         println!("Hardcore unlocks {}", progress.hardcore_unlocks);
         if let Some(award) = progress.highest_award {
-            let title = match award.kind {
-                RaOfficialAwardKind::Mastered => "Mastered",
-                RaOfficialAwardKind::Completed => "Completed",
-                RaOfficialAwardKind::BeatenHardcore => "Beaten (Hardcore)",
-                RaOfficialAwardKind::BeatenCasual => "Beaten (Casual)",
-            };
+            let title = official_award_label(award.kind);
             println!("RetroAchievements granted {title} on {}.", award.awarded_at);
         } else {
             println!("RetroAchievements reported no award for this game.");
