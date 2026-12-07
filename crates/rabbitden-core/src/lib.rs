@@ -163,8 +163,8 @@ pub use store::{
 pub use store::{LastRetroArchPlay, RetroArchPlayTarget, RetroArchPlayTargetSystem};
 #[cfg(feature = "ra-public-html")]
 pub use store::{
-    PreparedAndroidRaHashPage, RaHashPageEvidence, RaHashPageReview, RaSupportedHash,
-    RaSupportedHashChange,
+    PreparedAndroidRaHashPage, RaHashPageEvidence, RaHashPageRawCopyMatches, RaHashPageReview,
+    RaSupportedHash, RaSupportedHashChange,
 };
 #[cfg(feature = "ra-public-html")]
 pub use store::{

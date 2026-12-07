@@ -342,7 +342,7 @@ fn supported_count(description: &str, title: &str) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::matches;
+    use super::super::{RaHashPageRawCopyMatches, matches};
     use crate::{Error, Library, LibraryLocation};
 
     const SUPPORTED: &str = "00112233445566778899aabbccddeeff";
@@ -371,6 +371,7 @@ mod tests {
     async fn reviews_supported_rows_without_publishing_the_candidate() {
         const ADDED: &str = "00000000000000000000000000000001";
         const REMOVED: &str = "ffffffffffffffffffffffffffffffff";
+        const RAW_HASH: &str = "ce338fe6899778aacfc28414f2d9498b";
         let scratch = tempfile::tempdir().unwrap();
         let database = scratch.path().join("library.sqlite3");
         let location = LibraryLocation::Explicit(database.clone());
@@ -383,20 +384,48 @@ mod tests {
                 )
         };
 
-        std::fs::write(&file, with_second(PAGE, REMOVED)).unwrap();
+        let local_page = PAGE.replace(SUPPORTED, RAW_HASH);
+        std::fs::write(&file, with_second(&local_page, REMOVED)).unwrap();
         let new = location.review_ra_hash_page(&file, CAPTURED).await.unwrap();
         assert!(!database.exists());
         assert!(new.previous.is_none() && new.would_update);
         assert_eq!(new.added.len(), 2);
+        assert!(matches!(
+            new.raw_copy_matches,
+            RaHashPageRawCopyMatches::WorkspaceUnavailable
+        ));
 
         let library = Library::open(&database).await.unwrap();
         let imported = library.import_ra_hash_page(&file, CAPTURED).await.unwrap();
+        let games = scratch.path().join("games");
+        std::fs::create_dir(&games).unwrap();
+        let mut image = vec![0; 16 + 16_384];
+        image[..5].copy_from_slice(b"NES\x1a\x01");
+        for name in ["present.nes", "old-validator.nes", "changed.nes"] {
+            std::fs::write(games.join(name), &image).unwrap();
+        }
+        library.scan(&games).await.unwrap();
+        for entry in library.snapshot().await.unwrap().entries {
+            library.identify_ra_copy(&entry.id, 7).await.unwrap();
+            if entry.file_name == "old-validator.nes" {
+                sqlx::query(
+                    "UPDATE ra_copy_hash_observations SET validator_version = 'old' WHERE copy_id = ?",
+                )
+                .bind(entry.id)
+                .execute(&library.pool)
+                .await
+                .unwrap();
+            }
+        }
+        image[16] = 1;
+        std::fs::write(games.join("changed.nes"), &image).unwrap();
+        library.scan(&games).await.unwrap();
         let before = library.library_overview().await.unwrap().revision;
         let duplicate = location.review_ra_hash_page(&file, CAPTURED).await.unwrap();
         assert!(!duplicate.would_update && duplicate.added.is_empty());
         assert_eq!(duplicate.candidate.capture_sha256, imported.capture_sha256);
 
-        let revised = with_second(PAGE, ADDED)
+        let revised = with_second(&local_page, ADDED)
             .replace("\"label\":\"official\"", "\"label\":\"translated\"")
             .replace("/NES/demo.zip", "/NES/revised.zip");
         std::fs::write(&file, revised).unwrap();
@@ -417,8 +446,15 @@ mod tests {
         assert_eq!(review.removed[0].ra_hash, REMOVED);
         assert_eq!(review.changed.len(), 1);
         let changed = &review.changed[0];
-        assert_eq!(changed.before.ra_hash, SUPPORTED);
-        assert_eq!(changed.after.ra_hash, SUPPORTED);
+        assert_eq!(changed.before.ra_hash, RAW_HASH);
+        assert_eq!(changed.after.ra_hash, RAW_HASH);
+        let RaHashPageRawCopyMatches::Available { counts_by_hash } = review.raw_copy_matches else {
+            panic!("Expected saved raw-copy counts for NES");
+        };
+        assert_eq!(
+            counts_by_hash,
+            [(ADDED.into(), 0), (REMOVED.into(), 0), (RAW_HASH.into(), 1)].into()
+        );
         assert_eq!(changed.before.labels, ["official"]);
         assert_eq!(changed.after.labels, ["translated"]);
         assert!(
@@ -444,6 +480,22 @@ mod tests {
         drop(read);
         let applied = library.import_ra_hash_page(&file, LATER).await.unwrap();
         assert_eq!(applied.capture_sha256, review.candidate.capture_sha256);
+
+        let before = library.library_overview().await.unwrap().revision;
+        let unsupported = local_page.replace(r#""system":{"id":7}"#, r#""system":{"id":41}"#);
+        std::fs::write(&file, unsupported).unwrap();
+        let preview = location.review_ra_hash_page(&file, LATER).await.unwrap();
+        assert!(!preview.would_update);
+        assert_eq!(preview.added[0].ra_hash, RAW_HASH);
+        assert!(matches!(
+            preview.raw_copy_matches,
+            RaHashPageRawCopyMatches::SystemUnavailable
+        ));
+        assert!(matches!(
+            library.import_ra_hash_page(&file, LATER).await,
+            Err(Error::InvalidRaCapture(_))
+        ));
+        assert_eq!(library.library_overview().await.unwrap().revision, before);
 
         let begin = PAGE.find("\"hashes\":").unwrap() + "\"hashes\":".len();
         let end = PAGE.find(",\n\"untestedHashes\"").unwrap();

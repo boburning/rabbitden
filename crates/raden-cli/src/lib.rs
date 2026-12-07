@@ -3886,6 +3886,8 @@ fn ra_capture_output(
 }
 
 fn print_ra_hash_page_review(review: &rabbitden_core::RaHashPageReview) {
+    use rabbitden_core::RaHashPageRawCopyMatches as RawMatches;
+
     println!(
         "{} · System {} · Game page {}",
         terminal_label(&review.candidate.title),
@@ -3908,7 +3910,7 @@ fn print_ra_hash_page_review(review: &rabbitden_core::RaHashPageReview) {
     } else {
         println!("There is no saved listing for this system and game page.");
     }
-    if !review.would_update {
+    if !review.would_update && !matches!(&review.raw_copy_matches, RawMatches::SystemUnavailable) {
         println!("This capture is already saved.");
         return;
     }
@@ -3918,27 +3920,49 @@ fn print_ra_hash_page_review(review: &rabbitden_core::RaHashPageReview) {
         review.removed.len(),
         review.changed.len()
     );
+    let count = match &review.raw_copy_matches {
+        RawMatches::Available { counts_by_hash } => Some(counts_by_hash),
+        RawMatches::WorkspaceUnavailable => {
+            println!("A workspace is required to compare saved raw copies.");
+            None
+        }
+        RawMatches::SystemUnavailable => {
+            println!("Import and saved raw-copy comparison are unavailable for this system.");
+            None
+        }
+    };
+    let raw_copies = |row: &rabbitden_core::RaSupportedHash| {
+        count.and_then(|counts| counts.get(&row.ra_hash).copied())
+    };
     for row in &review.added {
-        print_supported_hash_change("Added", row);
+        print_supported_hash_change("Added", row, raw_copies(row));
     }
     for row in &review.removed {
-        print_supported_hash_change("Removed", row);
+        print_supported_hash_change("Removed", row, raw_copies(row));
     }
     for change in &review.changed {
-        print_supported_hash_change("Before", &change.before);
-        print_supported_hash_change("After", &change.after);
+        print_supported_hash_change("Before", &change.before, None);
+        print_supported_hash_change("After", &change.after, raw_copies(&change.after));
     }
 }
 
-fn print_supported_hash_change(label: &str, row: &rabbitden_core::RaSupportedHash) {
+fn print_supported_hash_change(
+    label: &str,
+    row: &rabbitden_core::RaSupportedHash,
+    raw_copies: Option<u64>,
+) {
     let labels = if row.labels.is_empty() {
         "none".to_owned()
     } else {
         row.labels.join(", ")
     };
     let patch = row.patch_url.as_deref().unwrap_or("none");
+    let matched = raw_copies.map_or_else(String::new, |count| {
+        let noun = if count == 1 { "copy" } else { "copies" };
+        format!(" · {count} saved raw {noun}")
+    });
     println!(
-        "{label} {} with labels {labels} and patch {patch}",
+        "{label} {} with labels {labels} and patch {patch}{matched}",
         row.ra_hash
     );
 }

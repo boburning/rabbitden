@@ -93,8 +93,8 @@ pub use ra_catalog::{
 };
 #[cfg(feature = "ra-public-html")]
 pub use ra_catalog::{
-    PreparedAndroidRaHashPage, RaHashPageEvidence, RaHashPageReview, RaSupportedHash,
-    RaSupportedHashChange,
+    PreparedAndroidRaHashPage, RaHashPageEvidence, RaHashPageRawCopyMatches, RaHashPageReview,
+    RaSupportedHash, RaSupportedHashChange,
 };
 #[cfg(feature = "ra-public-html")]
 pub use ra_catalog::{
