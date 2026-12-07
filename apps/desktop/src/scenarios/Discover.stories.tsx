@@ -94,15 +94,22 @@ export const BrowseSavedResults: Story = {
   render: (args) => <ApplicationScenario {...args} client={catalogFixture(false)} />,
   play: async ({ canvas, userEvent }) => {
     await expect(await canvas.findByText('Evening Colors')).toBeVisible();
+    const filter = canvas.getByRole('combobox', { name: 'Achievements' });
+    await expect(filter).toHaveValue('published');
+    await expect(canvas.queryByText('A Walk at Dawn')).not.toBeInTheDocument();
+    await userEvent.selectOptions(filter, 'any');
+    await expect(await canvas.findByText('2 of 2 saved games')).toBeVisible();
     const next = canvas.getByRole('button', { name: 'Next page' });
     next.focus();
     await userEvent.keyboard('{Enter}');
     await expect(await canvas.findByText('A Walk at Dawn')).toBeVisible();
     await expect(next).toHaveFocus();
+    await expect(filter).toHaveValue('any');
     await expect(canvas.getByRole('combobox', { name: 'System' })).toHaveValue('4');
     await userEvent.click(canvas.getByRole('button', { name: 'Previous page' }));
     await expect(await canvas.findByText('Evening Colors')).toBeVisible();
-    const filter = canvas.getByRole('combobox', { name: 'Achievements' });
+    await userEvent.selectOptions(filter, 'none');
+    await expect(await canvas.findByText('A Walk at Dawn')).toBeVisible();
     await userEvent.selectOptions(filter, 'published');
     await expect(await canvas.findByText('Evening Colors')).toBeVisible();
     await userEvent.type(canvas.getByRole('searchbox', { name: 'Search' }), 'different');
@@ -123,7 +130,7 @@ function catalogDrawFixture() {
       retroAchievements: createPagedLibraryScenario({ raChecks: true }).retroAchievements,
       publicCatalog: { ...service, draw },
     },
-    history: createMemoryHistory({ initialEntries: ['/discover?system=4&q=n'] }),
+    history: createMemoryHistory({ initialEntries: ['/discover?system=4&q=n&achievements=any'] }),
     draw,
     service,
   };
@@ -157,6 +164,7 @@ export const DrawFromEveryMatchingSavedPage: Story = {
     fixture.history.back();
     await expect(await canvas.findByRole('link', { name: 'Evening Colors' })).toBeVisible();
     await expect(canvas.getByRole('searchbox', { name: 'Search' })).toHaveValue('n');
+    await expect(canvas.getByRole('combobox', { name: 'Achievements' })).toHaveValue('any');
     await expect(canvas.getByRole('button', { name: 'Next page' })).toBeEnabled();
     const filter = canvas.getByRole('combobox', { name: 'Achievements' });
     await userEvent.selectOptions(filter, 'published');
@@ -250,6 +258,7 @@ export const DrawRecoversWhenTheSavedCaptureWasRemoved: Story = {
 };
 
 export const CachedArtworkKeepsTheRowUsable: Story = {
+  args: { initialEntry: '/discover?achievements=any' },
   render: (args) => {
     const fixture = catalogFixture(false);
     const service = fixture.publicCatalog;
@@ -307,7 +316,7 @@ export const CachedArtworkKeepsTheRowUsable: Story = {
 };
 
 export const OpenAnUnavailableGameByItsSavedCatalogId: Story = {
-  args: { initialEntry: '/discover?system=4&q=82' },
+  args: { initialEntry: '/discover?system=4&q=82&achievements=none' },
   render: (args) => (
     <ApplicationScenario
       {...args}
@@ -329,12 +338,16 @@ export const OpenAnUnavailableGameByItsSavedCatalogId: Story = {
   },
 };
 
-let returnHistory = createMemoryHistory({ initialEntries: ['/discover?system=4&q=n'] });
+let returnHistory = createMemoryHistory({
+  initialEntries: ['/discover?system=4&q=n&achievements=any'],
+});
 let catalogChange: 'unchanged' | 'missing' | 'expired' = 'unchanged';
 
 export const ReturnsFocusToTheCatalogResultOrRecovery: Story = {
   beforeEach: () => {
-    returnHistory = createMemoryHistory({ initialEntries: ['/discover?system=4&q=n'] });
+    returnHistory = createMemoryHistory({
+      initialEntries: ['/discover?system=4&q=n&achievements=any'],
+    });
     catalogChange = 'unchanged';
   },
   render: (args) => {
@@ -407,7 +420,9 @@ export const ReturnsFocusToTheCatalogResultOrRecovery: Story = {
   },
 };
 
-let coldOriginHistory = createMemoryHistory({ initialEntries: ['/discover?system=4&q=n'] });
+let coldOriginHistory = createMemoryHistory({
+  initialEntries: ['/discover?system=4&q=n&achievements=any'],
+});
 let resolveSystems: () => void;
 const readColdCatalog = fn<NonNullable<ApplicationClient['publicCatalog']>['page']>(async () => ({
   catalog,
@@ -418,8 +433,12 @@ const readColdCatalog = fn<NonNullable<ApplicationClient['publicCatalog']>['page
 
 export const WaitsForTheSystemsListBeforeRestoringTheTitle: Story = {
   beforeEach: () => {
-    coldOriginHistory = createMemoryHistory({ initialEntries: ['/discover?system=4&q=n'] });
-    coldOriginHistory.replace('/discover?system=4&q=n', { discoverGameOrigin: 82 });
+    coldOriginHistory = createMemoryHistory({
+      initialEntries: ['/discover?system=4&q=n&achievements=any'],
+    });
+    coldOriginHistory.replace('/discover?system=4&q=n&achievements=any', {
+      discoverGameOrigin: 82,
+    });
     readColdCatalog.mockClear();
   },
   render: (args) => (

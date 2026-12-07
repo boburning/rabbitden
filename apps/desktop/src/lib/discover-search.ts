@@ -1,11 +1,11 @@
 import type { RaCatalogAchievementFilter, RaPublicCatalogRequest } from '@rabbitden/contracts';
 
-type AchievementAvailability = Exclude<RaCatalogAchievementFilter, 'any'>;
+export const defaultDiscoverAchievementFilter = 'published';
 
 export interface DiscoverSearch {
   system?: number;
   q?: string;
-  achievements?: AchievementAvailability;
+  achievements?: RaCatalogAchievementFilter | undefined;
   cursor?: string;
 }
 
@@ -35,8 +35,11 @@ export function validateDiscoverSearch(raw: Record<string, unknown>): DiscoverSe
   if (system !== undefined) search.system = system;
   if (typeof raw.q === 'string' && raw.q) search.q = raw.q;
   if (typeof raw.q === 'number' && publicId(raw.q) !== undefined) search.q = String(raw.q);
-  if (raw.achievements === 'published' || raw.achievements === 'none')
-    search.achievements = raw.achievements;
+  if ('achievements' in raw) {
+    const filter = raw.achievements;
+    search.achievements =
+      filter === 'any' || filter === 'published' || filter === 'none' ? filter : undefined;
+  }
   if (typeof raw.cursor === 'string' && raw.cursor) search.cursor = raw.cursor;
   return search;
 }
@@ -45,7 +48,7 @@ export function discoverRequest(search: DiscoverSearch, system: number): RaPubli
   return {
     systemId: system,
     query: search.q?.trim() || null,
-    achievements: search.achievements ?? 'any',
+    achievements: search.achievements ?? defaultDiscoverAchievementFilter,
     pageSize: 30,
     cursor: search.cursor ?? null,
   };
