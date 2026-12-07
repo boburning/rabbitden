@@ -5490,6 +5490,12 @@ function preparedOpenRefreshFixture({
     open,
     remountLibrary,
     publishScan,
+    changePreparedCopy: () => {
+      snapshot.entries = snapshot.entries.map((entry) =>
+        entry.id === preparedEntry.id ? { ...entry, sha256: '9'.repeat(64) } : entry,
+      );
+      publishScan('prepared-copy-changed');
+    },
     releaseOpen: () => finishOpen?.(),
     isPageHeld: () => finishPage !== undefined,
     releasePage: () => finishPage?.(),
@@ -5628,6 +5634,58 @@ export const PreparedOpenRefreshKeepsTheSelectionOnReturningToLibrary: Story = {
 const listSavedPreparations = fn<PreparationHistory['list']>();
 const openSavedPreparation = fn<PreparationHistory['open']>();
 const rebuildSavedPreparation = fn<PreparationHistory['rebuild']>();
+
+export const PreparedCopyReturnsAfterSessionNavigation: Story = {
+  loaders: [
+    async () => ({
+      fixture: preparedOpenRefreshFixture(),
+      history: createMemoryHistory({ initialEntries: ['/library?q=Orbit'] }),
+    }),
+  ],
+  render: (args, { loaded }) => {
+    const fixture = loaded.fixture as ReturnType<typeof preparedOpenRefreshFixture>;
+    const history = loaded.history as ReturnType<typeof createMemoryHistory>;
+    return <ApplicationScenario {...args} client={fixture.client} history={history} />;
+  },
+  beforeEach: resetProgressScenario,
+  play: async ({ canvas, loaded, userEvent }) => {
+    const history = loaded.history as ReturnType<typeof createMemoryHistory>;
+    const { changePreparedCopy } = loaded.fixture as ReturnType<typeof preparedOpenRefreshFixture>;
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    await userEvent.click(await canvas.findByText('Prepared copies', { selector: 'summary' }));
+    await userEvent.click(
+      await canvas.findByRole('button', { name: `Open prepared copy ${preparedCopyPath}` }),
+    );
+    await expect(
+      await canvas.findByRole('heading', { name: preparedEntry.fileName }),
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: `View details for ${preparedEntry.fileName}` }),
+    ).toBeNull();
+    history.push('/session');
+    await expect(await canvas.findByRole('heading', { name: 'Session' })).toBeVisible();
+    history.back();
+    const prepared = await canvas.findByRole('heading', { name: preparedEntry.fileName });
+    await expect(prepared).toBeVisible();
+    await expect(history.location.search).toContain('q=Orbit');
+    await expect(
+      canvas.queryByRole('button', { name: `View details for ${preparedEntry.fileName}` }),
+    ).toBeNull();
+    history.forward();
+    await expect(await canvas.findByRole('heading', { name: 'Session' })).toBeVisible();
+    changePreparedCopy();
+    history.back();
+    await waitFor(() =>
+      expect(
+        canvas.getByText('The prepared copy changed or is no longer available in Library.'),
+      ).toBeVisible(),
+    );
+    await expect(canvas.queryByRole('heading', { name: preparedEntry.fileName })).toBeNull();
+    await expect(history.location.search).toContain('q=Orbit');
+  },
+};
 
 export const ReopensFromPreparedCopyHistory: Story = {
   args: {
@@ -8888,12 +8946,13 @@ const readGameBoyAdvanceWindow = fn<
 const returnToGameBoyAdvanceWindow = fn<
   NonNullable<ApplicationClient['retroArchSetup']>['returnToWindow']
 >(async () => 'activated');
+type GameBoyAdvanceOwnerFixture = { current: RaGameOwner; unique: boolean };
 
 export const WindowsGameBoyAdvanceReturnsToItsWindow: Story = {
   loaders: [
     async () => ({
       history: createMemoryHistory({ initialEntries: ['/home'] }),
-      owner: { current: indexedGame },
+      owner: { current: indexedGame, unique: true },
       savedHome: homeGameChoiceFixture(),
     }),
   ],
@@ -8904,7 +8963,7 @@ export const WindowsGameBoyAdvanceReturnsToItsWindow: Story = {
     returnToGameBoyAdvanceWindow.mockClear();
   },
   render: (args, { loaded }) => {
-    const owner = loaded.owner as { current: RaGameOwner };
+    const owner = loaded.owner as GameBoyAdvanceOwnerFixture;
     const savedHome = loaded.savedHome as ReturnType<typeof homeGameChoiceFixture>;
     const client = gameBoyAdvanceClient(true, {
       play: playWindowsGameBoyAdvance,
@@ -8936,7 +8995,7 @@ export const WindowsGameBoyAdvanceReturnsToItsWindow: Story = {
             },
             read: async (_copy, system) => {
               const checked = await client.retroAchievements.read();
-              return system === GAME_BOY_ADVANCE_SYSTEM_ID
+              return system === GAME_BOY_ADVANCE_SYSTEM_ID && owner.unique
                 ? { ...checked, ownership: { state: 'matched', game: owner.current } }
                 : checked;
             },
@@ -8971,12 +9030,27 @@ export const WindowsGameBoyAdvanceReturnsToItsWindow: Story = {
     try {
       const active = await canvas.findByRole('button', { name: 'Return to session' });
       await expect(active).toHaveFocus();
+      const history = loaded.history as ReturnType<typeof createMemoryHistory>;
+      const owner = loaded.owner as GameBoyAdvanceOwnerFixture;
+      await userEvent.click(await canvas.findByRole('link', { name: 'View current session' }));
+      await expect(await canvas.findByRole('heading', { name: 'Session' })).toHaveFocus();
+      await expect(canvas.getByText('Orchard Circuit.GBA')).toBeVisible();
+      owner.unique = false;
+      history.back();
+      await expect(await canvas.findByText('No match in the saved game index.')).toBeVisible();
+      await expect(canvas.queryByRole('link', { name: 'View current session' })).toBeNull();
+      owner.unique = true;
+      history.forward();
+      await expect(await canvas.findByRole('heading', { name: 'Session' })).toBeVisible();
+      history.back();
+      await expect(await canvas.findByRole('link', { name: 'View current session' })).toBeVisible();
       await userEvent.click(canvas.getByRole('link', { name: 'View achievements' }));
+      await userEvent.click(await canvas.findByRole('link', { name: 'View current session' }));
+      await expect(await canvas.findByRole('heading', { name: 'Session' })).toHaveFocus();
+      history.back();
       await userEvent.click(await canvas.findByRole('button', { name: 'Return to session' }));
       await expect(returnToGameBoyAdvanceWindow).toHaveBeenCalledTimes(1);
-      const owner = loaded.owner as { current: RaGameOwner };
       owner.current = { ...indexedGame, gameId: owningGameId + 1, title: 'New checked GBA owner' };
-      const history = loaded.history as ReturnType<typeof createMemoryHistory>;
       history.push(`/game/${owner.current.gameId}`);
       await expect(await canvas.findByRole('heading', { name: owner.current.title })).toBeVisible();
       const game = await canvas.findByRole('region', { name: 'Play setup' });
@@ -8988,6 +9062,7 @@ export const WindowsGameBoyAdvanceReturnsToItsWindow: Story = {
         within(game).getByText('Another RetroArch session is in progress.'),
       ).toBeVisible();
       await expect(within(game).queryByRole('button', { name: 'Return to session' })).toBeNull();
+      await expect(within(game).queryByRole('link', { name: 'View current session' })).toBeNull();
       await userEvent.click(await canvas.findByRole('link', { name: 'Home' }));
       await expect(
         await canvas.findByRole('heading', { name: 'Orchard Circuit.GBA' }),

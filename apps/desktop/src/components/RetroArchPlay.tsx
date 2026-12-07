@@ -8,7 +8,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
@@ -20,9 +20,11 @@ import {
   refreshRecentRetroArchPlay,
   refreshSaveHistory,
   retroArchCopyRefused,
+  retroArchLaunchFromRequest,
   retroArchPlayKey,
   retroArchLaunchOwner,
   retroArchRawCartridgePlayKey,
+  sameRetroArchPlayTarget,
   type retroArchPlayProfile,
   savedRetroArchQueryOptions,
   type RetroArchPlayOutcome,
@@ -48,6 +50,7 @@ export function RetroArchPlay({
   allowStart = true,
   isFileCheckPending,
   onPrimaryAction,
+  onViewSession,
   onCopyRecoveryChange,
   expectedOwnerGameId,
   listingCaptureSha256,
@@ -67,6 +70,7 @@ export function RetroArchPlay({
   allowStart?: boolean;
   isFileCheckPending?: (() => boolean) | undefined;
   onPrimaryAction?: ((action: HTMLElement | null) => void) | undefined;
+  onViewSession?: ((event: MouseEvent<HTMLAnchorElement>) => void) | undefined;
   onCopyRecoveryChange?: ((target: RetroArchPlayTarget | null) => void) | undefined;
   expectedOwnerGameId?: number | null | undefined;
   listingCaptureSha256?: string | undefined;
@@ -186,6 +190,7 @@ export function RetroArchPlay({
       const request = mutation.state.variables;
       return {
         id: mutation.mutationId,
+        captured: retroArchLaunchFromRequest(request),
         keepsCartridgeSave:
           typeof request === 'object' &&
           request !== null &&
@@ -194,6 +199,23 @@ export function RetroArchPlay({
       };
     },
   }).at(-1);
+  const playTarget: RetroArchPlayTarget | undefined =
+    pageGameId === undefined || raHash === undefined
+      ? undefined
+      : {
+          copyId,
+          fileName,
+          sourceSha256,
+          system,
+          pageGameId,
+          raHash,
+          ...(listingCaptureSha256 ? { listingCaptureSha256 } : {}),
+        };
+  const capturedLaunch = localLaunch?.captured;
+  const canViewSession =
+    surface !== 'home' &&
+    sameRetroArchPlayTarget(capturedLaunch?.target, playTarget) &&
+    capturedLaunch?.ownerGameId === expectedOwnerGameId;
   const localLaunchId = localLaunch?.id;
   const sessionKeepsCartridgeSave = localLaunch?.keepsCartridgeSave ?? keepLocalSave;
   const ownPending = localLaunchId !== undefined;
@@ -475,6 +497,12 @@ export function RetroArchPlay({
             : null;
 
   const primaryAction = useRef<HTMLButtonElement>(null);
+  const sessionLinkRef = useCallback((link: HTMLAnchorElement | null) => {
+    if (!link) return;
+    return () => {
+      if (document.activeElement === link) primaryAction.current?.focus();
+    };
+  }, []);
   const primaryDisabled = canReturn
     ? sameWindow && returnToWindow.isPending
     : !canStart ||
@@ -512,18 +540,7 @@ export function RetroArchPlay({
       ownerGameId: expectedOwnerGameId ?? null,
       requireUnowned: expectedOwnerGameId === null,
       listingCaptureSha256,
-      playTarget:
-        raHash === undefined
-          ? null
-          : {
-              copyId,
-              fileName,
-              sourceSha256,
-              system,
-              pageGameId,
-              raHash,
-              ...(listingCaptureSha256 ? { listingCaptureSha256 } : {}),
-            },
+      playTarget: playTarget ?? null,
     });
   }
 
@@ -601,6 +618,11 @@ export function RetroArchPlay({
                         ? 'Play'
                         : 'Play temporarily'}
       </Button>
+      {canViewSession && (
+        <Link ref={sessionLinkRef} className="text-button" to="/session" onClick={onViewSession}>
+          View current session
+        </Link>
+      )}
       {hasSaveScope && (
         <details
           open={saveHistoryOpen}

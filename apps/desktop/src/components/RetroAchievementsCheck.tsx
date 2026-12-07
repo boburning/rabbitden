@@ -483,15 +483,21 @@ export function RetroAchievementsCheck(
       event.altKey
     )
       return;
+    const previous = state.librarySelectedCopy;
+    const preparedLocation =
+      previous?.id === request.copyId && previous.sha256 === request.sha256
+        ? previous.preparedLocation
+        : undefined;
     router.history.replace(href, {
       ...state,
       librarySelectedCopy: {
         id: request.copyId,
         sha256: request.sha256,
         ...(request.reviewedSave ? { snapshotId: request.reviewedSave.id } : {}),
+        ...(preparedLocation ? { preparedLocation } : {}),
       },
     });
-    // The link pushes the game next. Publish this separate Library entry first.
+    // Publish the Library entry before the link pushes its destination.
     router.history.flush();
   }
 
@@ -606,6 +612,7 @@ export function RetroAchievementsCheck(
           copyId={request.copyId}
           fileName={request.fileName}
           sourceSha256={request.sha256}
+          onViewSession={rememberOriginCopy}
           pageGameId={
             rawGameBoyColor || rawCartridge
               ? confirmedListing?.pageGameId
