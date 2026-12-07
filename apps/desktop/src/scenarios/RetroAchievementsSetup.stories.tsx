@@ -715,6 +715,74 @@ export const TrackedSignInClearsPasswordAndAllowsRetry: Story = {
   },
 };
 
+let trackedRecoveryProfile: RaAccountProfile | null;
+let trackedStatusReads: number;
+const trackedSetupAfterProfileChange = fn<TrackedSignIn['setUp']>(async () => {
+  trackedRecoveryProfile = null;
+  throw new ApplicationError({
+    code: 'ra_login_profile_changed',
+    message:
+      'The selected RetroAchievements profile changed. Choose a profile and start setup again',
+  });
+});
+
+export const RecheckTrackedSignInAndRecoverFromProfileChange: Story = {
+  args: {
+    client: {
+      ...client,
+      id: 'tracked-retroarch-sign-in-recovery',
+      retroAchievementsProfiles: {
+        selected: async () => trackedRecoveryProfile,
+        find: async () => profile,
+        select: async () => profile,
+      },
+      trackedRetroArchSignIn: {
+        status: async () => {
+          if (trackedStatusReads++ === 0) throw new Error('The credential store was unavailable.');
+          return 'stored';
+        },
+        setUp: trackedSetupAfterProfileChange,
+        remove: async () => 'absent',
+      },
+    },
+  },
+  beforeEach: () => {
+    trackedRecoveryProfile = profile;
+    trackedStatusReads = 0;
+    trackedSetupAfterProfileChange.mockClear();
+  },
+  play: async ({ canvas, canvasElement, userEvent }) => {
+    const check = await canvas.findByRole('button', { name: 'Check sign-in status again' });
+    check.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('A sign-in is stored on this device.')).toBeVisible();
+    await expect(canvas.getByRole('heading', { name: 'Tracked RetroArch sign-in' })).toHaveFocus();
+    const opener = canvas.getByRole('button', { name: 'Set up tracked sign-in' });
+    await userEvent.click(opener);
+    const page = within(canvasElement.ownerDocument.body);
+    const dialog = within(await page.findByRole('dialog', { name: 'Set up tracked sign-in' }));
+    await userEvent.type(dialog.getByLabelText('RetroAchievements username'), 'fixtureUser');
+    const password = dialog.getByLabelText('RetroAchievements password');
+    password.focus();
+    await userEvent.paste(crypto.randomUUID());
+    const submit = dialog.getByRole('button', { name: 'Save sign-in' });
+    await userEvent.click(submit);
+    await expect(
+      await dialog.findByText(/The selected RetroAchievements profile changed/),
+    ).toBeVisible();
+    await expect(password).toHaveValue('');
+    await expect(submit).toHaveAttribute('aria-disabled', 'true');
+    const dismiss = dialog.getByRole('button', { name: 'Close' });
+    await expect(dismiss).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('Choose a Library progress profile above.')).toBeVisible();
+    await waitFor(() => expect(opener).toHaveFocus());
+    await expect(opener).toHaveAttribute('aria-disabled', 'true');
+    await expect(canvas.getByText('A sign-in is stored on this device.')).toBeVisible();
+    await expect(trackedSetupAfterProfileChange).toHaveBeenCalledTimes(1);
+  },
+};
+
 export const ChooseLibraryProgressProfile: Story = {
   args: {
     client: {

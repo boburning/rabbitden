@@ -237,7 +237,7 @@ async fn changing_the_selected_account_during_setup_rejects_the_response() {
 
     assert_eq!(
         result.unwrap_err().code(),
-        crate::ErrorCode::RaLoginAccountMismatch
+        crate::ErrorCode::RaLoginProfileChanged
     );
     let selected = library.selected_ra_account().await.unwrap().unwrap();
     assert_eq!(selected.account_ulid, ANOTHER_ACCOUNT);
@@ -266,7 +266,7 @@ async fn clearing_the_selected_account_blocks_credential_publication() {
 
     assert_eq!(
         result.unwrap_err().code(),
-        crate::ErrorCode::RaLoginAccountMismatch
+        crate::ErrorCode::RaLoginProfileChanged
     );
     assert!(library.selected_ra_account().await.unwrap().is_none());
 }
@@ -331,7 +331,7 @@ async fn setup_needs_a_selected_account_before_signing_in() {
         .await
         .unwrap_err();
 
-    assert_eq!(error.code(), crate::ErrorCode::InvalidRaAccountIdentifier);
+    assert_eq!(error.code(), crate::ErrorCode::RaLoginProfileChanged);
 }
 
 #[tokio::test]
@@ -355,7 +355,7 @@ async fn stale_setup_profile_stops_before_sending_the_login() {
         .await
         .unwrap_err();
 
-    assert_eq!(error.code(), crate::ErrorCode::RaLoginAccountMismatch);
+    assert_eq!(error.code(), crate::ErrorCode::RaLoginProfileChanged);
     let selected = library.selected_ra_account().await.unwrap().unwrap();
     assert_eq!(selected.account_ulid, ACCOUNT);
     assert_eq!(selected.fetched_at, "2026-01-01T00:00:00Z");

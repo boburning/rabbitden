@@ -79,14 +79,12 @@ impl Library {
         key: &str,
         input: TrackedLoginInput<'_>,
     ) -> Result<TrackedRetroArchCredential> {
-        let selected =
-            self.selected_ra_account()
-                .await?
-                .ok_or(Error::InvalidRaAccountIdentifier(
-                    "Choose a saved RetroAchievements profile before setting up tracked play",
-                ))?;
+        let selected = self
+            .selected_ra_account()
+            .await?
+            .ok_or(Error::RaLoginProfileChanged)?;
         if selected.account_ulid != input.expected_account_ulid {
-            return Err(Error::RaLoginAccountMismatch);
+            return Err(Error::RaLoginProfileChanged);
         }
         let request = login_request(input.username, &input.password).map_err(|_| {
             Error::InvalidCredentialInput(
@@ -127,11 +125,11 @@ impl Library {
             )
         })?;
         let (profile, started) = fetch_account_profile(&lookup, api, profile_endpoint, key).await?;
+        let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        require_selected_account(&mut write, &selected.account_ulid).await?;
         if profile.account_ulid != selected.account_ulid {
             return Err(Error::RaLoginAccountMismatch);
         }
-        let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        require_selected_account(&mut write, &profile.account_ulid).await?;
         write_account_profile(&mut write, &profile, started).await?;
         write.commit().await?;
         Ok(TrackedRetroArchCredential {
@@ -166,7 +164,7 @@ async fn require_selected_account(
 ) -> Result<()> {
     match saved_account(connection, None).await {
         Ok(selected) if selected == account_ulid => Ok(()),
-        Ok(_) | Err(Error::InvalidRaAccountIdentifier(_)) => Err(Error::RaLoginAccountMismatch),
+        Ok(_) | Err(Error::InvalidRaAccountIdentifier(_)) => Err(Error::RaLoginProfileChanged),
         Err(error) => Err(error),
     }
 }

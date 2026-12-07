@@ -27,6 +27,13 @@ type SetupProfile = Pick<
   'accountUlid' | 'displayName'
 >;
 
+function setupPrerequisiteChanged(error: unknown) {
+  return (
+    error instanceof ApplicationError &&
+    (error.code === 'ra_login_profile_changed' || error.code === 'ra_web_api_key_missing')
+  );
+}
+
 export function TrackedRetroArchSignIn({
   clientId,
   credentials,
@@ -39,16 +46,19 @@ export function TrackedRetroArchSignIn({
   service: SignInClient;
 }) {
   const id = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
   const username = useRef<HTMLInputElement>(null);
   const password = useRef<HTMLInputElement>(null);
   const submit = useRef<HTMLButtonElement>(null);
+  const close = useRef<HTMLButtonElement>(null);
   const [target, setTarget] = useState<SetupProfile | null>(null);
   const queryClient = useQueryClient();
   const statusKey = ['tracked-retroarch-sign-in', clientId] as const;
   const mutationKey = [...statusKey, 'write'] as const;
   const profileOptions = raSelectedProfileQueryOptions(clientId, profiles);
+  const keyOptions = raWebApiKeyStatusQueryOptions(clientId, credentials);
   const selected = useQuery(profileOptions);
-  const key = useQuery(raWebApiKeyStatusQueryOptions(clientId, credentials));
+  const key = useQuery(keyOptions);
   const saved = useQuery({
     queryKey: statusKey,
     queryFn: service.status,
@@ -81,10 +91,16 @@ export function TrackedRetroArchSignIn({
     },
     onError: (failure, action) => {
       if (action !== 'setup') return;
-      if (failure instanceof ApplicationError && failure.code === 'ra_login_account_mismatch') {
-        void queryClient.invalidateQueries({ queryKey: profileOptions.queryKey, exact: true });
+      if (failure instanceof ApplicationError) {
+        if (failure.code === 'ra_login_profile_changed') {
+          void queryClient.invalidateQueries({ queryKey: profileOptions.queryKey, exact: true });
+        } else if (failure.code === 'ra_web_api_key_missing') {
+          void queryClient.invalidateQueries({ queryKey: keyOptions.queryKey, exact: true });
+        }
       }
-      if (document.activeElement === submit.current) password.current?.focus();
+      if (document.activeElement === submit.current) {
+        (setupPrerequisiteChanged(failure) ? close : password).current?.focus();
+      }
     },
   });
 
@@ -92,6 +108,7 @@ export function TrackedRetroArchSignIn({
     !selected.isError && !key.isError && key.data === 'stored' ? selected.data : null;
   const status = saved.isError ? undefined : saved.data;
   const setupFailed = write.variables === 'setup' && write.isError;
+  const needsNewSetup = setupFailed && setupPrerequisiteChanged(write.error);
   const rejected =
     setupFailed &&
     write.error instanceof ApplicationError &&
@@ -113,7 +130,9 @@ export function TrackedRetroArchSignIn({
 
   return (
     <section className="ra-setup-form" aria-labelledby={`${id}-heading`}>
-      <h2 id={`${id}-heading`}>Tracked RetroArch sign-in</h2>
+      <h2 id={`${id}-heading`} tabIndex={-1} ref={heading}>
+        Tracked RetroArch sign-in
+      </h2>
       <p>
         {saved.isError
           ? 'Could not check for a saved sign-in.'
@@ -135,7 +154,16 @@ export function TrackedRetroArchSignIn({
         </p>
       )}
       {saved.isError && (
-        <Button type="button" variant="link" onClick={() => void saved.refetch()}>
+        <Button
+          type="button"
+          variant="link"
+          disabled={saved.isFetching}
+          focusableWhenDisabled
+          onClick={() => {
+            heading.current?.focus();
+            void saved.refetch();
+          }}
+        >
           Check sign-in status again
         </Button>
       )}
@@ -179,10 +207,10 @@ export function TrackedRetroArchSignIn({
               autoComplete="off"
               onSubmit={(event) => {
                 event.preventDefault();
-                if (target && !busy) run('setup');
+                if (target && !busy && !needsNewSetup) run('setup');
               }}
               onInput={() => {
-                if (setupFailed) write.reset();
+                if (setupFailed && !needsNewSetup) write.reset();
               }}
             >
               <div className="ra-setup-field">
@@ -194,7 +222,7 @@ export function TrackedRetroArchSignIn({
                   autoCapitalize="none"
                   spellCheck={false}
                   required
-                  readOnly={busy}
+                  readOnly={busy || needsNewSetup}
                   aria-invalid={rejected}
                   aria-describedby={rejected ? `${id}-feedback` : undefined}
                 />
@@ -207,7 +235,7 @@ export function TrackedRetroArchSignIn({
                   type="password"
                   autoComplete="off"
                   required
-                  readOnly={busy}
+                  readOnly={busy || needsNewSetup}
                   aria-invalid={rejected}
                   aria-describedby={rejected ? `${id}-feedback` : undefined}
                 />
@@ -216,13 +244,18 @@ export function TrackedRetroArchSignIn({
                 {busy ? 'Saving sign-in…' : setupFailed ? errorMessage(write.error) : null}
               </p>
               <div className="ra-setup-actions">
-                <Button ref={submit} type="submit" disabled={busy} focusableWhenDisabled>
+                <Button
+                  ref={submit}
+                  type="submit"
+                  disabled={busy || needsNewSetup}
+                  focusableWhenDisabled
+                >
                   Save sign-in
                 </Button>
                 <SheetClose
                   render={
-                    <Button type="button" variant="secondary">
-                      {busy ? 'Close' : 'Cancel'}
+                    <Button ref={close} type="button" variant="secondary">
+                      {busy || needsNewSetup ? 'Close' : 'Cancel'}
                     </Button>
                   }
                 />
