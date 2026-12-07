@@ -2297,6 +2297,7 @@ input[type='search']::-webkit-search-cancel-button {
 
 .guide-search,
 .guide-results,
+.guide-start,
 .guide-source {
   display: grid;
   inline-size: min(100%, 44rem);
@@ -2322,6 +2323,7 @@ input[type='search']::-webkit-search-cancel-button {
 }
 
 .guide-results li,
+.guide-start,
 .guide-source {
   padding: 1rem;
   border: 1px solid var(--line);
@@ -2334,10 +2336,32 @@ input[type='search']::-webkit-search-cancel-button {
   margin: 0;
 }
 
-.guide-results .text-button {
+.guide-results .text-button,
+.guide-start .text-button,
+.guide-source-notes summary {
   display: inline-flex;
   align-items: center;
   min-block-size: 2.75rem;
+}
+
+.guide-start h2 {
+  margin: 0;
+}
+
+.guide-start ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guide-source-notes summary {
+  display: list-item;
+  align-content: center;
+  inline-size: fit-content;
+  cursor: pointer;
+  font-weight: 600;
 }
 
 .guide-source-address {

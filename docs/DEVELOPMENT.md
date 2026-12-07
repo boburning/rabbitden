@@ -556,7 +556,7 @@ On Linux, add `--game-boy` and choose an installed `gambatte_libretro.so` to pro
 
 #### Check RetroArch setup in the desktop app
 
-Choose **Official emulator support** in Emulators to find the RetroAchievements compatibility guide. **Guides** in the desktop navigation offers searchable official RetroAchievements and Libretro sources. Each guide has its own workspace address and shows the publisher. Use **Copy guide address** to open the official source in your browser. Back returns to the previous guide search.
+Choose **Official emulator support** in Emulators to find the RetroAchievements compatibility guide. In **Guides**, search official RetroAchievements and Libretro sources or use **Start here** for playing, creating achievements, support, and contributing. Use **Copy guide address** to open the publisher’s page in your browser. For guides included in the [December 1 documentation review](research/prototype/docs/DOCUMENTATION-ITERATION-6.md), **Review & source notes** has a separate copy action for the exact reviewed revision and identifies the draft setup guide. Publisher indexes show when a reviewed revision is unavailable. RAbbitDen opens its local guide index offline and does not check the current page contents. Returning to the index restores the originating route and keyboard focus.
 
 In the Windows x64 desktop app, open **Emulators**. Choose `retroarch.exe` and `fceumm_libretro.dll`, then select **Check setup**. RADen reads the two files and uses the same qualified Windows profile that the temporary-play command checks after staging. A result describes the bytes selected for that check. The page can show which file to replace. The browser preview and other desktop targets explain where to run the check.
 
