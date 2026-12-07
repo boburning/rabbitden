@@ -48,6 +48,7 @@ mod ra_working_on;
 #[cfg(any(target_os = "linux", windows))]
 mod retroarch;
 mod saves;
+mod studio_projects;
 mod watch;
 
 #[cfg(any(target_os = "linux", windows))]
@@ -622,6 +623,11 @@ enum Command {
     NotificationProfiles {
         #[command(subcommand)]
         request: notification_profiles::Request,
+    },
+    /// Create, browse, archive, and restore local Studio drafts.
+    StudioProjects {
+        #[command(subcommand)]
+        request: studio_projects::Request,
     },
     /// Browse one saved profile's RetroAchievements finish goals.
     RaGoals {
@@ -2100,6 +2106,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     if let Command::NotificationProfiles { request } = args.command {
         return notification_profiles::run(&location, request, args.json).await;
     }
+    if let Command::StudioProjects { request } = args.command {
+        return studio_projects::run(&location, request, args.json).await;
+    }
     if let Command::RaWorkingOn(request) = &args.command {
         return ra_working_on::run(&location, request, args.json).await;
     }
@@ -2322,6 +2331,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::RaGameWrapUps(_) => unreachable!("wrap-ups use their own workspace access"),
         Command::NotificationProfiles { .. } => {
             unreachable!("notification profiles use their own workspace access")
+        }
+        Command::StudioProjects { .. } => {
+            unreachable!("Studio projects use their own workspace access")
         }
         Command::InspectDiscWbfs { .. } => unreachable!("WBFS review reads an existing workspace"),
         Command::InspectDiscUsbExtreme { .. } => {

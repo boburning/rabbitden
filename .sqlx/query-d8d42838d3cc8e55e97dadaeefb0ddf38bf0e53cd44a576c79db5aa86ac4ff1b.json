@@ -1,0 +1,110 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT project_id, title, system_id, game_id, set_id, created_at, updated_at, archived_at\n             FROM studio_projects\n             WHERE (archived_at IS NOT NULL) = ? AND project_id > ?\n             ORDER BY project_id LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "project_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "studio_projects",
+            "name": "project_id"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "studio_projects",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "system_id",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "studio_projects",
+            "name": "system_id"
+          }
+        }
+      },
+      {
+        "name": "game_id",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "studio_projects",
+            "name": "game_id"
+          }
+        }
+      },
+      {
+        "name": "set_id",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "studio_projects",
+            "name": "set_id"
+          }
+        }
+      },
+      {
+        "name": "created_at",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "studio_projects",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "name": "updated_at",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "studio_projects",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "name": "archived_at",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "studio_projects",
+            "name": "archived_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "d8d42838d3cc8e55e97dadaeefb0ddf38bf0e53cd44a576c79db5aa86ac4ff1b"
+}

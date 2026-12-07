@@ -1221,6 +1221,12 @@ The live workspace and its backups contain the saved file bytes. Use a workspace
 
 Restoring a workspace also restores its snapshots. Use `restore-save-snapshot` to write a file from a restored record.
 
+### Local Studio project drafts
+
+Run `raden studio-projects create "Harbor draft" --system-id 4 --game-id 42 --set-id 70` to begin a local draft. The references are optional. Supply a game ID with a set ID. Entered references describe the draft and carry no RetroAchievements approval or claim. Two drafts can share a title and game while keeping separate project IDs.
+
+Use `raden studio-projects list` to browse active drafts and `show <project-id>` to read one project. The list continues from the previous page with `--after <project-id>`. Use `archive <project-id>` to move a draft out of the active list, `list --archived` to browse archived drafts, and `restore <project-id>` to move a draft back. Both actions preserve its ID, title, and references. The commands work offline. A full workspace backup retains the drafts and their IDs. Workspace replacement and undo restore their saved archive state.
+
 ### Local workspace backup
 
 In the desktop application, open **Recovery** and select **Save backup**. To restore, choose a backup and an unused folder or channel. Select **Review restore** to check the contents and destination. If the review is ready, select **Restore workspace**. The desktop and RADen use the same backup checks. The desktop uses the system file and folder pickers.
