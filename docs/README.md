@@ -39,6 +39,7 @@ For code-level ownership and exact first-slice contracts, see [the implementatio
 - [ADR 0004 — Platform delivery and Android boundaries](architecture/decisions/0004-platform-delivery.md)
 - [ADR 0005 — Agent-friendly development and verification](architecture/decisions/0005-development-workflow.md)
 - [ADR 0006 — GPL-3.0-or-later project license](architecture/decisions/0006-project-license.md)
+- [ADR 0007 — Tracked RetroArch sessions through the emulator's own sign-in (Proposed)](architecture/decisions/0007-tracked-retroarch-sessions.md)
 
 ## Historical research
 
