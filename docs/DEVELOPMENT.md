@@ -1337,6 +1337,19 @@ Run `raden studio-projects attention <project-id>` to see missing system and gam
 
 Export one draft’s title and user-entered references with `raden studio-projects export <project-id> <new-draft.json>`. This is the default package. Add `--include-plan` to also include saved intended coverage and open questions in the file. Choose that option when you intend to transfer the private notes. Run `raden studio-projects review-package <draft.json>` to inspect the contents and get the package fingerprint. Then run `raden studio-projects import <draft.json> --reviewed-sha256 <fingerprint>` to create a separate active draft with the included plan. If the file changes after review, repeat the review before importing. The source project keeps its identity, plan and archive state.
 
+Run `raden studio-projects replay-trigger <trigger.txt> <fixture.json> --json` to evaluate a trigger against explicitly supplied memory bytes. For `0xH1000=1`, this version 1 fixture starts with a true frame, lets the condition go false, then triggers on the third frame.
+
+```json
+{
+  "version": 1,
+  "memoryStart": 4096,
+  "framesHex": ["01", "00", "01"],
+  "expectation": { "state": "trigger_on_frame", "frame": 3 }
+}
+```
+
+Use `{"state":"no_trigger"}` for a fixture that should never trigger. Supply 1–32 equal-length frames with two hex digits per byte, up to 4096 bytes per frame and 64 KiB for the JSON file. The first byte in each frame is the chosen start address. The pinned evaluator starts in its reset state, reports the first trigger frame, and reports unsupported when it needs bytes outside the fixture or encounters a legacy function operand. The report includes the parsed expression and its fingerprint, the exact fixture fingerprint, and the runtime version and revision. Both replay and static preflight reject legacy function operands before parsing. A failed expectation, syntax error or unsupported fixture exits nonzero. This result records synthetic input only. Native replay and official progress require their own evidence.
+
 ### Local workspace backup
 
 In the desktop application, open **Recovery** and select **Save backup**. To restore, choose a backup and an unused folder or channel. Select **Review restore** to check the contents and destination. If the review is ready, select **Restore workspace**. The desktop and RADen use the same backup checks. The desktop uses the system file and folder pickers.

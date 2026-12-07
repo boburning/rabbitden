@@ -246,6 +246,10 @@ pub(crate) use save_snapshots::{
 };
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(crate) use save_snapshots::{export_verified_linux_recovery_file, stage_snapshot_bytes};
+pub use studio_projects::{
+    StudioFixtureExpectation, StudioFixtureObservation, StudioFixtureStatus,
+    StudioTriggerFixtureReplay, replay_studio_trigger_fixture,
+};
 pub use watch_root::DesktopWatchRoot;
 
 async fn upsert_android_tree<'e>(

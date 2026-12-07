@@ -7,9 +7,14 @@ use std::num::NonZeroU32;
 
 mod package;
 mod plan;
+mod replay;
 mod trigger;
 mod user_trigger;
 
+pub use replay::{
+    StudioFixtureExpectation, StudioFixtureObservation, StudioFixtureStatus,
+    StudioTriggerFixtureReplay, replay_studio_trigger_fixture,
+};
 pub use trigger::{StudioTriggerCheck, StudioTriggerStatus, validate_studio_trigger_file};
 pub use user_trigger::{
     StudioUserTriggerExport, StudioUserTriggerReview, export_studio_user_trigger,

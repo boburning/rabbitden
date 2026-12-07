@@ -13,6 +13,8 @@ The local `src/login.c` calls only `rc_api_init_login_request` and `rc_api_proce
 
 RADen uses the trigger parser and validator from the same archive for local authoring preflight. The added files are `include/rc_runtime_types.h` and `src/rcheevos/{alloc,condition,condset,consoleinfo,memref,operand,rc_validate,trigger,value}.c` with `rc_internal.h` and `rc_validate.h`. The adapter in `src/trigger.c` checks that the parser consumed the complete expression before running the upstream static validator with no console map. [Pinned parser](https://github.com/RetroAchievements/rcheevos/blob/1433173220a7eaede6a9ed7a18e94117be1821e0/src/rcheevos/trigger.c) · [Pinned validator](https://github.com/RetroAchievements/rcheevos/blob/1433173220a7eaede6a9ed7a18e94117be1821e0/src/rcheevos/rc_validate.c)
 
+The local fixture runner uses `rc_reset_trigger` and `rc_evaluate_trigger` from the same pinned runtime. Its read callback exposes only the supplied bytes for the current synthetic frame. A request for absent bytes makes the fixture unsupported. The runner records the first trigger frame when present. [Pinned frame evaluator](https://github.com/RetroAchievements/rcheevos/blob/1433173220a7eaede6a9ed7a18e94117be1821e0/src/rcheevos/trigger.c#L152-L340)
+
 ## Representation checks
 
 `VALIDATOR_REVISION` records changes to these checks separately from the upstream `VERSION`.
