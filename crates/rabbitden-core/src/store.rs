@@ -173,9 +173,9 @@ pub use ra_public_set_routes::{
 #[cfg(feature = "ra-public-html")]
 pub use ra_public_system_catalog::RaPublicCatalogImport;
 pub use ra_public_system_catalog::{
-    RaCatalogAchievementFilter, RaPublicCatalogBrowsePage, RaPublicCatalogPage,
-    RaPublicCatalogRequest, RaPublicCatalogSummary, RaPublicCatalogSystem, RaPublicCatalogSystems,
-    RaSavedPublicCatalog,
+    RaCatalogAchievementFilter, RaPublicCatalogBrowsePage, RaPublicCatalogComparison,
+    RaPublicCatalogComparisonEntry, RaPublicCatalogPage, RaPublicCatalogRequest,
+    RaPublicCatalogSummary, RaPublicCatalogSystem, RaPublicCatalogSystems, RaSavedPublicCatalog,
 };
 #[cfg(feature = "ra-public-html")]
 pub use ra_smart_library_shelves::{
