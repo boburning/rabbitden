@@ -1789,6 +1789,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             ra_library_games::import_saved_library_game,
             ra_library_games::get_saved_library_game_membership,
             ra_library_games::import_reviewed_saved_library_game,
+            ra_library_games::inspect_saved_game_credits,
             ra_library_games::remove_saved_library_game,
             ra_library_games::undo_saved_library_game_removal,
             get_ra_game_ownership,

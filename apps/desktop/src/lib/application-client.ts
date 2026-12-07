@@ -60,6 +60,7 @@ import {
   shelfChecklistRevisions,
   exportShelfChecklistReference,
   savedGameMembership,
+  readSavedGameCredits,
   retroAchievementsSets,
   retroArchSetup,
   reviewCueSheet,
@@ -139,6 +140,7 @@ export interface ApplicationClient {
   readonly shelfChecklistRevisions: typeof shelfChecklistRevisions | null;
   readonly exportShelfChecklistReference?: typeof exportShelfChecklistReference;
   readonly savedGameMembership: typeof savedGameMembership | null;
+  readonly readSavedGameCredits?: typeof readSavedGameCredits;
   readonly importSavedPublicCatalog: typeof importSavedPublicCatalog | null;
   readonly importSavedPublicHashPage: typeof importSavedPublicHashPage | null;
   readonly recovery: typeof workspaceRecovery | null;
@@ -246,6 +248,7 @@ const nativeClient: ApplicationClient = {
   shelfChecklistRevisions,
   exportShelfChecklistReference,
   savedGameMembership,
+  readSavedGameCredits,
   importSavedPublicCatalog,
   importSavedPublicHashPage,
   recovery: workspaceRecovery,

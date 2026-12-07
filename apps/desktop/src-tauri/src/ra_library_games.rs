@@ -1,7 +1,9 @@
 use crate::{AppState, CommandError};
 use rabbitden_core::{
-    ErrorCode, Library, RaLibraryGameMembership, RaLibraryGamePage, RaLibraryGameUndo, capabilities,
+    Error, ErrorCode, Library, RaLibraryGameMembership, RaLibraryGamePage, RaLibraryGameUndo,
+    RaPublicGameCredits, capabilities, inspect_ra_public_game_credits,
 };
+use std::{num::NonZeroU32, path::PathBuf};
 use tauri::State;
 
 async fn desktop_library(state: &AppState) -> Result<&Library, CommandError> {
@@ -64,6 +66,22 @@ pub(crate) async fn import_saved_library_game(
     desktop_library(&state)
         .await?
         .save_ra_library_game_from_public_page(file, &captured_at)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn inspect_saved_game_credits(
+    game_id: NonZeroU32,
+    file: PathBuf,
+) -> Result<RaPublicGameCredits, CommandError> {
+    if !capabilities().local_inventory {
+        return Err(CommandError::inventory(Error::InvalidRaCapture(
+            "Open the desktop app to read a saved game page",
+        )));
+    }
+    inspect_ra_public_game_credits(file, game_id)
         .await
         .map_err(CommandError::inventory)
 }

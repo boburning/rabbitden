@@ -269,6 +269,11 @@ export const manualShelves = {
   },
 };
 
+export async function readSavedGameCredits(gameId: number) {
+  const file = await chooseSavedLibraryGamePage();
+  return file ? unwrapCommand(await commands.inspectSavedGameCredits(gameId, file)) : null;
+}
+
 export const savedGameMembership = {
   read: async (gameId: number) =>
     unwrapCommand(await commands.getSavedLibraryGameMembership(gameId)),

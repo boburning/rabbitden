@@ -1,9 +1,10 @@
+use rabbitden_core::{Error, inspect_ra_public_game_credits};
 use serde_json::{Value, json};
-use std::{fs, process::Command};
+use std::{fs, num::NonZeroU32, process::Command};
 use tempfile::TempDir;
 
-#[test]
-fn reports_release_and_selectable_set_identity_from_the_default_game_page() {
+#[tokio::test]
+async fn reports_release_and_selectable_set_identity_from_the_default_game_page() {
     let temp = TempDir::new().unwrap();
     let source = "https://retroachievements.org/game/81";
     let game = json!({
@@ -180,6 +181,14 @@ fn reports_release_and_selectable_set_identity_from_the_default_game_page() {
         {"role":"hash_compatibility_testing", "displayName":"HashExample"}
     ]);
     assert_eq!(default_with_credits["contributorCredits"], credits);
+
+    let file = temp.path().join("overview.html");
+    let parent = NonZeroU32::new(81).unwrap();
+    let from_default = inspect_ra_public_game_credits(&file, parent).await.unwrap();
+    assert_eq!(
+        serde_json::to_value(from_default).unwrap(),
+        json!({"sourceUrl":source, "credits":credits})
+    );
     selected["props"]["aggregateCredits"] = published["props"]["aggregateCredits"].clone();
     let exact = run_selected(&selected);
     assert!(exact.status.success(), "{exact:?}");
@@ -190,6 +199,18 @@ fn reports_release_and_selectable_set_identity_from_the_default_game_page() {
     assert_eq!(selected_report["sourceUrl"], format!("{source}?set=789"));
     assert!(selected_report.get("publishedAchievementIds").is_none());
     assert_eq!(selected_report["contributorCredits"], credits);
+
+    let from_set = inspect_ra_public_game_credits(&file, parent).await.unwrap();
+    assert_eq!(
+        serde_json::to_value(from_set).unwrap(),
+        json!({"sourceUrl":format!("{source}?set=789"), "credits":credits})
+    );
+    assert!(matches!(
+        inspect_ra_public_game_credits(&file, NonZeroU32::new(193).unwrap()).await,
+        Err(Error::InvalidRaCapture(
+            "Choose a saved RetroAchievements page for this game"
+        ))
+    ));
     assert_eq!(selected_report["selectableSets"][1]["relationshipId"], 456);
     assert_eq!(
         selected_report["advisories"],

@@ -2,6 +2,7 @@ use super::{Object, valid_game_title};
 use serde::{Deserialize, Serialize, de::IgnoredAny};
 
 #[derive(Clone, Copy, Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum RaPublicGameCreditRole {
     AchievementAuthor,
@@ -17,6 +18,7 @@ pub enum RaPublicGameCreditRole {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaPublicGameCredit {
     pub role: RaPublicGameCreditRole,

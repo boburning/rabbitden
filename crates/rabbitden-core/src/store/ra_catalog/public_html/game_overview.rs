@@ -27,6 +27,14 @@ use crate::{
 const EPILEPSY_WARNING_HUB_ID: u64 = 25577;
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct RaPublicGameCredits {
+    pub source_url: String,
+    pub credits: Vec<RaPublicGameCredit>,
+}
+
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RaPublicGameOverview {
     pub game_id: u32,
@@ -104,9 +112,28 @@ pub async fn inspect_ra_public_game_set_page(
     })
 }
 
+/// Read credits from either canonical public page for the same parent game.
+pub async fn inspect_ra_public_game_credits(
+    path: impl AsRef<Path>,
+    game_id: NonZeroU32,
+) -> Result<RaPublicGameCredits> {
+    let read_at = Timestamp::now().to_string();
+    let (overview, _) = read_game_page(path.as_ref(), &read_at, PageScope::ParentGame).await?;
+    if overview.game_id != game_id.get() {
+        return Err(invalid(
+            "Choose a saved RetroAchievements page for this game",
+        ));
+    }
+    Ok(RaPublicGameCredits {
+        source_url: overview.source_url,
+        credits: overview.contributor_credits,
+    })
+}
+
 enum PageScope {
     Default,
     SelectedSet,
+    ParentGame,
 }
 
 struct SelectedSet {
@@ -174,7 +201,7 @@ async fn read_game_page(
         ));
     }
     let (source_url, mut selected) = match (scope, target_achievement_set_id) {
-        (PageScope::Default, None)
+        (PageScope::Default | PageScope::ParentGame, None)
             if page.url == route
                 && fields.matches_default_canonical(&canonical)
                 && game.id == backing.id =>
@@ -184,7 +211,7 @@ async fn read_game_page(
         (PageScope::Default, _) => {
             return Err(invalid("Save the default RetroAchievements game page"));
         }
-        (PageScope::SelectedSet, Some(set_id)) if set_id != 0 => {
+        (PageScope::SelectedSet | PageScope::ParentGame, Some(set_id)) if set_id != 0 => {
             let expected_route = format!("{route}?set={set_id}");
             let source_url = format!("https://retroachievements.org{expected_route}");
             if page.url != expected_route
@@ -204,6 +231,9 @@ async fn read_game_page(
                     achievement_groups: None,
                 }),
             )
+        }
+        (PageScope::ParentGame, _) => {
+            return Err(invalid("Choose a saved RetroAchievements game or set page"));
         }
         (PageScope::SelectedSet, _) => {
             return Err(invalid(

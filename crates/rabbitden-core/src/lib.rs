@@ -198,9 +198,10 @@ pub use store::{
 };
 #[cfg(feature = "ra-public-html")]
 pub use store::{
-    RaPublicGameCredit, RaPublicGameCreditRole, RaPublicGameOverview, RaPublicGameRelease,
-    RaPublicGameSetOverview, RaPublicSystemCatalogScope, RaPublicSystemGameCatalog,
-    RaPublicSystemGamePage, inspect_ra_public_game_overview, inspect_ra_public_game_set_page,
+    RaPublicGameCredit, RaPublicGameCreditRole, RaPublicGameCredits, RaPublicGameOverview,
+    RaPublicGameRelease, RaPublicGameSetOverview, RaPublicSystemCatalogScope,
+    RaPublicSystemGameCatalog, RaPublicSystemGamePage, inspect_ra_public_game_credits,
+    inspect_ra_public_game_overview, inspect_ra_public_game_set_page,
     inspect_ra_public_system_game_catalog, inspect_ra_public_system_game_page,
 };
 pub use store::{RaPublicSystemCatalogPage, RaPublicSystemGame};

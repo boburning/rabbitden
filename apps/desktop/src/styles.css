@@ -1714,6 +1714,12 @@ input[type='search']::-webkit-search-cancel-button {
   cursor: pointer;
   font-weight: 600;
 }
+.ra-contributor-credits > button {
+  margin-block-start: 8px;
+}
+.ra-contributor-credits ul {
+  overflow-wrap: anywhere;
+}
 .ra-goal-progress,
 .ra-goal-progress-status {
   display: grid;
