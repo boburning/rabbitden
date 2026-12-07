@@ -52,9 +52,6 @@ pub use emulators::retroarch::{
 };
 #[cfg(any(target_os = "linux", windows))]
 pub use emulators::retroarch::{RetroArchProbe, run_retroarch_probe, run_retroarch_session};
-pub use emulators::retroarch::{
-    TrackedGameLoad, TrackedGameState, TrackedObservation, TrackedSignInState,
-};
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub use emulators::retroarch_recovery::export_retroarch_recovery_file;
 pub use emulators::retroarch_recovery::{
@@ -71,6 +68,9 @@ pub use emulators::retroarch_session::{
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub use emulators::retroarch_session::{
     SavedRawCartridgePlay, play_saved_raw_cartridge, read_raw_retroarch_checkpoint,
+};
+pub use emulators::retroarch_tracking::{
+    TrackedGameLoad, TrackedGameState, TrackedObservation, TrackedSignInState,
 };
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub use emulators::{ActiveLinuxPlay, play_managed_ppsspp_homebrew};

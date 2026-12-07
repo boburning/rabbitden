@@ -50,6 +50,7 @@ pub use ppsspp::play_managed_ppsspp_homebrew;
 mod device_preferences;
 pub(crate) mod retroarch_recovery;
 pub(crate) mod retroarch_session;
+pub(crate) mod retroarch_tracking;
 
 pub use ppsspp::{PpssppBuildProfile, inspect_ppsspp_appimage, inspect_ppsspp_portable};
 #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]

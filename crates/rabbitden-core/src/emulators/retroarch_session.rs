@@ -119,7 +119,7 @@ pub(super) struct RuntimeObservation {
     pub(super) content_run_reported: bool,
     pub(super) log_truncated: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) tracking: Option<super::retroarch::TrackedObservation>,
+    pub(super) tracking: Option<super::retroarch_tracking::TrackedObservation>,
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
@@ -138,7 +138,7 @@ impl RetroArchSessionResult {
 
 impl RetroArchSessionReceipt {
     /// What a tracked session's log reported, for a tracked session only.
-    pub fn tracking(&self) -> Option<&super::retroarch::TrackedObservation> {
+    pub fn tracking(&self) -> Option<&super::retroarch_tracking::TrackedObservation> {
         self.observation.tracking.as_ref()
     }
 

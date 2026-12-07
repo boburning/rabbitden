@@ -3386,8 +3386,9 @@ export type TrackedObservation_Deserialize = {
 	displayNameMatches?: boolean | null,
 	game: TrackedGameState,
 	/**
-	 *  Whether the identified hash and game, and the loaded game, match the
-	 *  prepared copy. `None` means the log identified no game.
+	 *  Whether the identified hash and game, and the loaded game if one was
+	 *  logged, match the prepared copy. An unrecognized file is `Some(false)`;
+	 *  `None` means the log neither identified nor rejected a game.
 	 */
 	gameMatchesCopy?: boolean | null,
 	loaded?: TrackedGameLoad | null,
@@ -3423,8 +3424,9 @@ export type TrackedObservation_Serialize = {
 	displayNameMatches: boolean | null,
 	game: TrackedGameState,
 	/**
-	 *  Whether the identified hash and game, and the loaded game, match the
-	 *  prepared copy. `None` means the log identified no game.
+	 *  Whether the identified hash and game, and the loaded game if one was
+	 *  logged, match the prepared copy. An unrecognized file is `Some(false)`;
+	 *  `None` means the log neither identified nor rejected a game.
 	 */
 	gameMatchesCopy: boolean | null,
 	loaded: TrackedGameLoad | null,

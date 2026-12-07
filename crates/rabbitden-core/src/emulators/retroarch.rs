@@ -32,7 +32,6 @@ mod checkpoint;
 mod linux;
 mod tracked;
 use tracked::TrackedSignIn;
-pub use tracked::{TrackedGameLoad, TrackedGameState, TrackedObservation, TrackedSignInState};
 #[cfg(windows)]
 mod windows;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
