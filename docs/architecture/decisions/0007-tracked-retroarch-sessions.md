@@ -1,7 +1,7 @@
 # ADR 0007: Tracked RetroArch sessions with a RAbbitDen-obtained token
 
 - Date: 2026-12-07
-- Status: Proposed. The [owner direction of 2026-12-07](https://github.com/boburning/rabbitden/issues/24#issuecomment-7480461370) is to design first and start with Casual. During review, the [owner chose](https://github.com/boburning/rabbitden/issues/24#issuecomment-7481692276) that RAbbitDen obtains the sign-in token itself. The [spike results](#spike-results-2026-12-07) are recorded below. The owner has not yet accepted this text. Acceptance includes the transport decision in point 4, because the spike confirmed that the official build does not authenticate the server.
+- Status: Accepted on 2026-12-07 by the [owner decision](https://github.com/boburning/rabbitden/issues/24#issuecomment-7483661607), which also accepts the transport exception in point 4. The [owner direction of 2026-12-07](https://github.com/boburning/rabbitden/issues/24#issuecomment-7480461370) is to design first and start with Casual. During review, the [owner chose](https://github.com/boburning/rabbitden/issues/24#issuecomment-7481692276) that RAbbitDen obtains the sign-in token itself. The [spike results](#spike-results-2026-12-07) are recorded below.
 - Related decisions: D06, D09, D16, RUN-04, RUN-05, RUN-06, RUN-07, WF-05
 
 ## Context
@@ -48,7 +48,7 @@ rcheevos v12.5.0 provides `rc_api_init_login_request`:
 - On success the response carries `User` (the display name, which rcheevos calls the case-corrected username), `Token`, scores and avatar fields. On failure it carries the server's `Code` and `Error`.
 - It carries no stable account ID such as a ULID.
 
-## Decision (proposed)
+## Decision
 
 1. **A separate session kind.** Tracked play is an explicit session kind for a qualified Windows x64 RetroArch build.
    - Temporary play stays the default and keeps tracking off.
@@ -98,7 +98,7 @@ rcheevos v12.5.0 provides `rc_api_init_login_request`:
 
 4. **Transport qualification.** RetroArch sends the token through its own TLS stack in every tracked session. The qualified build's SSL backend therefore decides whether the token is protected in transit.
    - **Validating backend required.** A build qualifies by itself only when the spike shows that its backend validates server certificates, recorded against the build's binary hash. The official Windows 1.22.2 build does not, so it can qualify only through the owner acceptance in the next bullet.
-   - **Non-validating backend.** If the qualified build's backend does not validate server certificates, as with mbedTLS, tracked play stays unavailable. The exception is an explicit owner acceptance that the token travels without server authentication. The spike confirmed that the official Windows 1.22.2 build does not authenticate the server, which matches the non-validating mbedTLS backend. This owner decision is therefore required. The password never travels through RetroArch.
+   - **Non-validating backend.** If the qualified build's backend does not validate server certificates, as with mbedTLS, tracked play stays unavailable. The exception is an explicit owner acceptance that the token travels without server authentication. The spike confirmed that the official Windows 1.22.2 build does not authenticate the server, which matches the non-validating mbedTLS backend. The owner accepted this exception on 2026-12-07 for that build only, `retroarch.exe` SHA-256 `81c11b6f24932bf7918f05eee8928035bff3887335fd2a081507c75e9d94d06a`. Any other build needs its own qualification. The password never travels through RetroArch.
    - **Host line.** The `Using host: https://retroachievements.org` line is confirming evidence after the fact, not a gate. The rule applies only when an `Attempting to log in` line is present, which shows the token was sent. If the host line is then missing or not `https`, RAbbitDen drops the stored pair and requires setup again. Dropping the pair locally does not revoke a token already sent over plain HTTP.
 
 5. **Submission by the emulator.** In a tracked session, RetroArch's own `rc_client` does the following:
@@ -108,7 +108,7 @@ rcheevos v12.5.0 provides `rc_api_init_login_request`:
 
    RAbbitDen sends no RetroAchievements Connect request during the session and does not change achievement logic. This traffic is the player's own tracked play, not telemetry.
 
-   Accepting this ADR updates these documents in the same change. The AGENTS.md change goes through the normative-policy review that AGENTS.md requires.
+   Accepting this ADR updated AGENTS.md, INTEGRATIONS.md, DEPENDENCIES.md and GLOSSARY in the same change, under the normative-policy review that AGENTS.md requires. `UPSTREAM.md` changes with the vendoring itself, because it records the source that is actually vendored.
    - **AGENTS.md.** It permits RAbbitDen's single token login request. It also permits a qualified external emulator's own RetroAchievements client to submit in an explicitly tracked session.
    - **INTEGRATIONS.md.** It updates the passages on achievement-submitting clients, emulator password injection and credentials.
    - **DEPENDENCIES.md.** The rcheevos role extends from identification to this login request.
@@ -207,7 +207,6 @@ Results by spike item:
 
 These items remain open after the spike:
 
-- the owner decision on token transport without server authentication (point 4);
 - whether RetroAchievements policy permits a non-emulator client to call `login2`;
 - the log lines and profile lookup for an account whose display name differs from the typed username;
 - the expiry wording, until a real expiry is observed;

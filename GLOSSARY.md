@@ -237,10 +237,10 @@ Information RetroAchievements reports for a **RetroAchievements account**, inclu
 _Repository wording_: Account profile.
 
 **Selected account**:
-The **RetroAchievements account** chosen as a **Workspace**'s default for progress reads and refreshes. This selection is separate from emulator sign-in and ownership of the **Web API key**.
+The **RetroAchievements account** chosen as a **Workspace**'s default for progress reads and refreshes. This selection is separate from emulator sign-in and ownership of the **Web API key**. A tracked RetroArch session signs the emulator in only as the selected account ([ADR 0007](docs/architecture/decisions/0007-tracked-retroarch-sessions.md)).
 
 **Connected account**:
-The **RetroAchievements account** that authorized a supported RAbbitDen connection. It can differ from the selected or viewed profile and from the emulator's signed-in account.
+The **RetroAchievements account** that authorized a supported RAbbitDen connection. It can differ from the selected or viewed profile and from the emulator's signed-in account. For a tracked RetroArch session, RAbbitDen requires the connected account to be the selected account.
 
 **OAuth grant**:
 Permission an account gives an application to use specified capabilities. The permitted scopes and grant lifetime limit that access; expiry or revocation can end it.
