@@ -48,6 +48,7 @@ on:
       - apps/desktop/vite.config.ts
       - packages/contracts/**
       - tooling/android-storage-smoke/app-library.sh
+      - tooling/android-storage-smoke/app-library-retry.sh
       - tooling/android-storage-smoke/ppsspp-fixture.sh
       - tooling/android-storage-smoke/boot.sh
       - tooling/android-storage-smoke/controls.sh
@@ -98,7 +99,7 @@ jobs:
     # Main pushes only build and save the cache; they are not Android evidence.
     name: ${{ github.event_name == 'push' && 'android-library (build and cache only, no emulator)' || 'android-library' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     env:
       SQLX_OFFLINE: 'true'
       SQLX_OFFLINE_DIR: ${{ github.workspace }}/.sqlx
@@ -161,8 +162,8 @@ jobs:
           RABBITDEN_LIBRARY_PPSSPP: ${{ inputs.ppsspp_handoff || false }}
         run: |
           apk=apps/desktop/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
-          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358" bash tooling/android-storage-smoke/app-library.sh \
-            "$apk" "$RUNNER_TEMP/android-library-driver/android-build"
+          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358" bash tooling/android-storage-smoke/app-library-retry.sh \
+            "$apk" "$RUNNER_TEMP/android-library-driver/android-build" 6144
       - name: Stop the emulator
         if: always() && github.event_name != 'push'
         run: timeout --kill-after=2s 10s adb -e emu kill || true

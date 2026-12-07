@@ -29,7 +29,7 @@ if observed != (7, 0, 0, 0):
     raise SystemExit(f'Unreviewed Android test image revision {observed}; expected revision 7')
 print(f'Reviewed Android test image: {sys.argv[2]}, revision 7')
 PY
-"$command_tools/avdmanager" create avd --name rabbitden-storage --package "$image" \
+"$command_tools/avdmanager" create avd --force --name rabbitden-storage --package "$image" \
   --device pixel_2 --path "$ANDROID_AVD_HOME/rabbitden-storage.avd"
 sed -n 's/^hw\.ramSize=/Generated AVD hw.ramSize=/p' "$ANDROID_AVD_HOME/rabbitden-storage.avd/config.ini"
 emulator="$ANDROID_HOME/emulator/emulator"
