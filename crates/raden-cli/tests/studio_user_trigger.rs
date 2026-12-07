@@ -132,6 +132,16 @@ fn refuses_unsupported_or_ambiguous_rows_and_invalid_replacements() {
             .unwrap()
             .contains("more than one")
     );
+    for alias in ["|0", "|+2", "|"] {
+        let alias_row = row.replacen("111000001:", &format!("111000001{alias}:"), 1);
+        fs::write(&source, format!("{header}{row}{alias_row}")).unwrap();
+        assert!(
+            run("3", 1)["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("more than one")
+        );
+    }
     fs::write(
         &source,
         format!("{header}{}", row.replace("\"0xH1234=0\"", "0xH1234=0")),
@@ -150,6 +160,16 @@ fn refuses_unsupported_or_ambiguous_rows_and_invalid_replacements() {
             .unwrap()
             .contains("format")
     );
+    let badge_prefix = row.strip_suffix("00000\n").unwrap();
+    fs::write(&source, format!("{header}{badge_prefix}\n")).unwrap();
+    assert!(
+        run("3", 1)["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("format")
+    );
+    fs::write(&source, format!("{header}{badge_prefix}\"\"\n")).unwrap();
+    assert_eq!(run("3", 0)["achievementId"], 111000001);
     fs::write(&source, format!("{header}{row}")).unwrap();
     assert_eq!(run("2", 1)["error"]["code"], "invalid_studio_project");
     fs::write(&replacement, "0xH0001=1\n\n").unwrap();

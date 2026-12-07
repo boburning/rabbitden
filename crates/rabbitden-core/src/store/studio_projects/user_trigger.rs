@@ -228,8 +228,8 @@ fn selected_trigger(document: &str, line: NonZeroU32) -> Result<(AchievementKey,
         ));
     }
     let duplicates = lines
-        .filter_map(|text| achievement_row(line_text(text)))
-        .filter(|(other, _, _)| other.achievement_id == key.achievement_id)
+        .filter_map(|text| possible_achievement_id(line_text(text)))
+        .filter(|id| *id == key.achievement_id.get())
         .take(2)
         .count();
     if duplicates != 1 {
@@ -244,6 +244,17 @@ fn line_text(line: &str) -> &str {
     line.strip_suffix("\r\n")
         .or_else(|| line.strip_suffix('\n'))
         .unwrap_or(line)
+}
+
+fn possible_achievement_id(row: &str) -> Option<u32> {
+    let end = row.find([':', '|'])?;
+    let id = &row[..end];
+    if id.is_empty() || !id.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    // The native reader consumes the ID before the optional subset suffix.
+    // Count even unsupported suffixes, and reserve the Windows strtoul overflow value.
+    Some(id.parse().unwrap_or(u32::MAX))
 }
 
 fn achievement_row(row: &str) -> Option<(AchievementKey, usize, &str)> {
@@ -294,6 +305,9 @@ fn valid_fields(tail: &str) -> bool {
         let Some(field) = fields.strip_prefix(':') else {
             return false;
         };
+        if index == 11 && field.is_empty() {
+            return false;
+        }
         let end = if matches!(index, 0 | 1 | 4 | 5 | 11) && field.starts_with('"') {
             let Some(closing_quote) = quoted_end(field) else {
                 return false;
