@@ -48,6 +48,7 @@ import {
 import { LaunchReviewSheet } from './LaunchReviewSheet';
 import { RetroArchRecoveryFiles } from './RetroArchRecoveryFiles';
 import { RetroArchRequestDetails } from './RetroArchRequestDetails';
+import { ReceiveCartridgeSave } from './SaveHandoff';
 
 type PlayResult = Awaited<ReturnType<RetroArchSetupClient['play']>>;
 type PlayCommand = Parameters<RetroArchSetupClient['play']>[0];
@@ -250,7 +251,7 @@ export function RetroArchPlay({
       (capturedLaunch?.ownerGameId === null && verifiedUnowned));
   const localLaunchId = localLaunch?.id;
   const submitting = useIsMutating({ mutationKey: playKey }) > 0;
-  const { retroArchActivity: current } = useApplication();
+  const { client: application, retroArchActivity: current } = useApplication();
   const activity = current.data;
   const active = activity?.state === 'running' ? activity.request : null;
   const nativeBusy = activity !== undefined && activity.state !== 'idle';
@@ -435,6 +436,7 @@ export function RetroArchPlay({
       reviewedContext.pageGameId === pageGameId &&
       reviewedContext.raHash === raHash &&
       (reviewedContext.ownerGameId ?? null) === recordedOwner &&
+      (!reviewedContext.handoff || reviewedContext.handoff.owningGameId === expectedOwnerGameId) &&
       reviewedContext.accountObserved == null &&
       reviewedContext.modeObserved == null);
   const canStart =
@@ -789,6 +791,7 @@ export function RetroArchPlay({
                   <optgroup label="Cartridge saves">
                     {snapshots.map((snapshot) => (
                       <option key={snapshot.id} value={snapshot.id}>
+                        {snapshot.context?.handoff ? 'Received save · ' : ''}
                         {formatDate(snapshot.capturedAt, 'medium')}
                       </option>
                     ))}
@@ -924,6 +927,27 @@ export function RetroArchPlay({
               </div>
             </div>
           )}
+          {showHistory &&
+            surface === 'library' &&
+            pageGameId !== undefined &&
+            typeof expectedOwnerGameId === 'number' &&
+            application.cartridgeSaveHandoff && (
+              <ReceiveCartridgeSave
+                key={`${copyId}:${sourceSha256}:${pageGameId}`}
+                client={application.cartridgeSaveHandoff}
+                scope={{ copyId, sourceSha256, pageGameId }}
+                fileName={fileName}
+                mutationKey={saveFileKey}
+                disabled={pending || !canStart}
+                onKept={async () => {
+                  await queryClient.cancelQueries({ queryKey: historyKey, exact: true });
+                  await Promise.all([
+                    queryClient.invalidateQueries({ queryKey: historyKey, exact: true }),
+                    refreshSaveHistory(queryClient, clientId),
+                  ]);
+                }}
+              />
+            )}
         </details>
       )}
       {(hasCheckpointScope || canExportCheckpoint) && !keepLocalSave && (

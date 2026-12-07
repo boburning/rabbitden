@@ -584,6 +584,7 @@ mod tests {
                 account_observed: None,
                 mode_observed: None,
                 input_snapshot_id: None,
+                handoff: None,
             },
             &fingerprint,
         );

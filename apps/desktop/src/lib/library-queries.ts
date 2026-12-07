@@ -581,6 +581,8 @@ export function savedRaArtworkAdvisoriesQueryOptions(
   });
 }
 export type RetroArchSetupClient = NonNullable<ApplicationClient['retroArchSetup']>;
+export type CartridgeSaveHandoffClient = NonNullable<ApplicationClient['cartridgeSaveHandoff']>;
+export type WorkspaceSaveHandoffClient = NonNullable<ApplicationClient['saveHandoff']>;
 export type ManualSaveClient = NonNullable<ApplicationClient['manualSaves']>;
 export type SaveHistoryClient = NonNullable<ApplicationClient['saveHistory']>;
 export type SaveHistoryEntry = NonNullable<

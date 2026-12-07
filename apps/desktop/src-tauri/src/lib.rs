@@ -38,6 +38,7 @@ mod android_library;
 ))]
 mod cached_game_icon;
 mod cartridge_patch;
+mod cartridge_save_handoff;
 mod folder_watch;
 mod manual_save;
 mod memories;
@@ -1977,6 +1978,8 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             compare_retroarch_save,
             export_retroarch_save,
             export_retroarch_save_receipt,
+            cartridge_save_handoff::review_cartridge_save_handoff,
+            cartridge_save_handoff::keep_cartridge_save_handoff,
             play_retroarch,
             get_retroarch_checkpoint,
             get_retroarch_activity,

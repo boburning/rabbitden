@@ -182,6 +182,7 @@ mod tests {
             account_observed: None,
             mode_observed: None,
             input_snapshot_id: None,
+            handoff: None,
         };
         assert!(known_save_context(&context, 7, "game"));
         assert!(!known_checkpoint_context(

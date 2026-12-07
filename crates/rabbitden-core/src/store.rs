@@ -224,14 +224,15 @@ pub use ra_working_on::{
 pub(crate) use save_snapshots::MAX_SAVE_BYTES;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) use save_snapshots::export_verified_recovery_save;
+pub use save_snapshots::{
+    CartridgeSaveHandoffReview, RetroArchSaveContext, SaveComparison, SaveFileExport,
+    SaveHandoffOrigin, SaveHistoryCopyState, SaveHistoryEntry, SaveHistoryPage,
+    SaveHistorySelection, SaveRestore, SaveSnapshot, SaveSnapshotComparison, SaveSnapshotPage,
+    copy_restored_save, copy_reviewed_restored_save, verify_restored_save,
+};
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub(crate) use save_snapshots::{
     LaunchOwner, LaunchSnapshot, SaveBytes, capture_verified_recovery_file,
-};
-pub use save_snapshots::{
-    RetroArchSaveContext, SaveComparison, SaveFileExport, SaveHistoryCopyState, SaveHistoryEntry,
-    SaveHistoryPage, SaveHistorySelection, SaveRestore, SaveSnapshot, SaveSnapshotComparison,
-    SaveSnapshotPage, copy_restored_save, copy_reviewed_restored_save, verify_restored_save,
 };
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(crate) use save_snapshots::{export_verified_linux_recovery_file, stage_snapshot_bytes};

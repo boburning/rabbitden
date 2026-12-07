@@ -108,6 +108,7 @@ fn game_boy_color_save_requires_the_qualified_gambatte_context() {
         account_observed: None,
         mode_observed: None,
         input_snapshot_id: None,
+        handoff: None,
     };
     assert!(known_save_context(&context, 7, "color hash"));
     assert!(!known_save_context(&context, 8, "color hash"));
