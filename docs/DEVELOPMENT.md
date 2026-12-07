@@ -1318,18 +1318,28 @@ raden --channel stable cartridge-save-handoff keep <handoff.json> <received-save
 
 Read the review before keeping the save. Use the same channel and files for both commands. RADen checks the receipt, save, selected copy, listing and emulator setup again before saving. A successful retry returns the same snapshot ID. Earlier saves stay in history. The new snapshot can be selected by ID with the matching managed RetroArch play command. Play supplies separate evidence that the emulator loaded and used it.
 
-Use `checkpoint-handoff` to transfer a checkpoint between your own NES workspaces on Linux x64 or Windows x64. Both copies must match the saved bytes, listing and game owner. Use the same qualified RetroArch and FCEUmm build on both sides and keep tracking off.
+Use `checkpoint-handoff` to transfer a checkpoint between your own NES workspaces on Linux x64 or Windows x64. Transfer between workspaces on the same platform with the same qualified RetroArch and FCEUmm build. Both copies must match the saved bytes, listing and game owner. Keep tracking off.
 
 Export the selected checkpoint to an unused path with `restore-save-snapshot <snapshot-id> <exported.state.auto>`. Write its receipt with `checkpoint-handoff export <copy-id> <snapshot-id> <handoff.json> --source-sha256 <copy-sha256> --page-game-id <listing-page-id> --ra-hash <retroachievements-hash>`.
 
 On Linux, save the receiving channel's NES setup with `raden --channel preview retroarch-nes-setup --executable <path-to-retroarch> --core <path-to-fceumm_libretro.so>`. On Windows, save the qualified RetroArch 1.22.2 executable and `fceumm_libretro.dll` in desktop **Emulators** for the receiving channel.
 
-Use the receiving copy's ID to review the files. To play from the kept checkpoint, use its new snapshot ID.
+Use the receiving copy's ID to review the files. These commands use a POSIX shell. To play from the kept checkpoint, use its new snapshot ID.
 
 ```sh
 raden --channel preview --json checkpoint-handoff review <local-copy-id> <handoff.json> <received.state.auto> --source-sha256 <local-copy-sha256> --page-game-id <listing-page-id> > reviewed.json
 raden --channel preview checkpoint-handoff keep <handoff.json> <received.state.auto> < reviewed.json
 raden --channel preview play-retroarch <local-copy-id> --page-game-id <listing-page-id> --executable <path-to-retroarch> --core <path-to-fceumm-core> --keep-checkpoint --use-checkpoint <received-snapshot-id>
+```
+
+In PowerShell, assign the receiving copy ID, its SHA-256, listing page ID, receipt path and checkpoint path to the variables below. Review the displayed JSON before running Keep.
+
+```powershell
+$review = raden --channel preview --json checkpoint-handoff review $copyId $receipt $checkpoint --source-sha256 $copySha256 --page-game-id $pageGameId
+if ($LASTEXITCODE -ne 0) { throw "Check the receipt and checkpoint before keeping them." }
+$review
+
+$review | raden --channel preview checkpoint-handoff keep $receipt $checkpoint
 ```
 
 Keep reads the received files again and adds a separate Save history entry. Select its ID to play from it. Automatic continuation still uses checkpoints recorded by local sessions. A receipt checks that the files match the review and does not authenticate their source. Only use a checkpoint from a workspace you trust. RetroArch reports whether it loaded the checkpoint when you play.

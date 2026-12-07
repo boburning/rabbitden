@@ -560,7 +560,9 @@ pub(super) async fn run_retroarch_session_tracked(
     managed: Option<ManagedRetroArchPlay<'_>>,
     probe: Option<RetroArchProbe<'_>>,
 ) -> Result<RetroArchSessionResult> {
-    run_retroarch_content(
+    // The staged launch future holds several workspace reads. Keep it off
+    // the Windows RADen caller's stack when those reads are polled.
+    Box::pin(run_retroarch_content(
         library,
         channel,
         selection,
@@ -568,7 +570,7 @@ pub(super) async fn run_retroarch_session_tracked(
         cancelled,
         managed,
         RetroArchContent::Standard(probe),
-    )
+    ))
     .await
 }
 
