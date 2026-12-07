@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO practice_attempts (plan_id, attempt, notes, recorded_at)\n               VALUES (?, (SELECT COALESCE(MAX(attempt), 0) + 1 FROM practice_attempts\n                           WHERE plan_id = ?), ?, ?)\n               RETURNING attempt AS \"attempt!\", notes, recorded_at",
+  "describe": {
+    "columns": [
+      {
+        "name": "attempt!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "practice_attempts",
+            "name": "attempt"
+          }
+        }
+      },
+      {
+        "name": "notes",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "practice_attempts",
+            "name": "notes"
+          }
+        }
+      },
+      {
+        "name": "recorded_at",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "practice_attempts",
+            "name": "recorded_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      null,
+      false,
+      false
+    ]
+  },
+  "hash": "a5cab031d96e50727069c63212fafad2830504915fa9aea49bc3924a23f55664"
+}

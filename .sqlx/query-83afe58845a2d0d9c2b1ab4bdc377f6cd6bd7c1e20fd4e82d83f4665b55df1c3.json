@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT attempt, notes, recorded_at FROM practice_attempts\n             WHERE plan_id = ? AND attempt > ? ORDER BY attempt LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "attempt",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "practice_attempts",
+            "name": "attempt"
+          }
+        }
+      },
+      {
+        "name": "notes",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "practice_attempts",
+            "name": "notes"
+          }
+        }
+      },
+      {
+        "name": "recorded_at",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "practice_attempts",
+            "name": "recorded_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "83afe58845a2d0d9c2b1ab4bdc377f6cd6bd7c1e20fd4e82d83f4665b55df1c3"
+}
