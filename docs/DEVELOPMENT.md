@@ -1017,7 +1017,7 @@ Use `list` to browse earlier entries, newest first. The list includes their IDs 
 
 Wrap-ups record the player's own notes. Full workspace backup and restore retains these entries alongside the saved finish goal and Working on objectives.
 
-On desktop Game, choose **Write a wrap-up**. Add **Where I left off** or **My next step** and choose **Save wrap-up**. A failed save keeps the draft available for retry. If the selected profile changed, choose **Switch back** to reopen the draft under its original profile. Open **Earlier wrap-ups** to choose a saved entry for that profile and game.
+On desktop Game, choose **Write a wrap-up**. Add **Where I left off** or **My next step** and choose **Save wrap-up**. A failed save keeps the draft available for retry. If the selected profile changed, choose **Switch back** to reopen the draft under its original profile. Open **Earlier wrap-ups** to choose a saved entry for that profile and game. On Home, **View play plan** opens the featured game’s plan. Expand **Read saved wrap-up** to see the latest saved entry for that game and the selected profile.
 
 ### Keep local Working on objectives
 

@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 
 import { GameRetroArchPlay } from '../components/GameRetroArchPlay';
 import { HomeGameChooser } from '../components/HomeGameChooser';
+import { HomePlayPlan } from '../components/HomePlayPlan';
 import { RetroAchievementsProgress } from '../components/RetroAchievementsProgress';
 import { RetroArchPlay } from '../components/RetroArchPlay';
 import { useApplication } from '../lib/application-context';
@@ -64,7 +65,7 @@ type HomePlayProps = {
   clientId: string;
   service: RetroArchSetupClient;
   heading: RefObject<HTMLHeadingElement | null>;
-  capabilities: RetroArchPlayCapabilities;
+  capabilities: RetroArchPlayCapabilities & { localInventory: boolean };
 };
 
 function HomeFeature(props: HomePlayProps) {
@@ -124,13 +125,24 @@ function HomeFeature(props: HomePlayProps) {
               surface="home"
               onPrimaryAction={onPrimaryAction}
             />
-            <Link
-              className="text-button"
-              to="/game/$gameId"
-              params={{ gameId: String(chosen.gameId) }}
-            >
-              View game
-            </Link>
+            {props.capabilities.localInventory &&
+            client.raPlayerGoal &&
+            client.retroAchievementsProfiles ? (
+              <HomePlayPlan
+                clientId={clientId}
+                gameId={chosen.gameId}
+                profiles={client.retroAchievementsProfiles}
+                wrapUps={client.raGameWrapUps}
+              />
+            ) : (
+              <Link
+                className="text-button"
+                to="/game/$gameId"
+                params={{ gameId: String(chosen.gameId) }}
+              >
+                View game
+              </Link>
+            )}
           </HomeFeaturedCopy>
           <LibraryLink />
         </>
@@ -291,6 +303,20 @@ function HomeRetroArchPlay({
               gameBoyColorRaw={colorTarget}
             />
           )}
+          {capabilities.localInventory &&
+            typeof ownerGameId === 'number' &&
+            !refreshingRecent &&
+            !readingOwner &&
+            !needsRecentCheck &&
+            client.raPlayerGoal &&
+            client.retroAchievementsProfiles && (
+              <HomePlayPlan
+                clientId={clientId}
+                gameId={ownerGameId}
+                profiles={client.retroAchievementsProfiles}
+                wrapUps={client.raGameWrapUps}
+              />
+            )}
           {client.retroAchievements &&
             match &&
             target.system !== 'super_nintendo' &&

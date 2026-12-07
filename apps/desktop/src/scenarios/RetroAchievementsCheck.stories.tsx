@@ -1496,6 +1496,151 @@ export const HomeChoosesACheckedGameAndReturnsToLastPlayed: Story = {
   },
 };
 
+async function homeWrapUpFixture() {
+  const base = homeGameChoiceFixture();
+  base.write.mockReset();
+  await base.write(owningGameId);
+  const other = {
+    ...goalProfile,
+    accountUlid: '00000000000000000000000ABD',
+    displayName: 'Different fixture profile',
+  };
+  let active: Awaited<ReturnType<GoalProfiles['selected']>> = goalProfile;
+  let failNextProfileRead = false;
+  const profile = fn<GoalProfiles['selected']>(async () => {
+    if (failNextProfileRead) {
+      failNextProfileRead = false;
+      throw new Error('The profile could not be read.');
+    }
+    return active;
+  });
+  const wrapEntryId = (account: string) => (account === accountUlid ? '1' : '2').repeat(32);
+  const page = fn<WrapUpsClient['page']>(async (gameId, account) => ({
+    accountUlid: account,
+    gameId,
+    entries:
+      gameId === owningGameId ? [{ entryId: wrapEntryId(account), savedAt: observedAt }] : [],
+    nextAfterEntryId: null,
+  }));
+  const read = fn<WrapUpsClient['read']>(async (gameId, account, entryId) =>
+    gameId === owningGameId && entryId === wrapEntryId(account)
+      ? {
+          entryId,
+          savedAt: observedAt,
+          leftOff: account === accountUlid ? 'At the blue door.' : 'At the red door.',
+          nextStep: account === accountUlid ? 'Check the map.' : 'Check the key.',
+        }
+      : null,
+  );
+  const client = {
+    ...base.client,
+    retroAchievementsProfiles: {
+      selected: profile,
+      find: async () => goalProfile,
+      select: async () => goalProfile,
+    },
+    raPlayerGoal: {
+      assess: readGoalAssessment,
+      read: async () => null,
+      clear: clearGoal,
+      save: writeGoal,
+    },
+    raGameWrapUps: {
+      page,
+      read,
+      save: async () => {
+        throw new Error('Unexpected write from Home');
+      },
+    },
+  } satisfies ApplicationClient;
+  return {
+    client,
+    page,
+    read,
+    profile,
+    other,
+    switchProfile: () => {
+      active = other;
+      failNextProfileRead = true;
+    },
+  };
+}
+
+export const HomeReadsTheFeaturedGamesPrivateWrapUp: Story = {
+  args: { initialEntry: '/home' },
+  loaders: [async () => ({ fixture: await homeWrapUpFixture() })],
+  render: (args, { loaded }) => {
+    const fixture = loaded.fixture as Awaited<ReturnType<typeof homeWrapUpFixture>>;
+    return <ApplicationScenario {...args} client={fixture.client} />;
+  },
+  play: async ({ canvas, userEvent, loaded }) => {
+    const fixture = loaded.fixture as Awaited<ReturnType<typeof homeWrapUpFixture>>;
+    const play = await canvas.findByRole('button', { name: 'Play' });
+    const first = await canvas.findByText('Read saved wrap-up', { selector: 'summary' });
+    await expect(fixture.page).not.toHaveBeenCalled();
+    await expect(fixture.read).not.toHaveBeenCalled();
+    await userEvent.click(first);
+    await expect(await canvas.findByText('Check the map.')).toBeVisible();
+    await expect(fixture.read).toHaveBeenLastCalledWith(owningGameId, accountUlid, '1'.repeat(32));
+    await expect(play).toBeEnabled();
+
+    const window = first.ownerDocument.defaultView ?? globalThis.window;
+    await fireEvent.blur(window);
+    await waitFor(() => expect(first.closest('details')).not.toHaveAttribute('open'));
+    await expect(canvas.queryByText('Check the map.')).not.toBeInTheDocument();
+    fixture.switchProfile();
+    await fireEvent.focus(window);
+    const retry = await canvas.findByRole('button', { name: 'Retry saved profile' });
+    await expect(canvas.queryByText('Check the map.')).not.toBeInTheDocument();
+    await expect(canvas.queryByText('Check the key.')).not.toBeInTheDocument();
+    await userEvent.click(retry);
+    const next = await canvas.findByText('Read saved wrap-up', { selector: 'summary' });
+    await expect(next.closest('details')).not.toHaveAttribute('open');
+    await expect(canvas.queryByText('Check the map.')).not.toBeInTheDocument();
+    await expect(canvas.queryByText('Check the key.')).not.toBeInTheDocument();
+    await userEvent.click(next);
+    await expect(await canvas.findByText('Check the key.')).toBeVisible();
+    await expect(fixture.read).toHaveBeenLastCalledWith(
+      owningGameId,
+      fixture.other.accountUlid,
+      '2'.repeat(32),
+    );
+
+    const change = canvas.getByRole('button', { name: 'Change game' });
+    await userEvent.click(change);
+    await userEvent.click(await canvas.findByRole('button', { name: 'A different saved game' }));
+    await expect(
+      await canvas.findByRole('heading', { name: 'A different saved game' }),
+    ).toBeVisible();
+    await expect(canvas.queryByText('Check the key.')).not.toBeInTheDocument();
+    await userEvent.click(await canvas.findByText('Read saved wrap-up', { selector: 'summary' }));
+    await expect(
+      await canvas.findByText('No wrap-up is available for this game and profile.'),
+    ).toBeVisible();
+    await expect(fixture.page).toHaveBeenLastCalledWith(
+      owningGameId - 1,
+      fixture.other.accountUlid,
+      null,
+    );
+    await expect(fixture.read).toHaveBeenLastCalledWith(
+      owningGameId,
+      fixture.other.accountUlid,
+      '2'.repeat(32),
+    );
+
+    await userEvent.click(change);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Next page' }));
+    await userEvent.click(await canvas.findByRole('button', { name: indexedGame.title }));
+    await expect(await canvas.findByRole('heading', { name: indexedGame.title })).toBeVisible();
+    const plan = canvas.getByRole('link', { name: 'View play plan' });
+    await expect(plan).toHaveAttribute('href', `/game/${owningGameId}#game-play-plan`);
+    plan.focus();
+    await userEvent.keyboard('{Enter}');
+    const destination = await canvas.findByRole('heading', { name: 'Play plan' });
+    await waitFor(() => expect(destination).toHaveFocus());
+  },
+};
+
 function homeRecoveryFixture() {
   const base = homeGameChoiceFixture();
   base.write.mockReset();
