@@ -19,6 +19,7 @@ use std::path::PathBuf;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[derive(Clone, Copy)]
 pub(super) enum LinuxSetup {
+    Nes,
     GameBoy,
     SuperNintendo,
     GameBoyAdvance,
@@ -32,6 +33,7 @@ pub(super) async fn linux_setup(
     json: bool,
 ) -> Result<u8, Error> {
     let channel = channel.ok_or(Error::InvalidEmulatorInstallation(match profile {
+        LinuxSetup::Nes => "Choose the Stable or Preview channel to use a saved Linux NES setup",
         LinuxSetup::GameBoy => {
             "Choose the Stable or Preview channel to use a saved Linux Game Boy setup"
         }
@@ -43,6 +45,7 @@ pub(super) async fn linux_setup(
         }
     }))?;
     let (system, system_name, core_name) = match profile {
+        LinuxSetup::Nes => (RetroArchSetupSystem::NesFamicom, "NES", "FCEUmm"),
         LinuxSetup::GameBoy => (RetroArchSetupSystem::GameBoy, "Game Boy", "Gambatte"),
         LinuxSetup::SuperNintendo => (
             RetroArchSetupSystem::SuperNintendo,

@@ -1,4 +1,8 @@
-use super::{CartridgeSaveHandoffReview, capture_file, invalid, read_restore_receipt};
+use super::{
+    CartridgeSaveHandoffReview, SaveHandoffFormat, capture_file, invalid, read_restore_receipt,
+};
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use crate::emulators::retroarch::verify_checkpoint_handoff_target;
 use crate::{
     Channel, Error, Library, RaPreparedCopy, Result, RetroArchPlayScope, RetroArchSaveContext,
     SaveHandoffOrigin, SaveSnapshot,
@@ -27,7 +31,7 @@ impl Library {
         receipt: &Path,
         save: &Path,
     ) -> Result<CartridgeSaveHandoffReview> {
-        self.check_cartridge_save_handoff(channel, scope, receipt, save)
+        self.check_save_handoff(channel, scope, receipt, save, SaveHandoffFormat::VersionTwo)
             .await
             .map(|checked| checked.review)
     }
@@ -41,6 +45,67 @@ impl Library {
         save: &Path,
         reviewed: CartridgeSaveHandoffReview,
     ) -> Result<SaveSnapshot> {
+        self.keep_save_handoff(
+            channel,
+            scope,
+            receipt,
+            save,
+            reviewed,
+            SaveHandoffFormat::VersionTwo,
+        )
+        .await
+    }
+
+    /// Check a received NES checkpoint without adding it to Save history.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    pub async fn review_checkpoint_handoff(
+        &self,
+        channel: Channel,
+        scope: &RetroArchPlayScope,
+        receipt: &Path,
+        checkpoint: &Path,
+    ) -> Result<CartridgeSaveHandoffReview> {
+        self.check_save_handoff(
+            channel,
+            scope,
+            receipt,
+            checkpoint,
+            SaveHandoffFormat::Checkpoint,
+        )
+        .await
+        .map(|checked| checked.review)
+    }
+
+    /// Keep a reviewed NES checkpoint as a separate entry for explicit selection.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    pub async fn keep_checkpoint_handoff(
+        &self,
+        channel: Channel,
+        scope: &RetroArchPlayScope,
+        receipt: &Path,
+        checkpoint: &Path,
+        reviewed: CartridgeSaveHandoffReview,
+    ) -> Result<SaveSnapshot> {
+        self.keep_save_handoff(
+            channel,
+            scope,
+            receipt,
+            checkpoint,
+            reviewed,
+            SaveHandoffFormat::Checkpoint,
+        )
+        .await
+    }
+
+    async fn keep_save_handoff(
+        &self,
+        channel: Channel,
+        scope: &RetroArchPlayScope,
+        receipt: &Path,
+        save: &Path,
+        reviewed: CartridgeSaveHandoffReview,
+        format: SaveHandoffFormat,
+    ) -> Result<SaveSnapshot> {
         let order = self.reserve_retroarch_play_order().await?;
         let CheckedHandoff {
             review,
@@ -48,15 +113,20 @@ impl Library {
             context,
             save,
         } = self
-            .check_cartridge_save_handoff(channel, scope, receipt, save)
+            .check_save_handoff(channel, scope, receipt, save, format)
             .await?;
         if reviewed != review {
             return Err(invalid(
                 "The save or receipt changed. Review the transfer again",
             ));
         }
+        let (identity_domain, file_name) = if format == SaveHandoffFormat::Checkpoint {
+            ("rabbitden-checkpoint-transfer-v1", "received.state.auto")
+        } else {
+            ("rabbitden-cartridge-save-transfer-v1", "received.srm")
+        };
         let identity = format!(
-            "rabbitden-cartridge-save-transfer-v1:{}:{}:{}",
+            "{identity_domain}:{}:{}:{}",
             scope.copy_id, scope.source_sha256, review.receipt_sha256,
         );
         let id = fingerprint_reader(identity.as_bytes(), None, || Ok(()))
@@ -96,7 +166,7 @@ impl Library {
                 &mut write,
                 &scope.copy_id,
                 Some(&scope.source_sha256),
-                "received.srm",
+                file_name,
                 &save,
                 Some(RetroArchSnapshotCapture {
                     context: &context,
@@ -112,12 +182,13 @@ impl Library {
         Ok(snapshot)
     }
 
-    async fn check_cartridge_save_handoff(
+    async fn check_save_handoff(
         &self,
         channel: Channel,
         scope: &RetroArchPlayScope,
         receipt: &Path,
         save: &Path,
+        format: SaveHandoffFormat,
     ) -> Result<CheckedHandoff> {
         let receipt = receipt.to_owned();
         let save = save.to_owned();
@@ -131,15 +202,37 @@ impl Library {
             Ok::<_, Error>((origin, receipt_sha256, save))
         })
         .await??;
-        let cartridge = origin.cartridge.ok_or_else(|| {
-            invalid("Choose a managed cartridge save receipt with game and emulator details")
-        })?;
+        let incompatible_receipt = || {
+            if format == SaveHandoffFormat::Checkpoint {
+                invalid("Choose a Linux NES checkpoint receipt")
+            } else {
+                invalid("Choose a managed cartridge save receipt with game and emulator details")
+            }
+        };
+        let cartridge = origin
+            .cartridge
+            .filter(|_| origin.format == format)
+            .ok_or_else(incompatible_receipt)?;
         if cartridge.copy_sha256 != scope.source_sha256 {
             return Err(invalid(
                 "The save receipt belongs to a different copy version",
             ));
         }
         let mut context = cartridge.context;
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        let copy = if format == SaveHandoffFormat::Checkpoint {
+            verify_checkpoint_handoff_target(self, channel, scope, &context).await?
+        } else {
+            verify_cartridge_handoff_target(
+                self,
+                channel,
+                scope,
+                &context,
+                save.fingerprint.size_bytes,
+            )
+            .await?
+        };
+        #[cfg(windows)]
         let copy = verify_cartridge_handoff_target(
             self,
             channel,
@@ -157,7 +250,9 @@ impl Library {
                 "Confirm the local game identity before keeping this save",
             ));
         }
-        context.owner_game_id = None;
+        if format == SaveHandoffFormat::Checkpoint {
+            context.owner_game_id = Some(cartridge.owning_game_id);
+        }
         context.handoff = Some(SaveHandoffOrigin {
             source_snapshot_id: origin.snapshot_id.clone(),
             receipt_sha256: receipt_sha256.clone(),

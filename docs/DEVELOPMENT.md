@@ -1312,6 +1312,18 @@ raden --channel stable cartridge-save-handoff keep <handoff.json> <received-save
 
 Read the review before keeping the save. Use the same channel and files for both commands. RADen checks the receipt, save, selected copy, listing and emulator setup again before saving. A successful retry returns the same snapshot ID. Earlier saves stay in history. The new snapshot can be selected by ID with the matching managed RetroArch play command. Play supplies separate evidence that the emulator loaded and used it.
 
+Transfer a checkpoint between your own Linux x64 NES workspaces with `checkpoint-handoff`. Both copies must match the saved bytes, listing and game owner. Use the same qualified RetroArch and FCEUmm setup, with tracking off. Export the selected checkpoint to an unused path with `restore-save-snapshot <snapshot-id> <exported.state.auto>` and write its receipt with `checkpoint-handoff export <copy-id> <snapshot-id> <handoff.json> --source-sha256 <copy-sha256> --page-game-id <listing-page-id> --ra-hash <retroachievements-hash>`.
+
+Save the receiving channel’s NES setup with `raden --channel preview retroarch-nes-setup --executable <path-to-retroarch> --core <path-to-fceumm_libretro.so>`. Review the files with the receiving copy's ID:
+
+```sh
+raden --channel preview --json checkpoint-handoff review <local-copy-id> <handoff.json> <received.state.auto> --source-sha256 <local-copy-sha256> --page-game-id <listing-page-id> > reviewed.json
+raden --channel preview checkpoint-handoff keep <handoff.json> <received.state.auto> < reviewed.json
+raden --channel preview play-retroarch <local-copy-id> --page-game-id <listing-page-id> --executable <path-to-retroarch> --core <path-to-fceumm_libretro.so> --keep-checkpoint --use-checkpoint <received-snapshot-id>
+```
+
+Keep reads the received files again and adds a separate Save history entry. Select its ID to play from it. Automatic continuation still uses checkpoints recorded by local sessions. A receipt checks that the files match the review and does not authenticate their source. Only use a checkpoint from a workspace you trust. RetroArch reports whether it loaded the checkpoint when you play.
+
 Use `raden verify-restored-save <receipt.json> <save-file>` to check the received size and SHA-256 without opening a workspace. RADen also accepts the JSON from `raden restore-save-snapshot <snapshot-id> <new-file> --json`. The received file can have a different name or path. A mismatch exits nonzero and leaves both files in place. This check verifies bytes. The emulator must load the save to establish playability.
 
 Use `raden copy-restored-save <receipt.json> <received-save> <new-destination> --json` to publish a checked copy on the receiving device. Choose an unused filename in an existing folder. RADen verifies the received save and the staged copy, then publishes it in the chosen folder. The returned JSON receipt keeps the original snapshot ID and records the new destination. Verify that copy again with the new receipt if you move it. Existing saves and the received files stay intact. Automatic synchronization and emulator loading use separate checks.

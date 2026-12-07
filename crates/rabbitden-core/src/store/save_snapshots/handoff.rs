@@ -11,6 +11,8 @@ use std::{io::Read, path::Path};
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 mod receive_cartridge;
 
+use crate::emulators::retroarch_session::CHECKPOINT_FORMAT;
+
 const MAX_SAVE_RECEIPT_BYTES: u64 = 64 * 1024;
 
 #[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
@@ -27,6 +29,9 @@ impl StoredSaveSnapshot {
                 .zip(owning_game_id)
                 .map(|(context, owning_game_id)| {
                     let mut context = context.0;
+                    if context.format == CHECKPOINT_FORMAT {
+                        context.owner_game_id = None;
+                    }
                     context.input_snapshot_id = None;
                     context.handoff = None;
                     CartridgeHandoffSource {
@@ -36,10 +41,12 @@ impl StoredSaveSnapshot {
                     }
                 });
         let receipt = SaveHandoffReceipt {
-            format: if cartridge.is_some() {
-                SaveHandoffFormat::VersionTwo
-            } else {
-                SaveHandoffFormat::VersionOne
+            format: match &cartridge {
+                Some(source) if source.context.format == CHECKPOINT_FORMAT => {
+                    SaveHandoffFormat::Checkpoint
+                }
+                Some(_) => SaveHandoffFormat::VersionTwo,
+                None => SaveHandoffFormat::VersionOne,
             },
             snapshot_id: self.summary.id,
             size_bytes: verified.size_bytes,
@@ -66,6 +73,8 @@ enum SaveHandoffFormat {
     VersionOne,
     #[serde(rename = "rabbitden-save-handoff-v2")]
     VersionTwo,
+    #[serde(rename = "rabbitden-save-handoff-v3")]
+    Checkpoint,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -107,12 +116,20 @@ impl SaveHandoffReceipt {
         if !is_hex(&self.snapshot_id, 32)
             || self.size_bytes > MAX_SAVE_BYTES
             || !is_hex(&self.sha256, 64)
-            || (self.format == SaveHandoffFormat::VersionTwo) != self.cartridge.is_some()
+            || (self.format != SaveHandoffFormat::VersionOne) != self.cartridge.is_some()
         {
             return Err(invalid("The save restore receipt has invalid fields"));
         }
         if let Some(origin) = &self.cartridge {
             let context = &origin.context;
+            let format_matches = match self.format {
+                SaveHandoffFormat::VersionOne => false,
+                SaveHandoffFormat::VersionTwo => context.format == "srm",
+                SaveHandoffFormat::Checkpoint => {
+                    context.format == CHECKPOINT_FORMAT
+                        && context.system_id == crate::emulators::NES_FAMICOM_SYSTEM_ID
+                }
+            };
             if self.size_bytes == 0
                 || !is_hex(&origin.copy_sha256, 64)
                 || !is_hex(&context.content_sha256, 64)
@@ -120,7 +137,7 @@ impl SaveHandoffReceipt {
                 || !is_hex(&context.listing_capture_sha256, 64)
                 || !is_hex(&context.executable_sha256, 64)
                 || !is_hex(&context.core_sha256, 64)
-                || context.format != "srm"
+                || !format_matches
                 || context.system_id == 0
                 || context.page_game_id == 0
                 || origin.owning_game_id == 0
@@ -314,6 +331,7 @@ mod tests {
             .unwrap();
         let text = std::fs::read_to_string(&receipt).unwrap();
         let (parsed, original_receipt_hash) = read_restore_receipt(&receipt).unwrap();
+        assert!(parsed.format == SaveHandoffFormat::VersionTwo);
         let cartridge = parsed.cartridge.unwrap();
         assert_eq!(cartridge.copy_sha256, "2".repeat(64));
         assert_eq!(cartridge.owning_game_id, 47);
@@ -348,5 +366,50 @@ mod tests {
                 .unwrap()
                 .bytes_match
         );
+    }
+
+    #[test]
+    fn bounds_checkpoint_receipts_to_their_version_and_nes_format() {
+        let receipt = serde_json::json!({
+            "format": "rabbitden-save-handoff-v3",
+            "snapshotId": "1".repeat(32),
+            "sizeBytes": 34864,
+            "sha256": "2".repeat(64),
+            "cartridge": {
+                "copySha256": "3".repeat(64),
+                "owningGameId": 47,
+                "context": {
+                    "systemId": crate::emulators::NES_FAMICOM_SYSTEM_ID,
+                    "pageGameId": 42,
+                    "raHash": "4".repeat(32),
+                    "listingCaptureSha256": "5".repeat(64),
+                    "contentSha256": "6".repeat(64),
+                    "retroarchVersion": "1.20.0",
+                    "executableSha256": "7".repeat(64),
+                    "coreSha256": "8".repeat(64),
+                    "format": CHECKPOINT_FORMAT,
+                    "accountObserved": null,
+                    "modeObserved": null,
+                }
+            }
+        });
+        let valid = |receipt| {
+            serde_json::from_value::<SaveHandoffReceipt>(receipt)
+                .is_ok_and(|typed| typed.validated().is_ok())
+        };
+        assert!(valid(receipt.clone()));
+
+        let mut wrong_version = receipt.clone();
+        wrong_version["format"] = "rabbitden-save-handoff-v2".into();
+        assert!(!valid(wrong_version));
+        let mut wrong_format = receipt.clone();
+        wrong_format["cartridge"]["context"]["format"] = "srm".into();
+        assert!(!valid(wrong_format));
+        let mut wrong_system = receipt.clone();
+        wrong_system["cartridge"]["context"]["systemId"] = 4.into();
+        assert!(!valid(wrong_system));
+        let mut tracked = receipt;
+        tracked["cartridge"]["context"]["accountObserved"] = "example player".into();
+        assert!(!valid(tracked));
     }
 }
