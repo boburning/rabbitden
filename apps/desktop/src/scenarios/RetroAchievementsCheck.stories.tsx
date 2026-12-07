@@ -1145,6 +1145,77 @@ const gamePageClient = {
   },
 } satisfies ApplicationClient;
 
+type ReadGameCredits = NonNullable<ApplicationClient['readSavedGameCredits']>;
+const readGameCredits = fn<ReadGameCredits>(async (gameId) => ({
+  sourceUrl: `https://retroachievements.org/game/${gameId}?set=70`,
+  credits: [
+    { role: 'achievement_author', displayName: 'Fixture credited author' },
+    { role: 'achievement_set_playtesting', displayName: 'Fixture set playtester' },
+    ...Array.from({ length: 24 }, (_, index) => ({
+      role: 'achievement_logic' as const,
+      displayName: `Fixture extra credit ${index + 1}`,
+    })),
+  ],
+}));
+
+export const ReadsContributorCreditsFromAnExplicitSavedCapture: Story = {
+  args: {
+    client: { ...gamePageClient, readSavedGameCredits: readGameCredits },
+    initialEntry: `/game/${owningGameId}`,
+  },
+  beforeEach: () => {
+    readSavedGame.mockReset();
+    readGameCredits.mockReset();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByText('Contributor credits', { selector: 'summary' }));
+    const choose = canvas.getByRole('button', { name: 'Choose saved game page' });
+    await userEvent.click(choose);
+    await expect(await canvas.findByText('Fixture credited author')).toBeVisible();
+    await expect(canvas.getByText(/Achievement set playtesting/)).toBeVisible();
+    await expect(
+      canvas.getByText(`https://retroachievements.org/game/${owningGameId}?set=70`, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(readGameCredits).toHaveBeenLastCalledWith(owningGameId);
+
+    const pages = within(canvas.getByRole('navigation', { name: 'Contributor credit pages' }));
+    await expect(canvas.getByText('1–24 of 26 captured credits')).toBeVisible();
+    await expect(canvas.queryByText('Fixture extra credit 24')).not.toBeInTheDocument();
+    await userEvent.click(pages.getByRole('button', { name: 'Next page' }));
+    await expect(canvas.getByText('25–26 of 26 captured credits')).toBeVisible();
+    await expect(canvas.getByText('Fixture extra credit 24')).toBeVisible();
+    await userEvent.click(pages.getByRole('button', { name: 'Previous page' }));
+
+    readGameCredits.mockResolvedValueOnce(null);
+    await userEvent.click(choose);
+    await expect(canvas.getByText('Fixture credited author')).toBeVisible();
+
+    readGameCredits.mockRejectedValueOnce(
+      new ApplicationError({
+        code: 'invalid_stored_data',
+        message: 'Choose a saved RetroAchievements page for this game.',
+      }),
+    );
+    await userEvent.click(choose);
+    await expect(
+      await canvas.findByText(/Choose a saved RetroAchievements page for this game/),
+    ).toBeVisible();
+    await expect(choose).toHaveFocus();
+
+    readGameCredits.mockResolvedValueOnce({
+      sourceUrl: `https://retroachievements.org/game/${owningGameId}`,
+      credits: [],
+    });
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await canvas.findByText('Contributor credits are unavailable in this saved page.'),
+    ).toBeVisible();
+    await expect(canvas.queryByText('Fixture credited author')).not.toBeInTheDocument();
+  },
+};
+
 let gameHistory = createMemoryHistory({ initialEntries: ['/home'] });
 const savedGameId = owningGameId + 10;
 const gameReturnClient: ApplicationClient = {

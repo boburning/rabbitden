@@ -435,6 +435,7 @@ export type ShelfChecklistExportClient = NonNullable<
 export type ShelfChecklistRevisionClient = NonNullable<
   ApplicationClient['shelfChecklistRevisions']
 >;
+export type GameContributorCreditsClient = NonNullable<ApplicationClient['readSavedGameCredits']>;
 export type RaWorkingOnClient = NonNullable<ApplicationClient['raWorkingOn']>;
 export type RaWorkingOnNotesClient = NonNullable<ApplicationClient['raWorkingOnNotes']>;
 export type RaProfileClient = NonNullable<ApplicationClient['retroAchievementsProfiles']>;

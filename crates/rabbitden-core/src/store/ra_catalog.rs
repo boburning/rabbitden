@@ -17,8 +17,9 @@ mod public_html;
 pub use android::PreparedAndroidRaHashPage;
 #[cfg(feature = "ra-public-html")]
 pub use public_html::game_overview::{
-    RaPublicGameCredit, RaPublicGameCreditRole, RaPublicGameOverview, RaPublicGameRelease,
-    RaPublicGameSetOverview, inspect_ra_public_game_overview, inspect_ra_public_game_set_page,
+    RaPublicGameCredit, RaPublicGameCreditRole, RaPublicGameCredits, RaPublicGameOverview,
+    RaPublicGameRelease, RaPublicGameSetOverview, inspect_ra_public_game_credits,
+    inspect_ra_public_game_overview, inspect_ra_public_game_set_page,
 };
 #[cfg(feature = "ra-public-html")]
 pub(super) use public_html::system_games::PublicCatalogValidator;

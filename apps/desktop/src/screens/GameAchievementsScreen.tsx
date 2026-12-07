@@ -10,6 +10,7 @@ import {
   GameContentAdvisories,
   OfficialGameDestination,
 } from '../components/GameContentAdvisories';
+import { GameContributorCredits } from '../components/GameContributorCredits';
 import { GameFinishGoal } from '../components/GameFinishGoal';
 import { GameLibraryMembership } from '../components/GameLibraryMembership';
 import { GameRetroArchPlay } from '../components/GameRetroArchPlay';
@@ -178,7 +179,7 @@ export function GameAchievementsScreen() {
         <>
           {capabilities.data?.localInventory && client.savedGameMembership && (
             <GameLibraryMembership
-              key={game.gameId}
+              key={`membership-${game.gameId}`}
               gameId={game.gameId}
               clientId={client.id}
               service={client.savedGameMembership}
@@ -200,7 +201,7 @@ export function GameAchievementsScreen() {
             Achievements
           </h2>
           <GameAchievementSets
-            key={game.gameId}
+            key={`achievement-sets-${game.gameId}`}
             view={setView}
             advisories={
               advisoryService && (
@@ -275,10 +276,18 @@ export function GameAchievementsScreen() {
             )}
           {result.isSuccess && capabilities.data?.localInventory && client.launchModePreference && (
             <LaunchModeSetting
-              key={game.gameId}
+              key={`launch-mode-${game.gameId}`}
               clientId={client.id}
               gameId={game.gameId}
               service={client.launchModePreference}
+            />
+          )}
+          {capabilities.data?.localInventory && client.readSavedGameCredits && (
+            <GameContributorCredits
+              key={`contributor-credits-${game.gameId}`}
+              clientId={client.id}
+              gameId={game.gameId}
+              readCredits={client.readSavedGameCredits}
             />
           )}
           <details className="ra-game-index-details">
