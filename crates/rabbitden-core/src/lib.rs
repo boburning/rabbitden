@@ -109,8 +109,6 @@ pub use restore::{
 };
 pub use scan::RootRebindReview;
 pub use store::CopyRelink;
-#[cfg(feature = "ra-public-html")]
-pub use store::PreparedAndroidRaHashPage;
 pub use store::RaBatchIpsPatch;
 #[cfg(feature = "ra-public-html")]
 pub use store::RaPublicCatalogImport;
@@ -167,6 +165,8 @@ pub use store::{
     NotificationScopeKind, NotificationSize, NotificationText, notification_presets,
 };
 pub use store::{LastRetroArchPlay, RetroArchPlayTarget, RetroArchPlayTargetSystem};
+#[cfg(feature = "ra-public-html")]
+pub use store::{PreparedAndroidRaHashPage, RaRawCopyMatch, RaRawCopyMatchPage};
 #[cfg(feature = "ra-public-html")]
 pub use store::{
     RaAdoptedChecklistContents, RaAdoptedChecklistEntry, RaAdoptedChecklistGroup,

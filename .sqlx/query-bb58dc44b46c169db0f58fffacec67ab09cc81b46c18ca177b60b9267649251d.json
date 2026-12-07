@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT o.copy_id, e.path, o.file_sha256\n         FROM ra_copy_hash_observations AS o\n         CROSS JOIN library_entries AS e ON e.id = o.copy_id AND e.sha256 = o.file_sha256\n         WHERE o.system_id = ? AND o.ra_hash = ? AND o.copy_id > ?\n           AND o.raw_input = 1 AND o.engine_version = ? AND o.reader_version = ?\n           AND o.validator_version = ? AND e.availability = 'present'\n         ORDER BY o.copy_id LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "copy_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_copy_hash_observations",
+            "name": "copy_id"
+          }
+        }
+      },
+      {
+        "name": "path",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_entries",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "name": "file_sha256",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_copy_hash_observations",
+            "name": "file_sha256"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "bb58dc44b46c169db0f58fffacec67ab09cc81b46c18ca177b60b9267649251d"
+}
