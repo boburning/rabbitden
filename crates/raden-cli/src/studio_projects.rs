@@ -3,12 +3,15 @@ use clap::{Args, Subcommand};
 use rabbitden_core::{
     LibraryLocation, Result, StudioAttentionItem, StudioPlanSectionEdit, StudioProject,
     StudioProjectContext, StudioProjectEdit, StudioProjectReferenceEdit, StudioSetPlanEdit,
-    read_studio_plan_section, review_studio_draft_package,
+    StudioTriggerStatus, read_studio_plan_section, review_studio_draft_package,
+    validate_studio_trigger_file,
 };
 use std::{num::NonZeroU32, path::PathBuf};
 
 #[derive(Subcommand)]
 pub(crate) enum Request {
+    /// Check one local serialized trigger with the pinned rcheevos validator.
+    ValidateTrigger { file: PathBuf },
     /// Create an independent local draft.
     Create {
         title: String,
@@ -156,6 +159,27 @@ impl ProjectEditArguments {
 
 pub(crate) async fn run(location: &LibraryLocation, request: Request, json: bool) -> Result<u8> {
     let project = match request {
+        Request::ValidateTrigger { file } => {
+            let check = validate_studio_trigger_file(&file).await?;
+            if json {
+                emit_json(&check)?;
+            } else {
+                println!("rcheevos {} trigger check", check.engine_version);
+                match &check.status {
+                    StudioTriggerStatus::Valid => println!("The trigger passed the static check."),
+                    StudioTriggerStatus::SyntaxError { message } => {
+                        println!("Syntax error: {}", terminal_label(message));
+                    }
+                    StudioTriggerStatus::ValidationFinding { message } => {
+                        println!("Validation finding: {}", terminal_label(message));
+                    }
+                }
+            }
+            return Ok(u8::from(!matches!(
+                check.status,
+                StudioTriggerStatus::Valid
+            )));
+        }
         Request::Create { title, context } => {
             location
                 .create_studio_project(

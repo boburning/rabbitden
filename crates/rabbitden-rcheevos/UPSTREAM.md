@@ -11,6 +11,8 @@ RAbbitDen also builds the user API subset for the one `login2` request that [ADR
 
 The local `src/login.c` calls only `rc_api_init_login_request` and `rc_api_process_login_server_response`. It copies the request and response text into caller buffers. It then clears every rcheevos buffer chunk before releasing it, because those chunks hold the password and the token. rcheevos provides no HTTP transport. RAbbitDen's existing credentialed client sends the request. The other request builders in `rc_api_user.c`, such as unlock and session requests, are compiled but never called. [Pinned login request and response](https://github.com/RetroAchievements/rcheevos/blob/1433173220a7eaede6a9ed7a18e94117be1821e0/src/rapi/rc_api_user.c#L13-L93)
 
+RADen uses the trigger parser and validator from the same archive for local authoring preflight. The added files are `include/rc_runtime_types.h` and `src/rcheevos/{alloc,condition,condset,consoleinfo,memref,operand,rc_validate,trigger,value}.c` with `rc_internal.h` and `rc_validate.h`. The adapter in `src/trigger.c` checks that the parser consumed the complete expression before running the upstream static validator with no console map. [Pinned parser](https://github.com/RetroAchievements/rcheevos/blob/1433173220a7eaede6a9ed7a18e94117be1821e0/src/rcheevos/trigger.c) · [Pinned validator](https://github.com/RetroAchievements/rcheevos/blob/1433173220a7eaede6a9ed7a18e94117be1821e0/src/rcheevos/rc_validate.c)
+
 ## Representation checks
 
 `VALIDATOR_REVISION` records changes to these checks separately from the upstream `VERSION`.
