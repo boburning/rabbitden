@@ -19,6 +19,7 @@ export type OfficialGuide = {
   summary: string;
   topics: readonly GuideTopic[];
   workspace?: 'retroachievements' | 'emulators';
+  followUp?: readonly string[];
   review?: { path: string; draft?: true };
 };
 
@@ -81,6 +82,27 @@ export const officialGuides: readonly OfficialGuide[] = [
       'Learn how to find a signal in game memory, write achievement conditions, and test them.',
     topics: ['creating'],
     review: { path: 'developer-docs/getting-started-as-an-achievement-developer' },
+    followUp: ['junior-developer-program', 'development-claims'],
+  },
+  {
+    id: 'junior-developer-program',
+    title: 'Junior Developer Program',
+    href: 'https://docs.retroachievements.org/developer-docs/jr-dev-rules.html',
+    publisher: 'RetroAchievements',
+    summary:
+      'Find the program rules, how junior developer work is reviewed, and graduation guidance.',
+    topics: ['creating', 'contributing'],
+    review: { path: 'developer-docs/jr-dev-rules' },
+  },
+  {
+    id: 'development-claims',
+    title: 'Development Claims',
+    href: 'https://docs.retroachievements.org/guidelines/developers/claims-system.html',
+    publisher: 'RetroAchievements',
+    summary:
+      'Check the official process for making, revising, collaborating on, or dropping a set claim.',
+    topics: ['creating'],
+    review: { path: 'guidelines/developers/claims-system' },
   },
   {
     id: 'retroachievements-faq',
