@@ -113,6 +113,7 @@ impl LibraryLocation {
         read_limits: ArchiveReadLimitOverrides,
     ) -> Result<RaNesPatchResult> {
         let database = route_database_path(self)?;
+        schema::require_database_file(&database)?;
         Library::open(database)
             .await?
             .with_ra_read_limit_overrides(read_limits)

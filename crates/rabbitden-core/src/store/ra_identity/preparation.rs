@@ -15,7 +15,7 @@ use super::{
 };
 use crate::{
     Error, Library, RaListingMatch, Result,
-    backup::{StagedOutput, available_destination, file_error},
+    backup::{StagedOutput, available_destination, file_error, resolve_destination_path},
     fingerprint::{fingerprint_copy, fingerprint_reader},
     inventory,
     paths::try_claim_scan,
@@ -1361,7 +1361,13 @@ impl Library {
             (staged, recovery)
         })
         .await?;
-        let (staged, output, output_sha256, output_bytes) = match staged {
+        let StagedCartridge {
+            file: staged,
+            output,
+            sha256: output_sha256,
+            bytes: output_bytes,
+            destination,
+        } = match staged {
             Ok(staged) => staged,
             Err(Error::BackupDestinationInUse(output)) => {
                 require_serializable_path(&output)?;
@@ -1461,6 +1467,9 @@ impl Library {
                     selected.windows_ntfs_identity.as_deref(),
                 )?
                 .ok_or(Error::LibraryChanged)?;
+                if let Some(location) = &destination {
+                    recheck_saved_destination(location)?;
+                }
                 if let Some(recovery) = &recovery {
                     recovery.recheck_destination()?;
                 }
@@ -1655,12 +1664,20 @@ fn open_preparation_root(source: &ProbeSource) -> Result<Option<ScanRoot>> {
         .transpose()
 }
 
+struct StagedCartridge {
+    file: StagedOutput,
+    output: PathBuf,
+    sha256: String,
+    bytes: usize,
+    destination: Option<FileLocation>,
+}
+
 fn stage_image(
     output: &Path,
     image: PreparedBytes,
     required_root: Option<&Path>,
     rebuild: Option<&PreparationRecovery>,
-) -> Result<(StagedOutput, PathBuf, String, usize)> {
+) -> Result<StagedCartridge> {
     let output = available_destination(output)?;
     if required_root.is_some_and(|root| !output.starts_with(root)) {
         return Err(Error::InvalidStoredValue(
@@ -1677,7 +1694,13 @@ fn stage_image(
             io::Error::other("The output needs a parent folder"),
         )
     })?;
+    let destination = required_root
+        .map(|root| FileLocation::capture_destination(&output, root))
+        .transpose()?;
     let staged = StagedOutput::new(parent)?;
+    if let Some(location) = &destination {
+        recheck_saved_destination(location)?;
+    }
     if let Some(rebuild) = rebuild {
         rebuild.recheck_resolved_destination(&output)?;
     }
@@ -1707,7 +1730,20 @@ fn stage_image(
     }
     let output_bytes = usize::try_from(checked.size_bytes)
         .map_err(|error| file_error(&output, io::Error::other(error)))?;
-    Ok((staged, output, checked.sha256, output_bytes))
+    Ok(StagedCartridge {
+        file: staged,
+        output,
+        sha256: checked.sha256,
+        bytes: output_bytes,
+        destination,
+    })
+}
+
+fn recheck_saved_destination(location: &FileLocation) -> Result<()> {
+    if resolve_destination_path(location.path())? != location.path() {
+        return Err(Error::RootBindingChanged);
+    }
+    location.recheck_parent()
 }
 
 fn require_serializable_path(path: &Path) -> Result<()> {
@@ -3859,6 +3895,50 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::{ffi::OsStrExt, fs::symlink};
+
+            let destination_folder = games.join("destination");
+            let moved_folder = temp.path().join("outside-library");
+            fs::create_dir(&destination_folder).unwrap();
+            let writer = library.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+            let save_reviewed = {
+                let library = library.clone();
+                let copy_id = copy_id.clone();
+                let source_sha256 = copied.source_sha256.clone();
+                let capture_sha256 = current_capture.clone();
+                let output = destination_folder.join("recorded.nes");
+                tokio::spawn(async move {
+                    library
+                        .prepare_saved_cartridge_copy(
+                            &copy_id,
+                            7,
+                            source_sha256,
+                            99,
+                            capture_sha256,
+                            &output,
+                        )
+                        .await
+                })
+            };
+            wait_for_staged_output(&destination_folder).await;
+            fs::rename(&destination_folder, &moved_folder).unwrap();
+            symlink(&moved_folder, &destination_folder).unwrap();
+            writer.commit().await.unwrap();
+            assert!(matches!(
+                save_reviewed.await.unwrap(),
+                Err(Error::RootBindingChanged)
+            ));
+            assert!(!moved_folder.join("recorded.nes").exists());
+            assert_eq!(library.library_overview().await.unwrap().revision, revision);
+            assert!(
+                library
+                    .prepared_copy_history(&copy_id, None)
+                    .await
+                    .unwrap()
+                    .copies
+                    .is_empty()
+            );
+            assert_eq!(fs::read(&source).unwrap(), archive);
+            assert_eq!(fs::read(&save).unwrap(), b"existing save");
 
             let undecodable = std::ffi::OsStr::from_bytes(b"\xff.nes");
             let output = temp.path().join(undecodable);

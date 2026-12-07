@@ -35,10 +35,18 @@ async fn import_listing(
 async fn reviews_then_records_only_the_exact_local_nes_patch() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();
-    let raden = |workspace: &str, args: &[&str], input: Option<&[u8]>, code| -> Value {
+    let raden = |workspace: Option<&str>, args: &[&str], input: Option<&[u8]>, code| -> Value {
         let mut child = Command::new(env!("CARGO_BIN_EXE_raden"))
             .current_dir(&root)
-            .args(["--data-dir", workspace, "--json"])
+            .env("XDG_DATA_HOME", root.join("channel-data"))
+            .env("XDG_CONFIG_HOME", root.join("channel-config"))
+            .env("XDG_CACHE_HOME", root.join("channel-cache"))
+            .args(
+                workspace
+                    .into_iter()
+                    .flat_map(|directory| ["--data-dir", directory]),
+            )
+            .arg("--json")
             .args(args)
             .stdin(if input.is_some() {
                 Stdio::piped()
@@ -98,12 +106,12 @@ async fn reviews_then_records_only_the_exact_local_nes_patch() {
         if ips {
             args.extend(["--ips-source-sha256", &original.sha256]);
         }
-        raden(workspace, &args, None, code)
+        raden(Some(workspace), &args, None, code)
     };
     let save = |patch: &str, output: &str, evidence: &Value, code| {
         let input = serde_json::to_vec(evidence).unwrap();
         raden(
-            "workspace",
+            Some("workspace"),
             &["nes-patch", "save", patch, output],
             Some(&input),
             code,
@@ -145,14 +153,25 @@ async fn reviews_then_records_only_the_exact_local_nes_patch() {
     assert!(!root.join("outside.nes").exists());
 
     let rejected = raden(
-        "absent-workspace",
+        Some("absent-workspace"),
         &["nes-patch", "save", "local.bps", "no.nes"],
         Some(&serde_json::to_vec(&bps).unwrap()),
         1,
     );
     assert!(rejected["error"].is_object());
+    #[cfg(target_os = "linux")]
+    {
+        let missing_channel = raden(
+            None,
+            &["nes-patch", "save", "local.bps", "no.nes"],
+            Some(&serde_json::to_vec(&bps).unwrap()),
+            1,
+        );
+        assert_eq!(missing_channel["error"]["code"], "filesystem_error");
+        assert!(!root.join("channel-data").exists());
+    }
     let invalid = raden(
-        "absent-workspace",
+        Some("absent-workspace"),
         &["nes-patch", "save", "local.bps", "no.nes"],
         Some(&[b' '; 4097]),
         1,
@@ -187,7 +206,7 @@ async fn reviews_then_records_only_the_exact_local_nes_patch() {
         assert_eq!(fs::read(root.join(&output)).unwrap(), expected);
         let output = saved["output"].as_str().unwrap();
         let opened = raden(
-            "workspace",
+            Some("workspace"),
             &[
                 "prepared-copy-history",
                 &original.id,
