@@ -46,7 +46,7 @@ jobs:
       - name: Install Linux Tauri prerequisites
         if: runner.os == 'Linux'
         shell: bash
-        timeout-minutes: 8
+        timeout-minutes: 12
         # Official host prerequisites; no window or virtual display is required
         # for the exporter, MockRuntime tests, or native compilation.
         # https://v2.tauri.app/start/prerequisites/#linux
