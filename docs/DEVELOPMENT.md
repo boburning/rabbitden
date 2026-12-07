@@ -325,6 +325,8 @@ To include games with no published achievements, save the public **All Games** v
 
 In desktop **Discover**, expand **Import a saved catalog**, enter the capture date and time in UTC, and select every saved All Games HTML page for one system. Discover opens the imported system after the complete capture passes validation. If the file picker is canceled or the import is refused, the former catalog stays available.
 
+Discover starts with **With achievements**. Choose **All games** or **Without achievements** to include games without published achievements. Your selection stays with the search, page and Game return.
+
 Choose **Random** to draw one game from every locally saved match for the current system, search and achievement filter. The result keeps its own Game link, and opening it preserves the Discover search and page for Back. When a newer capture supersedes the displayed one, reload the catalog before drawing again.
 
 Expand **Browse on RetroAchievements** to copy the official links, including when a saved catalog is missing or unavailable. [New Sets & Revisions](https://retroachievements.org/claims/completed) · [Most Requested Sets](https://retroachievements.org/games/requests) · [All Games](https://retroachievements.org/games)

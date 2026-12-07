@@ -13,7 +13,11 @@ import { Button } from '../components/ui/button';
 import { NativeSelect } from '../components/ui/native-select';
 import type { ApplicationClient } from '../lib/application-client';
 import { useApplication } from '../lib/application-context';
-import { discoverRequest, publicId } from '../lib/discover-search';
+import {
+  defaultDiscoverAchievementFilter,
+  discoverRequest,
+  publicId,
+} from '../lib/discover-search';
 import type { DiscoverSearch } from '../lib/discover-search';
 import { ApplicationError } from '../lib/errors';
 import { formatDate, plural } from '../lib/format';
@@ -153,7 +157,8 @@ function SavedCatalog({
     target?.focus({ preventScroll: true });
     target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [cannotReadSystems, heading, origin, page.isError, waitingForPage]);
-  const queryScope = JSON.stringify([system, search.q, search.achievements]);
+  const achievementFilter = search.achievements ?? defaultDiscoverAchievementFilter;
+  const queryScope = JSON.stringify([system, search.q, achievementFilter]);
   const previous =
     history?.scope === queryScope && history.cursor === search.cursor ? history.previous : [];
   const last = previous.at(-1);
@@ -330,12 +335,12 @@ function SavedCatalog({
           <label htmlFor="catalog-achievements">Achievements</label>
           <NativeSelect
             id="catalog-achievements"
-            value={search.achievements ?? 'any'}
+            value={achievementFilter}
             onChange={(event) => {
               const value = event.currentTarget.value;
               refine({
                 ...firstPage(search, false),
-                ...(value === 'published' || value === 'none' ? { achievements: value } : {}),
+                ...(value === 'any' || value === 'none' ? { achievements: value } : {}),
               });
             }}
           >
