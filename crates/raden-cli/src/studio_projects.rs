@@ -219,7 +219,7 @@ pub(crate) async fn run(location: &LibraryLocation, request: Request, json: bool
                                 }
                             }
                         }
-                        println!("Updated {updated}");
+                        println!("Updated {}", terminal_label(updated));
                     }
                     None => println!("No set plan saved for this Studio project."),
                 }

@@ -104,8 +104,10 @@ fn edits_active_drafts_without_replacing_their_identity_or_unselected_fields() {
     );
 }
 
-#[test]
-fn keeps_independent_project_identity_through_archive_and_workspace_restore() {
+#[tokio::test]
+async fn keeps_independent_project_identity_through_archive_and_workspace_restore() {
+    use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
+
     let temp = TempDir::new().unwrap();
     let projects = |workspace: &str, args: &[&str], expected: i32| {
         let args = [&["studio-projects"][..], args].concat();
@@ -330,6 +332,35 @@ fn keeps_independent_project_identity_through_archive_and_workspace_restore() {
     assert_eq!(cleared, empty);
     assert_eq!(read_plan("workspace"), plan);
     assert_eq!(run(&["show", original_id], 0), archived);
+    // Workspace restore can supply a row whose timestamp is malformed.
+    let database = temp.path().join("restored/library.sqlite3");
+    let mut connection =
+        SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(database))
+            .await
+            .unwrap();
+    sqlx::query(
+        "INSERT INTO studio_project_plans (project_id, coverage, updated_at) VALUES (?, ?, ?)",
+    )
+    .bind(original_id)
+    .bind(coverage)
+    .bind("invalid\u{1b}[31m")
+    .execute(&mut connection)
+    .await
+    .unwrap();
+    connection.close().await.unwrap();
+    for arguments in [
+        vec!["plan", original_id],
+        vec!["plan", original_id, "edit", "--coverage", "coverage.txt"],
+    ] {
+        let invalid = projects("restored", &arguments, 1);
+        assert_eq!(invalid["error"]["code"], "invalid_stored_data");
+        assert!(
+            invalid["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("Invalid Studio set plan timestamp")
+        );
+    }
 }
 
 #[test]

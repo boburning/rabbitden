@@ -132,9 +132,19 @@ async fn read_plan(read: &mut SqliteConnection, project_id: &str) -> Result<Stud
     )
     .fetch_optional(read)
     .await?;
-    let (coverage, open_questions, updated_at) = row.map_or((None, None, None), |row| {
-        (row.coverage, row.open_questions, Some(row.updated_at))
-    });
+    let (coverage, open_questions, updated_at) = if let Some(row) = row {
+        let updated_at = row
+            .updated_at
+            .parse::<Timestamp>()
+            .map_err(|_| Error::InvalidStoredValue("Invalid Studio set plan timestamp".into()))?;
+        (
+            row.coverage,
+            row.open_questions,
+            Some(format!("{updated_at:.9}")),
+        )
+    } else {
+        (None, None, None)
+    };
     Ok(StudioSetPlan {
         project_id: project_id.to_owned(),
         coverage,
