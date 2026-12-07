@@ -1,7 +1,7 @@
 # ADR 0007: Tracked RetroArch sessions with a RAbbitDen-obtained token
 
 - Date: 2026-12-07
-- Status: Proposed. The [owner direction of 2026-12-07](https://github.com/boburning/rabbitden/issues/24#issuecomment-7480461370) is to design first and start with Casual. During review, the [owner chose](https://github.com/boburning/rabbitden/issues/24#issuecomment-7481692276) that RAbbitDen obtains the sign-in token itself. The owner has not yet accepted this text, and the spike results are still pending.
+- Status: Proposed. The [owner direction of 2026-12-07](https://github.com/boburning/rabbitden/issues/24#issuecomment-7480461370) is to design first and start with Casual. During review, the [owner chose](https://github.com/boburning/rabbitden/issues/24#issuecomment-7481692276) that RAbbitDen obtains the sign-in token itself. The [spike results](#spike-results-2026-12-07) are recorded below. The owner has not yet accepted this text. Acceptance includes the transport decision in point 4, because the spike confirmed that the official build does not authenticate the server.
 - Related decisions: D06, D09, D16, RUN-04, RUN-05, RUN-06, RUN-07, WF-05
 
 ## Context
@@ -92,13 +92,13 @@ rcheevos v12.5.0 provides `rc_api_init_login_request`:
 
    The token-bearing configuration has these lifecycle rules:
    - **Recovery.** The existing Windows recovery reclaims it from an abandoned session before any other work. This covers a RAbbitDen crash or kill as well as a job-object kill or a normal exit.
-   - **Early deletion.** If the spike shows that RetroArch never re-reads the configuration, the session deletes it right after RetroArch has read it.
+   - **Early deletion.** The session deletes the configuration once RetroArch logs `Attempting to log in`. The spike showed that RetroArch did not read the configuration again for the rest of the session or write it at exit.
    - **Exports.** Session workspaces stay out of backups and diagnostic exports.
    - **Memory.** RAbbitDen clears token buffers in its own memory after use. A crash dump of RetroArch or RAbbitDen can still contain the token, and this ADR accepts that risk.
 
 4. **Transport qualification.** RetroArch sends the token through its own TLS stack in every tracked session. The qualified build's SSL backend therefore decides whether the token is protected in transit.
    - **Validating backend required.** A build qualifies only when the spike shows that its backend validates server certificates, recorded against the build's binary hash.
-   - **Non-validating backend.** If the qualified official build uses the non-validating mbedTLS backend, tracked play stays unavailable. The exception is an explicit owner acceptance that the token travels without server authentication. Official Windows builds are expected to use the bundled mbedTLS, so the spike will likely require this owner decision. Spike item 5 confirms or rules out that expectation. The password never travels through RetroArch.
+   - **Non-validating backend.** If the qualified official build uses the non-validating mbedTLS backend, tracked play stays unavailable. The exception is an explicit owner acceptance that the token travels without server authentication. The spike confirmed that the official Windows 1.22.2 build uses mbedTLS and does not authenticate the server, so this owner decision is required. The password never travels through RetroArch.
    - **Host line.** The `Using host: https://retroachievements.org` line is confirming evidence after the fact, not a gate. The rule applies only when an `Attempting to log in` line is present, which shows the token was sent. If the host line is then missing or not `https`, RAbbitDen drops the stored pair and requires setup again. Dropping the pair locally does not revoke a token already sent over plain HTTP.
 
 5. **Submission by the emulator.** In a tracked session, RetroArch's own `rc_client` does the following:
@@ -117,7 +117,7 @@ rcheevos v12.5.0 provides `rc_api_init_login_request`:
 
 6. **Separate observations from the session log.**
    - **Sign-in.** The `logged in successfully` line establishes success.
-   - **Credential rejection.** RAbbitDen enters "token rejected: set up again" only when the failure message matches the server credential-rejection wording that the spike records for the qualified build. In that case it deletes the stored pair. A new setup followed by a successful sign-in clears the state (RUN-07).
+   - **Credential rejection.** RAbbitDen enters "token rejected: set up again" only when the failure message matches the server credential-rejection wording that the spike recorded for the qualified build: `Login failed: Invalid user/token combination.` In that case it deletes the stored pair. A new setup followed by a successful sign-in clears the state (RUN-07).
    - **Other sign-in failures.** Any other failure is "sign-in failed; cause not established". The stored pair is kept, and a transport failure never implies rejection or expiry.
    - **Expiry.** Expiry stays unverified until a real expiry is observed and its wording recorded. The RetroAchievements server source (RAWeb) returns `Code: expired_token` with "The access token has expired. Please log in again." That is the candidate wording to confirm. An expired pair cannot recover by itself, so "sign-in failed; cause not established" offers **Set up again**.
    - **Account.** The binding in point 2 checks the account before launch. While parsing the session log, RAbbitDen compares the logged display name with the stored `User`.
@@ -135,7 +135,7 @@ rcheevos v12.5.0 provides `rc_api_init_login_request`:
    - **Sets.** `Game <id> loaded` establishes that the game and its sets loaded. Which sets loaded stays "unknown" in the first build, because RetroArch logs nothing per set. The server's account preferences decide which sets load, so a tracked session cannot apply RAbbitDen's local set choices. The pre-launch view does not show local choices as requested for that session (RUN-05).
    - **Mode.** `Game <id> loaded, hardcore …` gives the observed mode, and later pause or disable lines update it. A line ending in `, spectating`, or a later `Spectator mode enabled` line, means the game is locked and no unlocks are submitted. From that point the session is reported as not tracked. Tracked sessions keep netplay off. `Load started` gives only the configured mode.
    - **Time.** Log lines carry no source time. Observations record their receipt time and mark the source time as unavailable.
-   - **Log volume.** Late observations must not be lost to the current 128 KiB stderr capture limit. The spike measures log volume, and the capture is resized or streamed if needed.
+   - **Log volume.** Late observations must not be lost to the current 128 KiB stderr capture limit. The spike's sessions stayed far below it. Implementation measures a session with unlocks and a longer session, and resizes or streams the capture if needed.
    - **Raw logs.** Raw logs are never retained beyond parsing. Receipts never contain the username, display name or token.
 
 7. **Casual and saves.**
@@ -155,7 +155,7 @@ rcheevos v12.5.0 provides `rc_api_init_login_request`:
      3. **Wrong password.** A wrong-password attempt records its `Code` and `Error` wording and stores nothing.
      4. **Token rotation.** Whether a password login rotates or invalidates the account's existing token, which would sign the player's other emulators out. Whether a token login returns the same token.
      5. **TLS backend.** The qualified build's SSL backend, and whether it validates certificates.
-     6. **Configuration re-read.** Once RetroArch logs that it has loaded its configuration, the spike deletes the file. It then checks that sign-in and the session continue, to show whether RetroArch re-reads it.
+     6. **Configuration re-read.** The spike deletes the file once RetroArch has read it, and checks that sign-in and the session continue, to show whether RetroArch re-reads it. RetroArch logs no configuration line on its first load, so the spike used `Attempting to log in` as the trigger.
      7. **Recognized game.** A Casual session with the player's own prepared DINOPREHÍS! English copy shows the host, sign-in, `Identified game` and `Game … loaded` lines. The spike also records whether any per-set evidence appears. The copy's RetroAchievements hash is `7936b12937a175abb39e199c9feed508`, for game 30164.
      8. **Unrecognized file.** A run with an unrecognized file shows "Game not recognized".
      9. **Failure wording.** A deliberately invalid token and a network-blocked run each record their exact failure wording.
@@ -164,6 +164,45 @@ rcheevos v12.5.0 provides `rc_api_init_login_request`:
      12. **Cleanup.** The stored pair and the dedicated installation are removed.
 
    Implementation starts only after the owner accepts this ADR with the spike results attached. Implementation acceptance repeats the leftover-secret scan through the real setup dialog. That scan also covers the WebView2 user-data folder and RAbbitDen's channel data, configuration and cache.
+
+## Spike results (2026-12-07)
+
+The spike ran on the owner's Windows x64 host with the owner's account, under the owner's authorization. It used a fresh, dedicated RetroArch 1.22.2 extraction (`retroarch.exe` SHA-256 `81c11b6f24932bf7918f05eee8928035bff3887335fd2a081507c75e9d94d06a`) and the pinned Gambatte core. A PowerShell harness held the username, password, display name and tokens in memory only. It redacted them from every saved line, and it was the only process that saw them. The session settings mirrored RAbbitDen's Windows session settings with the configuration in point 3.
+
+The spike harness differed from a RAbbitDen session in two ways:
+
+- RetroArch ran in place in the dedicated extraction, not in a per-session staged copy. Each session still had a private configuration and redirected profile folders.
+- The harness deleted the configuration when the `Attempting to log in` line arrived. RetroArch had already started the sign-in request by then. The result therefore shows that nothing read the configuration later. It does not show whether sign-in itself would read the file again.
+
+Results by spike item:
+
+1. **Login response.** A successful `login2` response has these fields: `Success`, `User`, `AvatarUrl`, `AvatarUpdatedAt`, `Token`, `Score`, `SoftcoreScore`, `Messages`, `Permissions` and `AccountType`. No field carries a stable account ID, so the binding through the profile lookup in point 2 is required. A failed response has `Success`, `Status`, `Code` and `Error`.
+2. **Client acceptance.** The server accepted `login2` from the User-Agent `RAbbitDen-spike/0.1 rcheevos/12.5.0`. This shows technical acceptance only. It does not show that RetroAchievements policy permits a non-emulator client. Implementation confirms the policy before release.
+3. **Wrong password.** HTTP 401 with `Code` `invalid_credentials` and `Error` "Invalid user/password combination. Please try again." Nothing was stored.
+4. **Token rotation.** A second password login returned the same token, and the earlier token was still accepted. A token login returned the token it was given. Setup therefore does not sign the player's other emulators out. The token had 16 characters.
+5. **TLS backend.** The build contains mbedTLS strings and no BearSSL strings. To test validation, RetroArch was pointed at a local test server with a self-signed certificate for a different host name, using made-up credentials. RetroArch completed the TLS 1.2 handshake and posted `r`, `u` and `t`. The build therefore does not authenticate the server. The harness's own requests, by contrast, refused the same server with a trust failure.
+6. **Configuration re-read.** After deletion, the session signed in, identified the game, loaded it and ran for 200 seconds. RetroArch did not recreate the configuration, at runtime or at exit.
+7. **Recognized game.** The Casual session logged:
+   - `Using host: https://retroachievements.org`;
+   - `Attempting to log in <username> (with token)` and `<display name> logged in successfully`;
+   - `Identified game: 30164 "<title>" (7936b12937a175abb39e199c9feed508)`;
+   - `Game 30164 loaded, hardcore disabled`.
+
+   No line identified individual sets.
+
+8. **Unrecognized file.** A copy with one changed byte logged `Load failed (-29): Unknown game` and `Game not recognized, pausing hardcore` after a successful sign-in.
+9. **Failure wording.**
+   - Invalid token: `Login failed: Invalid user/token combination.`, then `Load failed (-28): Login required` and `Game load failed: Login required`.
+   - Closed port: `Login failed: No response`, after `http_task returned -1`.
+   - Test server: its `Error` text appeared unchanged after `Login failed: `.
+10. **Log volume.** The 200-second session wrote 6,770 bytes of log. The other sessions wrote under 6 KB. No periodic lines appeared, and presence pings were not logged. The 128 KiB capture limit holds for these sessions. Unlock lines and longer sessions are not yet measured.
+11. **Leftover secrets.** The scan covered files changed since the spike started under `%TEMP%` (including the dedicated installation and stage), `%APPDATA%` and `%LOCALAPPDATA%\CrashDumps`, in UTF-8 and UTF-16LE.
+    - After a normal exit with early deletion, no token or password was found anywhere. No username or display name was found in any file that RetroArch or the harness wrote.
+    - After a forced termination without early deletion, the token, username and display name were found only in that session's configuration. Recovery must reclaim it.
+    - After the harness removed the session folders, no token or password was found.
+    - The username also matched files of unrelated applications that already held the player's handle. Neither RetroArch nor the harness wrote those files.
+    - A RAbbitDen kill followed by a restart was not exercised, because no RAbbitDen implementation exists yet. Implementation acceptance covers it.
+12. **Cleanup.** The harness removed the session folders. The dedicated installation, content copies and harness folder were then deleted. RAbbitDen stored no pair. The account's token is unchanged on the server and remains in use by the player's own emulators.
 
 ## Alternatives considered
 
