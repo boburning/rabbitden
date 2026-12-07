@@ -2099,7 +2099,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         return ra_game_wrap_ups::run(&location, request, args.json).await;
     }
     if let Command::PreparedCopyHistory(request) = args.command {
-        return prepared_copy_history::run(&location, request, args.json).await;
+        return prepared_copy_history::run(&location, request, ra_read_limits, args.json).await;
     }
     if let Command::NotificationProfiles { request } = args.command {
         return notification_profiles::run(&location, request, args.json).await;

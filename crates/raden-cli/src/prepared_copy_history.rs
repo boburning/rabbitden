@@ -1,8 +1,8 @@
 use crate::{emit_json, report_ra_preparation, terminal_label};
 use clap::{Args, Subcommand};
 use rabbitden_core::{
-    Error, LibraryLocation, RaLocalNesPatchFormat, RaPreparedCopyHistoryCursor,
-    RaPreparedCopyRecoveryInput, Result,
+    ArchiveReadLimitOverrides, Error, LibraryLocation, RaLocalNesPatchFormat,
+    RaPreparedCopyHistoryCursor, RaPreparedCopyRecoveryInput, Result,
 };
 use std::path::PathBuf;
 
@@ -82,7 +82,12 @@ fn parse_cursor(
     serde_json::from_str(value)
 }
 
-pub(crate) async fn run(location: &LibraryLocation, request: Request, json: bool) -> Result<u8> {
+pub(crate) async fn run(
+    location: &LibraryLocation,
+    request: Request,
+    read_limits: ArchiveReadLimitOverrides,
+    json: bool,
+) -> Result<u8> {
     let Request {
         source_copy_id,
         action,
@@ -142,7 +147,10 @@ pub(crate) async fn run(location: &LibraryLocation, request: Request, json: bool
             patch,
         } => {
             let input = patch.recovery_input()?;
-            let library = location.open().await?;
+            let library = location
+                .open()
+                .await?
+                .with_ra_read_limit_overrides(read_limits);
             let preparation = library
                 .rebuild_saved_prepared_copy(
                     &source_copy_id,
