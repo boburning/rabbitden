@@ -40,6 +40,7 @@ mod ra_checklist_adoption;
 pub(crate) use ra_catalog::MEDIA_ORIGIN;
 mod ra_game_index;
 mod ra_game_sets;
+mod ra_game_wrap_ups;
 mod ra_identity;
 #[cfg(feature = "ra-public-html")]
 mod ra_library_game_membership;
@@ -108,6 +109,9 @@ pub use ra_game_sets::{RaGameSet, RaGameSets, RaSetKind};
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub(crate) use ra_identity::GAME_BOY_ADVANCE_SYSTEM_ID;
 // A snapshot test uses it on every platform; product code only on x64 Windows and Linux.
+pub use ra_game_wrap_ups::{
+    RaGameWrapUp, RaGameWrapUpPage, RaGameWrapUpReceipt, RaGameWrapUpSummary,
+};
 #[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
 pub(crate) use ra_identity::GAME_BOY_COLOR_SYSTEM_ID;
 pub use ra_identity::RaBatchIpsPatch;

@@ -38,6 +38,7 @@ mod credentials;
 #[cfg(any(target_os = "linux", windows))]
 mod emulator_signals;
 mod ppsspp;
+mod ra_game_wrap_ups;
 mod ra_library_shelf;
 mod ra_read_limits;
 mod ra_working_on;
@@ -587,6 +588,8 @@ enum Command {
     },
     /// Manage Working on objectives for one profile and exact achievement set.
     RaWorkingOn(ra_working_on::Request),
+    /// Save and read private wrap-ups for one profile and game.
+    RaGameWrapUps(ra_game_wrap_ups::Request),
     /// Browse one saved profile's RetroAchievements finish goals.
     RaGoals {
         /// Use this account ULID instead of the local account selection.
@@ -2026,6 +2029,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     if let Command::RetroarchRecovery { command } = &args.command {
         return Box::pin(saves::recover(location, command, args.json)).await;
     }
+    if let Command::RaGameWrapUps(request) = args.command {
+        return ra_game_wrap_ups::run(&location, request, args.json).await;
+    }
     if let Command::RaWorkingOn(request) = &args.command {
         return ra_working_on::run(&location, request, args.json).await;
     }
@@ -2170,6 +2176,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             unreachable!("recovery files use their own workspace access")
         }
         Command::RaWorkingOn(_) => unreachable!("Working on uses its own workspace access"),
+        Command::RaGameWrapUps(_) => unreachable!("wrap-ups use their own workspace access"),
         Command::InspectDiscWbfs { .. } => unreachable!("WBFS review reads an existing workspace"),
         Command::InspectDiscUsbExtreme { .. } => {
             unreachable!("USBExtreme review reads an existing workspace")

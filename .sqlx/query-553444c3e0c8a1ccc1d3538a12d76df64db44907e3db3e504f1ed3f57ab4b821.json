@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT position FROM ra_game_wrap_ups\n                     WHERE account_ulid = ? AND game_id = ? AND entry_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "position",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_game_wrap_ups",
+            "name": "position"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "553444c3e0c8a1ccc1d3538a12d76df64db44907e3db3e504f1ed3f57ab4b821"
+}

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO ra_game_wrap_ups (account_ulid, game_id, entry_id, saved_at, left_off, next_step)\n               VALUES (?, ?, coalesce(?, lower(hex(randomblob(16)))), ?, ?, ?)\n               ON CONFLICT(entry_id) DO NOTHING\n               RETURNING entry_id AS \"entry_id!: String\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "entry_id!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_game_wrap_ups",
+            "name": "entry_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "48f8730da14767e24df3b1e68590bc8205868cb7d7e5439c3f9a13a334298d6f"
+}

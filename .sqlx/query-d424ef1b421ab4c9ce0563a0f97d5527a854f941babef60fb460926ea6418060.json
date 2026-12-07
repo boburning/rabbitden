@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT entry_id, saved_at FROM ra_game_wrap_ups\n             WHERE account_ulid = ? AND game_id = ? AND position <= ?\n             ORDER BY position DESC LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "entry_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_game_wrap_ups",
+            "name": "entry_id"
+          }
+        }
+      },
+      {
+        "name": "saved_at",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_game_wrap_ups",
+            "name": "saved_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "d424ef1b421ab4c9ce0563a0f97d5527a854f941babef60fb460926ea6418060"
+}
