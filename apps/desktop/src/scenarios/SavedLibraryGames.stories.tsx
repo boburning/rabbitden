@@ -9,13 +9,16 @@ import { ApplicationScenario } from './ApplicationScenario';
 import { createPagedLibraryScenario, unavailableAchievementDates } from './library-scenarios';
 import {
   addMemory,
+  blindMode,
   changeElsewhere,
   editMemory,
   exportMemoryImage,
   memories,
   removeMemory,
   resetMemories,
+  saveBlindMode,
   seedMemory,
+  setBlindElsewhere,
 } from './memories.fixture';
 import {
   listNotifications,
@@ -414,6 +417,79 @@ export const KeepTheMemoryDraftWhenItChangedElsewhere: Story = {
     await expect(section.getByRole('textbox', { name: 'Title' })).toHaveValue('My draft title');
     await userEvent.click(section.getByRole('button', { name: 'Cancel' }));
     await expect(await section.findByRole('heading', { name: 'Changed in RADen' })).toHaveFocus();
+  },
+};
+
+export const CloseOpenSpoilersWhenBlindTurnsOn: Story = {
+  args: {
+    client: { ...savedGameClient, memories, blindMode },
+    initialEntry: `/game/${first.gameId}`,
+  },
+  beforeEach: () => {
+    resetMemories();
+    seedMemory({
+      ...memoryFields('2026-12-01', 'The narrator was the final boss', { spoiler: true }),
+      note: 'Secret ending',
+    });
+    seedMemory(memoryFields('2026-11-02', 'First clear'));
+  },
+  play: async ({ canvas, userEvent }) => {
+    const section = within(await canvas.findByRole('region', { name: 'Memories' }));
+    const list = within(await section.findByRole('list', { name: 'Saved memories' }));
+    const showSpoilers = section.getByRole('checkbox', { name: 'Show spoilers in this list' });
+    await userEvent.click(showSpoilers);
+    await userEvent.click(
+      await list.findByRole('button', { name: 'The narrator was the final boss' }),
+    );
+    await expect(await section.findByText('Secret ending')).toBeVisible();
+
+    await userEvent.click(canvas.getByText('Spoilers'));
+    const blind = canvas.getByRole('checkbox', { name: 'Blind' });
+    await userEvent.click(blind);
+    await expect(saveBlindMode).toHaveBeenLastCalledWith(true);
+    // The opened spoiler and the list reveal close together, and the reveal cannot be reopened.
+    await waitFor(() => expect(section.queryByText('Secret ending')).not.toBeInTheDocument());
+    await expect(section.queryByText('The narrator was the final boss')).not.toBeInTheDocument();
+    await expect(showSpoilers).not.toBeChecked();
+    await expect(showSpoilers).toBeDisabled();
+    await expect(showSpoilers).toHaveAccessibleDescription(
+      /Blind is on, so spoiler titles stay hidden in this list/,
+    );
+    await expect(blind).toHaveFocus();
+
+    // Opening one memory is still a deliberate choice.
+    await userEvent.click(list.getByRole('button', { name: 'Spoiler hidden · 2026-12-01' }));
+    await expect(
+      await section.findByRole('heading', { name: 'The narrator was the final boss' }),
+    ).toHaveFocus();
+
+    // Turning Blind off does not bring back the earlier list reveal.
+    await userEvent.click(blind);
+    await expect(saveBlindMode).toHaveBeenLastCalledWith(false);
+    await waitFor(() => expect(showSpoilers).toBeEnabled());
+    await expect(showSpoilers).not.toBeChecked();
+  },
+};
+
+export const KeepSpoilersHiddenWhenBlindWasTurnedOnInRaden: Story = {
+  args: {
+    client: { ...savedGameClient, memories, blindMode },
+    initialEntry: `/game/${first.gameId}`,
+  },
+  beforeEach: () => {
+    resetMemories();
+    seedMemory(memoryFields('2026-12-01', 'The narrator was the final boss', { spoiler: true }));
+    setBlindElsewhere(true);
+  },
+  play: async ({ canvas, userEvent }) => {
+    const section = within(await canvas.findByRole('region', { name: 'Memories' }));
+    const list = within(await section.findByRole('list', { name: 'Saved memories' }));
+    await expect(list.getByRole('button', { name: 'Spoiler hidden · 2026-12-01' })).toBeVisible();
+    await waitFor(() =>
+      expect(section.getByRole('checkbox', { name: 'Show spoilers in this list' })).toBeDisabled(),
+    );
+    await userEvent.click(canvas.getByText('Spoilers'));
+    await expect(canvas.getByRole('checkbox', { name: 'Blind' })).toBeChecked();
   },
 };
 

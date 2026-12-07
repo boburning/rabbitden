@@ -32,6 +32,7 @@ use tauri_specta::Event;
 use tokio::sync::{OnceCell, broadcast};
 
 mod android_library;
+mod blind_mode;
 #[cfg(all(
     feature = "desktop-runtime",
     any(target_os = "linux", target_os = "macos", windows)
@@ -1911,6 +1912,8 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             notification_profiles::get_notification_profiles,
             notification_profiles::get_notification_presets,
             notification_profiles::replace_notification_profile,
+            blind_mode::get_blind_mode,
+            blind_mode::set_blind_mode,
             memories::get_memories,
             memories::get_memory,
             memories::add_memory,

@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT enabled AS \"enabled!: bool\", updated_at AS \"updated_at!: String\"\n           FROM blind_mode WHERE singleton = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "enabled!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "blind_mode",
+            "name": "enabled"
+          }
+        }
+      },
+      {
+        "name": "updated_at!: String",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "blind_mode",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "7a93f4c30a4e7bfda82766d15bf014454ea04a71506446fa39189a3153155309"
+}

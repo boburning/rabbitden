@@ -2,8 +2,8 @@
 //! They are local records only. They cannot create points, awards, sessions or playtime.
 
 use super::{
-    notification_profiles::is_hidden_character, private_notes::MAX_NOTES_BYTES,
-    ra_public_set_routes::route_database_path,
+    blind_mode::blind_enabled, notification_profiles::is_hidden_character,
+    private_notes::MAX_NOTES_BYTES, ra_public_set_routes::route_database_path,
 };
 use crate::{
     Error, LibraryLocation, Result,
@@ -91,6 +91,8 @@ pub struct MemorySummary {
 pub struct MemoryPage {
     pub memories: Vec<MemorySummary>,
     pub next_after: Option<String>,
+    /// Blind was on, so spoiler titles stayed hidden even if the reader asked to reveal them.
+    pub blind: bool,
 }
 
 /// Which memories a page lists.
@@ -189,6 +191,9 @@ impl LibraryLocation {
                 "Continue with a memory that is still saved",
             ))?,
         };
+        // Blind allows one deliberate reveal at a time, not a whole list of spoilers.
+        let blind = blind_enabled(&mut read).await?;
+        let reveal_spoilers = filter.reveal_spoilers && !blind;
         let game = filter.game_id.map(|id| i64::from(id.get()));
         let fetch = i64::from(limit) + 1;
         let rows = sqlx::query!(
@@ -216,7 +221,7 @@ impl LibraryLocation {
             .map(|row| {
                 Ok(MemorySummary {
                     game_id: stored_game(row.game_id)?,
-                    title: (filter.reveal_spoilers || !row.spoiler).then_some(row.title),
+                    title: (reveal_spoilers || !row.spoiler).then_some(row.title),
                     memory_id: row.memory_id,
                     day: row.day,
                     favorite: row.favorite,
@@ -235,6 +240,7 @@ impl LibraryLocation {
         Ok(MemoryPage {
             memories,
             next_after,
+            blind,
         })
     }
 

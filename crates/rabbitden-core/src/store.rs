@@ -23,6 +23,7 @@ use std::{
 use tokio::sync::broadcast;
 
 mod android_inventory;
+mod blind_mode;
 mod copy_relink;
 mod disc_playlists;
 mod game_retroarch_play;
@@ -136,6 +137,7 @@ pub use studio_projects::{
     review_studio_draft_package, validate_studio_trigger_file,
 };
 // A snapshot test uses it on every platform; product code only on x64 Windows and Linux.
+pub use blind_mode::BlindMode;
 pub use memories::{
     MAX_MEMORY_IMAGE_BYTES, Memory, MemoryFields, MemoryFilter, MemoryImage, MemoryImageChange,
     MemoryImageExport, MemoryPage, MemoryRecap, MemoryRecapExport, MemoryRecapSelection,

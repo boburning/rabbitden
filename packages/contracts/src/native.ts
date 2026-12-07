@@ -115,6 +115,9 @@ export const commands = {
 	getNotificationPresets: (options?: InvokeOptions) => typedError<NotificationPresetChoices_Serialize[], CommandError_Serialize>(__TAURI_INVOKE("get_notification_presets", undefined, options)),
 	/**  Replace one scope's choices from an edited draft. Empty choices remove the profile. */
 	replaceNotificationProfile: (gameId: number | null, device: string | null, choices: NotificationChoices_Deserialize, expectedUpdatedAt: string | null, options?: InvokeOptions) => typedError<NotificationProfileSave_Serialize, CommandError_Serialize>(__TAURI_INVOKE("replace_notification_profile", { gameId, device, choices, expectedUpdatedAt }, options)),
+	getBlindMode: (options?: InvokeOptions) => typedError<BlindMode_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_blind_mode", undefined, options)),
+	/**  Turn Blind on or off. Consumers close open spoiler reveals when it turns on. */
+	setBlindMode: (enabled: boolean, options?: InvokeOptions) => typedError<BlindMode_Serialize, CommandError_Serialize>(__TAURI_INVOKE("set_blind_mode", { enabled }, options)),
 	/**  One page of memories, newest day first. Spoiler titles stay withheld unless revealed. */
 	getMemories: (gameId: number | null, revealSpoilers: boolean, after: string | null, options?: InvokeOptions) => typedError<MemoryPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_memories", { gameId, revealSpoilers, after }, options)),
 	/**  One memory in full, including a spoiler's title and note. */
@@ -324,6 +327,20 @@ export type ArchiveReadError_Serialize = { kind: "noMatchingMember" } | { kind: 
 export type ArchiveResource = "sourceBytes" | "decodedBytes" | "metadataBytes" | "entries" | "dictionaryMemory" | "expandedBlockBytes";
 
 export type Availability = "present" | "missing";
+
+export type BlindMode = BlindMode_Serialize | BlindMode_Deserialize;
+
+export type BlindMode_Deserialize = {
+	enabled: boolean,
+	/**  When the choice was last saved. `None` means it was never saved, so Blind is off. */
+	updatedAt?: string | null,
+};
+
+export type BlindMode_Serialize = {
+	enabled: boolean,
+	/**  When the choice was last saved. `None` means it was never saved, so Blind is off. */
+	updatedAt: string | null,
+};
 
 export type Capabilities = Capabilities_Serialize | Capabilities_Deserialize;
 
@@ -1127,11 +1144,15 @@ export type MemoryPage = MemoryPage_Serialize | MemoryPage_Deserialize;
 export type MemoryPage_Deserialize = {
 	memories: MemorySummary_Deserialize[],
 	nextAfter?: string | null,
+	/**  Blind was on, so spoiler titles stayed hidden even if the reader asked to reveal them. */
+	blind: boolean,
 };
 
 export type MemoryPage_Serialize = {
 	memories: MemorySummary_Serialize[],
 	nextAfter: string | null,
+	/**  Blind was on, so spoiler titles stayed hidden even if the reader asked to reveal them. */
+	blind: boolean,
 };
 
 /**  A memory in a list. A spoiler memory's title is withheld unless the reader reveals spoilers. */

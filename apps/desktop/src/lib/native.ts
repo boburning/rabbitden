@@ -1237,6 +1237,11 @@ export const notificationProfiles = {
     ),
 };
 
+export const blindMode = {
+  read: async () => unwrapCommand(await commands.getBlindMode()),
+  save: async (enabled: boolean) => unwrapCommand(await commands.setBlindMode(enabled)),
+};
+
 export const memories = {
   list: async (gameId: number | null, revealSpoilers: boolean, after: string | null) =>
     unwrapCommand(await commands.getMemories(gameId, revealSpoilers, after)),

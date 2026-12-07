@@ -6,6 +6,7 @@ import { ApplicationError } from '../lib/errors';
 
 type Memories = NonNullable<ApplicationClient['memories']>;
 type Memory = NonNullable<Awaited<ReturnType<Memories['read']>>>;
+type BlindMode = NonNullable<ApplicationClient['blindMode']>;
 
 /** Synthetic images drawn here, so no real screenshot or game art is used. */
 const images: Record<string, { type: string; url: string }> = {};
@@ -21,6 +22,7 @@ let clock = 0;
 let ids = 0;
 
 const nextImage = { path: '/synthetic/forest.png' as string | null };
+const blindState = { enabled: false, updatedAt: null as string | null };
 
 /** Start each scenario with no saved memories. */
 export function resetMemories() {
@@ -28,6 +30,9 @@ export function resetMemories() {
   clock = 0;
   ids = 0;
   nextImage.path = '/synthetic/forest.png';
+  blindState.enabled = false;
+  blindState.updatedAt = null;
+  saveBlindMode.mockClear();
   addMemory.mockClear();
   editMemory.mockClear();
   removeMemory.mockClear();
@@ -108,10 +113,26 @@ export const exportMemoryImage = fn<Memories['exportImage']>(async (memoryId, im
   bytes: 2048,
 }));
 
+/** Change Blind as RADen would; the desktop sees it on its next read. */
+export function setBlindElsewhere(enabled: boolean) {
+  if (blindState.enabled !== enabled) blindState.updatedAt = stamp();
+  blindState.enabled = enabled;
+}
+
+export const saveBlindMode = fn<BlindMode['save']>(async (enabled) => {
+  setBlindElsewhere(enabled);
+  return { ...blindState };
+});
+export const blindMode: BlindMode = {
+  read: async () => ({ ...blindState }),
+  save: saveBlindMode,
+};
+
 const PAGE = 2;
 
 export const memories: Memories = {
-  list: async (gameId, revealSpoilers, after) => {
+  list: async (gameId, requestedReveal, after) => {
+    const revealSpoilers = requestedReveal && !blindState.enabled;
     const ordered = [...saved.values()]
       .filter((memory) => gameId === null || memory.gameId === gameId)
       .sort((a, b) => b.day.localeCompare(a.day) || b.memoryId.localeCompare(a.memoryId));
@@ -129,6 +150,7 @@ export const memories: Memories = {
         updatedAt: memory.updatedAt,
       })),
       nextAfter: start + PAGE < ordered.length ? (page.at(-1)?.memoryId ?? null) : null,
+      blind: blindState.enabled,
     };
   },
   read: async (memoryId) => {

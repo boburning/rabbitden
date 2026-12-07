@@ -22,6 +22,7 @@ import { useApplication } from '../lib/application-context';
 import { displayPath, folderName } from '../lib/format';
 import { AppearanceSettings } from './AppearanceSettings';
 import { Brand } from './Brand';
+import { SpoilerSettings } from './SpoilerSettings';
 
 interface Props {
   appearance: ComponentProps<typeof AppearanceSettings>;
@@ -183,6 +184,7 @@ export function ApplicationNavigation({ appearance, onNavigate, closeButton, inp
       )}
       <div className="sidebar-bottom">
         <AppearanceSettings {...appearance} />
+        {client.blindMode && <SpoilerSettings clientId={client.id} service={client.blindMode} />}
         <div className="storage-note">
           <HardDrive size={18} />
           <div>

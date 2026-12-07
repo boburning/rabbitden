@@ -34,6 +34,7 @@ use std::{
     process::ExitCode,
 };
 
+mod blind_mode;
 mod cartridge_batch;
 mod credentials;
 #[cfg(any(target_os = "linux", windows))]
@@ -653,6 +654,11 @@ enum Command {
     NotificationProfiles {
         #[command(subcommand)]
         request: notification_profiles::Request,
+    },
+    /// Turn the global Blind spoiler choice on or off.
+    Blind {
+        #[command(subcommand)]
+        request: blind_mode::Request,
     },
     /// Save private memories: a day, a title, a note, and an optional image.
     Memories {
@@ -2222,6 +2228,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     if let Command::NotificationProfiles { request } = args.command {
         return notification_profiles::run(&location, request, args.json).await;
     }
+    if let Command::Blind { request } = args.command {
+        return blind_mode::run(&location, request, args.json).await;
+    }
     if let Command::Memories { request } = args.command {
         return memories::run(&location, request, args.json).await;
     }
@@ -2558,6 +2567,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::NotificationProfiles { .. } => {
             unreachable!("notification profiles use their own workspace access")
         }
+        Command::Blind { .. } => unreachable!("Blind uses its own workspace access"),
         Command::Memories { .. } => unreachable!("memories use their own workspace access"),
         Command::StudioProjects { .. } => {
             unreachable!("Studio projects use their own workspace access")
