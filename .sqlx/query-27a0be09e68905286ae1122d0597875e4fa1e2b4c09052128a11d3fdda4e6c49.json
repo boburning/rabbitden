@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT day AS \"day!: String\", title AS \"title!: String\", spoiler AS \"spoiler!: bool\"\n                   FROM memories WHERE memory_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "day!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memories",
+            "name": "day"
+          }
+        }
+      },
+      {
+        "name": "title!: String",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memories",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "spoiler!: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "memories",
+            "name": "spoiler"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "27a0be09e68905286ae1122d0597875e4fa1e2b4c09052128a11d3fdda4e6c49"
+}

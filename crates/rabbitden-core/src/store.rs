@@ -134,7 +134,8 @@ pub use studio_projects::{
 // A snapshot test uses it on every platform; product code only on x64 Windows and Linux.
 pub use memories::{
     MAX_MEMORY_IMAGE_BYTES, Memory, MemoryFields, MemoryFilter, MemoryImage, MemoryImageChange,
-    MemoryImageExport, MemoryPage, MemorySummary,
+    MemoryImageExport, MemoryPage, MemoryRecap, MemoryRecapExport, MemoryRecapSelection,
+    MemorySummary,
 };
 pub use notification_profiles::{
     EffectiveNotificationChoice, EffectiveNotificationProfile, NotificationChoiceChange,
