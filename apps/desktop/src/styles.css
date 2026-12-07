@@ -1766,21 +1766,27 @@ input[type='search']::-webkit-search-cancel-button {
 .ra-file-check .detail-facts > div {
   margin: 0;
 }
-.home-play {
+.home-play,
+.session-page {
   display: grid;
   justify-items: start;
   gap: 16px;
 }
 .home-play h1,
 .home-play-copy h2,
-.home-play p {
+.home-play p,
+.session-page h1,
+.session-launch h2,
+.session-page p {
   margin: 0;
 }
 .home-play > p,
-.home-play-recovery p {
+.home-play-recovery p,
+.session-page > p {
   color: var(--muted);
 }
-.home-play-copy {
+.home-play-copy,
+.session-launch {
   display: grid;
   gap: 12px;
   inline-size: min(100%, 44rem);
@@ -1791,9 +1797,30 @@ input[type='search']::-webkit-search-cancel-button {
   background: var(--surface);
   overflow-wrap: anywhere;
 }
-.home-play-copy h2 {
+.home-play-copy h2,
+.session-launch h2 {
   font-size: 1.25rem;
   line-height: 1.35;
+}
+.session-launch .detail-facts {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  font-size: 0.875rem;
+}
+.session-launch .detail-facts > div {
+  margin: 0;
+}
+.session-copy-details > summary {
+  inline-size: fit-content;
+  min-block-size: 2.75rem;
+  padding-block: 0.65rem;
+  cursor: pointer;
+  color: var(--text);
+  font-weight: 600;
+}
+.session-copy-details[open] > .detail-facts {
+  margin-block-start: 5px;
 }
 .home-game-chooser {
   inline-size: min(100%, 44rem);
