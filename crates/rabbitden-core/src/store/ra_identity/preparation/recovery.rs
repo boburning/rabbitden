@@ -21,7 +21,8 @@ use std::{
 #[cfg(feature = "ra-web-api")]
 use {
     super::{
-        CartridgeSystem, CatalogPreparation, RaHashStatus, invalid_requested_output, rejected,
+        CartridgeSystem, CatalogPatchReference, CatalogPreparation, RaHashStatus,
+        invalid_requested_output, rejected,
     },
     crate::store::ra_identity::batch::RaBatchCatalogPatch,
 };
@@ -94,16 +95,37 @@ impl PreparationRecovery {
             .transpose()
             .map_err(|error| Error::InvalidStoredValue(error.to_string()))?;
         let mut recorded = self.receipt.patch.clone();
-        // An unchanged catalog capture can be observed again at a different time.
         for patch in [&mut actual, &mut recorded].into_iter().flatten() {
-            if let Some(source) = patch
-                .pointer_mut("/catalog/source")
-                .and_then(Value::as_object_mut)
-            {
-                source.remove("capturedAt");
+            if let Some(source) = patch.pointer_mut("/catalog/source") {
+                omit_capture_metadata(source, self.is_workspace_rebuild());
             }
         }
         Ok(actual == recorded)
+    }
+
+    #[cfg(feature = "ra-web-api")]
+    pub(super) fn catalog_route_matches(&self, current: &CatalogPatchReference) -> Result<bool> {
+        let Some(catalog) = self
+            .receipt
+            .patch
+            .as_ref()
+            .and_then(|patch| patch.get("catalog"))
+        else {
+            return Ok(false);
+        };
+        if catalog["targetRaHash"].as_str() != Some(current.target_ra_hash.as_str())
+            || catalog["downloadUrl"].as_str() != Some(current.download_url.as_str())
+        {
+            return Ok(false);
+        }
+
+        let mut recorded = catalog["source"].clone();
+        let mut current = serde_json::to_value(&current.source)
+            .map_err(|error| Error::InvalidStoredValue(error.to_string()))?;
+        let allow_recapture = self.is_workspace_rebuild();
+        omit_capture_metadata(&mut recorded, allow_recapture);
+        omit_capture_metadata(&mut current, allow_recapture);
+        Ok(current == recorded)
     }
 
     pub(super) async fn check_workspace(
@@ -164,6 +186,16 @@ impl PreparationRecovery {
     }
 }
 
+// A fresh capture can confirm the same game, authority, target and archive URL.
+fn omit_capture_metadata(source: &mut Value, allow_recapture: bool) {
+    if let Some(source) = source.as_object_mut() {
+        source.remove("capturedAt");
+        if allow_recapture {
+            source.remove("captureSha256");
+        }
+    }
+}
+
 fn recorded_location_conflict() -> Error {
     Error::InvalidStoredValue(
         "Library tracks a different copy or version at the recorded location".into(),
@@ -203,12 +235,7 @@ impl Library {
             PreparationRecovery::from_receipt(&receipt, &output, Some(fingerprint))
         })
         .await??;
-        let listing = ListingSelection {
-            system_id: request.system_id,
-            page_game_id: request.page_game_id,
-            capture_sha256: Some(request.listing_capture_sha256),
-            retain_receipt: false,
-        };
+        let listing = ListingSelection::current(request.system_id, request.page_game_id);
         match patch {
             RecordedRebuildPatch::Local(patch) => {
                 self.start_cartridge_preparation(
@@ -261,18 +288,6 @@ impl Library {
         else {
             return Ok(RaPreparation::PatchNotListed);
         };
-        let recorded_catalog = recovery
-            .receipt
-            .patch
-            .as_ref()
-            .and_then(|patch| patch.get("catalog"));
-        if !recorded_catalog.is_some_and(|catalog| {
-            catalog["downloadUrl"].as_str() == Some(reference.download_url.as_str())
-                && catalog["source"]["captureSha256"].as_str()
-                    == Some(reference.source.capture_sha256.as_str())
-        }) {
-            return Ok(RaPreparation::PatchReferenceChanged);
-        }
         self.prepare_resolved_catalog_patch(
             CatalogPreparation {
                 copy_id,

@@ -950,6 +950,11 @@ impl Library {
             listing,
             recovery,
         } = selection;
+        if let Some(recovery) = &recovery
+            && !recovery.catalog_route_matches(&reference)?
+        {
+            return Ok(RaPreparation::PatchReferenceChanged);
+        }
         let mut read = self.pool.acquire().await?;
         let Some(source) = probe_source(&mut read, copy_id)
             .await?
@@ -2643,7 +2648,6 @@ mod tests {
             Err(Error::InvalidStoredValue(_))
         ));
 
-        let revision = library.library_overview().await.unwrap().revision;
         let fingerprint: String = sqlx::query_scalar(
             "SELECT receipt_sha256 FROM prepared_copy_receipts WHERE source_copy_id = ?",
         )
@@ -2651,42 +2655,68 @@ mod tests {
         .fetch_one(&library.pool)
         .await
         .unwrap();
-        let recovery = PreparationRecovery::from_receipt(
-            &serde_json::to_value(&result).unwrap(),
-            &copy.output,
-            Some(fingerprint),
-        )
-        .unwrap();
-        let reference = library
-            .preparation_patch_reference(7, 99, &target_hash)
-            .await
-            .unwrap()
-            .unwrap();
-        let scan = try_claim_scan(&library.database_path).unwrap().unwrap();
-        let rebuild = library
-            .prepare_resolved_catalog_patch(
-                CatalogPreparation {
-                    copy_id: &entry.id,
-                    source_sha256: None,
-                    cartridge: CartridgeSystem::Nes,
-                    listing: ListingSelection {
-                        capture_sha256: Some(saved.capture_sha256),
-                        ..ListingSelection::current(7, 99)
-                    },
-                    recovery: Some(recovery),
-                },
-                reference,
+        let recover = async |workspace_rebuild: bool| {
+            let recovery = PreparationRecovery::from_receipt(
+                &serde_json::to_value(&result).unwrap(),
                 &copy.output,
-                |_| async { Ok(Zeroizing::new(archive)) },
+                workspace_rebuild.then(|| fingerprint.clone()),
             )
-            .await;
+            .unwrap();
+            let reference = library
+                .preparation_patch_reference(7, 99, &target_hash)
+                .await
+                .unwrap()
+                .unwrap();
+            library
+                .prepare_resolved_catalog_patch(
+                    CatalogPreparation {
+                        copy_id: &entry.id,
+                        source_sha256: None,
+                        cartridge: CartridgeSystem::Nes,
+                        listing: ListingSelection::current(7, 99),
+                        recovery: Some(recovery),
+                    },
+                    reference,
+                    &copy.output,
+                    |_| async {
+                        assert!(
+                            workspace_rebuild,
+                            "A changed batch capture must stop before download"
+                        );
+                        Ok(Zeroizing::new(archive.clone()))
+                    },
+                )
+                .await
+        };
+
+        capture["capturedAt"] = "2026-01-02T00:00:00Z".into();
+        fs::write(&listing, serde_json::to_vec(&capture).unwrap()).unwrap();
+        let recaptured = library.import_ra_capture(&listing).await.unwrap();
+        assert_ne!(recaptured.capture_sha256, saved.capture_sha256);
+        let revision = library.library_overview().await.unwrap().revision;
+
+        assert!(matches!(
+            recover(false).await.unwrap(),
+            RaPreparation::PatchReferenceChanged
+        ));
+
+        let scan = try_claim_scan(&library.database_path).unwrap().unwrap();
+        let rebuild = recover(true).await;
         drop(scan);
         assert!(matches!(rebuild, Err(Error::ScanInProgress)), "{rebuild:?}");
         assert!(!copy.output.exists());
         assert_eq!(fs::read_dir(&games).unwrap().count(), 2);
         assert_eq!(library.library_overview().await.unwrap().revision, revision);
 
-        capture["capturedAt"] = "2026-01-02T00:00:00Z".into();
+        assert!(matches!(
+            recover(true).await.unwrap(),
+            RaPreparation::Prepared { .. }
+        ));
+        assert_eq!(fs::read(&copy.output).unwrap(), target);
+        assert_eq!(library.library_overview().await.unwrap().revision, revision);
+        fs::remove_file(&copy.output).unwrap();
+
+        capture["capturedAt"] = "2026-01-03T00:00:00Z".into();
         capture["hashes"][0]["patchUrl"] =
             "https://raw.githubusercontent.com/RetroAchievements/RAPatches/main/NES/replacement.zip".into();
         fs::write(&listing, serde_json::to_vec(&capture).unwrap()).unwrap();
