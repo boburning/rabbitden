@@ -1045,7 +1045,7 @@ In the desktop Game **Working on** list, open **Add by achievement ID** to add a
 
 Choose **Reorder objectives**, then use **Move earlier** or **Move later** beside a saved objective. The list returns to its first page after a move. An objective can move even when its saved publication evidence is unavailable. In RADen, run `raden ra-working-on <game-id> <set-id> move <achievement-id> earlier` or `later`, then list from the first page. Moving an objective keeps its note, saved finish goal and other plans.
 
-Choose **Edit note** next to an objective to open its private note. To clear the saved note, erase its text and choose **Clear saved note**. The objective stays in Working on. A failed write keeps the draft in the editor. If another client changes the saved note, the editor keeps the draft and lets you load the saved version before editing again.
+Choose **Edit note** next to an objective to open its private note beside the row. If the current page changes while you edit, the draft stays open with its achievement ID. To clear the saved note, erase its text and choose **Clear saved note**. The objective stays in Working on. A failed write keeps the draft in the editor. If another client changes the saved note, the editor keeps the draft and lets you load the saved version before editing again.
 
 Working on belongs to the local plan. It does not change the saved finish goal, the next launch setup or official progress. Full workspace recovery keeps the saved objectives and their order.
 

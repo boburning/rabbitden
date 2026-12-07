@@ -13,6 +13,7 @@ function profileChanged(error: unknown) {
 }
 
 export function GameWorkingOnNote({
+  id,
   clientId,
   gameId,
   setId,
@@ -23,6 +24,7 @@ export function GameWorkingOnNote({
   onScopeClosed,
   onProfileChanged,
 }: {
+  id: string;
   clientId: string;
   gameId: number;
   setId: number;
@@ -125,7 +127,7 @@ export function GameWorkingOnNote({
   }
 
   return (
-    <section ref={region} className="ra-working-on-note" aria-labelledby={headingId}>
+    <section id={id} ref={region} className="ra-working-on-note" aria-labelledby={headingId}>
       <h3 id={headingId} ref={heading} tabIndex={-1}>
         Private note for achievement {achievementId}
       </h3>
