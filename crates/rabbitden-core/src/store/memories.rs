@@ -343,7 +343,7 @@ impl LibraryLocation {
             .ok_or(Error::InvalidMemory("This memory has no image"))?;
         let destination = destination.to_owned();
         tokio::task::spawn_blocking(move || {
-            let output = available_destination(&destination)?;
+            let output = memory_export_destination(&destination)?;
             let parent = output.parent().unwrap_or(&output);
             let staged = StagedOutput::new(parent)?;
             staged
@@ -371,6 +371,14 @@ impl LibraryLocation {
         }
         Ok(read)
     }
+}
+
+fn memory_export_destination(requested: &Path) -> Result<PathBuf> {
+    let output = available_destination(requested)?;
+    if output.to_str().is_none() {
+        return Err(Error::UnsupportedPath(output));
+    }
+    Ok(output)
 }
 
 async fn read_memory(connection: &mut SqliteConnection, memory_id: &str) -> Result<Option<Memory>> {

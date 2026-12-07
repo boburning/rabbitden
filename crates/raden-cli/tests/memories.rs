@@ -228,10 +228,12 @@ fn exports_only_the_reviewed_text_from_selected_memory_highlights() {
 
 #[cfg(unix)]
 #[test]
-fn refuses_unrepresentable_recap_destinations_before_publication() {
+fn refuses_unrepresentable_memory_export_destinations_before_publication() {
     use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::PathBuf};
 
     let temp = TempDir::new().unwrap();
+    let image = b"\x89PNG\r\n\x1a\nsynthetic image";
+    std::fs::write(temp.path().join("image.png"), image).unwrap();
     let memory = report(
         raden(
             &temp,
@@ -243,6 +245,8 @@ fn refuses_unrepresentable_recap_destinations_before_publication() {
                 "2026-12-01",
                 "--title",
                 "A local memory",
+                "--image",
+                "image.png",
             ],
         )
         .unwrap(),
@@ -284,7 +288,35 @@ fn refuses_unrepresentable_recap_destinations_before_publication() {
         let parsed = report(result, 1);
         assert!(!temp.path().join(&output).exists());
         assert_eq!(parsed.unwrap()["error"]["code"], "unsupported_path");
+
+        let image_output = output.with_extension("png");
+        let result = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .args([
+                "--data-dir",
+                "workspace",
+                "--json",
+                "memories",
+                "export-image",
+                text(&memory["memoryId"]),
+                "--to",
+            ])
+            .arg(&image_output)
+            .output()
+            .unwrap();
+        let parsed = report(result, 1);
+        assert!(!temp.path().join(&image_output).exists());
+        assert_eq!(parsed.unwrap()["error"]["code"], "unsupported_path");
     }
+    let args = [
+        "memories",
+        "export-image",
+        text(&memory["memoryId"]),
+        "--to",
+        "copy.png",
+    ];
+    report(raden(&temp, "workspace", &args).unwrap(), 0).unwrap();
+    assert_eq!(std::fs::read(temp.path().join("copy.png")).unwrap(), image);
 }
 
 #[test]
