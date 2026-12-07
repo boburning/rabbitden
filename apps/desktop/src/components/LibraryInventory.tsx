@@ -9,7 +9,12 @@ import { Button } from '@/components/ui/button';
 import { useApplication } from '../lib/application-context';
 import { ApplicationError, errorMessage } from '../lib/errors';
 import { plural } from '../lib/format';
-import { applicationKeys, libraryPageQueryOptions } from '../lib/library-queries';
+import {
+  applicationKeys,
+  libraryPageQueryOptions,
+  libraryScanKey,
+  usePreparedOpenOverview,
+} from '../lib/library-queries';
 import {
   libraryPageRequest,
   manualShelfPaginationState,
@@ -31,6 +36,13 @@ interface Props {
   onSearchChange: (search: LibrarySearch, replace?: boolean) => void;
   sample: boolean;
 }
+
+type InventoryResultsMount = {
+  view: string;
+  scan: string;
+  mountedScan: string;
+  retainedOpen: symbol | undefined;
+};
 
 function PageReadFailure({
   error,
@@ -206,6 +218,40 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
   const waiting = page.isFetching || searchPending;
   const pageLabel =
     request.cursor && previous[0] !== null ? 'this page' : `page ${previous.length + 1}`;
+  const viewKey = JSON.stringify([
+    client.id,
+    { ...request, cursor: request.cursor ?? reconciledCursor },
+    overview.roots.map(({ root }) => [root.id, root.path, root.addedAt]),
+    query,
+  ]);
+  const scanKey = libraryScanKey(overview);
+  const openRefresh = usePreparedOpenOverview(client.id);
+  const initialMount: InventoryResultsMount = {
+    view: viewKey,
+    scan: scanKey,
+    mountedScan: scanKey,
+    retainedOpen: openRefresh?.refreshedScan != null ? openRefresh.token : undefined,
+  };
+  const [previousMount, setMount] = useState(initialMount);
+  let mount = previousMount;
+  if (previousMount.view !== viewKey) {
+    mount = initialMount;
+    setMount(mount);
+  } else if (previousMount.scan !== scanKey) {
+    // Keep the mounted details through one scan publication from the open's own read.
+    const refreshMatches =
+      openRefresh &&
+      openRefresh.previousScan === previousMount.scan &&
+      openRefresh.refreshedScan === scanKey &&
+      openRefresh.token !== previousMount.retainedOpen;
+    mount = {
+      view: viewKey,
+      scan: scanKey,
+      mountedScan: refreshMatches ? previousMount.mountedScan : scanKey,
+      retainedOpen: refreshMatches ? openRefresh.token : previousMount.retainedOpen,
+    };
+    setMount(mount);
+  }
 
   return (
     <>
@@ -294,13 +340,7 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
         </p>
       )}
       <InventoryResults
-        key={JSON.stringify([
-          client.id,
-          { ...request, cursor: request.cursor ?? reconciledCursor },
-          overview.lastScan,
-          overview.roots.map(({ root }) => root),
-          query,
-        ])}
+        key={JSON.stringify([viewKey, mount.mountedScan])}
         entries={entries}
         returnCopy={returnCopy}
         onReturnHandled={() => setReturnCopy(undefined)}

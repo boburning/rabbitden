@@ -2,6 +2,12 @@
 
 Original bootstrap recorded 2026-12-02. Product: **RAbbitDen**. CLI: **RADen**, invoked as **`raden`**. The earlier `rden` name is superseded; no old alias ships. F0 is the original preparatory baseline. Later slices are summarized below and in their linked issues. The original F1 production-foundation milestone requires its own integrated acceptance evidence.
 
+## Keep a prepared copy selected across inventory refresh — 2026-12-06
+
+On Ubuntu 26.04 x64 under WSL2 with GTK and WebKitGTK 2.52.6, a production RADen scan marked a synthetic NES IPS copy missing while the desktop still showed its earlier inventory. Library rebuilt the copy. After its open action loaded the newer scan and folder timestamps, the same copy ID remained selected and its heading kept keyboard focus. RADen exported all 8,192 bytes of its earlier save. A later scan and explicit refresh closed the details. The original file, adjacent save and other prepared version kept their bytes.
+
+The Chromium scenarios also verified that a delayed open refreshes the inventory while keeping a newer selection, including after the player leaves and returns to Library. A later scan resets the details even while another read from the open is still pending. [Delivery scope](https://github.com/boburning/rabbitden/issues/9#issuecomment-7468377482)
+
 ## Rebuild a missing NES IPS copy from Library — 2026-12-06
 
 **Prepared copies** offers **Rebuild copy** after Library finds that a recorded NES IPS output is missing. Select the exact original patch in the system picker. Core checks the saved receipt and restores the verified bytes to the recorded location. **Open prepared copy** then checks and selects that version.
