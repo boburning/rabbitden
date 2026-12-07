@@ -839,10 +839,11 @@ export const ImportSavedPagesAndKeepCatalogAfterRefusal: Story = {
   },
 };
 
-type ImportHashPage = NonNullable<ApplicationClient['importSavedPublicHashPage']>;
-const importHashPage = fn<ImportHashPage>();
+type HashPage = NonNullable<ApplicationClient['savedPublicHashPage']>;
+const reviewHashPage = fn<HashPage['review']>();
+const importHashPage = fn<HashPage['import']>();
 
-export const ImportSupportedHashesKeepsCatalogContext: Story = {
+export const ReviewSupportedHashesKeepsCatalogContext: Story = {
   args: { initialEntry: '/discover?system=4&q=Evening' },
   render: (args) => {
     const client = catalogFixture(false);
@@ -851,7 +852,7 @@ export const ImportSupportedHashesKeepsCatalogContext: Story = {
         {...args}
         client={{
           ...client,
-          importSavedPublicHashPage: importHashPage,
+          savedPublicHashPage: { review: reviewHashPage, import: importHashPage },
           readCapabilities: async () => ({
             ...(await client.readCapabilities()),
             localInventory: true,
@@ -861,8 +862,62 @@ export const ImportSupportedHashesKeepsCatalogContext: Story = {
     );
   },
   beforeEach: () => {
+    const capturedAt = '2026-12-04T21:55:00Z';
+    const first = {
+      title: 'Evening Colors',
+      capturedAt: '2026-12-04T15:00:00Z',
+      captureSha256: 'a'.repeat(64),
+      hashCount: 1,
+    };
+    const next = { ...first, capturedAt, captureSha256: 'b'.repeat(64), hashCount: 2 };
+    const added = { raHash: '2'.repeat(32), labels: ['World'], patchUrl: null };
+    const staged = {
+      listing: {
+        systemId: 4,
+        pageGameId: 6070,
+        sourceUrl: 'https://retroachievements.org/game/6070/hashes',
+        candidate: next,
+        previous: first,
+        wouldUpdate: true,
+        added: [added],
+        removed: [],
+        changed: [],
+        rawCopyMatches: { state: 'available' as const, countsByHash: { [added.raHash]: 1 } },
+      },
+      request: {
+        file: 'hashes.html',
+        capturedAt,
+        candidateSha256: next.captureSha256,
+        previousSha256: first.captureSha256,
+      },
+    };
+    reviewHashPage.mockReset();
+    reviewHashPage
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(staged)
+      .mockResolvedValueOnce(staged)
+      .mockResolvedValueOnce({
+        ...staged,
+        listing: {
+          ...staged.listing,
+          candidate: { ...next, title: 'Evening Colors Revised', hashCount: first.hashCount },
+          previous: { ...first, title: 'Evening Colors Original' },
+          added: [],
+        },
+      })
+      .mockResolvedValueOnce({
+        ...staged,
+        listing: {
+          ...staged.listing,
+          candidate: { ...next, title: 'A New Empty Listing', hashCount: 0 },
+          previous: null,
+          added: [],
+        },
+      });
     importHashPage.mockReset();
-    importHashPage.mockResolvedValueOnce(null);
+    importHashPage.mockRejectedValueOnce(
+      new Error('The saved listing changed. Review the hash page again before importing.'),
+    );
     importHashPage.mockResolvedValueOnce({ pageGameId: 6070, updated: true });
   },
   play: async ({ canvas, userEvent }) => {
@@ -872,21 +927,49 @@ export const ImportSupportedHashesKeepsCatalogContext: Story = {
     await fireEvent.change(canvas.getByLabelText('Hash page capture date and time (UTC)'), {
       target: { value: '2026-12-04T21:55' },
     });
-    const choose = canvas.getByRole('button', { name: 'Choose hash page and import' });
+    const choose = canvas.getByRole('button', { name: 'Choose hash page to review' });
+    const findImport = () => canvas.findByRole('button', { name: 'Import reviewed hashes' });
     await userEvent.click(choose);
-    await expect(importHashPage).toHaveBeenCalledTimes(1);
+    await expect(reviewHashPage).toHaveBeenCalledTimes(1);
     await expect(choose).not.toHaveAttribute('aria-disabled', 'true');
-    await expect(
-      canvas.queryByText('Imported supported hashes for RA game 6070.'),
-    ).not.toBeInTheDocument();
+    await expect(importHashPage).not.toHaveBeenCalled();
+    await expect(canvas.queryByText('Hash page review ready.')).not.toBeInTheDocument();
     await userEvent.click(choose);
+    await expect(await canvas.findByText('1 added · 0 removed · 0 changed')).toBeVisible();
+    await expect(importHashPage).not.toHaveBeenCalled();
+    await userEvent.click(canvas.getByText('View changed hashes'));
+    await expect(canvas.getByText('1 matching saved raw copy')).toBeVisible();
+    await userEvent.click(await findImport());
+    await expect(await canvas.findByRole('alert')).toHaveTextContent('The saved listing changed.');
+    await expect(choose).toHaveFocus();
+    await expect(canvas.queryByRole('button', { name: 'Import reviewed hashes' })).toBeNull();
+
+    await userEvent.click(choose);
+    await userEvent.click(await findImport());
     await expect(
       await canvas.findByText('Imported supported hashes for RA game 6070.'),
     ).toBeVisible();
-    await expect(importHashPage).toHaveBeenLastCalledWith('2026-12-04T21:55:00Z');
+    await expect(reviewHashPage.mock.lastCall?.[0]).toBe('2026-12-04T21:55:00Z');
+    await expect(importHashPage.mock.lastCall?.[0]).toEqual({
+      file: 'hashes.html',
+      capturedAt: '2026-12-04T21:55:00Z',
+      candidateSha256: 'b'.repeat(64),
+      previousSha256: 'a'.repeat(64),
+    });
     await expect(search).toHaveValue('Evening');
     await expect(canvas.getByRole('combobox', { name: 'System' })).toHaveValue('4');
     await expect(canvas.getByText('Evening Colors')).toBeVisible();
+
+    await userEvent.click(choose);
+    await expect(await canvas.findByText('Evening Colors Original')).toBeVisible();
+    await expect(canvas.getByRole('heading', { name: 'Evening Colors Revised' })).toBeVisible();
+    await expect(
+      canvas.getByText('The game title changed. The supported hashes are unchanged.'),
+    ).toBeVisible();
+    await userEvent.click(choose);
+    await expect(await canvas.findByText('This page lists no supported hashes.')).toBeVisible();
+    await expect(canvas.getByText('There is no saved listing for this game.')).toBeVisible();
+    await expect(importHashPage).toHaveBeenCalledTimes(2);
   },
 };
 

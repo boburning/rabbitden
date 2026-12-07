@@ -2474,6 +2474,26 @@ input[type='search']::-webkit-search-cancel-button {
   overflow-wrap: anywhere;
 }
 
+.saved-hash-review,
+.saved-hash-review ul,
+.saved-hash-review li {
+  display: grid;
+  gap: 0.4rem;
+}
+.saved-hash-review h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.saved-hash-review ul {
+  padding-inline-start: 0;
+  list-style: none;
+}
+.saved-hash-review li {
+  padding-block: 0.45rem;
+  border-block-start: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
 .catalog-controls {
   display: flex;
   flex-wrap: wrap;

@@ -26,6 +26,7 @@ import {
   type RaAchievementProgressFilter,
   type RaCatalogPatchReview,
   type RaLocalNesPatchFormat,
+  type ReviewedHashPageImport,
   type RaNesPatchReview,
   type RaPlayerGoalKind,
   type RaPreparedCopy,
@@ -207,17 +208,29 @@ export async function importSavedPublicCatalog(capturedAt: string) {
   return unwrapCommand(await commands.importSavedRaPublicCatalog(files, capturedAt));
 }
 
-export async function importSavedPublicHashPage(capturedAt: string) {
-  const file = await open({
-    title: 'Choose a saved Supported Game Hashes page',
-    directory: false,
-    multiple: false,
-    filters: [{ name: 'Saved HTML page', extensions: ['html', 'htm'] }],
-  });
-  return typeof file === 'string'
-    ? unwrapCommand(await commands.importSavedRaHashPage(file, capturedAt))
-    : null;
-}
+export const savedPublicHashPage = {
+  review: async (capturedAt: string) => {
+    const file = await open({
+      title: 'Choose a saved Supported Game Hashes page',
+      directory: false,
+      multiple: false,
+      filters: [{ name: 'Saved HTML page', extensions: ['html', 'htm'] }],
+    });
+    if (typeof file !== 'string') return null;
+    const listing = unwrapCommand(await commands.reviewSavedRaHashPage(file, capturedAt));
+    return {
+      listing,
+      request: {
+        file,
+        capturedAt,
+        candidateSha256: listing.candidate.captureSha256,
+        previousSha256: listing.previous?.captureSha256 ?? null,
+      } satisfies ReviewedHashPageImport,
+    };
+  },
+  import: async (review: ReviewedHashPageImport) =>
+    unwrapCommand(await commands.importSavedRaHashPage(review)),
+};
 
 async function chooseSavedLibraryGamePage() {
   const file = await open({

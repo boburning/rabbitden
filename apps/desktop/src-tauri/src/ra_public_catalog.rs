@@ -1,9 +1,9 @@
 use crate::{AppState, CommandError};
 use rabbitden_core::{
-    RaCatalogAchievementFilter, RaPublicCatalogBrowsePage, RaPublicCatalogComparison,
-    RaPublicCatalogRequest, RaPublicCatalogSystems,
+    RaCatalogAchievementFilter, RaHashPageReview, RaPublicCatalogBrowsePage,
+    RaPublicCatalogComparison, RaPublicCatalogRequest, RaPublicCatalogSystems,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::State;
 
@@ -109,6 +109,37 @@ pub(crate) async fn import_saved_ra_public_catalog(
     }
 }
 
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn review_saved_ra_hash_page(
+    file: String,
+    captured_at: String,
+    state: State<'_, AppState>,
+) -> Result<RaHashPageReview, CommandError> {
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    {
+        state
+            .location
+            .review_ra_hash_page(std::path::Path::new(&file), &captured_at)
+            .await
+            .map_err(CommandError::inventory)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    {
+        let _ = (file, captured_at, state);
+        Err(desktop_hash_page_error())
+    }
+}
+
+#[derive(Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ReviewedHashPageImport {
+    file: String,
+    captured_at: String,
+    candidate_sha256: String,
+    previous_sha256: Option<String>,
+}
+
 #[derive(Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RaPublicHashPageImportReceipt {
@@ -119,8 +150,7 @@ pub(crate) struct RaPublicHashPageImportReceipt {
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn import_saved_ra_hash_page(
-    file: String,
-    captured_at: String,
+    review: ReviewedHashPageImport,
     state: State<'_, AppState>,
 ) -> Result<RaPublicHashPageImportReceipt, CommandError> {
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
@@ -128,7 +158,14 @@ pub(crate) async fn import_saved_ra_hash_page(
         let imported = state
             .library()
             .await?
-            .import_ra_hash_page(file, &captured_at)
+            .import_reviewed_ra_hash_page(
+                review.file,
+                &review.captured_at,
+                rabbitden_core::RaHashPageImportGuard {
+                    candidate_sha256: &review.candidate_sha256,
+                    previous_sha256: review.previous_sha256.as_deref(),
+                },
+            )
             .await
             .map_err(CommandError::inventory)?;
         Ok(RaPublicHashPageImportReceipt {
@@ -138,11 +175,14 @@ pub(crate) async fn import_saved_ra_hash_page(
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
-        let _ = (file, captured_at, state);
-        Err(CommandError::inventory(
-            rabbitden_core::Error::InvalidRaCapture(
-                "Open the desktop app to import a saved public hash page",
-            ),
-        ))
+        let _ = (review, state);
+        Err(desktop_hash_page_error())
     }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+fn desktop_hash_page_error() -> CommandError {
+    CommandError::inventory(rabbitden_core::Error::InvalidRaCapture(
+        "Open the desktop app to review or import a saved public hash page",
+    ))
 }

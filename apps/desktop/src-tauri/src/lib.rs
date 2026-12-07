@@ -1808,6 +1808,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             ra_public_catalog::get_ra_public_catalog_comparison,
             ra_public_catalog::draw_ra_public_catalog_game,
             ra_public_catalog::import_saved_ra_public_catalog,
+            ra_public_catalog::review_saved_ra_hash_page,
             ra_public_catalog::import_saved_ra_hash_page,
             ra_library_games::get_ra_home_game_choice,
             ra_library_games::set_ra_home_game_choice,
