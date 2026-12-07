@@ -1,9 +1,23 @@
+export const guideTopics = [
+  { id: 'playing', label: 'Playing' },
+  { id: 'creating', label: 'Creating achievements' },
+  { id: 'support', label: 'Support' },
+  { id: 'contributing', label: 'Contributing' },
+] as const;
+
+export type GuideTopic = (typeof guideTopics)[number]['id'];
+
+export function guideTopicFromSearch(value: unknown) {
+  return guideTopics.find(({ id }) => id === value)?.id;
+}
+
 export type OfficialGuide = {
   id: string;
   title: string;
   href: string;
   publisher: 'RetroAchievements' | 'Libretro';
   summary: string;
+  topics: readonly GuideTopic[];
   workspace?: 'retroachievements' | 'emulators';
   review?: { path: string; draft?: true };
 };
@@ -26,6 +40,7 @@ export const officialGuides: readonly OfficialGuide[] = [
     href: 'https://docs.retroachievements.org/',
     publisher: 'RetroAchievements',
     summary: 'Find account setup, supported emulators, and achievement rules.',
+    topics: ['playing', 'support'],
     workspace: 'retroachievements',
   },
   {
@@ -34,6 +49,7 @@ export const officialGuides: readonly OfficialGuide[] = [
     href: 'https://docs.retroachievements.org/general/emulator-support-and-issues.html',
     publisher: 'RetroAchievements',
     summary: 'Look up emulator and core support for your system.',
+    topics: ['playing', 'support'],
     workspace: 'emulators',
     review: { path: 'general/emulator-support-and-issues' },
   },
@@ -43,6 +59,7 @@ export const officialGuides: readonly OfficialGuide[] = [
     href: 'https://docs.libretro.com/',
     publisher: 'Libretro',
     summary: 'Find core support, input settings, and save file guidance.',
+    topics: ['playing', 'support'],
     workspace: 'emulators',
   },
   {
@@ -51,6 +68,7 @@ export const officialGuides: readonly OfficialGuide[] = [
     href: 'https://docs.retroachievements.org/general/how-ra-works.html',
     publisher: 'RetroAchievements',
     summary: 'Learn how achievement sets, leaderboards, and Rich Presence work.',
+    topics: ['playing'],
     workspace: 'retroachievements',
     review: { path: 'general/how-ra-works' },
   },
@@ -61,6 +79,7 @@ export const officialGuides: readonly OfficialGuide[] = [
     publisher: 'RetroAchievements',
     summary:
       'Learn how to find a signal in game memory, write achievement conditions, and test them.',
+    topics: ['creating'],
     review: { path: 'developer-docs/getting-started-as-an-achievement-developer' },
   },
   {
@@ -69,6 +88,7 @@ export const officialGuides: readonly OfficialGuide[] = [
     href: 'https://docs.retroachievements.org/general/faq.html',
     publisher: 'RetroAchievements',
     summary: 'Find help with account recovery, missing unlocks, and achievement bug reports.',
+    topics: ['playing', 'support'],
     review: { path: 'general/faq' },
   },
   {
@@ -77,6 +97,7 @@ export const officialGuides: readonly OfficialGuide[] = [
     href: 'https://docs.retroachievements.org/general/ways-to-contribute.html',
     publisher: 'RetroAchievements',
     summary: 'Explore testing, feedback, artwork, and documentation contributions.',
+    topics: ['contributing'],
     review: { path: 'general/ways-to-contribute' },
   },
   {
@@ -85,6 +106,7 @@ export const officialGuides: readonly OfficialGuide[] = [
     href: 'https://docs.retroachievements.org/general/setup-guide.html',
     publisher: 'RetroAchievements',
     summary: 'See the draft setup guide. Most emulator sections were pending at review.',
+    topics: ['playing', 'support'],
     workspace: 'emulators',
     review: { path: 'general/setup-guide', draft: true },
   },
