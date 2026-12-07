@@ -46,6 +46,7 @@ async fn retains_exact_goals_and_unavailable_targets_across_workspace_recovery()
         (4, 42, "Known Game"),
         (4, 43, "One Conflicting Title"),
         (5, 43, "Another Conflicting Title"),
+        (4, 44, "Known Game: 100%_"),
     ] {
         sqlx::query(
             "INSERT INTO ra_game_index
@@ -229,6 +230,67 @@ async fn retains_exact_goals_and_unavailable_targets_across_workspace_recovery()
         location.ra_selected_player_goal_page(OTHER, None, 1).await,
         Err(Error::InvalidRaAccountIdentifier(_))
     ));
+
+    let mut db = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new().filename(temp.path().join("workspace/library.sqlite3")),
+    )
+    .await
+    .unwrap();
+    for (profile, game) in [(PLAYER, 44), (OTHER, 45)] {
+        sqlx::query("INSERT INTO ra_player_goals VALUES (?, ?, 999, 'complete', 'casual')")
+            .bind(profile)
+            .bind(game)
+            .execute(&mut db)
+            .await
+            .unwrap();
+    }
+    let page = run(
+        &["ra-goals", "--query", "  kNoWn GaMe  ", "--limit", "1"],
+        0,
+    );
+    assert_eq!(
+        page,
+        json!({"accountUlid": PLAYER, "goals": [named], "nextAfterGameId": 42})
+    );
+    let page = run(
+        &[
+            "ra-goals",
+            "--query",
+            "known game",
+            "--limit",
+            "1",
+            "--after",
+            "42",
+        ],
+        0,
+    );
+    assert_eq!(page["goals"][0]["title"], "Known Game: 100%_");
+    assert_eq!(page["goals"][0]["gameId"], 44);
+    assert_eq!(page["goals"][0]["targetAvailable"], false);
+    assert!(page["nextAfterGameId"].is_null());
+    assert_eq!(run(&["ra-goals", "--query", "%_"], 0), page);
+    assert_eq!(
+        run(&["ra-goals", "--query", "43"], 0)["goals"],
+        json!([ambiguous])
+    );
+    assert_eq!(
+        run(&["ra-goals", "--query", "Conflicting Title"], 0)["goals"],
+        json!([])
+    );
+    assert_eq!(run(&["ra-goals", "--query", "45"], 0)["goals"], json!([]));
+    assert_eq!(
+        run(&["ra-goals", "--query", "45", "--account", OTHER], 0)["goals"][0]["gameId"],
+        45
+    );
+    assert_eq!(
+        run(&["ra-goals", "--query", "   "], 0),
+        run(&["ra-goals"], 0)
+    );
+    sqlx::query("DELETE FROM ra_player_goals WHERE game_id IN (44, 45)")
+        .execute(&mut db)
+        .await
+        .unwrap();
+    db.close().await.unwrap();
 
     for unavailable in ["103", "104", "201"] {
         assert_eq!(

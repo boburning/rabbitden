@@ -136,13 +136,15 @@ fn invalid_goal() -> Error {
 
 impl LibraryLocation {
     /// Browse one saved profile's finish goals, including goals with unavailable sets.
+    /// Search saved goals before paging by literal indexed title or exact game ID.
     pub async fn ra_player_goal_page(
         &self,
         account: Option<&str>,
         after: Option<NonZeroU32>,
         limit: u16,
+        query: Option<&str>,
     ) -> Result<RaPlayerGoalPage> {
-        self.read_player_goal_page(account, None, after, limit)
+        self.read_player_goal_page(account, None, after, limit, query)
             .await
     }
 
@@ -153,7 +155,7 @@ impl LibraryLocation {
         after: Option<NonZeroU32>,
         limit: u16,
     ) -> Result<RaPlayerGoalPage> {
-        self.read_player_goal_page(None, Some(expected_account), after, limit)
+        self.read_player_goal_page(None, Some(expected_account), after, limit, None)
             .await
     }
 
@@ -163,6 +165,7 @@ impl LibraryLocation {
         expected_account: Option<&str>,
         after: Option<NonZeroU32>,
         limit: u16,
+        query: Option<&str>,
     ) -> Result<RaPlayerGoalPage> {
         let account = account.map(validate_account).transpose()?;
         let limit = limit.clamp(1, 100);
@@ -203,17 +206,30 @@ impl LibraryLocation {
             ));
         }
         require_saved_account(&mut read, &account_ulid).await?;
+        let query = query.map(str::trim).filter(|query| !query.is_empty());
+        let exact_id = query
+            .and_then(|query| query.parse::<u32>().ok())
+            .map(i64::from);
         let rows = sqlx::query!(
-            r#"SELECT goals.game_id, goals.set_id, goals.kind, goals.mode,
-                   sets.source_type AS "source_type?", sets.published_achievements AS "published_achievements?",
-                   (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(title) END
-                    FROM (SELECT title FROM ra_game_index WHERE game_id = goals.game_id LIMIT 2)) AS "title?: String"
-               FROM ra_player_goals AS goals
-               LEFT JOIN ra_game_sets AS sets ON sets.game_id = goals.game_id AND sets.set_id = goals.set_id
-               WHERE goals.account_ulid = ? AND goals.game_id > ?
-               ORDER BY goals.game_id LIMIT ?"#,
+            r#"WITH profile_goals AS (
+                   SELECT goals.game_id, goals.set_id, goals.kind, goals.mode,
+                          sets.source_type, sets.published_achievements,
+                          (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(title) END
+                           FROM (SELECT title FROM ra_game_index WHERE game_id = goals.game_id LIMIT 2)) AS title
+                   FROM ra_player_goals AS goals
+                   LEFT JOIN ra_game_sets AS sets ON sets.game_id = goals.game_id AND sets.set_id = goals.set_id
+                   WHERE goals.account_ulid = ? AND goals.game_id > ?
+               )
+               SELECT game_id, set_id, kind, mode, source_type AS "source_type?",
+                      published_achievements AS "published_achievements?", title AS "title?: String"
+               FROM profile_goals
+               WHERE (? IS NULL OR instr(lower(title), lower(?)) > 0 OR game_id = ?)
+               ORDER BY game_id LIMIT ?"#,
             account_ulid,
             after,
+            query,
+            query,
+            exact_id,
             size
         )
         .fetch_all(&mut *read)

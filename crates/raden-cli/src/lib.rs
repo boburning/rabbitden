@@ -600,6 +600,9 @@ enum Command {
         /// Continue after the game ID printed by the previous page.
         #[arg(long)]
         after: Option<NonZeroU32>,
+        /// Find a literal saved title substring or an exact RetroAchievements game ID.
+        #[arg(long)]
+        query: Option<String>,
     },
     /// Browse current Library membership for RetroAchievements games.
     RaLibraryGames {
@@ -2055,15 +2058,23 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         account,
         limit,
         after,
+        query,
     } = &args.command
     {
         let page = location
-            .ra_player_goal_page(account.as_deref(), *after, *limit)
+            .ra_player_goal_page(account.as_deref(), *after, *limit, query.as_deref())
             .await?;
         if args.json {
             emit_json(&page)?;
         } else if page.goals.is_empty() {
-            println!("No saved finish goals on this page.");
+            if query
+                .as_deref()
+                .is_some_and(|query| !query.trim().is_empty())
+            {
+                println!("No matching saved finish goals on this page.");
+            } else {
+                println!("No saved finish goals on this page.");
+            }
         } else {
             for entry in page.goals {
                 let id = entry.goal.game_id;
@@ -2075,7 +2086,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 print_ra_player_goal(&entry.goal);
             }
             if let Some(after) = page.next_after_game_id {
-                println!("Use --after {after} with the same profile to read the next goal page.");
+                println!(
+                    "Use --after {after} with the same profile and search to read the next goal page."
+                );
             }
         }
         return Ok(0);
