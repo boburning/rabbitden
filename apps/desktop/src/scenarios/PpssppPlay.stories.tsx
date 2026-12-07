@@ -302,6 +302,8 @@ export const ReloadPpssppSetupAfterFailedRead: Story = {
     savedArchive = portableZip;
     readSavedPackage.mockReset();
     readSavedPackage.mockRejectedValue(new Error('Emulator setup is temporarily unavailable.'));
+    choosePackage.mockReset();
+    choosePackage.mockResolvedValueOnce(null);
     play.mockReset();
   },
   play: async ({ canvas, userEvent }) => {
@@ -312,10 +314,15 @@ export const ReloadPpssppSetupAfterFailedRead: Story = {
     };
     await openDetails();
     await expect(await canvas.findByText(/Could not read the saved PPSSPP ZIP/)).toBeVisible();
-    await expect(canvas.getByRole('button', { name: 'Choose PPSSPP and review' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    );
+    const chooseForThisSession = canvas.getByRole('button', { name: 'Choose PPSSPP and review' });
+    await userEvent.click(chooseForThisSession);
+    await waitFor(() => expect(chooseForThisSession).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(screen.queryByRole('dialog', { name: 'Review PPSSPP launch' })).toBeNull();
+    await expect(play).not.toHaveBeenCalled();
+    await userEvent.click(chooseForThisSession);
+    await expect(within(await findReview()).getByText(portableZip)).toBeVisible();
+    await userEvent.click(within(await findReview()).getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(chooseForThisSession).toHaveFocus());
     await userEvent.click(canvas.getByRole('link', { name: 'PPSSPP setup' }));
     await expect(await canvas.findByText(/Could not read the saved PPSSPP ZIP/)).toBeVisible();
     await expect(canvas.queryByText('No ZIP saved')).not.toBeInTheDocument();
@@ -333,6 +340,75 @@ export const ReloadPpssppSetupAfterFailedRead: Story = {
     await startReviewed(userEvent);
     await expect(await canvas.findByText('PPSSPP started this game and closed.')).toBeVisible();
     await expect(play).toHaveBeenCalledWith(copyId, sourceSha256, portableZip);
+  },
+};
+
+export const RecoverWithASessionOnlyPackageAfterTheSavedPackageMoves: Story = {
+  beforeEach: () => {
+    savedArchive = portableZip;
+    readSavedPackage.mockReset();
+    choosePackage.mockReset();
+    chooseAndSavePackage.mockClear();
+    play.mockReset();
+    play.mockRejectedValueOnce(
+      new ApplicationError({
+        code: 'filesystem_error',
+        message: 'The saved PPSSPP ZIP could not be opened.',
+      }),
+    );
+  },
+  play: async ({ canvas, userEvent }) => {
+    const movedZip = 'C:\\Fixtures\\Moved PPSSPP.zip';
+    choosePackage.mockResolvedValue(movedZip);
+    await userEvent.click(
+      await canvas.findByRole('button', { name: (label) => label.startsWith(fileName) }),
+    );
+    await userEvent.click(await canvas.findByRole('button', { name: 'Play' }));
+    await expect(within(await findReview()).getByText(portableZip)).toBeVisible();
+    await startReviewed(userEvent);
+    await expect(
+      await canvas.findByText('The saved PPSSPP ZIP could not be opened.'),
+    ).toBeVisible();
+
+    const choose = canvas.getByRole('button', { name: 'Choose PPSSPP for this session' });
+    choose.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(within(await findReview()).getByText(movedZip)).toBeVisible();
+    await expect(play).toHaveBeenCalledTimes(1);
+    await userEvent.click(within(await findReview()).getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(choose).toHaveFocus());
+    await userEvent.keyboard('{Enter}');
+    await expect(within(await findReview()).getByText(movedZip)).toBeVisible();
+    await startReviewed(userEvent);
+    await expect(await canvas.findByText('PPSSPP started this game and closed.')).toBeVisible();
+    await expect(play).toHaveBeenLastCalledWith(copyId, sourceSha256, movedZip);
+    await expect(chooseAndSavePackage).not.toHaveBeenCalled();
+
+    const pickerError = 'The PPSSPP package picker could not open.';
+    choosePackage.mockRejectedValueOnce(new Error(pickerError));
+    await userEvent.click(choose);
+    await expect(await canvas.findByText(pickerError)).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Play' }));
+    await expect(within(await findReview()).getByText(portableZip)).toBeVisible();
+    await startReviewed(userEvent);
+    await expect(await canvas.findByText('PPSSPP started this game and closed.')).toBeVisible();
+    await expect(canvas.queryByText(pickerError)).not.toBeInTheDocument();
+    await expect(play).toHaveBeenLastCalledWith(copyId, sourceSha256, portableZip);
+
+    await userEvent.click(choose);
+    const review = await findReview();
+    savedArchive = null;
+    try {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      const fallback = await canvas.findByText('Choose PPSSPP and review', { selector: 'button' });
+      await expect(choose).not.toBeInTheDocument();
+      await expect(within(review).getByText(movedZip)).toBeVisible();
+      await userEvent.click(within(review).getByRole('button', { name: 'Back' }));
+      await waitFor(() => expect(fallback).toHaveFocus());
+    } finally {
+      focusManager.setFocused(undefined);
+    }
   },
 };
 
