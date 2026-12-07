@@ -36,7 +36,7 @@ Between tasks in a continuing session, refresh the current issue, source, instru
 - Never claim that a generic file digest proves RetroAchievements compatibility. Official identification requires the relevant rcheevos algorithm and authoritative matching data. Unknown is a first-class result.
 - Separate requested and observed play mode, local and server-confirmed progress, and sample and real data. Casual is the player-facing name for softcore.
 - Preserve original games and saves. Patching creates a separate reviewed output with input/output verification; never overwrite originals.
-- No passwords or tokens in logs, fixtures, frontend bundles, or documentation. No awards or leaderboard submission without a deliberately implemented protocol integration.
+- No passwords or tokens in logs, fixtures, frontend bundles, or documentation. No awards or leaderboard submission without a deliberately implemented protocol integration. [ADR 0007](docs/architecture/decisions/0007-tracked-retroarch-sessions.md) permits only one RetroAchievements `login2` request per setup, which obtains a token. In an explicitly tracked session, the qualified RetroArch build's own RetroAchievements client may submit for the player. Each further emulator needs its own decision. RAbbitDen itself submits nothing.
 - Do not embed copyrighted games, BIOS files, downloaded game art, or private user data in fixtures.
 - User changes and authorization take precedence. Do not require repeated approvals for routine reversible implementation.
 
