@@ -173,6 +173,7 @@ pub(super) async fn run(
     if !json {
         print_play_notice(session, selection.input_snapshot_id);
     }
+    // Keep the emulator futures out of the CLI dispatcher's Windows stack.
     let result = match (session, probe) {
         #[cfg(any(target_os = "linux", all(windows, target_arch = "x86_64")))]
         (
@@ -181,20 +182,28 @@ pub(super) async fn run(
             | RetroArchSession::RecordCheckpoint,
             Some(probe),
         ) => {
-            rabbitden_core::play_retroarch_game_boy(
+            Box::pin(rabbitden_core::play_retroarch_game_boy(
                 library,
                 channel,
                 selection,
                 probe.patch,
                 session,
                 cancelled,
-            )
+            ))
             .await
         }
         (_, Some(probe)) => {
-            run_retroarch_probe(library, channel, selection, probe, cancelled).await
+            Box::pin(run_retroarch_probe(
+                library, channel, selection, probe, cancelled,
+            ))
+            .await
         }
-        (_, None) => run_retroarch_session(library, channel, selection, session, cancelled).await,
+        (_, None) => {
+            Box::pin(run_retroarch_session(
+                library, channel, selection, session, cancelled,
+            ))
+            .await
+        }
     }?;
     if json {
         super::emit_json(&result)?;
