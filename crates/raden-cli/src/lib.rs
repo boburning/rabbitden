@@ -1489,6 +1489,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::RaManualUnlockDraft(request) => {
             return manual_unlock_draft::run(request, args.json);
         }
+        Command::StudioProjects {
+            request: studio_projects::Request::ValidateTrigger { file },
+        } => return studio_projects::validate_trigger(file, args.json).await,
         Command::VerifyPreparedBatch {
             request,
             report,

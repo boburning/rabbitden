@@ -6,7 +6,10 @@ use rabbitden_core::{
     StudioTriggerStatus, read_studio_plan_section, review_studio_draft_package,
     validate_studio_trigger_file,
 };
-use std::{num::NonZeroU32, path::PathBuf};
+use std::{
+    num::NonZeroU32,
+    path::{Path, PathBuf},
+};
 
 #[derive(Subcommand)]
 pub(crate) enum Request {
@@ -159,27 +162,7 @@ impl ProjectEditArguments {
 
 pub(crate) async fn run(location: &LibraryLocation, request: Request, json: bool) -> Result<u8> {
     let project = match request {
-        Request::ValidateTrigger { file } => {
-            let check = validate_studio_trigger_file(&file).await?;
-            if json {
-                emit_json(&check)?;
-            } else {
-                println!("rcheevos {} trigger check", check.engine_version);
-                match &check.status {
-                    StudioTriggerStatus::Valid => println!("The trigger passed the static check."),
-                    StudioTriggerStatus::SyntaxError { message } => {
-                        println!("Syntax error: {}", terminal_label(message));
-                    }
-                    StudioTriggerStatus::ValidationFinding { message } => {
-                        println!("Validation finding: {}", terminal_label(message));
-                    }
-                }
-            }
-            return Ok(u8::from(!matches!(
-                check.status,
-                StudioTriggerStatus::Valid
-            )));
-        }
+        Request::ValidateTrigger { .. } => unreachable!("trigger checks use no workspace"),
         Request::Create { title, context } => {
             location
                 .create_studio_project(
@@ -428,6 +411,28 @@ pub(crate) async fn run(location: &LibraryLocation, request: Request, json: bool
         print_project(&project);
     }
     Ok(0)
+}
+
+pub(crate) async fn validate_trigger(file: &Path, json: bool) -> Result<u8> {
+    let check = validate_studio_trigger_file(file).await?;
+    if json {
+        emit_json(&check)?;
+    } else {
+        println!("rcheevos {} trigger check", check.engine_version);
+        match &check.status {
+            StudioTriggerStatus::Valid => println!("The trigger passed the static check."),
+            StudioTriggerStatus::SyntaxError { message } => {
+                println!("Syntax error: {}", terminal_label(message));
+            }
+            StudioTriggerStatus::ValidationFinding { message } => {
+                println!("Validation finding: {}", terminal_label(message));
+            }
+        }
+    }
+    Ok(u8::from(!matches!(
+        check.status,
+        StudioTriggerStatus::Valid
+    )))
 }
 
 fn plan_section(text: Option<&str>, clear: bool) -> StudioPlanSectionEdit<'_> {

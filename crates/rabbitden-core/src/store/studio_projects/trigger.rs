@@ -31,7 +31,11 @@ pub async fn validate_studio_trigger_file(path: &Path) -> Result<StudioTriggerCh
         if definition.len() > MAX_TRIGGER_BYTES {
             return Err(Error::InvalidStudioProject(TOO_LARGE));
         }
-        let status = match validate_trigger(definition.trim()) {
+        let expression = definition
+            .strip_suffix("\r\n")
+            .or_else(|| definition.strip_suffix('\n'))
+            .unwrap_or(&definition);
+        let status = match validate_trigger(expression) {
             Ok(TriggerCheck::Valid) => StudioTriggerStatus::Valid,
             Ok(TriggerCheck::SyntaxError(message)) => StudioTriggerStatus::SyntaxError { message },
             Ok(TriggerCheck::ValidationFinding(message)) => {

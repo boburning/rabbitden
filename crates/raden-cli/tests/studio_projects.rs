@@ -134,9 +134,32 @@ fn preflights_one_local_trigger_with_pinned_rcheevos() {
             .unwrap()
             .contains("expects another condition")
     );
-    for invalid in ["\n", "0xH1234=1\n0xH2345=2", &" ".repeat(4097)] {
+    for invalid in [
+        "\n",
+        "0xH1234=1\n0xH2345=2",
+        "0xH1234=1\n\n",
+        "\t0xH1234=1",
+        "0xH1234=1\u{a0}",
+        &" ".repeat(4097),
+    ] {
         assert_eq!(check(invalid, 1)["error"]["code"], "invalid_studio_project");
     }
+    std::fs::write(&path, "0xH1234=1\n").unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_raden"))
+        .current_dir(temp.path())
+        .args([
+            "--json",
+            "studio-projects",
+            "validate-trigger",
+            "trigger.txt",
+        ])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&result.stdout).unwrap()["state"],
+        "valid",
+    );
     assert!(!temp.path().join("absent").exists());
 }
 
