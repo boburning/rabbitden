@@ -101,7 +101,7 @@ export function TrackedRetroArchSignIn({
           close.current?.focus();
         }
         const queryKey = changed === 'profile' ? profileOptions.queryKey : keyOptions.queryKey;
-        await queryClient.invalidateQueries({ queryKey, exact: true });
+        await queryClient.resetQueries({ queryKey, exact: true });
       } else if (active === submit.current) {
         password.current?.focus();
       }
