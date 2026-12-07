@@ -157,7 +157,7 @@ export function RetroArchPlay({
     networkMode: 'always',
     retry: false,
   });
-  const localLaunchId = useMutationState({
+  const localLaunch = useMutationState({
     filters: {
       mutationKey,
       exact: true,
@@ -171,8 +171,20 @@ export function RetroArchPlay({
         );
       },
     },
-    select: (mutation) => mutation.mutationId,
+    select: (mutation) => {
+      const request = mutation.state.variables;
+      return {
+        id: mutation.mutationId,
+        keepsCartridgeSave:
+          typeof request === 'object' &&
+          request !== null &&
+          'session' in request &&
+          request.session === 'record_local_save',
+      };
+    },
   }).at(-1);
+  const localLaunchId = localLaunch?.id;
+  const sessionKeepsCartridgeSave = localLaunch?.keepsCartridgeSave ?? keepLocalSave;
   const ownPending = localLaunchId !== undefined;
   const pending = useIsMutating({ mutationKey: playKey }) > 0;
   const activeWindow = useQuery({
@@ -477,7 +489,7 @@ export function RetroArchPlay({
       {surface === 'library' && <h5>RetroArch play</h5>}
       <p>
         {(gameBoyColor || rawCartridge || !windows) &&
-          !keepLocalSave &&
+          !sessionKeepsCartridgeSave &&
           'Cartridge saves from this session are temporary. '}
         RetroAchievements tracking is turned off for this session.
       </p>
@@ -485,7 +497,7 @@ export function RetroArchPlay({
         <label className="ra-save-choice">
           <input
             type="checkbox"
-            checked={keepLocalSave}
+            checked={sessionKeepsCartridgeSave}
             disabled={pending}
             onChange={(event) => {
               const keep = event.currentTarget.checked;

@@ -2,6 +2,7 @@ import { skipToken, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import {
   useCallback,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useRef,
@@ -23,7 +24,8 @@ import {
   applicationKeys,
   capabilitiesQueryOptions,
   retroArchPlayProfile,
-  useHomeRetroArchPlayTarget,
+  useActiveRetroArchLaunch,
+  useRecentHomeRetroArchPlay,
   useRetroArchGameMatch,
   type RetroAchievementsRequest,
   type RetroArchPlayCapabilities,
@@ -79,6 +81,8 @@ function HomeFeature(props: HomePlayProps) {
     retry: false,
   });
   const chosen = selection.data;
+  const launch = useActiveRetroArchLaunch(clientId, props.capabilities);
+  const showCapturedLaunch = launch && (!chosen || launch.ownerGameId !== chosen.gameId);
   const [focusRequest, setFocusRequest] = useState(0);
   const consumedFocus = useRef(0);
   const focusHeading = () => heading.current?.focus({ preventScroll: true });
@@ -98,9 +102,9 @@ function HomeFeature(props: HomePlayProps) {
 
   return (
     <>
-      {homeGameChoice && selection.isPending ? (
+      {!launch && homeGameChoice && selection.isPending ? (
         <p role="status">Loading Home…</p>
-      ) : homeGameChoice && selection.isError ? (
+      ) : !launch && homeGameChoice && selection.isError ? (
         <div className="home-play-recovery">
           <p role="status">Could not load the Home game. {errorMessage(selection.error)}</p>
           <Button
@@ -113,7 +117,7 @@ function HomeFeature(props: HomePlayProps) {
           </Button>
           <LibraryLink />
         </div>
-      ) : chosen && client.retroAchievements ? (
+      ) : !showCapturedLaunch && chosen && client.retroAchievements ? (
         <>
           <HomeFeaturedCopy key={chosen.gameId} focusFallback={heading}>
             <h2>{chosen.title}</h2>
@@ -147,7 +151,12 @@ function HomeFeature(props: HomePlayProps) {
           <LibraryLink />
         </>
       ) : (
-        <HomeRetroArchPlay {...props} onPrimaryAction={onPrimaryAction} />
+        <HomeRetroArchPlay
+          {...props}
+          launch={launch}
+          restoreHomeChoice={Boolean(homeGameChoice && (chosen || !selection.isSuccess))}
+          onPrimaryAction={onPrimaryAction}
+        />
       )}
       {homeGameChoice && savedLibraryGames && (
         <HomeGameChooser
@@ -155,7 +164,7 @@ function HomeFeature(props: HomePlayProps) {
           savedGames={savedLibraryGames}
           choice={homeGameChoice}
           gameId={chosen?.gameId}
-          available={selection.isSuccess}
+          available={selection.isSuccess && !launch}
           onStartRead={focusHeading}
           onChosen={requestActionFocus}
         />
@@ -169,15 +178,18 @@ function HomeRetroArchPlay({
   service,
   heading,
   capabilities,
+  launch,
+  restoreHomeChoice,
   onPrimaryAction,
-}: HomePlayProps & { onPrimaryAction: (element: HTMLElement | null) => void }) {
+}: HomePlayProps & {
+  launch: ReturnType<typeof useActiveRetroArchLaunch>;
+  restoreHomeChoice: boolean;
+  onPrimaryAction: (element: HTMLElement | null) => void;
+}) {
   const { client, data } = useApplication();
   const [recoveryTarget, setRecoveryTarget] = useState<RetroArchPlayTarget | null>(null);
-  const {
-    recent,
-    launch,
-    target: selected,
-  } = useHomeRetroArchPlayTarget(clientId, service, capabilities);
+  const recent = useRecentHomeRetroArchPlay(clientId, service, capabilities);
+  const selected = launch?.target ?? recent.data;
   // A recent-play refresh can omit a refused copy. Keep its recovery visible
   // while allowing a newly verified listing for that copy to take over.
   const target =
@@ -204,6 +216,7 @@ function HomeRetroArchPlay({
     : recentSuperNintendo
       ? recordedOwner
       : currentOwnerGameId;
+  const progressGameId = launch ? launch.ownerGameId : match?.game.gameId;
   const refreshingRecent = !launch && recent.isFetching;
   const readingOwner = !launch && saved.isFetching;
   const checkingRecent = recentSuperNintendo && saved.isPending && readingOwner;
@@ -247,7 +260,9 @@ function HomeRetroArchPlay({
             needsRecentCheck,
           ].join(':')}
           focusFallback={
-            profile !== 'windows' || target.system === 'game_boy' ? heading : undefined
+            restoreHomeChoice || profile !== 'windows' || target.system === 'game_boy'
+              ? heading
+              : undefined
           }
         >
           <h2>{target.fileName}</h2>
@@ -318,14 +333,14 @@ function HomeRetroArchPlay({
               />
             )}
           {client.retroAchievements &&
-            match &&
+            typeof progressGameId === 'number' &&
             target.system !== 'super_nintendo' &&
             target.system !== 'game_boy_advance' && (
               <HomeGameProgress
                 key={[target.copyId, target.sourceSha256, target.raHash].join(':')}
                 clientId={clientId}
                 service={client.retroAchievements}
-                gameId={match.game.gameId}
+                gameId={progressGameId}
                 canManageKey={data.raWebApiCredentials}
               />
             )}
@@ -350,13 +365,14 @@ function HomeFeaturedCopy({
   children: ReactNode;
 }) {
   const article = useRef<HTMLElement>(null);
+  const restoreFocus = useEffectEvent((region: HTMLElement | null) => {
+    const fallback = focusFallback?.current;
+    if (fallback?.isConnected && region?.contains(document.activeElement)) fallback.focus();
+  });
   useLayoutEffect(() => {
     const region = article.current;
-    const fallback = focusFallback?.current;
-    return () => {
-      if (fallback?.isConnected && region?.contains(document.activeElement)) fallback.focus();
-    };
-  }, [focusFallback]);
+    return () => restoreFocus(region);
+  }, []);
   return (
     <article className="home-play-copy" ref={article}>
       {children}

@@ -8855,8 +8855,9 @@ const returnToGameBoyAdvanceWindow = fn<
 export const WindowsGameBoyAdvanceReturnsToItsWindow: Story = {
   loaders: [
     async () => ({
-      history: createMemoryHistory({ initialEntries: ['/library'] }),
+      history: createMemoryHistory({ initialEntries: ['/home'] }),
       owner: { current: indexedGame },
+      savedHome: homeGameChoiceFixture(),
     }),
   ],
   beforeEach: () => {
@@ -8867,6 +8868,7 @@ export const WindowsGameBoyAdvanceReturnsToItsWindow: Story = {
   },
   render: (args, { loaded }) => {
     const owner = loaded.owner as { current: RaGameOwner };
+    const savedHome = loaded.savedHome as ReturnType<typeof homeGameChoiceFixture>;
     const client = gameBoyAdvanceClient(true, {
       play: playWindowsGameBoyAdvance,
       readGamePlayTargets: async (gameId) =>
@@ -8880,6 +8882,15 @@ export const WindowsGameBoyAdvanceReturnsToItsWindow: Story = {
         history={loaded.history as ReturnType<typeof createMemoryHistory>}
         client={{
           ...client,
+          homeGameChoice: {
+            read: async () => ({
+              ...savedHome.chosenGame,
+              gameId: owningGameId + 10,
+              title: 'Pinned Home game',
+            }),
+            write: savedHome.write,
+          },
+          savedLibraryGames: savedHome.client.savedLibraryGames,
           retroAchievements: {
             ...client.retroAchievements,
             readSavedGame: async (gameId) => {
@@ -8898,6 +8909,8 @@ export const WindowsGameBoyAdvanceReturnsToItsWindow: Story = {
     );
   },
   play: async ({ canvas, userEvent, loaded }) => {
+    await expect(await canvas.findByRole('heading', { name: 'Pinned Home game' })).toBeVisible();
+    await userEvent.click(canvas.getByRole('link', { name: /^Library/ }));
     await userEvent.click(
       await canvas.findByRole('button', { name: 'View details for Orchard Circuit.GBA' }),
     );
@@ -8941,6 +8954,10 @@ export const WindowsGameBoyAdvanceReturnsToItsWindow: Story = {
       await expect(
         await canvas.findByRole('heading', { name: 'Orchard Circuit.GBA' }),
       ).toBeVisible();
+      await expect(
+        canvas.queryByRole('heading', { name: 'Pinned Home game' }),
+      ).not.toBeInTheDocument();
+      await expect(canvas.queryByRole('button', { name: 'Change game' })).not.toBeInTheDocument();
       const returnFromHome = await canvas.findByRole('button', { name: 'Return to session' });
       returnFromHome.focus();
       await userEvent.keyboard('{Enter}');
@@ -8955,6 +8972,10 @@ export const WindowsGameBoyAdvanceReturnsToItsWindow: Story = {
       gameBoyAdvanceWindowOpen = false;
       finish();
     }
+    await expect(await canvas.findByRole('heading', { name: 'Pinned Home game' })).toBeVisible();
+    await expect(canvas.getByRole('button', { name: 'Change game' })).toBeVisible();
+    const savedHome = loaded.savedHome as ReturnType<typeof homeGameChoiceFixture>;
+    await expect(savedHome.write).not.toHaveBeenCalled();
     await expect(playWindowsGameBoyAdvance).toHaveBeenCalledWith(
       'synthetic-gba',
       expect.any(String),
@@ -8966,9 +8987,6 @@ export const WindowsGameBoyAdvanceReturnsToItsWindow: Story = {
       expect.any(String),
     );
     await expect(playWindowsGameBoyAdvance).toHaveBeenCalledTimes(1);
-    await expect(
-      await canvas.findByText('Play a checked game from Library to find it here.'),
-    ).toBeVisible();
   },
 };
 
@@ -9320,5 +9338,56 @@ export const KeepsPlanFocusWhenAClearedGoalDisappears: Story = {
     await userEvent.keyboard('{Enter}');
     await expect(plan.getByRole('heading', { name: 'Play plan' })).toHaveFocus();
     await expect(clearGoal).not.toHaveBeenCalled();
+  },
+};
+
+export const HomeKeepsThePinnedCopyRecoveryAfterALaunchRefusal: Story = {
+  args: { initialEntry: '/home' },
+  loaders: [
+    async () => {
+      const { chosenGame, write } = homeGameChoiceFixture();
+      const chosen = { ...chosenGame, systemId: GAME_BOY_ADVANCE_SYSTEM_ID };
+      let available = true;
+      let finish = () => {};
+      const completion = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      const client = gameBoyAdvanceClient(true, {
+        readGamePlayTargets: async (gameId) =>
+          available && gameId === chosen.gameId ? [homeGameBoyAdvanceTarget] : [],
+        play: async () => {
+          await completion;
+          available = false;
+          return { state: 'copy_rejected', reason: { state: 'copy_changed' } };
+        },
+      });
+      return {
+        finish,
+        client: {
+          ...client,
+          homeGameChoice: { read: async () => chosen, write },
+        } satisfies ApplicationClient,
+      };
+    },
+  ],
+  render: (args, { loaded }) => (
+    <ApplicationScenario {...args} client={loaded.client as ApplicationClient} />
+  ),
+  play: async ({ canvas, userEvent, loaded }) => {
+    const copy = await canvas.findByText(homeGameBoyAdvanceTarget.fileName);
+    await expect(copy).toBeVisible();
+    const play = canvas.getByRole('button', { name: 'Play' });
+    await waitFor(() => expect(play).not.toHaveAttribute('aria-disabled', 'true'));
+    try {
+      await userEvent.click(play);
+      await expect(await canvas.findByText('Waiting for RetroArch.')).toBeVisible();
+      await expect(play).toBeInTheDocument();
+      await expect(canvas.getByRole('heading', { name: indexedGame.title })).toBeVisible();
+    } finally {
+      (loaded.finish as () => void)();
+    }
+    const recovery = await canvas.findByRole('link', { name: 'Check file in Library' });
+    await expect(recovery).toHaveAttribute('href', expect.stringContaining('Orchard'));
+    await expect(canvas.getByRole('heading', { name: indexedGame.title })).toBeVisible();
   },
 };
