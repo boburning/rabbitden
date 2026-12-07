@@ -367,6 +367,121 @@ export const SavedResultAndChangedFile: Story = {
   },
 };
 
+const compatibilityGuideLink = 'Read player compatibility testing guidelines';
+
+export const OpensCompatibilityGuidanceFromAnUnmatchedFile: Story = {
+  loaders: [
+    async () => {
+      const history = createMemoryHistory({ initialEntries: ['/library?q=Orbit'] });
+      let identity: RaIdentity = {
+        copyId,
+        systemId,
+        observation: null,
+        state: 'unobserved',
+      };
+      const client: ApplicationClient = {
+        ...progressClient,
+        retroAchievements: {
+          ...progressClient.retroAchievements,
+          read: async () => ({
+            identity,
+            ownership: { state: identity.observation ? 'unknown' : 'hash_unavailable' },
+          }),
+          check: async (copy, system) => {
+            identity = { copyId: copy, systemId: system, observation, state: 'unknown' };
+            return {
+              identity,
+              probe: {
+                copyId: copy,
+                systemId: system,
+                result: { state: 'computed', ...observation },
+              },
+            };
+          },
+        },
+      };
+      return { client, history };
+    },
+  ],
+  render: (args, { loaded }) => (
+    <ApplicationScenario
+      {...args}
+      client={loaded.client as ApplicationClient}
+      history={loaded.history as ReturnType<typeof createMemoryHistory>}
+    />
+  ),
+  play: async ({ canvas, userEvent, loaded }) => {
+    const history = loaded.history as ReturnType<typeof createMemoryHistory>;
+    await userEvent.click(await canvas.findByRole('button', { name: /^Orbit Runner\.nes/ }));
+    await expect(await canvas.findByText('No saved file check')).toBeVisible();
+    await expect(canvas.queryByRole('link', { name: compatibilityGuideLink })).toBeNull();
+
+    await userEvent.click(canvas.getByRole('button', { name: 'Check file' }));
+    await expect(await canvas.findByText('No match in imported public listings')).toBeVisible();
+    const guide = await canvas.findByRole('link', { name: compatibilityGuideLink });
+    guide.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await canvas.findByRole('heading', { name: 'Player Compatibility Testing' }),
+    ).toHaveFocus();
+    await expect(
+      canvas.getByText(
+        'https://docs.retroachievements.org/guidelines/content/player-compatibility-testing.html',
+      ),
+    ).toBeVisible();
+
+    history.back();
+    await expect(
+      await canvas.findByRole('heading', { name: 'Orbit Runner.nes', level: 3 }),
+    ).toHaveFocus();
+    await expect(canvas.getByRole('searchbox', { name: 'Search files' })).toHaveValue('Orbit');
+    await expect(await canvas.findByRole('link', { name: compatibilityGuideLink })).toBeVisible();
+  },
+};
+
+export const KeepsCompatibilityGuidanceOffChangedAndMatchedChecks: Story = {
+  loaders: [
+    async () => {
+      let identity: RaIdentity = { copyId, systemId, observation: null, state: 'copy_changed' };
+      const client: ApplicationClient = {
+        ...progressClient,
+        retroAchievements: {
+          ...progressClient.retroAchievements,
+          read: async () => ({
+            identity,
+            ownership: { state: identity.observation ? 'unknown' : 'hash_unavailable' },
+          }),
+          check: async (copy, system) => {
+            identity = compatible;
+            return {
+              identity,
+              probe: {
+                copyId: copy,
+                systemId: system,
+                result: { state: 'computed', ...observation },
+              },
+            };
+          },
+        },
+      };
+      return { client };
+    },
+  ],
+  render: (args, { loaded }) => (
+    <ApplicationScenario {...args} client={loaded.client as ApplicationClient} />
+  ),
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: /^Orbit Runner\.nes/ }));
+    await expect(
+      await canvas.findByText('File changed since its saved check. Check it again.'),
+    ).toBeVisible();
+    await expect(canvas.queryByRole('link', { name: compatibilityGuideLink })).toBeNull();
+    await userEvent.click(canvas.getByRole('button', { name: 'Check file' }));
+    await expect(await canvas.findByText('Listed as compatible')).toBeVisible();
+    await expect(canvas.queryByRole('link', { name: compatibilityGuideLink })).toBeNull();
+  },
+};
+
 const pagedMatchingListings: NonNullable<ApplicationClient['readSavedMatchingListings']> = async (
   system,
   raHash,

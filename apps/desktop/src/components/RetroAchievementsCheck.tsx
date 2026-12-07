@@ -596,6 +596,16 @@ export function RetroAchievementsCheck(
             focusCheckFile={focusCheckFile}
           />
         )}
+      {currentResult && !saved.isFetching && result?.state === 'unknown' && (
+        <Link
+          className="text-button"
+          to="/guides"
+          search={{ guide: 'player-compatibility-testing' }}
+          onClick={rememberOriginCopy}
+        >
+          Read player compatibility testing guidelines
+        </Link>
+      )}
       {game && (
         <Link
           className="text-button"

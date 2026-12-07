@@ -437,6 +437,8 @@ On Windows, a cartridge check compares the opened directory with the saved NTFS 
 
 When a saved hash matches multiple listings, open **View saved matching listings** in the Library file details. This reads the saved page IDs, titles, labels, and capture sources without opening the game or contacting RetroAchievements. Use **First page** if the workspace changes between pages. If the first page no longer has multiple matches, Library reloads the saved check. Preparation requires a unique saved match.
 
+When a current file check calculates a RetroAchievements hash and finds no match in the imported public listings, Library offers **Read player compatibility testing guidelines**. The guide explains the official program and who decides whether a candidate hash can be tested. Use Back to return to the checked copy and the same Library search.
+
 In RADen, use `raden ra-listing-matches --system-id <id> <hash>` with the observation’s system and RetroAchievements hash. Add `--json` for the labels and next cursor. Pass `nextCursor` to `--cursor` with the same system and hash.
 
 Use `raden ra-identity-batch --system-id <id> <copy-id>...` to review 1 to 50 selected copies for one system. RADen reads the current catalog and saved observations from one workspace snapshot. The report includes one result per requested copy in the same order, including unavailable copies and copies without an observation. Add `--json` to save the result array. Re-run the same batch after importing a newer catalog capture to see which matches changed. The read leaves saved hashes, inventory and game files as they were.
