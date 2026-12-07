@@ -27,7 +27,7 @@
       {
         "name": "utilities",
         "patterns": [
-          "apps/desktop/src/lib/{discover-search,errors,format,library-state,library-search,ppsspp-package,utils}.ts"
+          "apps/desktop/src/lib/{discover-search,errors,format,library-state,library-search,official-guides,ppsspp-package,utils}.ts"
         ]
       },
       {

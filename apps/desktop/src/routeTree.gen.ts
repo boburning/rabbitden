@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root';
 import { Route as IndexRouteImport } from './routes/index';
 import { Route as DiscoverRouteImport } from './routes/discover';
 import { Route as EmulatorsRouteImport } from './routes/emulators';
+import { Route as GuidesRouteImport } from './routes/guides';
 import { Route as HomeRouteImport } from './routes/home';
 import { Route as LibraryRouteImport } from './routes/library';
 import { Route as RecoveryRouteImport } from './routes/recovery';
@@ -33,6 +34,11 @@ const DiscoverRoute = DiscoverRouteImport.update({
 const EmulatorsRoute = EmulatorsRouteImport.update({
   id: '/emulators',
   path: '/emulators',
+  getParentRoute: () => rootRouteImport,
+} as any);
+const GuidesRoute = GuidesRouteImport.update({
+  id: '/guides',
+  path: '/guides',
   getParentRoute: () => rootRouteImport,
 } as any);
 const HomeRoute = HomeRouteImport.update({
@@ -75,6 +81,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute;
   '/discover': typeof DiscoverRoute;
   '/emulators': typeof EmulatorsRoute;
+  '/guides': typeof GuidesRoute;
   '/home': typeof HomeRoute;
   '/library': typeof LibraryRoute;
   '/recovery': typeof RecoveryRoute;
@@ -87,6 +94,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute;
   '/discover': typeof DiscoverRoute;
   '/emulators': typeof EmulatorsRoute;
+  '/guides': typeof GuidesRoute;
   '/home': typeof HomeRoute;
   '/library': typeof LibraryRoute;
   '/recovery': typeof RecoveryRoute;
@@ -100,6 +108,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute;
   '/discover': typeof DiscoverRoute;
   '/emulators': typeof EmulatorsRoute;
+  '/guides': typeof GuidesRoute;
   '/home': typeof HomeRoute;
   '/library': typeof LibraryRoute;
   '/recovery': typeof RecoveryRoute;
@@ -114,6 +123,7 @@ export interface FileRouteTypes {
     | '/'
     | '/discover'
     | '/emulators'
+    | '/guides'
     | '/home'
     | '/library'
     | '/recovery'
@@ -126,6 +136,7 @@ export interface FileRouteTypes {
     | '/'
     | '/discover'
     | '/emulators'
+    | '/guides'
     | '/home'
     | '/library'
     | '/recovery'
@@ -138,6 +149,7 @@ export interface FileRouteTypes {
     | '/'
     | '/discover'
     | '/emulators'
+    | '/guides'
     | '/home'
     | '/library'
     | '/recovery'
@@ -151,6 +163,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute;
   DiscoverRoute: typeof DiscoverRoute;
   EmulatorsRoute: typeof EmulatorsRoute;
+  GuidesRoute: typeof GuidesRoute;
   HomeRoute: typeof HomeRoute;
   LibraryRoute: typeof LibraryRoute;
   RecoveryRoute: typeof RecoveryRoute;
@@ -181,6 +194,13 @@ declare module '@tanstack/react-router' {
       path: '/emulators';
       fullPath: '/emulators';
       preLoaderRoute: typeof EmulatorsRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    '/guides': {
+      id: '/guides';
+      path: '/guides';
+      fullPath: '/guides';
+      preLoaderRoute: typeof GuidesRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     '/home': {
@@ -239,6 +259,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   DiscoverRoute: DiscoverRoute,
   EmulatorsRoute: EmulatorsRoute,
+  GuidesRoute: GuidesRoute,
   HomeRoute: HomeRoute,
   LibraryRoute: LibraryRoute,
   RecoveryRoute: RecoveryRoute,

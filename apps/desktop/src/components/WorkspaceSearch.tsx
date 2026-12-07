@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
 import { applicationKeys } from '../lib/library-queries';
+import { officialGuides, type OfficialGuide } from '../lib/official-guides';
 import { CopyText } from './CopyText';
 import { LibraryPageNavigation } from './LibraryPageNavigation';
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from './ui/sheet';
@@ -19,23 +20,10 @@ const workspacePages = [
   { to: '/emulators', title: 'Emulator setup' },
   { to: '/retroachievements', title: 'RetroAchievements settings' },
   { to: '/recovery', title: 'Workspace recovery' },
+  { to: '/guides', title: 'Guides' },
   { to: '/roadmap', title: 'What’s next' },
 ] as const;
 
-const guides = [
-  {
-    title: 'RetroAchievements documentation',
-    href: 'https://docs.retroachievements.org/',
-    summary: 'Find account setup, supported emulators, and achievement rules.',
-  },
-  {
-    title: 'RetroArch and Libretro documentation',
-    href: 'https://docs.libretro.com/',
-    summary: 'Find core support, input settings, and save file guidance.',
-  },
-] as const;
-
-type Guide = (typeof guides)[number];
 type Destination = (typeof workspacePages)[number]['to'] | { gameId: number };
 
 export function WorkspaceSearch({
@@ -48,6 +36,9 @@ export function WorkspaceSearch({
   const { client, data } = useApplication();
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const readingGuide = useRouterState({
+    select: ({ location }) => location.pathname === '/guides' && 'guide' in location.search,
+  });
   const trigger = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const guideHeading = useRef<HTMLHeadingElement>(null);
@@ -55,7 +46,7 @@ export function WorkspaceSearch({
   const queued = useRef<Destination | null>(null);
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
-  const [guide, setGuide] = useState<Guide | null>(null);
+  const [guide, setGuide] = useState<OfficialGuide | null>(null);
   const [cursors, setCursors] = useState<readonly (number | null)[]>([null]);
   const query = text.trim();
   const term = query.toLowerCase();
@@ -75,7 +66,7 @@ export function WorkspaceSearch({
       (to !== '/retroachievements' || data.raWebApiCredentials) &&
       title.toLowerCase().includes(term),
   );
-  const matchingGuides = guides.filter(({ title }) => title.toLowerCase().includes(term));
+  const matchingGuides = officialGuides.filter(({ title }) => title.toLowerCase().includes(term));
   const next = games.data?.nextAfterGameId;
 
   useEffect(() => {
@@ -117,14 +108,17 @@ export function WorkspaceSearch({
     if (!destination) return;
 
     const nextPath = typeof destination === 'string' ? destination : `/game/${destination.gameId}`;
-    if (pathname === nextPath) {
+    if (destination === '/guides' && readingGuide) {
+      void navigate({ to: '/guides', search: {} });
+    } else if (pathname === nextPath) {
       focusPage();
     } else if (typeof destination === 'object') {
       void navigate({ to: '/game/$gameId', params: { gameId: String(destination.gameId) } });
     } else if (
       destination === '/library' ||
       destination === '/discover' ||
-      destination === '/emulators'
+      destination === '/emulators' ||
+      destination === '/guides'
     ) {
       void navigate({ to: destination, search: {} });
     } else {

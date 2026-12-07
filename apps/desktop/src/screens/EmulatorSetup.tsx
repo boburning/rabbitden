@@ -1,6 +1,6 @@
 import type { RetroArchSetupProfile } from '@rabbitden/contracts';
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate, useSearch } from '@tanstack/react-router';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useId, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -30,7 +30,7 @@ const systems = {
 } satisfies Record<RetroArchSetupSystem, { label: string; core: string }>;
 
 export function EmulatorSetup() {
-  const { client } = useApplication();
+  const { client, data } = useApplication();
   const capabilities = useQuery(capabilitiesQueryOptions(client));
   const { system: requestedSystem } = useSearch({ from: '/emulators' });
   const superNintendo = capabilities.data?.retroarchSuperNintendoTemporaryPlay === true;
@@ -51,6 +51,11 @@ export function EmulatorSetup() {
           <h1 tabIndex={-1}>Emulators</h1>
           <p>Check and save emulator files for this device.</p>
         </div>
+        {!data.androidLibrary && (client.environment !== 'native' || data.canScan) && (
+          <Link className="text-button" to="/guides" search={{ guide: 'emulator-support' }}>
+            Official emulator support
+          </Link>
+        )}
       </header>
       {!client.retroArchSetup || capabilities.data?.retroarchSetup === false ? (
         <p>{supportedSetup}</p>
