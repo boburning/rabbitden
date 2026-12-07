@@ -63,6 +63,13 @@ fn drafts_local_manual_unlock_requests_and_reports_missing_details() {
     assert_eq!(with_ticket["missingDetails"], json!([]));
     assert_eq!(with_ticket["achievementType"], "challenge");
     assert_eq!(with_ticket["mode"], "hardcore");
+    assert_eq!(
+        with_ticket["ticketUrl"],
+        "https://retroachievements.org/ticket/42"
+    );
+    let canonical = ["--ticket", "https://retroachievements.org/ticket/42"];
+    let same_ticket = request(&[bug.as_slice(), &proof, &canonical].concat(), 0);
+    assert_eq!(same_ticket, with_ticket);
 
     let sync = ["--mode", "casual", "--cause", "network-sync"];
     assert_eq!(
@@ -95,6 +102,21 @@ fn drafts_local_manual_unlock_requests_and_reports_missing_details() {
     for args in [
         ["--proof", "file:///private/local.png"],
         ["--proof", "https://user:secret@example.org/proof"],
+        ["--ticket", "https://retroachievements.org/"],
+        ["--ticket", "https://retroachievements.org/ticket/0"],
+        [
+            "--ticket",
+            "https://retroachievements.org/ticketmanager.php?i=0",
+        ],
+        [
+            "--ticket",
+            "https://retroachievements.org/ticketmanager.php?i=42&i=99",
+        ],
+        ["--proof", "https://localhost/proof.png"],
+        ["--proof", "https://127.0.0.1/proof.png"],
+        ["--proof", "https://192.168.42.1/proof.png"],
+        ["--proof", "https://[::1]/proof.png"],
+        ["--proof", "https://[::ffff:192.168.42.1]/proof.png"],
         ["--ticket", "https://another.example/report/42"],
     ] {
         let invalid = run(&args, true);
