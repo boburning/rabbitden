@@ -1,14 +1,16 @@
-import type { RaHashPageReview, RaSupportedHash } from '@rabbitden/contracts/native';
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useId, useRef, useState } from 'react';
 
-import type { ApplicationClient } from '../lib/application-client';
 import { errorMessage } from '../lib/errors';
 import { plural } from '../lib/format';
+import type { SavedPublicHashPageClient } from '../lib/library-queries';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 
-type HashPage = NonNullable<ApplicationClient['savedPublicHashPage']>;
+type HashPageReview = NonNullable<
+  Awaited<ReturnType<SavedPublicHashPageClient['review']>>
+>['listing'];
+type SupportedHash = HashPageReview['added'][number];
 const rowsPerPage = 20;
 
 export function SavedHashPageImport({
@@ -17,7 +19,7 @@ export function SavedHashPageImport({
   onImported,
 }: {
   clientId: string;
-  hashPage: HashPage;
+  hashPage: SavedPublicHashPageClient;
   onImported: () => Promise<void>;
 }) {
   const formLabel = useId();
@@ -120,7 +122,7 @@ export function SavedHashPageImport({
   );
 }
 
-function HashPageReview({ listing }: { listing: RaHashPageReview }) {
+function HashPageReview({ listing }: { listing: HashPageReview }) {
   const [visibleRows, setVisibleRows] = useState(rowsPerPage);
   const { added, removed, changed, candidate, previous, rawCopyMatches } = listing;
   const rows = [
@@ -212,7 +214,7 @@ function HashPageReview({ listing }: { listing: RaHashPageReview }) {
   );
 }
 
-function HashDetails({ label, row }: { label: string; row: RaSupportedHash }) {
+function HashDetails({ label, row }: { label: string; row: SupportedHash }) {
   const description = row.labels.length ? row.labels.join(', ') : 'No labels';
   return (
     <p>
