@@ -423,7 +423,7 @@ export async function locateCartridge(copyId: string, sourceSha256: string, exte
         ? 'file'
         : 'cartridge';
   const path = await open({
-    title: extension === 'zip' ? 'Locate PSP homebrew ZIP' : `Locate .${extension} ${medium}`,
+    title: extension === 'zip' ? 'Locate ZIP' : `Locate .${extension} ${medium}`,
     directory: false,
     multiple: false,
   });

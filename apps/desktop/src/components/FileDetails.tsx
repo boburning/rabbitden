@@ -547,9 +547,9 @@ function LocateCartridge({
   onRelinked: (fileName: string, focus: boolean) => void;
 }) {
   const helpId = useId();
-  const pspZip = extension === 'zip';
-  const medium = pspZip
-    ? 'PSP homebrew ZIP'
+  const zip = extension === 'zip';
+  const medium = zip
+    ? 'ZIP'
     : extension === 'fds' || extension === 'd88'
       ? 'disk image'
       : extension === 'pbp'
@@ -572,8 +572,8 @@ function LocateCartridge({
   return (
     <section className="detail-section" aria-label={`Locate ${medium}`}>
       <p id={helpId}>
-        {pspZip
-          ? 'Choose the matching ZIP containing one PSP homebrew PBP inside its Library folder.'
+        {zip
+          ? 'Choose the original ZIP inside its Library folder.'
           : `Choose the matching .${extension} file inside its Library folder.`}
       </p>
       <Button
@@ -585,7 +585,7 @@ function LocateCartridge({
         focusableWhenDisabled
         onClick={() => relink.mutate()}
       >
-        {pspZip ? 'Locate PSP homebrew ZIP' : 'Locate file'}
+        {zip ? 'Locate ZIP' : 'Locate file'}
       </Button>
       {relink.isPending && <p role="status">Locating the {medium}…</p>}
       {relink.isError && <p role="alert">{errorMessage(relink.error)}</p>}

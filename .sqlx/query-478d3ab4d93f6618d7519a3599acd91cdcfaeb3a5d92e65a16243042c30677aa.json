@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT output_path, receipt_sha256, receipt_json AS \"receipt_json!\"\n               FROM prepared_copy_receipts\n               WHERE source_copy_id = ? AND output_path > ? AND length(receipt_json) <= ?\n               ORDER BY output_path LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "output_path",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "prepared_copy_receipts",
+            "name": "output_path"
+          }
+        }
+      },
+      {
+        "name": "receipt_sha256",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "prepared_copy_receipts",
+            "name": "receipt_sha256"
+          }
+        }
+      },
+      {
+        "name": "receipt_json!",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "prepared_copy_receipts",
+            "name": "receipt_json"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "478d3ab4d93f6618d7519a3599acd91cdcfaeb3a5d92e65a16243042c30677aa"
+}

@@ -1081,7 +1081,7 @@ enum Command {
     },
     /// Rebind a library root to its new folder and scan it under the same root ID.
     Rebind { root_id: String, path: PathBuf },
-    /// Locate a missing cartridge, FDS or D88 disk image, PBP, or PSP homebrew ZIP in its registered folder.
+    /// Locate missing media in its registered folder. ZIP support covers originals from saved preparations and PSP homebrew archives.
     RelinkCartridge {
         copy_id: String,
         source_sha256: String,
