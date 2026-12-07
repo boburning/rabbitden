@@ -835,12 +835,12 @@ pub(super) async fn run_retroarch_content(
                     }
                     CartridgeProfile::SuperNintendo => {
                         return Err(Error::InvalidEmulatorInstallation(
-                            "This Super Nintendo setup supports temporary play",
+                            "This Super Nintendo setup supports temporary play and checkpoints, not cartridge saves",
                         ));
                     }
                     CartridgeProfile::GameBoyAdvance => {
                         return Err(Error::InvalidEmulatorInstallation(
-                            "This Game Boy Advance setup supports temporary play",
+                            "This Game Boy Advance setup supports temporary play and checkpoints, not cartridge saves",
                         ));
                     }
                 }),
