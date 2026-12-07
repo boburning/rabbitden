@@ -463,7 +463,16 @@ export type GameWrapUpsClient = NonNullable<ApplicationClient['raGameWrapUps']>;
 export type RaWorkingOnClient = NonNullable<ApplicationClient['raWorkingOn']>;
 export type RaWorkingOnNotesClient = NonNullable<ApplicationClient['raWorkingOnNotes']>;
 export type RaProfileClient = NonNullable<ApplicationClient['retroAchievementsProfiles']>;
+export type RaCredentialsClient = NonNullable<ApplicationClient['retroAchievementsCredentials']>;
 export type SavedGameSetProgressClient = NonNullable<ApplicationClient['readSavedGameSetProgress']>;
+
+export const raWebApiKeyStatusQueryOptions = (clientId: string, service: RaCredentialsClient) =>
+  queryOptions({
+    queryKey: ['ra-web-api-key-status', clientId] as const,
+    queryFn: service.status,
+    networkMode: 'always',
+    retry: false,
+  });
 
 export const raSelectedProfileQueryOptions = (clientId: string, service: RaProfileClient) =>
   queryOptions({

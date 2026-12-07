@@ -57,6 +57,7 @@ import {
   refreshRoot,
   retroAchievements,
   retroAchievementsCredentials,
+  trackedRetroArchSignIn,
   retroAchievementsProfiles,
   homeGameChoice,
   savedLibraryGames,
@@ -166,6 +167,7 @@ export interface ApplicationClient {
   readonly retroAchievements: typeof retroAchievements | null;
   readonly readSavedMatchingListings?: typeof readSavedMatchingListings;
   readonly retroAchievementsCredentials: typeof retroAchievementsCredentials | null;
+  readonly trackedRetroArchSignIn?: typeof trackedRetroArchSignIn;
   readonly launchModePreference: typeof launchModePreference | null;
   readonly notificationProfiles: typeof notificationProfiles | null;
   readonly memories: typeof memories | null;
@@ -286,6 +288,7 @@ const nativeClient: ApplicationClient = {
   retroAchievements,
   readSavedMatchingListings,
   retroAchievementsCredentials,
+  trackedRetroArchSignIn,
   launchModePreference,
   notificationProfiles,
   memories,

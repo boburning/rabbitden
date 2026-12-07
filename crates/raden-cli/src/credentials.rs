@@ -47,20 +47,22 @@ pub(super) async fn run(command: &Command, location: &LibraryLocation, json: boo
         }
         Command::SetUpTracked { username } => {
             // Check the account before asking for the password.
-            if location
+            let selected = location
                 .open()
                 .await?
                 .selected_ra_account()
                 .await?
-                .is_none()
-            {
-                return Err(Error::InvalidRaAccountIdentifier(
+                .ok_or(Error::InvalidRaAccountIdentifier(
                     "Choose a saved profile with raden ra-account select before setting up tracked play",
-                ));
-            }
+                ))?;
             let password = read_password()?;
             let setup = location
-                .set_up_tracked_retroarch(&RaWebApi::default(), username, password)
+                .set_up_tracked_retroarch(
+                    &RaWebApi::default(),
+                    &selected.account_ulid,
+                    username,
+                    password,
+                )
                 .await?;
             if json {
                 super::emit_json(&setup)?;

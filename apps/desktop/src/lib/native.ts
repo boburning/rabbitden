@@ -1211,6 +1211,13 @@ export const retroAchievementsCredentials = {
   remove: async () => unwrapCommand(await commands.removeRaWebApiKey()),
 };
 
+export const trackedRetroArchSignIn = {
+  status: async () => unwrapCommand(await commands.getTrackedRetroarchStatus()),
+  setUp: async (accountUlid: string, username: string, password: string) =>
+    unwrapCommand(await commands.setUpTrackedRetroarch(accountUlid, username, password)),
+  remove: async () => unwrapCommand(await commands.removeTrackedRetroarch()),
+};
+
 export const launchModePreference = {
   read: async (gameId: number | null) =>
     unwrapCommand(await commands.getLaunchModePreference(gameId)),

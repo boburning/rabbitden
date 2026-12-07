@@ -7,14 +7,16 @@ import { Input } from '@/components/ui/input';
 
 import { LaunchModeSetting } from '../components/LaunchModeSetting';
 import { NotificationProfiles } from '../components/NotificationProfiles';
-import type { ApplicationClient } from '../lib/application-client';
 import { useApplication } from '../lib/application-context';
 import { ApplicationError, errorMessage } from '../lib/errors';
-import { capabilitiesQueryOptions } from '../lib/library-queries';
+import {
+  capabilitiesQueryOptions,
+  raWebApiKeyStatusQueryOptions,
+  type RaCredentialsClient,
+} from '../lib/library-queries';
 import { RetroAchievementsChecklistPreview } from './RetroAchievementsChecklistPreview';
 import { RetroAchievementsProfile } from './RetroAchievementsProfile';
-
-type Credentials = NonNullable<ApplicationClient['retroAchievementsCredentials']>;
+import { TrackedRetroArchSignIn } from './TrackedRetroArchSignIn';
 
 function isInvalidKey(error: unknown) {
   return error instanceof ApplicationError && error.code === 'invalid_credential_input';
@@ -60,6 +62,14 @@ export function RetroAchievementsSetup() {
               service={client.retroAchievementsCredentials}
               focusHeading={focusKey}
             />
+            {client.retroAchievementsProfiles && client.trackedRetroArchSignIn && (
+              <TrackedRetroArchSignIn
+                clientId={client.id}
+                credentials={client.retroAchievementsCredentials}
+                profiles={client.retroAchievementsProfiles}
+                service={client.trackedRetroArchSignIn}
+              />
+            )}
           </>
         ) : capabilities.error ? (
           <p role="status">{errorMessage(capabilities.error)}</p>
@@ -85,7 +95,7 @@ function WebApiKeyForm({
   focusHeading,
 }: {
   clientId: string;
-  service: Credentials;
+  service: RaCredentialsClient;
   focusHeading: boolean;
 }) {
   const id = useId();
@@ -93,14 +103,10 @@ function WebApiKeyForm({
   const keyInput = useRef<HTMLInputElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
   const queryClient = useQueryClient();
-  const statusKey = ['ra-web-api-key-status', clientId] as const;
+  const statusOptions = raWebApiKeyStatusQueryOptions(clientId, service);
+  const statusKey = statusOptions.queryKey;
   const mutationKey = ['update-ra-web-api-key', clientId] as const;
-  const saved = useQuery({
-    queryKey: statusKey,
-    queryFn: service.status,
-    networkMode: 'always',
-    retry: false,
-  });
+  const saved = useQuery(statusOptions);
   const busy = useIsMutating({ mutationKey, exact: true }) > 0;
   const write = useMutation({
     mutationKey,
