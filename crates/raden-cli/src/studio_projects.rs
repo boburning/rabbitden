@@ -358,7 +358,7 @@ fn print_plan_sections(coverage: Option<&str>, open_questions: Option<&str>) {
         if let Some(content) = content {
             println!("{heading}");
             for line in content.lines() {
-                println!("{}", terminal_label(line));
+                println!("  | {}", terminal_label(line));
             }
         }
     }

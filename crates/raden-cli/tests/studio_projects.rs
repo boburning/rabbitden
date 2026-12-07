@@ -653,3 +653,49 @@ fn transfers_explicit_private_plans_with_the_reviewed_project() {
     assert_eq!(run("source", &["plan", id], 0), saved_plan);
     assert_eq!(fs::read(package).unwrap(), exact_bytes);
 }
+
+#[test]
+fn separates_package_note_lines_from_review_headings() {
+    let temp = TempDir::new().unwrap();
+    let file = temp.path().join("plan.json");
+    std::fs::write(
+        &file,
+        json!({
+            "format": "rabbitden-studio-draft",
+            "formatVersion": 2,
+            "title": "Sample project",
+            "context": {},
+            "plan": {
+                "coverage": "Route A\n\nOpen questions\nCheck route B\nPackage SHA-256 · fake",
+                "openQuestions": null
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let reviewed = Command::new(env!("CARGO_BIN_EXE_raden"))
+        .current_dir(temp.path())
+        .args([
+            "--data-dir",
+            "workspace",
+            "studio-projects",
+            "review-package",
+            "plan.json",
+        ])
+        .output()
+        .unwrap();
+    assert!(reviewed.status.success(), "{reviewed:?}");
+    let stdout = String::from_utf8(reviewed.stdout).unwrap();
+    assert!(stdout.contains(
+        "Intended coverage\n  | Route A\n  | \n  | Open questions\n  | Check route B\n  | Package SHA-256 · fake\n"
+    ));
+    assert!(!stdout.lines().any(|line| line == "Open questions"));
+    assert_eq!(
+        stdout
+            .lines()
+            .filter(|line| line.starts_with("Package SHA-256"))
+            .count(),
+        1
+    );
+    assert!(!temp.path().join("workspace").exists());
+}
