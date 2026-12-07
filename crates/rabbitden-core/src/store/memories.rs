@@ -12,7 +12,7 @@ use crate::{
     schema,
 };
 use jiff::{Timestamp, civil::Date};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::{Sqlite, SqliteConnection, Transaction};
 use std::{
     io::{Read, Write},
@@ -25,7 +25,9 @@ const MAX_TITLE_CHARS: usize = 120;
 pub const MAX_MEMORY_IMAGE_BYTES: usize = 8 * 1024 * 1024;
 
 /// The editable parts of a memory.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
 pub struct MemoryFields {
     /// The calendar day the player chose, as `YYYY-MM-DD`. It is not a measured play time.
     pub day: String,

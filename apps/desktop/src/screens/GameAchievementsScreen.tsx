@@ -14,6 +14,7 @@ import {
 import { GameContributorCredits } from '../components/GameContributorCredits';
 import { GameFinishGoal, gamePlayPlanSection } from '../components/GameFinishGoal';
 import { GameLibraryMembership } from '../components/GameLibraryMembership';
+import { GameMemories } from '../components/GameMemories';
 import { GameRetroArchPlay } from '../components/GameRetroArchPlay';
 import { GameWorkingOn } from '../components/GameWorkingOn';
 import { GameWrapUps, gameWrapUpsSection } from '../components/GameWrapUps';
@@ -324,6 +325,14 @@ export function GameAchievementsScreen() {
               clientId={client.id}
               gameId={game.gameId}
               service={client.notificationProfiles}
+            />
+          )}
+          {capabilities.data?.localInventory && client.memories && (
+            <GameMemories
+              key={`memories-${client.id}-${game.gameId}`}
+              clientId={client.id}
+              gameId={game.gameId}
+              service={client.memories}
             />
           )}
           {capabilities.data?.localInventory && client.readSavedGameCredits && (
