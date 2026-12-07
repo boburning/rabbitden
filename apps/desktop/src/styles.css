@@ -2288,6 +2288,59 @@ input[type='search']::-webkit-search-cancel-button {
   margin: 0;
 }
 
+.guide-search,
+.guide-results,
+.guide-source {
+  display: grid;
+  inline-size: min(100%, 44rem);
+  gap: 0.65rem;
+}
+
+.guide-search-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.guide-search-controls .search-field {
+  min-inline-size: 0;
+  min-block-size: 2.75rem;
+}
+
+.guide-results {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guide-results li,
+.guide-source {
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.guide-results p,
+.guide-source p {
+  margin: 0;
+}
+
+.guide-results .text-button {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 2.75rem;
+}
+
+.guide-source-address {
+  display: grid;
+  justify-items: start;
+  gap: 0.25rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
 .catalog-import summary,
 .catalog-official-links summary {
   cursor: pointer;

@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import {
   Archive,
+  BookOpen,
   Compass,
   Folder,
   FolderPlus,
@@ -109,6 +110,19 @@ export function ApplicationNavigation({ appearance, onNavigate, closeButton, inp
           <Archive size={20} />
           <span>Recovery</span>
         </Link>
+        {!data.androidLibrary && (client.environment !== 'native' || canScan) && (
+          <Link
+            to="/guides"
+            search={{}}
+            className="nav-item"
+            activeOptions={{ exact: true, includeSearch: false }}
+            activeProps={{ className: 'active' }}
+            onClick={onNavigate}
+          >
+            <BookOpen size={20} />
+            <span>Guides</span>
+          </Link>
+        )}
         <Link
           to="/roadmap"
           className="nav-item"
