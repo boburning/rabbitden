@@ -550,28 +550,46 @@ function InventoryComparison({
     ['Only in destination', 'onlyInDestination'],
     ['Changed', 'changed'],
   ] as const;
+  const snapshotDifferences = differences.filter(
+    ([, field]) => comparison.saveSnapshots[field] > 0,
+  );
 
   return (
-    <table className="recovery-comparison">
-      <caption>Inventory differences</caption>
-      <thead>
-        <tr>
-          <th scope="col">Difference</th>
-          <th scope="col">Folders</th>
-          <th scope="col">Files</th>
-          {pending && <th scope="col">Pending copies</th>}
-        </tr>
-      </thead>
-      <tbody>
-        {differences.map(([label, field]) => (
-          <tr key={field}>
-            <th scope="row">{label}</th>
-            <td>{comparison.roots[field].toLocaleString()}</td>
-            <td>{comparison.files[field].toLocaleString()}</td>
-            {pending && <td>{pending[field].toLocaleString()}</td>}
+    <>
+      {snapshotDifferences.length > 0 && (
+        <table className="recovery-comparison">
+          <caption>Save snapshot differences</caption>
+          <tbody>
+            {snapshotDifferences.map(([label, field]) => (
+              <tr key={field}>
+                <th scope="row">{label}</th>
+                <td>{comparison.saveSnapshots[field].toLocaleString()}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <table className="recovery-comparison">
+        <caption>Inventory differences</caption>
+        <thead>
+          <tr>
+            <th scope="col">Difference</th>
+            <th scope="col">Folders</th>
+            <th scope="col">Files</th>
+            {pending && <th scope="col">Pending copies</th>}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {differences.map(([label, field]) => (
+            <tr key={field}>
+              <th scope="row">{label}</th>
+              <td>{comparison.roots[field].toLocaleString()}</td>
+              <td>{comparison.files[field].toLocaleString()}</td>
+              {pending && <td>{pending[field].toLocaleString()}</td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
   );
 }

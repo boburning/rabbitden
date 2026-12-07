@@ -1,6 +1,6 @@
 import type { ScanJob, WorkspaceBackup, WorkspaceRestorePlan } from '@rabbitden/contracts';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn, waitFor } from 'storybook/test';
+import { expect, fn, waitFor, within } from 'storybook/test';
 
 import { createFixtureClient, type ApplicationClient } from '../lib/application-client';
 import { ApplicationError } from '../lib/errors';
@@ -37,6 +37,7 @@ const occupied = {
   inventoryComparison: {
     roots: { onlyInBackup: 0, onlyInDestination: 1, changed: 1 },
     files: { onlyInBackup: 2, onlyInDestination: 3, changed: 4 },
+    saveSnapshots: { onlyInBackup: 0, onlyInDestination: 1, changed: 0 },
   },
 } satisfies WorkspaceRestorePlan;
 
@@ -176,6 +177,7 @@ export const DestinationInUse: Story = {
             ? {
                 roots: { onlyInBackup: 0, onlyInDestination: 1, changed: 1 },
                 files: { onlyInBackup: 2, onlyInDestination: 3, changed: 4 },
+                saveSnapshots: { onlyInBackup: 0, onlyInDestination: 0, changed: 0 },
               }
             : null,
       }),
@@ -189,6 +191,7 @@ export const DestinationInUse: Story = {
       await canvas.findByText('The destination already contains workspace files.'),
     ).toBeVisible();
     await expect(canvas.getByRole('table', { name: 'Inventory differences' })).toBeVisible();
+    await expect(canvas.queryByRole('table', { name: 'Save snapshot differences' })).toBeNull();
     await expect(canvas.getByRole('rowheader', { name: 'Only in destination' })).toBeVisible();
     await expect(canvas.getByRole('row', { name: 'Changed 1 4' })).toBeVisible();
     await expect(canvas.getByRole('button', { name: 'Restore workspace' })).toHaveAttribute(
@@ -235,6 +238,13 @@ export const ReplaceAndUndo: Story = {
     await userEvent.click(await canvas.findByRole('button', { name: 'Back up destination' }));
     await userEvent.click(await canvas.findByRole('button', { name: 'Review replacement' }));
     await expect(await canvas.findByText('Ready to replace.')).toBeVisible();
+    const snapshotDifferences = within(
+      canvas.getByRole('table', { name: 'Save snapshot differences' }),
+    );
+    await expect(
+      snapshotDifferences.getByRole('row', { name: 'Only in destination 1' }),
+    ).toBeVisible();
+    await expect(snapshotDifferences.queryByRole('rowheader', { name: 'Changed' })).toBeNull();
     await expect(canvas.getByRole('columnheader', { name: 'Pending copies' })).toBeVisible();
     await expect(appliedChange).not.toHaveBeenCalled();
 

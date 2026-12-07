@@ -320,6 +320,75 @@ async fn occupied_replacement_rejects_noninventory_changes_and_preserves_live_re
 }
 
 #[tokio::test]
+async fn replacement_and_undo_review_show_save_only_differences() {
+    let (temp, games, library) = setup().await;
+    let original = games.join("cartridge.bin");
+    fs::write(&original, b"fixture cartridge").unwrap();
+    library.scan(&games).await.unwrap();
+    let copy = library.snapshot().await.unwrap().entries.remove(0);
+    let first_save = temp.path().join("first.srm");
+    let later_save = temp.path().join("later.srm");
+    fs::write(&first_save, b"first save").unwrap();
+    fs::write(&later_save, b"later save").unwrap();
+    let initial = library
+        .snapshot_selected_save(&copy.id, &copy.sha256, &first_save)
+        .await
+        .unwrap();
+    let location = LibraryLocation::Explicit(library.database_path().into());
+    let incoming = temp.path().join("incoming.sqlite3");
+    location.backup_workspace(&incoming).await.unwrap();
+    let later = library
+        .snapshot_selected_save(&copy.id, &copy.sha256, &later_save)
+        .await
+        .unwrap();
+    let preserved = temp.path().join("preserved.sqlite3");
+    location.backup_workspace(&preserved).await.unwrap();
+    let target = WorkspaceRestoreTarget::Directory(library.database_path().parent().unwrap());
+
+    let occupied = preview_workspace_restore(&incoming, target).await.unwrap();
+    let comparison = occupied.inventory_comparison.unwrap();
+    assert_eq!(comparison.files.changed, 0);
+    assert_eq!(comparison.save_snapshots.only_in_destination, 1);
+    let review = preview_workspace_replacement(&incoming, &preserved, target)
+        .await
+        .unwrap();
+    assert_eq!(review.inventory_comparison.save_snapshots.only_in_backup, 0);
+    assert_eq!(
+        review
+            .inventory_comparison
+            .save_snapshots
+            .only_in_destination,
+        1
+    );
+    assert_eq!(review.inventory_comparison.save_snapshots.changed, 0);
+    let still_saved = library.save_snapshots(&copy.id, None).await.unwrap();
+    assert_eq!(still_saved.snapshots[0].id, later.id);
+
+    replace_workspace(&incoming, &preserved, target, &review.fingerprint)
+        .await
+        .unwrap();
+    let installed = library.save_snapshots(&copy.id, None).await.unwrap();
+    assert_eq!(installed.snapshots.len(), 1);
+    assert_eq!(installed.snapshots[0].id, initial.id);
+    let undo = preview_workspace_replacement_undo(&preserved, &incoming, target)
+        .await
+        .unwrap();
+    assert_eq!(undo.inventory_comparison.save_snapshots.only_in_backup, 1);
+    assert_eq!(
+        undo.inventory_comparison.save_snapshots.only_in_destination,
+        0
+    );
+    undo_workspace_replacement(&preserved, &incoming, target, &undo.fingerprint)
+        .await
+        .unwrap();
+    let restored = library.save_snapshots(&copy.id, None).await.unwrap();
+    assert_eq!(restored.snapshots[0].id, later.id);
+    assert_eq!(restored.snapshots[1].id, initial.id);
+    assert_eq!(fs::read(&original).unwrap(), b"fixture cartridge");
+    assert_eq!(fs::read(&later_save).unwrap(), b"later save");
+}
+
+#[tokio::test]
 async fn portable_inventory_preserves_only_desktop_anchors_and_rejects_unsafe_paths() {
     let (temp, folder, library) = setup().await;
     let nested = folder.join("nested");

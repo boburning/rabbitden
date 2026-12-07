@@ -415,6 +415,7 @@ export type WorkspaceChannel = "stable" | "preview";
 export type WorkspaceInventoryComparison = {
 	roots: InventoryDifferenceCounts,
 	files: InventoryDifferenceCounts,
+	saveSnapshots: InventoryDifferenceCounts,
 };
 
 export type WorkspaceRestorePlan = {
