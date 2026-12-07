@@ -37,6 +37,7 @@ mod cartridge_batch;
 mod credentials;
 #[cfg(any(target_os = "linux", windows))]
 mod emulator_signals;
+mod notification_profiles;
 mod ppsspp;
 mod ra_game_wrap_ups;
 mod ra_library_shelf;
@@ -590,6 +591,11 @@ enum Command {
     RaWorkingOn(ra_working_on::Request),
     /// Save and read private wrap-ups for one profile and game.
     RaGameWrapUps(ra_game_wrap_ups::Request),
+    /// Save local achievement notification choices for Everywhere, a device, a game, or a game on a device.
+    NotificationProfiles {
+        #[command(subcommand)]
+        request: notification_profiles::Request,
+    },
     /// Browse one saved profile's RetroAchievements finish goals.
     RaGoals {
         /// Use this account ULID instead of the local account selection.
@@ -2038,6 +2044,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     if let Command::RaGameWrapUps(request) = args.command {
         return ra_game_wrap_ups::run(&location, request, args.json).await;
     }
+    if let Command::NotificationProfiles { request } = args.command {
+        return notification_profiles::run(&location, request, args.json).await;
+    }
     if let Command::RaWorkingOn(request) = &args.command {
         return ra_working_on::run(&location, request, args.json).await;
     }
@@ -2231,6 +2240,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         Command::RaWorkingOn(_) => unreachable!("Working on uses its own workspace access"),
         Command::RaGameWrapUps(_) => unreachable!("wrap-ups use their own workspace access"),
+        Command::NotificationProfiles { .. } => {
+            unreachable!("notification profiles use their own workspace access")
+        }
         Command::InspectDiscWbfs { .. } => unreachable!("WBFS review reads an existing workspace"),
         Command::InspectDiscUsbExtreme { .. } => {
             unreachable!("USBExtreme review reads an existing workspace")

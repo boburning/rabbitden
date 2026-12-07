@@ -160,6 +160,13 @@ pub use store::{
     DiscUsbExtremeReview, DiscUsbExtremeSelection, DiscWbfsExtent, DiscWbfsPart, DiscWbfsReview,
     PspHomebrewInspection,
 };
+pub use store::{
+    EffectiveNotificationChoice, EffectiveNotificationProfile, NotificationChoiceChange,
+    NotificationChoiceSource, NotificationChoices, NotificationPlacement, NotificationPreset,
+    NotificationProfile, NotificationProfileChange, NotificationProfilePage,
+    NotificationProfileSave, NotificationScope, NotificationScopeKind, NotificationSize,
+    NotificationText,
+};
 pub use store::{LastRetroArchPlay, RetroArchPlayTarget, RetroArchPlayTargetSystem};
 #[cfg(feature = "ra-public-html")]
 pub use store::{

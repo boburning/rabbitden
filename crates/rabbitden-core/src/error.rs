@@ -27,6 +27,7 @@ pub enum ErrorCode {
     InvalidLibraryPage,
     InvalidRaLibraryShelf,
     InvalidRaGameWrapUp,
+    InvalidNotificationProfile,
     InvalidCopyRelink,
     InvalidScanJobPage,
     InvalidScanIssuePage,
@@ -79,6 +80,7 @@ impl std::fmt::Display for ErrorCode {
             Self::InvalidLibraryPage => "invalid_library_page",
             Self::InvalidRaLibraryShelf => "invalid_ra_library_shelf",
             Self::InvalidRaGameWrapUp => "invalid_ra_game_wrap_up",
+            Self::InvalidNotificationProfile => "invalid_notification_profile",
             Self::InvalidCopyRelink => "invalid_copy_relink",
             Self::InvalidScanJobPage => "invalid_scan_job_page",
             Self::InvalidScanIssuePage => "invalid_scan_issue_page",
@@ -202,6 +204,8 @@ pub enum Error {
     #[error("{0}")]
     InvalidRaGameWrapUp(&'static str),
     #[error("{0}")]
+    InvalidNotificationProfile(&'static str),
+    #[error("{0}")]
     InvalidCopyRelink(&'static str),
     #[error("Cannot read this scan history page: {0}")]
     InvalidScanJobPage(&'static str),
@@ -295,6 +299,7 @@ impl Error {
             Self::InvalidLibraryPage(_) => ErrorCode::InvalidLibraryPage,
             Self::InvalidRaLibraryShelf(_) => ErrorCode::InvalidRaLibraryShelf,
             Self::InvalidRaGameWrapUp(_) => ErrorCode::InvalidRaGameWrapUp,
+            Self::InvalidNotificationProfile(_) => ErrorCode::InvalidNotificationProfile,
             Self::InvalidCopyRelink(_) => ErrorCode::InvalidCopyRelink,
             Self::InvalidScanJobPage(_) => ErrorCode::InvalidScanJobPage,
             Self::InvalidScanIssuePage(_) => ErrorCode::InvalidScanIssuePage,

@@ -28,6 +28,7 @@ mod disc_playlists;
 mod game_retroarch_play;
 mod last_retroarch_play;
 mod launch_mode;
+mod notification_profiles;
 mod pbp;
 mod private_notes;
 mod psp_homebrew;
@@ -110,6 +111,13 @@ pub use ra_game_sets::{RaGameSet, RaGameSets, RaSetKind};
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub(crate) use ra_identity::GAME_BOY_ADVANCE_SYSTEM_ID;
 // A snapshot test uses it on every platform; product code only on x64 Windows and Linux.
+pub use notification_profiles::{
+    EffectiveNotificationChoice, EffectiveNotificationProfile, NotificationChoiceChange,
+    NotificationChoiceSource, NotificationChoices, NotificationPlacement, NotificationPreset,
+    NotificationProfile, NotificationProfileChange, NotificationProfilePage,
+    NotificationProfileSave, NotificationScope, NotificationScopeKind, NotificationSize,
+    NotificationText,
+};
 pub use ra_game_wrap_ups::{
     RaGameWrapUp, RaGameWrapUpPage, RaGameWrapUpReceipt, RaGameWrapUpSummary,
 };

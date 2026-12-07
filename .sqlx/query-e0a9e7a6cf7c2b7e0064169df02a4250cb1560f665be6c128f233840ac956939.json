@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM notification_profiles WHERE game_id = ? AND device_label = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "e0a9e7a6cf7c2b7e0064169df02a4250cb1560f665be6c128f233840ac956939"
+}

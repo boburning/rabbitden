@@ -1,0 +1,146 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT game_id, device_label, placement, size, badge, text, sound,\n                    challenge_indicators, measured_progress, leaderboard_notices, updated_at\n             FROM notification_profiles\n             WHERE game_id IN (0, ?) AND device_label IN ('', ?)",
+  "describe": {
+    "columns": [
+      {
+        "name": "game_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "notification_profiles",
+            "name": "game_id"
+          }
+        }
+      },
+      {
+        "name": "device_label",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notification_profiles",
+            "name": "device_label"
+          }
+        }
+      },
+      {
+        "name": "placement",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notification_profiles",
+            "name": "placement"
+          }
+        }
+      },
+      {
+        "name": "size",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notification_profiles",
+            "name": "size"
+          }
+        }
+      },
+      {
+        "name": "badge",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "notification_profiles",
+            "name": "badge"
+          }
+        }
+      },
+      {
+        "name": "text",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notification_profiles",
+            "name": "text"
+          }
+        }
+      },
+      {
+        "name": "sound",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "notification_profiles",
+            "name": "sound"
+          }
+        }
+      },
+      {
+        "name": "challenge_indicators",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "notification_profiles",
+            "name": "challenge_indicators"
+          }
+        }
+      },
+      {
+        "name": "measured_progress",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "notification_profiles",
+            "name": "measured_progress"
+          }
+        }
+      },
+      {
+        "name": "leaderboard_notices",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "notification_profiles",
+            "name": "leaderboard_notices"
+          }
+        }
+      },
+      {
+        "name": "updated_at",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notification_profiles",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "869e520af8caac2cd65ba70ed92fb32a88ad3a3629051c6fb2f03f1566dbf250"
+}

@@ -72,6 +72,7 @@ const CONTENT_TABLES: &[&str] = &[
     "ra_account_achievement_progress",
     "workspace_launch_mode",
     "game_launch_modes",
+    "notification_profiles",
 ];
 
 #[derive(Clone, Copy)]
