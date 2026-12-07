@@ -390,32 +390,37 @@ impl Library {
     }
 
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-    pub(crate) async fn observe_current_raw_retroarch_play(
+    pub(crate) async fn observe_current_retroarch_play(
         read: &mut sqlx::SqliteConnection,
         copy: &RaPreparedCopy,
+        raw_cartridge: bool,
     ) -> Result<crate::scanner::CopyObservation> {
-        let expected_bytes = copy.output_bytes as u64;
         let source = probe_source(read, &copy.copy_id)
             .await?
             .filter(|source| {
-                source.availability == "present"
-                    && source.sha256 == copy.source_sha256
-                    && u64::try_from(source.size_bytes) == Ok(expected_bytes)
-                    && raw_retroarch_extension(copy.system_id, Path::new(&source.relative_path))
+                source.availability == "present" && source.sha256 == copy.source_sha256
             })
             .ok_or(Error::LibraryChanged)?;
-        let listing = selected_listing(
-            read,
-            copy.system_id,
-            copy.listing.page_game_id,
-            &copy.ra_hash,
-        )
-        .await?;
-        if listing.is_none_or(|listing| listing.capture_sha256 != copy.listing.capture_sha256) {
-            return Err(Error::LibraryChanged);
+        let expected_bytes = u64::try_from(source.size_bytes).map_err(|_| Error::LibraryChanged)?;
+        if raw_cartridge {
+            if expected_bytes != copy.output_bytes as u64
+                || !raw_retroarch_extension(copy.system_id, Path::new(&source.relative_path))
+            {
+                return Err(Error::LibraryChanged);
+            }
+            let listing = selected_listing(
+                read,
+                copy.system_id,
+                copy.listing.page_game_id,
+                &copy.ra_hash,
+            )
+            .await?;
+            if listing.is_none_or(|listing| listing.capture_sha256 != copy.listing.capture_sha256) {
+                return Err(Error::LibraryChanged);
+            }
         }
         match tokio::task::spawn_blocking(move || {
-            crate::scanner::observe_verified_copy(
+            crate::scanner::observe_launch_copy(
                 Path::new(&source.locator),
                 Path::new(&source.relative_path),
                 expected_bytes,
