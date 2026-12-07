@@ -7,6 +7,7 @@ import {
   type BlindModeClient,
   blindModeQueryOptions,
 } from '../lib/library-queries';
+import { Button } from './ui/button';
 
 /** The global Blind choice. Turning it on closes open spoiler reveals in every consumer. */
 export function SpoilerSettings({
@@ -23,6 +24,8 @@ export function SpoilerSettings({
     mutationFn: (enabled: boolean) => service.save(enabled),
     networkMode: 'always',
     retry: false,
+    // A read that started before the save must not replace the saved choice.
+    onMutate: () => queryClient.cancelQueries({ queryKey: applicationKeys.blindMode(clientId) }),
     onSuccess: (mode) => queryClient.setQueryData(applicationKeys.blindMode(clientId), mode),
   });
   const enabled = save.isPending ? save.variables : (blind.data?.enabled ?? false);
@@ -33,18 +36,33 @@ export function SpoilerSettings({
         <input
           type="checkbox"
           checked={enabled}
-          disabled={!blind.isSuccess || save.isPending}
+          aria-disabled={!blind.isSuccess || save.isPending || undefined}
           aria-describedby={`${id}-help ${id}-message`}
-          onChange={(event) => save.mutate(event.currentTarget.checked)}
+          onChange={(event) => {
+            if (blind.isSuccess && !save.isPending) save.mutate(event.currentTarget.checked);
+          }}
         />
         Blind
       </label>
       <div className="appearance-toggle-help" id={`${id}-help`}>
-        Hides spoilers everywhere and closes any that are open. You can still open one item at a
-        time.
+        Hides spoiler memories in lists and closes any that are open. You can still open one memory
+        at a time.
       </div>
       <div id={`${id}-message`} role="status">
-        {blind.isError && <p>Could not read the Blind choice. {errorMessage(blind.error)}</p>}
+        {blind.isError && (
+          <p>
+            Could not read the Blind choice. {errorMessage(blind.error)}{' '}
+            <Button
+              type="button"
+              variant="link"
+              disabled={blind.isFetching}
+              focusableWhenDisabled
+              onClick={() => void blind.refetch()}
+            >
+              Read the Blind choice again
+            </Button>
+          </p>
+        )}
         {save.isError && <p>Could not save the Blind choice. {errorMessage(save.error)}</p>}
       </div>
     </details>

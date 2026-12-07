@@ -6,7 +6,7 @@ use rabbitden_core::{BlindMode, LibraryLocation, Result};
 pub(crate) enum Request {
     /// Show whether Blind is on.
     Status,
-    /// Hide spoilers everywhere. You can still open one item at a time.
+    /// Keep spoiler memories hidden in lists. You can still open one memory at a time.
     On,
     /// Turn Blind off. Lists keep spoilers hidden until you ask to show them.
     Off,
@@ -28,7 +28,7 @@ pub(crate) async fn run(location: &LibraryLocation, request: Request, json: bool
 
 fn print_mode(mode: &BlindMode) {
     if mode.enabled {
-        println!("Blind is on. Spoilers stay hidden; open one item to reveal it.");
+        println!("Blind is on. Spoiler memories stay hidden in lists; open one to see it.");
     } else {
         println!("Blind is off.");
     }

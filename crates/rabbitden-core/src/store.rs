@@ -66,6 +66,7 @@ mod watch_root;
 pub use android_inventory::{
     AndroidInventoryFile, AndroidInventoryFolder, AndroidInventoryPage, AndroidTreeAddress,
 };
+pub use blind_mode::BlindMode;
 pub use copy_relink::CopyRelink;
 pub use disc_playlists::{
     DiscCcdFile, DiscCcdReview, DiscCcdSidecar, DiscChdHeader, DiscChdParentMatch,
@@ -137,7 +138,6 @@ pub use studio_projects::{
     review_studio_draft_package, validate_studio_trigger_file,
 };
 // A snapshot test uses it on every platform; product code only on x64 Windows and Linux.
-pub use blind_mode::BlindMode;
 pub use memories::{
     MAX_MEMORY_IMAGE_BYTES, Memory, MemoryFields, MemoryFilter, MemoryImage, MemoryImageChange,
     MemoryImageExport, MemoryPage, MemoryRecap, MemoryRecapExport, MemoryRecapSelection,

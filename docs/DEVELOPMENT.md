@@ -1044,11 +1044,11 @@ On the desktop Game page, **Memories** lists that game's memories, newest day fi
 
 ### Keep spoilers hidden with Blind
 
-Blind is a workspace-wide choice to keep spoilers hidden. It is off in a new workspace. `raden blind status` shows the choice, and `raden blind on` or `raden blind off` saves it. Workspace backup, restore and replacement keep it.
+Blind is a workspace-wide choice to keep spoilers hidden. Memories are its first consumer. It is off in a new workspace. `raden blind status` shows the choice, and `raden blind on` or `raden blind off` saves it. Workspace backup, restore and replacement keep it.
 
-While Blind is on, a memory list keeps spoiler titles hidden even with `--reveal-spoilers`, and RADen says why. `raden memories show <memory-id>` still shows one memory in full, because you asked for that memory.
+While Blind is on, a memory list keeps spoiler titles hidden even with `--reveal-spoilers`, and RADen says why. `raden memories show <memory-id>` still shows one memory in full, because you asked for that memory. A recap with `--include-spoilers` also still includes the spoiler memories you list by ID, because you choose each one.
 
-On the desktop, open **Spoilers** in the navigation and select **Blind**. When Blind turns on, the Game page closes **Show spoilers in this list** and an opened spoiler memory at once, and **Show spoilers in this list** stays unavailable until Blind is off. Select a hidden memory to open it deliberately. An unsaved memory draft stays open, because closing it would discard your typing. The desktop reads a change made in RADen the next time it reads the choice, for example when you open a Game page again. Turning Blind off does not reveal spoilers again by itself.
+On the desktop, open **Spoilers** in the navigation and select **Blind**. When Blind turns on, the Game page clears **Show spoilers in this list** and closes an opened spoiler memory at once. **Show spoilers in this list** stays unavailable until Blind is off. Select a hidden memory to open it deliberately. An unsaved memory draft stays open, because closing it would discard your typing; **Cancel** then returns to the list. The desktop reads a change made in RADen when it reads the choice or the list again, for example when you open a Game page or return to the app window after it was hidden. Turning Blind off does not reveal spoilers again by itself.
 
 ### Export a personal text recap
 

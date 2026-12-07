@@ -10,6 +10,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 
 import { ApplicationError, errorMessage } from '../lib/errors';
 import {
+  applicationKeys,
   type BlindModeClient,
   blindModeQueryOptions,
   type MemoriesClient,
@@ -181,18 +182,39 @@ export function GameMemories({ clientId, gameId, service, blindMode }: Props) {
 
   // When Blind turns on, close the list reveal and an opened spoiler memory in the same render,
   // so their titles, notes and images are not shown again. An unsaved draft stays open: closing
-  // it would discard the player's typing, and the player is already looking at its text.
+  // it would discard the player's typing, and the player is already looking at its text. Its
+  // Cancel then returns to the list, not to the closed memory.
   const [blindSeen, setBlindSeen] = useState(blind);
+  const [closedByBlind, setClosedByBlind] = useState(false);
   if (blind !== blindSeen) {
     setBlindSeen(blind);
     if (blind) {
       setReveal(false);
-      if (openId !== null && !draft && memory?.spoiler !== false) {
-        if (detailSection.current?.contains(document.activeElement)) pendingFocus.current = 'add';
+      if (openId !== null && memory?.spoiler !== false) {
         setOpenId(null);
+        setClosedByBlind(true);
       }
     }
   }
+  useEffect(() => {
+    if (!closedByBlind) return;
+    setClosedByBlind(false);
+    // Focus was inside the closed memory only if it fell back to the page.
+    if (document.activeElement === document.body || document.activeElement === null) {
+      addButton.current?.focus();
+    }
+  }, [closedByBlind]);
+
+  // The core applies Blind to every list. A page that disagrees with the shown choice means one
+  // of them is out of date, for example after a change in RADen, so read both again.
+  const listBlind = list.isPlaceholderData ? undefined : list.data?.pages.at(-1)?.blind;
+  const blindKnown = blindQuery.isSuccess;
+  useEffect(() => {
+    if (blindKnown && listBlind !== undefined && listBlind !== blind) {
+      void queryClient.invalidateQueries({ queryKey: applicationKeys.blindMode(clientId) });
+      void queryClient.invalidateQueries({ queryKey: ['memories', clientId] });
+    }
+  }, [blindKnown, listBlind, blind, queryClient, clientId]);
   const memories = list.data?.pages.flatMap((page) => page.memories) ?? [];
 
   function resetMessages() {
@@ -288,12 +310,15 @@ export function GameMemories({ clientId, gameId, service, blindMode }: Props) {
           Add memory
         </Button>
         <label className="memory-check">
+          {/* aria-disabled keeps focus here if Blind turns on while the checkbox is focused. */}
           <input
             type="checkbox"
             checked={showSpoilers}
-            disabled={blind}
+            aria-disabled={blind || undefined}
             aria-describedby={blind ? `${id}-blind` : undefined}
-            onChange={(event) => setReveal(event.currentTarget.checked)}
+            onChange={(event) => {
+              if (!blind) setReveal(event.currentTarget.checked);
+            }}
           />
           Show spoilers in this list
         </label>
@@ -538,7 +563,8 @@ export function GameMemories({ clientId, gameId, service, blindMode }: Props) {
             </label>
           </div>
           <p id={`${id}-spoiler-help`}>
-            The memory list hides a spoiler’s title and image until you show spoilers.
+            The memory list hides a spoiler’s title and image until you show spoilers. Blind keeps
+            them hidden.
           </p>
           <fieldset className="memory-image-choice">
             <legend>Image</legend>
@@ -590,7 +616,7 @@ export function GameMemories({ clientId, gameId, service, blindMode }: Props) {
               focusableWhenDisabled
               onClick={() => {
                 write.reset();
-                pendingFocus.current = draft.memoryId ? 'detail' : 'add';
+                pendingFocus.current = draft.memoryId && openId !== null ? 'detail' : 'add';
                 setDraft(null);
               }}
             >

@@ -184,7 +184,10 @@ export function ApplicationNavigation({ appearance, onNavigate, closeButton, inp
       )}
       <div className="sidebar-bottom">
         <AppearanceSettings {...appearance} />
-        {client.blindMode && <SpoilerSettings clientId={client.id} service={client.blindMode} />}
+        {/* Memories are the first Blind consumer, so the setting appears where they do. */}
+        {client.blindMode && client.memories && (
+          <SpoilerSettings clientId={client.id} service={client.blindMode} />
+        )}
         <div className="storage-note">
           <HardDrive size={18} />
           <div>

@@ -115,6 +115,7 @@ export const commands = {
 	getNotificationPresets: (options?: InvokeOptions) => typedError<NotificationPresetChoices_Serialize[], CommandError_Serialize>(__TAURI_INVOKE("get_notification_presets", undefined, options)),
 	/**  Replace one scope's choices from an edited draft. Empty choices remove the profile. */
 	replaceNotificationProfile: (gameId: number | null, device: string | null, choices: NotificationChoices_Deserialize, expectedUpdatedAt: string | null, options?: InvokeOptions) => typedError<NotificationProfileSave_Serialize, CommandError_Serialize>(__TAURI_INVOKE("replace_notification_profile", { gameId, device, choices, expectedUpdatedAt }, options)),
+	/**  Read the workspace's Blind choice. */
 	getBlindMode: (options?: InvokeOptions) => typedError<BlindMode_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_blind_mode", undefined, options)),
 	/**  Turn Blind on or off. Consumers close open spoiler reveals when it turns on. */
 	setBlindMode: (enabled: boolean, options?: InvokeOptions) => typedError<BlindMode_Serialize, CommandError_Serialize>(__TAURI_INVOKE("set_blind_mode", { enabled }, options)),

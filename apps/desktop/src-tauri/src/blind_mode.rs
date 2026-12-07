@@ -2,6 +2,7 @@ use super::{AppState, CommandError};
 use rabbitden_core::BlindMode;
 use tauri::State;
 
+/// Read the workspace's Blind choice.
 #[tauri::command]
 #[specta::specta]
 pub(super) async fn get_blind_mode(state: State<'_, AppState>) -> Result<BlindMode, CommandError> {
