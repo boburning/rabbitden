@@ -40,6 +40,7 @@ mod cached_game_icon;
 mod cartridge_patch;
 mod folder_watch;
 mod manual_save;
+mod memories;
 mod notification_profiles;
 mod ppsspp_play;
 mod ra_account;
@@ -123,6 +124,11 @@ struct AppState {
         any(target_os = "linux", target_os = "macos", windows)
     ))]
     cached_icon_budget: cached_game_icon::RequestBudget,
+    #[cfg(all(
+        feature = "desktop-runtime",
+        any(target_os = "linux", target_os = "macos", windows)
+    ))]
+    memory_image_budget: cached_game_icon::RequestBudget,
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     folder_watch: folder_watch::FolderWatch,
     retroarch_play: ActiveRetroArchPlay,
@@ -175,6 +181,14 @@ fn manage_library<R: Runtime>(app: &tauri::App<R>, location: LibraryLocation) {
             any(target_os = "linux", target_os = "macos", windows)
         ))]
         cached_icon_budget: cached_game_icon::RequestBudget::new(),
+        #[cfg(all(
+            feature = "desktop-runtime",
+            any(target_os = "linux", target_os = "macos", windows)
+        ))]
+        memory_image_budget: cached_game_icon::RequestBudget::with_limits(
+            memories::scheme::MAX_PENDING_REQUESTS,
+            memories::scheme::MAX_ACTIVE_READS,
+        ),
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         folder_watch: folder_watch::FolderWatch::default(),
         retroarch_play: ActiveRetroArchPlay::default(),
@@ -1879,6 +1893,12 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             notification_profiles::get_notification_profiles,
             notification_profiles::get_notification_presets,
             notification_profiles::replace_notification_profile,
+            memories::get_memories,
+            memories::get_memory,
+            memories::add_memory,
+            memories::edit_memory,
+            memories::remove_memory,
+            memories::export_memory_image,
             identify_ra_copy,
             cartridge_patch::verify_prepared_copy_receipt,
             cartridge_patch::open_prepared_copy_receipt,
@@ -1988,6 +2008,9 @@ pub fn run() {
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     let builder =
         builder.register_asynchronous_uri_scheme_protocol("raden-icon", cached_game_icon::respond);
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    let builder =
+        builder.register_asynchronous_uri_scheme_protocol("raden-memory", memories::scheme::respond);
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri_plugin_android_library::init());
     let builder = builder.setup(move |app| {

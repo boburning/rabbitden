@@ -37,6 +37,8 @@ import {
   type RaWorkingOnMoveDirection,
   type RestoreDestination,
   type SaveComparison,
+  type MemoryFields_Deserialize,
+  type MemoryImageEdit,
   type RetroArchFiles,
   type RetroArchPlayRequest_Deserialize,
   type RetroArchRecoveryKind,
@@ -1210,6 +1212,48 @@ export const notificationProfiles = {
     unwrapCommand(
       await commands.replaceNotificationProfile(gameId, device, choices, expectedUpdatedAt),
     ),
+};
+
+export const memories = {
+  list: async (gameId: number | null, revealSpoilers: boolean, after: string | null) =>
+    unwrapCommand(await commands.getMemories(gameId, revealSpoilers, after)),
+  read: async (memoryId: string) => unwrapCommand(await commands.getMemory(memoryId)),
+  /** Ask for an image file. Its contents are copied when the memory is saved. */
+  chooseImage: async () => {
+    const file = await open({
+      title: 'Choose an image for this memory',
+      directory: false,
+      multiple: false,
+      filters: [{ name: 'Image', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }],
+    });
+    return typeof file === 'string' ? file : null;
+  },
+  add: async (fields: MemoryFields_Deserialize, imagePath: string | null) =>
+    unwrapCommand(await commands.addMemory(fields, imagePath)),
+  /** Change the memory only if it still has the version the edit opened. */
+  edit: async (
+    memoryId: string,
+    expectedUpdatedAt: string,
+    fields: MemoryFields_Deserialize,
+    image: MemoryImageEdit,
+  ) => unwrapCommand(await commands.editMemory(memoryId, expectedUpdatedAt, fields, image)),
+  remove: async (memoryId: string, expectedUpdatedAt: string): Promise<void> => {
+    unwrapCommand(await commands.removeMemory(memoryId, expectedUpdatedAt));
+  },
+  /** Save a copy of the image to a new file. Returns null when the person cancels. */
+  exportImage: async (memoryId: string, imageType: string) => {
+    const extension = imageType.slice('image/'.length).replace('jpeg', 'jpg');
+    const destination = await save({
+      title: 'Save a copy of this image',
+      defaultPath: `memory.${extension}`,
+      filters: [{ name: 'Image', extensions: [extension] }],
+    });
+    if (!destination) return null;
+    return unwrapCommand(await commands.exportMemoryImage(memoryId, destination));
+  },
+  /** The version gives an edited image a new address, so an earlier image is not reused. */
+  imageUrl: (memoryId: string, updatedAt: string) =>
+    convertFileSrc(`${memoryId}/${updatedAt.replace(/\D/g, '').slice(0, 32)}`, 'raden-memory'),
 };
 
 export const retroAchievementsProfiles = {

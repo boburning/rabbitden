@@ -8,6 +8,16 @@ import { emptyLibrary } from '../lib/library-state';
 import { ApplicationScenario } from './ApplicationScenario';
 import { createPagedLibraryScenario, unavailableAchievementDates } from './library-scenarios';
 import {
+  addMemory,
+  changeElsewhere,
+  editMemory,
+  exportMemoryImage,
+  memories,
+  removeMemory,
+  resetMemories,
+  seedMemory,
+} from './memories.fixture';
+import {
   listNotifications,
   noNotificationChoices,
   notifications,
@@ -251,6 +261,144 @@ export const SetNotificationChoicesForTheSavedGame: Story = {
     await expect(saveNotification.mock.calls.map((call) => [call[0], call[1]])).toEqual([
       [first.gameId, null],
     ]);
+  },
+};
+
+const memoryFields = (
+  day: string,
+  title: string,
+  extra: { spoiler?: boolean; favorite?: boolean; gameId?: number } = {},
+) => ({
+  day,
+  gameId: extra.gameId ?? first.gameId,
+  title,
+  note: '',
+  favorite: extra.favorite ?? false,
+  spoiler: extra.spoiler ?? false,
+});
+
+export const KeepPrivateMemoriesForTheSavedGame: Story = {
+  args: {
+    client: { ...savedGameClient, memories },
+    initialEntry: `/game/${first.gameId}`,
+  },
+  beforeEach: () => {
+    resetMemories();
+    seedMemory(memoryFields('2026-11-02', 'First clear', { favorite: true }));
+    seedMemory(
+      {
+        ...memoryFields('2026-12-01', 'The narrator was the final boss', { spoiler: true }),
+        note: 'Secret ending',
+      },
+      '/synthetic/sunset.png',
+    );
+    seedMemory(memoryFields('2026-11-20', 'Another game', { gameId: second.gameId }));
+    seedMemory(memoryFields('2026-10-15', 'Found the hidden room'));
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole('heading', { name: first.title })).toBeVisible();
+    const section = within(await canvas.findByRole('region', { name: 'Memories' }));
+    const list = within(await section.findByRole('list', { name: 'Saved memories' }));
+    // Newest day first; a spoiler's title and image stay hidden in the list.
+    await expect(list.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      expect.stringContaining('Spoiler hidden · 2026-12-01'),
+      expect.stringContaining('First clear'),
+    ]);
+    await expect(section.queryByText('The narrator was the final boss')).not.toBeInTheDocument();
+    await expect(list.queryByRole('img')).not.toBeInTheDocument();
+    // The other game's memory is not listed; the next page continues this game's list.
+    await userEvent.click(section.getByRole('button', { name: 'Show more memories' }));
+    await expect(await list.findByRole('button', { name: 'Found the hidden room' })).toBeVisible();
+    await expect(section.queryByText('Another game')).not.toBeInTheDocument();
+
+    await userEvent.click(section.getByRole('checkbox', { name: 'Show spoilers in this list' }));
+    await expect(
+      await list.findByRole('button', { name: 'The narrator was the final boss' }),
+    ).toBeVisible();
+
+    // Opening a memory is explicit, so it shows the full spoiler with its image.
+    await userEvent.click(list.getByRole('button', { name: 'The narrator was the final boss' }));
+    await expect(
+      await section.findByRole('heading', { name: 'The narrator was the final boss' }),
+    ).toHaveFocus();
+    await expect(section.getByText('Secret ending')).toBeVisible();
+    await expect(
+      section.getByRole('img', { name: 'Attached to The narrator was the final boss' }),
+    ).toBeVisible();
+    await userEvent.click(section.getByRole('button', { name: 'Save a copy of the image' }));
+    await expect(await section.findByText(/RAbbitDen did not share it\./)).toBeVisible();
+    await expect(exportMemoryImage).toHaveBeenCalledTimes(1);
+
+    // Editing keeps the saved image unless another is chosen.
+    await userEvent.click(section.getByRole('button', { name: 'Edit memory' }));
+    await expect(section.getByRole('heading', { name: 'Edit memory' })).toHaveFocus();
+    await expect(section.getByText(/Keeping the saved image\./)).toBeVisible();
+    await userEvent.click(section.getByRole('checkbox', { name: 'Favorite' }));
+    await userEvent.click(section.getByRole('button', { name: 'Save memory' }));
+    await expect(await section.findByText('Memory saved.')).toBeVisible();
+    await expect(editMemory.mock.calls[0]?.[3]).toEqual({ kind: 'keep' });
+    // The detail and the list card both show the saved marks.
+    await waitFor(() =>
+      expect(section.getAllByText('2026-12-01 · Favorite · Spoiler')).toHaveLength(2),
+    );
+
+    // A new memory copies the chosen image; the original file is not changed.
+    await userEvent.click(section.getByRole('button', { name: 'Add memory' }));
+    await expect(section.getByRole('heading', { name: 'New memory' })).toHaveFocus();
+    await expect(section.getByText(/No image\./)).toBeVisible();
+    await userEvent.clear(section.getByLabelText('Day'));
+    await userEvent.type(section.getByLabelText('Day'), '2026-12-05');
+    await userEvent.type(section.getByRole('textbox', { name: 'Title' }), 'Speedrun practice');
+    await userEvent.type(section.getByRole('textbox', { name: 'Note' }), 'Line one{enter}Line two');
+    await userEvent.click(section.getByRole('button', { name: 'Choose image' }));
+    await expect(section.getByText(/New image: forest\.png\./)).toBeVisible();
+    await userEvent.click(section.getByRole('button', { name: 'Save memory' }));
+    await expect(await section.findByRole('heading', { name: 'Speedrun practice' })).toHaveFocus();
+    await expect(addMemory).toHaveBeenLastCalledWith(
+      { ...memoryFields('2026-12-05', 'Speedrun practice'), note: 'Line one\nLine two' },
+      '/synthetic/forest.png',
+    );
+    await expect(await list.findByRole('button', { name: 'Speedrun practice' })).toBeVisible();
+
+    // Removal asks first, then removes the memory and its image.
+    await userEvent.click(section.getByRole('button', { name: 'Remove memory' }));
+    await userEvent.click(section.getByRole('button', { name: 'Keep memory' }));
+    await expect(removeMemory).not.toHaveBeenCalled();
+    await userEvent.click(section.getByRole('button', { name: 'Remove memory' }));
+    await userEvent.click(section.getByRole('button', { name: 'Remove memory and image' }));
+    await expect(await section.findByText('Memory and image removed.')).toBeVisible();
+    // Only the latest result is announced.
+    await expect(section.queryByText('Memory saved.')).not.toBeInTheDocument();
+    await expect(section.getByRole('button', { name: 'Add memory' })).toHaveFocus();
+    await waitFor(() =>
+      expect(list.queryByRole('button', { name: 'Speedrun practice' })).not.toBeInTheDocument(),
+    );
+  },
+};
+
+export const KeepTheMemoryDraftWhenItChangedElsewhere: Story = {
+  args: {
+    client: { ...savedGameClient, memories },
+    initialEntry: `/game/${first.gameId}`,
+  },
+  beforeEach: () => {
+    resetMemories();
+    seedMemory(memoryFields('2026-11-02', 'First clear'));
+  },
+  play: async ({ canvas, userEvent }) => {
+    const section = within(await canvas.findByRole('region', { name: 'Memories' }));
+    await userEvent.click(await section.findByRole('button', { name: 'First clear' }));
+    await userEvent.click(await section.findByRole('button', { name: 'Edit memory' }));
+    const title = section.getByRole('textbox', { name: 'Title' });
+    await userEvent.clear(title);
+    await userEvent.type(title, 'My draft title');
+    changeElsewhere('1'.padStart(32, '0'), 'Changed in RADen');
+    await userEvent.click(section.getByRole('button', { name: 'Save memory' }));
+    await expect(await section.findByText(/This memory changed after you opened it/)).toBeVisible();
+    // The draft is kept so the person can copy their changes.
+    await expect(section.getByRole('textbox', { name: 'Title' })).toHaveValue('My draft title');
+    await userEvent.click(section.getByRole('button', { name: 'Cancel' }));
+    await expect(await section.findByRole('heading', { name: 'Changed in RADen' })).toHaveFocus();
   },
 };
 

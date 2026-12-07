@@ -19,14 +19,25 @@ pub(super) struct RequestBudget {
 
 impl RequestBudget {
     pub(super) fn new() -> Self {
+        Self::with_limits(MAX_PENDING_REQUESTS, MAX_ACTIVE_READS)
+    }
+
+    /// Bound queued and concurrent reads for another custom image scheme.
+    pub(super) fn with_limits(pending: usize, active: usize) -> Self {
         Self {
-            pending: Arc::new(Semaphore::new(MAX_PENDING_REQUESTS)),
-            active: Semaphore::new(MAX_ACTIVE_READS),
+            pending: Arc::new(Semaphore::new(pending)),
+            active: Semaphore::new(active),
         }
     }
 
-    fn admit(&self) -> Option<OwnedSemaphorePermit> {
+    /// Admit a request before spawning work for it, or refuse it when the queue is full.
+    pub(super) fn admit(&self) -> Option<OwnedSemaphorePermit> {
         Arc::clone(&self.pending).try_acquire_owned().ok()
+    }
+
+    /// Wait for one of the concurrent read slots.
+    pub(super) async fn read(&self) -> Option<tokio::sync::SemaphorePermit<'_>> {
+        self.active.acquire().await.ok()
     }
 }
 
@@ -89,16 +100,16 @@ pub(crate) fn respond(
 ) {
     let Some(icon) = ArtRequest::parse(&request).filter(|_| context.webview_label() == "main")
     else {
-        responder.respond(image_response(StatusCode::NOT_FOUND, Vec::new()));
+        responder.respond(image_response(StatusCode::NOT_FOUND, Vec::new(), PNG));
         return;
     };
     let app = context.app_handle().clone();
     let Some(state) = app.try_state::<AppState>() else {
-        responder.respond(image_response(StatusCode::NOT_FOUND, Vec::new()));
+        responder.respond(image_response(StatusCode::NOT_FOUND, Vec::new(), PNG));
         return;
     };
     let Some(admission) = state.cached_icon_budget.admit() else {
-        responder.respond(image_response(StatusCode::SERVICE_UNAVAILABLE, Vec::new()));
+        responder.respond(image_response(StatusCode::SERVICE_UNAVAILABLE, Vec::new(), PNG));
         return;
     };
     tauri::async_runtime::spawn(async move {
@@ -108,15 +119,15 @@ pub(crate) fn respond(
             None => None,
         };
         let response = image.map_or_else(
-            || image_response(StatusCode::NOT_FOUND, Vec::new()),
-            |bytes| image_response(StatusCode::OK, bytes),
+            || image_response(StatusCode::NOT_FOUND, Vec::new(), PNG),
+            |bytes| image_response(StatusCode::OK, bytes, PNG),
         );
         responder.respond(response);
     });
 }
 
 async fn cached_icon(state: &AppState, icon: ArtRequest) -> Option<Vec<u8>> {
-    let _read = state.cached_icon_budget.active.acquire().await.ok()?;
+    let _read = state.cached_icon_budget.read().await?;
     let channel = match &state.location {
         LibraryLocation::Channel(channel) => Some(*channel),
         LibraryLocation::Explicit(_) => None,
@@ -142,7 +153,14 @@ async fn cached_icon(state: &AppState, icon: ArtRequest) -> Option<Vec<u8>> {
     }
 }
 
-fn image_response(status: StatusCode, bytes: Vec<u8>) -> Response<Vec<u8>> {
+const PNG: &str = "image/png";
+
+/// An uncached, non-sniffed image response. `content_type` applies only to a successful one.
+pub(super) fn image_response(
+    status: StatusCode,
+    bytes: Vec<u8>,
+    content_type: &'static str,
+) -> Response<Vec<u8>> {
     let mut response = Response::new(bytes);
     *response.status_mut() = status;
     let headers = response.headers_mut();
@@ -157,7 +175,7 @@ fn image_response(status: StatusCode, bytes: Vec<u8>) -> Response<Vec<u8>> {
     if status == StatusCode::OK {
         headers.insert(
             header::CONTENT_TYPE,
-            header::HeaderValue::from_static("image/png"),
+            header::HeaderValue::from_static(content_type),
         );
     }
     response
