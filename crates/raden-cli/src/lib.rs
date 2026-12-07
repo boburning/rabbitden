@@ -38,6 +38,7 @@ mod cartridge_batch;
 mod credentials;
 #[cfg(any(target_os = "linux", windows))]
 mod emulator_signals;
+mod manual_unlock_draft;
 mod memories;
 mod nes_patch;
 mod notification_profiles;
@@ -236,9 +237,18 @@ enum RaAccountCommand {
 }
 
 #[derive(Clone, Copy, ValueEnum)]
-enum GoalModeChoice {
+enum PlayModeArgument {
     Casual,
     Hardcore,
+}
+
+impl From<PlayModeArgument> for PlayMode {
+    fn from(mode: PlayModeArgument) -> Self {
+        match mode {
+            PlayModeArgument::Casual => Self::Casual,
+            PlayModeArgument::Hardcore => Self::Hardcore,
+        }
+    }
 }
 
 #[derive(Subcommand)]
@@ -247,7 +257,7 @@ enum RaGoalCommand {
     Beat {
         set_id: NonZeroU32,
         #[arg(long)]
-        mode: GoalModeChoice,
+        mode: PlayModeArgument,
     },
     /// Save a Complete goal for the selected set.
     Complete { set_id: NonZeroU32 },
@@ -939,6 +949,8 @@ enum Command {
         #[command(flatten)]
         files: RetroArchPathArguments,
     },
+    /// Draft a website manual-unlock request for one RetroAchievements achievement.
+    RaManualUnlockDraft(manual_unlock_draft::Request),
     /// Show local RetroArch observations and their saved listing context for a report.
     RetroarchSupportContext {
         /// Library copy ID whose current saved fingerprint to compare.
@@ -1465,6 +1477,9 @@ async fn run_raw_play(
 async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     let ra_read_limits = args.ra_read_limits.overrides();
     match &args.command {
+        Command::RaManualUnlockDraft(request) => {
+            return manual_unlock_draft::run(request, args.json);
+        }
         Command::VerifyPreparedBatch {
             request,
             report,
@@ -2491,6 +2506,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::RetroarchRecovery { .. } => {
             unreachable!("recovery files use their own workspace access")
         }
+        Command::RaManualUnlockDraft(_) => unreachable!("manual unlock drafts use no workspace"),
         Command::RetroarchSupportContext { .. } => {
             unreachable!("support context reads an existing workspace")
         }
@@ -3098,14 +3114,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     }
                     return Ok(0);
                 }
-                Some(RaGoalCommand::Beat { set_id, mode }) => (
-                    set_id,
-                    RaPlayerGoalKind::Beat,
-                    match mode {
-                        GoalModeChoice::Casual => PlayMode::Casual,
-                        GoalModeChoice::Hardcore => PlayMode::Hardcore,
-                    },
-                ),
+                Some(RaGoalCommand::Beat { set_id, mode }) => {
+                    (set_id, RaPlayerGoalKind::Beat, mode.into())
+                }
                 Some(RaGoalCommand::Complete { set_id }) => {
                     (set_id, RaPlayerGoalKind::Complete, PlayMode::Casual)
                 }

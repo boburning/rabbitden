@@ -15,6 +15,7 @@ mod game_artwork;
 mod inventory;
 mod issues;
 mod jobs;
+mod manual_unlock_draft;
 mod model;
 mod paths;
 mod ra_checklist;
@@ -87,6 +88,10 @@ pub use emulators::{read_ppsspp_archive, save_ppsspp_archive};
 pub use error::{Error, ErrorCode, RaWebApiFailure, Result};
 #[cfg(feature = "ra-web-api")]
 pub use game_artwork::{GameIcon, GameIconMode, GameIconState};
+pub use manual_unlock_draft::{
+    ManualUnlockAchievementType, ManualUnlockCause, ManualUnlockDraft, ManualUnlockInput,
+    MissingManualUnlockDetail, prepare_manual_unlock_draft,
+};
 pub use model::*;
 pub use paths::display_path;
 #[cfg(feature = "ra-public-html")]
