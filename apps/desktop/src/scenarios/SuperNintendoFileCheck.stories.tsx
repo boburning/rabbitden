@@ -649,6 +649,131 @@ const ownedRecentClient = {
   retroArchSetup: { ...recentPlayClient.retroArchSetup, readCheckpoint: readHomeCheckpoint },
 } satisfies ApplicationClient;
 
+const { ownerGameId: _homeOwnerGameId, ...unownedCheckpointContext } = homeCheckpoint.context;
+const reviewedCheckpoint = {
+  ...homeCheckpoint,
+  context: unownedCheckpointContext,
+  id: 'earlier-snes-checkpoint',
+  capturedAt: '2026-12-02T12:00:00Z',
+  sha256: 'f'.repeat(64),
+};
+const reviewedCopy = cartridges.find(({ id }) => id === reviewedCheckpoint.copyId);
+if (!reviewedCopy) throw new Error('The checkpoint story needs its recorded copy.');
+const readReviewedCheckpoint = fn<SetupClient['readCheckpoint']>(
+  async (_copy, _fingerprint, _page, _hash, _system, _color, id) =>
+    id === reviewedCheckpoint.id ? reviewedCheckpoint : homeCheckpoint,
+);
+const startReviewedCheckpoint = fn<SetupClient['play']>(async () => ({ state: 'interrupted' }));
+
+export const LibraryResumesTheEarlierCheckpointSelectedInHistory: Story = {
+  args: {
+    client: {
+      ...recentPlayClient,
+      id: 'linux-super-nintendo-reviewed-checkpoint',
+      saveHistory: {
+        list: async () => ({
+          entries: [homeCheckpoint, reviewedCheckpoint].map((snapshot) => ({
+            snapshot,
+            copyFileName: reviewedCopy.fileName,
+            copyPath: reviewedCopy.path,
+            copyState: 'current',
+          })),
+          nextBefore: null,
+        }),
+        open: async (id) =>
+          id === reviewedCheckpoint.id
+            ? { entry: reviewedCopy, snapshot: reviewedCheckpoint }
+            : null,
+      },
+      retroArchSetup: {
+        ...recentPlayClient.retroArchSetup,
+        readCheckpoint: readReviewedCheckpoint,
+        play: startReviewedCheckpoint,
+      },
+    },
+  },
+  beforeEach: async () => {
+    await saveRecentCheck();
+    readReviewedCheckpoint.mockClear();
+    startReviewedCheckpoint.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByText('Save history', { selector: 'summary' }));
+    const reviews = await canvas.findAllByRole('button', {
+      name: /^Review saved copy of Orchard World/,
+    });
+    const earlier = reviews[1];
+    if (!earlier) throw new Error('The earlier checkpoint must be visible in the history.');
+    earlier.focus();
+    await userEvent.keyboard('{Enter}');
+
+    const start = await canvas.findByRole('button', { name: 'Play from selected checkpoint' });
+    await expect(readReviewedCheckpoint).toHaveBeenCalledWith(
+      recentTarget.copyId,
+      recentTarget.sourceSha256,
+      recentTarget.pageGameId,
+      recentTarget.raHash,
+      'super_nintendo',
+      false,
+      reviewedCheckpoint.id,
+    );
+    await expect(startReviewedCheckpoint).not.toHaveBeenCalled();
+    await userEvent.click(canvas.getByRole('button', { name: 'Play from start' }));
+    await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
+    await expect(startReviewedCheckpoint).toHaveBeenCalledTimes(1);
+    await expect(startReviewedCheckpoint).toHaveBeenLastCalledWith(
+      recentTarget.copyId,
+      recentTarget.sourceSha256,
+      recentTarget.pageGameId,
+      'temporary_play',
+      null,
+      'super_nintendo',
+      null,
+      recentTarget.listingCaptureSha256,
+      true,
+    );
+
+    let finishPlay: (() => void) | undefined;
+    startReviewedCheckpoint.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishPlay = () => resolve({ state: 'interrupted' });
+        }),
+    );
+    try {
+      await userEvent.click(start);
+      await waitFor(() => expect(startReviewedCheckpoint).toHaveBeenCalledTimes(2));
+      await expect(startReviewedCheckpoint).toHaveBeenLastCalledWith(
+        recentTarget.copyId,
+        recentTarget.sourceSha256,
+        recentTarget.pageGameId,
+        'record_checkpoint',
+        reviewedCheckpoint.id,
+        'super_nintendo',
+        null,
+        recentTarget.listingCaptureSha256,
+        true,
+        reviewedCheckpoint.sha256,
+      );
+      const sessionLink = { name: 'View current session' };
+      await expect(await canvas.findByRole('link', sessionLink)).toBeVisible();
+      await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
+      await userEvent.click(
+        await canvas.findByRole('button', { name: 'View details for Orchard World.SMC' }),
+      );
+      await expect(
+        canvas.queryByRole('button', { name: 'Play from selected checkpoint' }),
+      ).toBeNull();
+      await expect(await canvas.findByRole('link', sessionLink)).toBeVisible();
+    } finally {
+      finishPlay?.();
+    }
+    await waitFor(() =>
+      expect(canvas.queryByRole('link', { name: 'View current session' })).toBeNull(),
+    );
+  },
+};
+
 export const HomeContinuesTheExactSuperNintendoCheckpoint: Story = {
   args: { initialEntry: '/home', client: ownedRecentClient },
   beforeEach: async () => {

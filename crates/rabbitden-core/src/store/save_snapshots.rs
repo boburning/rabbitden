@@ -17,7 +17,7 @@ pub(crate) const MAX_SAVE_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_SAVE_RECEIPT_BYTES: u64 = 64 * 1024;
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
-#[derive(Debug, Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveSnapshot {
     pub id: String,
@@ -41,7 +41,7 @@ impl SaveSnapshot {
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RetroArchSaveContext {
     pub system_id: u32,
@@ -76,6 +76,38 @@ impl RetroArchSaveContext {
             && self.format == expected.format
             && self.account_observed.is_none()
             && self.mode_observed.is_none()
+    }
+}
+
+#[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
+pub(crate) enum LaunchCheckpoint<'a> {
+    Latest(&'a str),
+    Reviewed {
+        staged: &'a SaveSnapshot,
+        expected_sha256: &'a str,
+    },
+}
+
+#[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
+#[derive(Clone, Copy)]
+pub(crate) enum LaunchOwner {
+    Current(Option<u32>),
+    Unowned { raw_input: bool },
+}
+
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+impl<'a> LaunchCheckpoint<'a> {
+    pub(crate) fn from_staged(
+        snapshot: &'a SaveSnapshot,
+        reviewed_sha256: Option<&'a str>,
+    ) -> Self {
+        match reviewed_sha256 {
+            Some(expected_sha256) => Self::Reviewed {
+                staged: snapshot,
+                expected_sha256,
+            },
+            None => Self::Latest(&snapshot.id),
+        }
     }
 }
 
@@ -467,7 +499,7 @@ impl Library {
         copy_sha256: &str,
         expected: &RetroArchSaveContext,
         destination: &Path,
-    ) -> Result<()> {
+    ) -> Result<SaveSnapshot> {
         let saved = self.retroarch_snapshot(id, copy_id, copy_sha256).await?;
         if !saved
             .summary
@@ -488,7 +520,8 @@ impl Library {
                 &saved.summary.sha256,
                 &output,
             )?;
-            staged.publish(&output)
+            staged.publish(&output)?;
+            Ok(saved.summary)
         })
         .await?
     }
@@ -678,14 +711,27 @@ impl Library {
         scope: &crate::RetroArchPlayScope,
         ra_hash: &str,
         system_id: u32,
+        reviewed_id: Option<&str>,
         compatible: impl FnOnce(&SaveSnapshot) -> bool,
     ) -> Result<Option<SaveSnapshot>> {
         let mut read = self.pool.begin().await?;
-        let owner = checked_retroarch_owner(&mut read, scope, ra_hash, system_id).await?;
-        let latest = latest_retroarch_checkpoint(&mut read, scope, ra_hash, system_id, owner)
-            .await?
-            .filter(compatible);
-        let stored = match latest {
+        let selected = if let Some(id) = reviewed_id {
+            match read_snapshot_summary(&mut read, id).await? {
+                Some(snapshot)
+                    if reviewed_checkpoint_matches_current(
+                        &mut read, &snapshot, scope, ra_hash, system_id,
+                    )
+                    .await? =>
+                {
+                    Some(snapshot)
+                }
+                _ => None,
+            }
+        } else {
+            let owner = checked_retroarch_owner(&mut read, scope, ra_hash, system_id).await?;
+            latest_retroarch_checkpoint(&mut read, scope, ra_hash, system_id, owner).await?
+        };
+        let stored = match selected.filter(compatible) {
             Some(snapshot) => Some(stored_snapshot(&mut read, &snapshot.id).await?),
             None => None,
         };
@@ -722,9 +768,8 @@ impl Library {
         order: i64,
         scope: &crate::RetroArchPlayScope,
         ra_hash: &str,
-        expected_latest: Option<(&str, u32)>,
-        expected_owner: Option<(u32, Option<u32>)>,
-        require_unowned: bool,
+        expected_checkpoint: Option<(LaunchCheckpoint<'_>, u32)>,
+        expected_owner: Option<(u32, LaunchOwner)>,
     ) -> Result<sqlx::Transaction<'_, sqlx::Sqlite>> {
         // Hold the writer slot until the child opens to keep the copy, owner and
         // checkpoint evidence current through launch.
@@ -745,29 +790,64 @@ impl Library {
                 "The workspace changed while preparing the RetroArch launch",
             ));
         }
-        if let Some((system_id, game_id)) = expected_owner {
-            let matches = if require_unowned {
-                game_id.is_none()
-                    && matches!(
-                        checked_retroarch_ownership(&mut launch, scope, ra_hash, system_id).await?,
-                        Some((crate::RaOwnerState::Unknown, true))
-                    )
-            } else {
-                checked_retroarch_owner(&mut launch, scope, ra_hash, system_id).await? == game_id
+        let mut checkpoint_owner = None;
+        if let Some((system_id, expected)) = expected_owner {
+            let matches = match expected {
+                LaunchOwner::Current(game_id) => {
+                    checkpoint_owner = game_id;
+                    checked_retroarch_owner(&mut launch, scope, ra_hash, system_id).await?
+                        == game_id
+                }
+                LaunchOwner::Unowned { raw_input } => matches!(
+                    checked_retroarch_ownership(&mut launch, scope, ra_hash, system_id).await?,
+                    Some((crate::RaOwnerState::Unknown, observed_raw))
+                        if !raw_input || observed_raw
+                ),
             };
             if !matches {
                 return Err(Error::LibraryChanged);
             }
         }
-        let checkpoint_owner = expected_owner.and_then(|(_, owner)| owner);
-        if let Some((expected, system_id)) = expected_latest
-            && latest_retroarch_checkpoint(&mut launch, scope, ra_hash, system_id, checkpoint_owner)
-                .await?
-                .is_none_or(|latest| latest.id != expected)
-        {
-            return Err(invalid(
-                "The saved checkpoint changed. Open the latest checkpoint.",
-            ));
+        if let Some((checkpoint, system_id)) = expected_checkpoint {
+            match checkpoint {
+                LaunchCheckpoint::Latest(expected) => {
+                    if latest_retroarch_checkpoint(
+                        &mut launch,
+                        scope,
+                        ra_hash,
+                        system_id,
+                        checkpoint_owner,
+                    )
+                    .await?
+                    .is_none_or(|latest| latest.id != expected)
+                    {
+                        return Err(invalid(
+                            "The saved checkpoint changed. Open the latest checkpoint.",
+                        ));
+                    }
+                }
+                LaunchCheckpoint::Reviewed {
+                    staged,
+                    expected_sha256,
+                } => {
+                    let current = read_snapshot_summary(&mut launch, &staged.id).await?;
+                    if staged.sha256 != expected_sha256
+                        || current.as_ref() != Some(staged)
+                        || !reviewed_checkpoint_matches_current(
+                            &mut launch,
+                            staged,
+                            scope,
+                            ra_hash,
+                            system_id,
+                        )
+                        .await?
+                    {
+                        return Err(invalid(
+                            "The selected checkpoint changed. Open it again from Save history.",
+                        ));
+                    }
+                }
+            }
         }
         Ok(launch)
     }
@@ -899,16 +979,9 @@ impl Library {
     /// Read the chosen save and its exact tracked copy for a history review.
     pub async fn save_history_selection(&self, id: &str) -> Result<Option<SaveHistorySelection>> {
         let mut read = self.pool.begin().await?;
-        let snapshot = sqlx::query_as!(
-            SaveSnapshot,
-            r#"SELECT id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256,
-                      context AS "context: Json<RetroArchSaveContext>"
-               FROM save_snapshots WHERE id = ?"#,
-            id,
-        )
-        .fetch_optional(&mut *read)
-        .await?
-        .ok_or_else(missing_snapshot)?;
+        let snapshot = read_snapshot_summary(&mut read, id)
+            .await?
+            .ok_or_else(missing_snapshot)?;
         let entry =
             inventory::entry_at_version(&mut read, &snapshot.copy_id, &snapshot.copy_sha256)
                 .await?;
@@ -1094,6 +1167,46 @@ async fn latest_retroarch_checkpoint(
     )
     .fetch_optional(connection)
     .await?)
+}
+
+async fn read_snapshot_summary(
+    connection: &mut SqliteConnection,
+    id: &str,
+) -> Result<Option<SaveSnapshot>> {
+    Ok(sqlx::query_as!(
+        SaveSnapshot,
+        r#"SELECT id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256,
+                      context AS "context: Json<RetroArchSaveContext>"
+               FROM save_snapshots WHERE id = ?"#,
+        id,
+    )
+    .fetch_optional(connection)
+    .await?)
+}
+
+#[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
+async fn reviewed_checkpoint_matches_current(
+    connection: &mut SqliteConnection,
+    snapshot: &SaveSnapshot,
+    scope: &crate::RetroArchPlayScope,
+    ra_hash: &str,
+    system_id: u32,
+) -> Result<bool> {
+    let owner_game_id =
+        match checked_retroarch_ownership(connection, scope, ra_hash, system_id).await? {
+            Some((crate::RaOwnerState::Matched { game }, _)) => Some(game.game_id),
+            Some((crate::RaOwnerState::Unknown, _)) => None,
+            _ => return Ok(false),
+        };
+    Ok(snapshot.copy_id == scope.copy_id
+        && snapshot.copy_sha256 == scope.source_sha256
+        && snapshot.context.as_ref().is_some_and(|context| {
+            context.format == crate::emulators::retroarch_session::CHECKPOINT_FORMAT
+                && context.system_id == system_id
+                && context.page_game_id == scope.page_game_id
+                && context.ra_hash == ra_hash
+                && context.owner_game_id == owner_game_id
+        }))
 }
 
 async fn stored_snapshot(
@@ -1605,7 +1718,9 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let games = temp.path().join("games");
         tokio::fs::create_dir(&games).await.unwrap();
-        tokio::fs::write(games.join("sample.nes"), b"synthetic cartridge")
+        let mut cartridge = vec![0_u8; 16 + 16_384];
+        cartridge[..5].copy_from_slice(b"NES\x1a\x01");
+        tokio::fs::write(games.join("sample.nes"), cartridge)
             .await
             .unwrap();
         let library = LibraryLocation::Explicit(temp.path().join("library.sqlite3"))
@@ -1615,6 +1730,26 @@ mod tests {
         library.scan(&games).await.unwrap();
         let inventory = library.snapshot().await.unwrap();
         let copy = &inventory.entries[0];
+        let ra_hash = library
+            .identify_ra_copy(&copy.id, 7)
+            .await
+            .unwrap()
+            .identity
+            .unwrap()
+            .observation
+            .unwrap()
+            .ra_hash;
+        let listing_path = temp.path().join("listing.json");
+        let listing = |game_id: u32| {
+            serde_json::json!({
+                "formatVersion": 1, "systemId": 7, "pageGameId": game_id,
+                "sourceUrl": format!("https://retroachievements.org/game/{game_id}/hashes"),
+                "title": "Synthetic public listing", "listedHashCount": 1,
+                "capturedAt": jiff::Timestamp::now().to_string(),
+                "hashes": [{"md5": ra_hash, "labels": []}]
+            })
+            .to_string()
+        };
         let save = SaveBytes {
             fingerprint: fingerprint_reader(b"original SRAM".as_slice(), None, || Ok(())).unwrap(),
             content: b"original SRAM".to_vec(),
@@ -1623,7 +1758,7 @@ mod tests {
             system_id: 7,
             page_game_id: 5,
             owner_game_id: None,
-            ra_hash: "ra hash".into(),
+            ra_hash: ra_hash.clone(),
             listing_capture_sha256: "initial listing".into(),
             content_sha256: "content hash".into(),
             retroarch_version: "1.22.2".into(),
@@ -1772,7 +1907,7 @@ mod tests {
         };
         assert!(
             library
-                .verified_retroarch_checkpoint(&scope, "ra hash", 7, |_| true)
+                .verified_retroarch_checkpoint(&scope, &ra_hash, 7, None, |_| true)
                 .await
                 .unwrap()
                 .is_none()
@@ -1791,7 +1926,7 @@ mod tests {
             .await
             .unwrap();
         let latest = library
-            .verified_retroarch_checkpoint(&scope, "ra hash", 7, |_| true)
+            .verified_retroarch_checkpoint(&scope, &ra_hash, 7, None, |_| true)
             .await
             .unwrap()
             .unwrap();
@@ -1813,7 +1948,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             library
-                .verified_retroarch_checkpoint(&scope, "ra hash", 7, |_| true)
+                .verified_retroarch_checkpoint(&scope, &ra_hash, 7, None, |_| true)
                 .await
                 .unwrap()
                 .unwrap()
@@ -1824,8 +1959,9 @@ mod tests {
             library
                 .verified_retroarch_checkpoint(
                     &scope,
-                    "ra hash",
+                    &ra_hash,
                     crate::store::GAME_BOY_COLOR_SYSTEM_ID,
+                    None,
                     |_| true,
                 )
                 .await
@@ -1838,10 +1974,9 @@ mod tests {
             .guard_retroarch_launch(
                 other_order,
                 &scope,
-                "ra hash",
-                Some((&checkpoint.id, 7)),
-                None,
-                false,
+                &ra_hash,
+                Some((LaunchCheckpoint::Latest(&checkpoint.id), 7)),
+                Some((7, LaunchOwner::Current(None))),
             )
             .await
             .unwrap()
@@ -1850,7 +1985,7 @@ mod tests {
             .unwrap();
         assert!(
             library
-                .verified_retroarch_checkpoint(&scope, "another hash", 7, |_| true)
+                .verified_retroarch_checkpoint(&scope, "another hash", 7, None, |_| true)
                 .await
                 .unwrap()
                 .is_none()
@@ -1869,15 +2004,90 @@ mod tests {
             )
             .await
             .unwrap();
+        assert!(
+            library
+                .verified_retroarch_checkpoint(&scope, &ra_hash, 7, Some(&older_id), |_| true)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        tokio::fs::write(&listing_path, listing(5)).await.unwrap();
+        library.import_ra_capture(&listing_path).await.unwrap();
+        let verified_unowned = LaunchOwner::Unowned { raw_input: false };
+        library
+            .guard_retroarch_launch(
+                next_order,
+                &scope,
+                &ra_hash,
+                None,
+                Some((7, verified_unowned)),
+            )
+            .await
+            .unwrap()
+            .rollback()
+            .await
+            .unwrap();
+        let earlier = library
+            .verified_retroarch_checkpoint(&scope, &ra_hash, 7, Some(&older_id), |_| true)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(earlier.id, older_id);
+        assert_ne!(earlier.id, next.id);
+        assert!(
+            library
+                .verified_retroarch_checkpoint(&scope, &ra_hash, 7, Some(&other.id), |_| true)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        library
+            .guard_retroarch_launch(
+                next_order,
+                &scope,
+                &ra_hash,
+                Some((
+                    LaunchCheckpoint::Reviewed {
+                        staged: &earlier,
+                        expected_sha256: &earlier.sha256,
+                    },
+                    7,
+                )),
+                None,
+            )
+            .await
+            .unwrap()
+            .rollback()
+            .await
+            .unwrap();
         assert!(matches!(
             library
                 .guard_retroarch_launch(
                     next_order,
                     &scope,
-                    "ra hash",
-                    Some((&older_id, 7)),
+                    &ra_hash,
+                    Some((
+                        LaunchCheckpoint::Reviewed {
+                            staged: &earlier,
+                            expected_sha256: "different verified bytes",
+                        },
+                        7,
+                    )),
                     None,
-                    false
+                )
+                .await,
+            Err(Error::InvalidSaveSnapshot(
+                "The selected checkpoint changed. Open it again from Save history."
+            ))
+        ));
+        assert!(matches!(
+            library
+                .guard_retroarch_launch(
+                    next_order,
+                    &scope,
+                    &ra_hash,
+                    Some((LaunchCheckpoint::Latest(&older_id), 7)),
+                    None,
                 )
                 .await,
             Err(Error::InvalidSaveSnapshot(
@@ -1888,16 +2098,49 @@ mod tests {
             .guard_retroarch_launch(
                 next_order,
                 &scope,
-                "ra hash",
-                Some((&next.id, 7)),
+                &ra_hash,
+                Some((LaunchCheckpoint::Latest(&next.id), 7)),
                 None,
-                false,
             )
             .await
             .unwrap()
             .rollback()
             .await
             .unwrap();
+        tokio::fs::write(&listing_path, listing(6)).await.unwrap();
+        library.import_ra_capture(&listing_path).await.unwrap();
+        assert!(matches!(
+            library
+                .guard_retroarch_launch(
+                    next_order,
+                    &scope,
+                    &ra_hash,
+                    None,
+                    Some((7, verified_unowned))
+                )
+                .await,
+            Err(Error::LibraryChanged)
+        ));
+        assert!(matches!(
+            library
+                .guard_retroarch_launch(
+                    next_order,
+                    &scope,
+                    &ra_hash,
+                    Some((
+                        LaunchCheckpoint::Reviewed {
+                            staged: &earlier,
+                            expected_sha256: &earlier.sha256,
+                        },
+                        7,
+                    )),
+                    None,
+                )
+                .await,
+            Err(Error::InvalidSaveSnapshot(
+                "The selected checkpoint changed. Open it again from Save history."
+            ))
+        ));
         let matching_context = next.context.unwrap().0;
         sqlx::query(
             "UPDATE retroarch_play_order SET invalid_through_order = ? WHERE singleton = 1",
@@ -1911,10 +2154,9 @@ mod tests {
                 .guard_retroarch_launch(
                     next_order,
                     &scope,
-                    "ra hash",
-                    Some((&next.id, 7)),
+                    &ra_hash,
+                    Some((LaunchCheckpoint::Latest(&next.id), 7)),
                     None,
-                    false
                 )
                 .await,
             Err(Error::InvalidSaveSnapshot(
@@ -1936,7 +2178,7 @@ mod tests {
         ));
         assert_eq!(
             library
-                .verified_retroarch_checkpoint(&scope, "ra hash", 7, |_| true)
+                .verified_retroarch_checkpoint(&scope, &ra_hash, 7, None, |_| true)
                 .await
                 .unwrap()
                 .unwrap()
@@ -1950,7 +2192,7 @@ mod tests {
             .unwrap();
         assert!(matches!(
             library
-                .verified_retroarch_checkpoint(&scope, "ra hash", 7, |_| true)
+                .verified_retroarch_checkpoint(&scope, &ra_hash, 7, None, |_| true)
                 .await,
             Err(Error::InvalidSaveSnapshot(
                 "The saved bytes do not match the snapshot fingerprint"
@@ -1963,7 +2205,7 @@ mod tests {
             .unwrap();
         assert!(matches!(
             library
-                .verified_retroarch_checkpoint(&scope, "ra hash", 7, |_| true)
+                .verified_retroarch_checkpoint(&scope, &ra_hash, 7, None, |_| true)
                 .await,
             Err(Error::InvalidSaveSnapshot("The saved checkpoint is empty"))
         ));
@@ -1973,10 +2215,9 @@ mod tests {
                 .guard_retroarch_launch(
                     later_order,
                     &scope,
-                    "ra hash",
-                    Some((&older_id, 7)),
+                    &ra_hash,
+                    Some((LaunchCheckpoint::Latest(&older_id), 7)),
                     None,
-                    false
                 )
                 .await,
             Err(Error::InvalidSaveSnapshot(
@@ -1985,7 +2226,7 @@ mod tests {
         ));
         assert!(
             library
-                .verified_retroarch_checkpoint(&scope, "ra hash", 7, |_| false)
+                .verified_retroarch_checkpoint(&scope, &ra_hash, 7, None, |_| false)
                 .await
                 .unwrap()
                 .is_none()

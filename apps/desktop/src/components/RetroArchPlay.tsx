@@ -53,6 +53,7 @@ export function RetroArchPlay({
   onViewSession,
   onCopyRecoveryChange,
   expectedOwnerGameId,
+  verifiedUnowned = false,
   listingCaptureSha256,
   gameBoyColorRaw = false,
   system = 'nes_famicom',
@@ -73,6 +74,7 @@ export function RetroArchPlay({
   onViewSession?: ((event: MouseEvent<HTMLAnchorElement>) => void) | undefined;
   onCopyRecoveryChange?: ((target: RetroArchPlayTarget | null) => void) | undefined;
   expectedOwnerGameId?: number | null | undefined;
+  verifiedUnowned?: boolean;
   listingCaptureSha256?: string | undefined;
   gameBoyColorRaw?: boolean;
   system?: RetroArchSetupSystem;
@@ -148,7 +150,12 @@ export function RetroArchPlay({
     raHash,
     ...(rawCartridge ? [pageGameId] : []),
   ] as const;
-  const checkpointKey = [...checkpointPrefix, expectedOwnerGameId] as const;
+  const checkpointKey = [...checkpointPrefix, expectedOwnerGameId, reviewedCheckpointId] as const;
+  const checkpointSelection: [color?: boolean, reviewedId?: string] = reviewedCheckpointId
+    ? [gameBoyColor, reviewedCheckpointId]
+    : gameBoyColor
+      ? [true]
+      : [];
   const saveFileKey = ['retroarch-save-file', clientId] as const;
   const saveFileBusy = useIsMutating({ mutationKey: saveFileKey }) > 0;
   const exportSave = useMutation({
@@ -215,7 +222,8 @@ export function RetroArchPlay({
   const canViewSession =
     surface !== 'home' &&
     sameRetroArchPlayTarget(capturedLaunch?.target, playTarget) &&
-    capturedLaunch?.ownerGameId === expectedOwnerGameId;
+    (capturedLaunch?.ownerGameId === expectedOwnerGameId ||
+      (capturedLaunch?.ownerGameId === null && verifiedUnowned));
   const localLaunchId = localLaunch?.id;
   const sessionKeepsCartridgeSave = localLaunch?.keepsCartridgeSave ?? keepLocalSave;
   const ownPending = localLaunchId !== undefined;
@@ -265,7 +273,7 @@ export function RetroArchPlay({
             pageGameId,
             raHash,
             system,
-            ...(gameBoyColor ? ([true] as const) : ([] as const)),
+            ...checkpointSelection,
           )
       : skipToken,
     networkMode: 'always',
@@ -283,13 +291,24 @@ export function RetroArchPlay({
       playTarget: RetroArchPlayTarget | null;
       ownerGameId: number | null;
       requireUnowned: boolean;
+      reviewedCheckpointSha256: string | undefined;
       listingCaptureSha256?: string | undefined;
     }) => {
-      const listing: [capture?: string | null, requireUnowned?: boolean] = request.requireUnowned
-        ? [request.listingCaptureSha256 ?? null, true]
-        : request.listingCaptureSha256
-          ? [request.listingCaptureSha256]
-          : [];
+      const options: [
+        capture?: string | null,
+        requireUnowned?: boolean,
+        reviewedCheckpointSha256?: string,
+      ] = request.reviewedCheckpointSha256
+        ? [
+            request.listingCaptureSha256 ?? null,
+            request.requireUnowned,
+            request.reviewedCheckpointSha256,
+          ]
+        : request.requireUnowned
+          ? [request.listingCaptureSha256 ?? null, true]
+          : request.listingCaptureSha256
+            ? [request.listingCaptureSha256]
+            : [];
       return service.play(
         copyId,
         sourceSha256,
@@ -298,7 +317,7 @@ export function RetroArchPlay({
         request.inputSnapshotId,
         request.system,
         request.ownerGameId,
-        ...listing,
+        ...options,
       );
     },
     networkMode: 'always',
@@ -433,7 +452,8 @@ export function RetroArchPlay({
   const selectedCheckpointUnavailable =
     reviewedCheckpointId !== undefined &&
     checkpoint.isSuccess &&
-    checkpoint.data?.id !== reviewedCheckpointId;
+    (checkpoint.data?.id !== reviewedCheckpointId ||
+      checkpoint.data?.sha256 !== reviewedSave?.sha256);
   const resumePoint =
     hasCheckpointScope &&
     !keepLocalSave &&
@@ -525,6 +545,7 @@ export function RetroArchPlay({
       return;
     }
     const id = fromCheckpoint ? resumePoint?.id : null;
+    if (fromCheckpoint && !id) return;
     const session = keepLocalSave
       ? 'record_local_save'
       : id || keepCheckpoint
@@ -539,6 +560,8 @@ export function RetroArchPlay({
       outcomeKey,
       ownerGameId: expectedOwnerGameId ?? null,
       requireUnowned: expectedOwnerGameId === null,
+      reviewedCheckpointSha256:
+        id != null && id === reviewedCheckpointId ? resumePoint?.sha256 : undefined,
       listingCaptureSha256,
       playTarget: playTarget ?? null,
     });
@@ -595,7 +618,7 @@ export function RetroArchPlay({
             }
             return;
           }
-          startPlay(true);
+          startPlay(resumePoint != null);
         }}
       >
         {canReturn
@@ -607,7 +630,9 @@ export function RetroArchPlay({
               : reviewCheckpoint
                 ? 'Review checkpoint'
                 : resumePoint
-                  ? 'Continue playing'
+                  ? reviewedCheckpointId
+                    ? 'Play from selected checkpoint'
+                    : 'Continue playing'
                   : shouldKeepCheckpoint
                     ? 'Play and keep a checkpoint'
                     : hasCheckpointScope && checkpoint.isPending
