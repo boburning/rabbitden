@@ -158,7 +158,7 @@ pub use ra_identity::{
     RaPreparedCopyOpen, RaPreparedCopyOpenRequest, RaPreparedCopyRecovery,
     RaPreparedCopyRecoveryInput, RaPreparedPatch, RaPreparedReceiptExport, RaPreparedVerification,
     RaPreparedVerificationState, RaSavedPreparedCopyRegistration, RaSavedPreparedCopyStatus,
-    verify_prepared_copy_with_limit_overrides, verify_ra_preparation_batch,
+    RaSavedPreparedRelink, verify_prepared_copy_with_limit_overrides, verify_ra_preparation_batch,
     verify_ra_preparation_batch_from,
 };
 #[cfg(feature = "ra-web-api")]

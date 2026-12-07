@@ -1,6 +1,7 @@
 import type { LibraryEntry } from '@rabbitden/contracts';
 import {
   keepPreviousData,
+  skipToken,
   useIsMutating,
   useMutation,
   useQuery,
@@ -14,6 +15,8 @@ import { errorMessage } from '../lib/errors';
 import { displayPath, folderName, formatDate } from '../lib/format';
 import {
   applicationKeys,
+  refreshCopyEvidence,
+  refreshPreparedCopyHistory,
   type PreparedCopyHistoryClient,
   usePreparedCopyOpening,
 } from '../lib/library-queries';
@@ -95,6 +98,7 @@ export function PreparedCopyHistory({
   const disclosure = useRef<HTMLDetailsElement>(null);
   const summary = useRef<HTMLElement>(null);
   const openAction = useRef<HTMLButtonElement>(null);
+  const locateAction = useRef<HTMLButtonElement>(null);
   const rebuildAction = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   type Cursor = Parameters<PreparedCopyHistoryClient['list']>[1];
@@ -133,15 +137,52 @@ export function PreparedCopyHistory({
     retry: false,
   });
   const missingOutput = opening.data?.state === 'output_missing' ? opening.variables : undefined;
+  const location = useQuery({
+    queryKey: [...queryKey, 'location', missingOutput, opening.submittedAt],
+    queryFn: missingOutput ? () => service.status(entry.id, missingOutput) : skipToken,
+    enabled: open,
+    gcTime: 0,
+    networkMode: 'always',
+    retry: false,
+  });
+  const binding = location.data?.recordedOutput === missingOutput ? location.data : undefined;
+  const registration = binding?.registeredCopy;
+  const extension = registration?.locateExtension;
+  const relink = useMutation({
+    mutationKey: [...mutationKey, 'locate'],
+    mutationFn: (request: Parameters<PreparedCopyHistoryClient['locate']>) =>
+      service.locate(...request),
+    onSuccess: async (result) => {
+      if (!result) return;
+      if (locateAction.current === document.activeElement) {
+        openAction.current?.focus({ preventScroll: true });
+      }
+      opening.reset();
+      await Promise.all([
+        refreshCopyEvidence(cache, clientId),
+        refreshPreparedCopyHistory(cache, clientId, entry.id),
+      ]);
+    },
+    networkMode: 'always',
+    retry: false,
+  });
   const rebuildFeedback = rebuild.error
     ? errorMessage(rebuild.error)
     : rebuildMessage(rebuild.data);
+  const relinkFeedback = relink.isPending
+    ? 'Locating the prepared copy…'
+    : relink.error
+      ? errorMessage(relink.error)
+      : relink.data
+        ? 'Copy located. Open it to check it in Library.'
+        : 'File selection canceled.';
   const page = history.data;
   const next = page?.nextBefore;
   const navigating = history.isFetching;
   const changePage = (cursor: Cursor) => {
     opening.reset();
     rebuild.reset();
+    relink.reset();
     setBefore(cursor);
   };
 
@@ -181,28 +222,31 @@ export function PreparedCopyHistory({
           {!!page?.copies.length && (
             <ul className="detail-history-list" aria-label="Prepared copies">
               {page.copies.map((copy) => {
-                const location = copy.relocatedOutput ?? copy.output;
-                const recovery = copy.output === missingOutput ? copy.recovery : null;
+                const path = copy.relocatedOutput ?? copy.output;
+                const isMissing = copy.output === missingOutput;
+                const recovery = isMissing ? copy.recovery : null;
                 const needsCheck =
                   rebuild.variables?.output === copy.output && needsOutputCheck(rebuild.data);
+                const showLocation = isMissing && !needsCheck;
                 return (
                   <li key={copy.output}>
-                    <strong className="path-text">{folderName(location)}</strong>
+                    <strong className="path-text">{folderName(path)}</strong>
                     <p>
                       {copy.listingTitle} · {formatDate(copy.recordedAt)}
                     </p>
-                    <p className="path-text">{displayPath(location)}</p>
+                    <p className="path-text">{displayPath(path)}</p>
                     {copy.sourceSha256 === entry.sha256 ? (
                       <Button
-                        ref={recovery ? openAction : undefined}
+                        ref={isMissing ? openAction : undefined}
                         type="button"
                         variant="secondary"
-                        aria-label={`Open prepared copy ${displayPath(location)}`}
+                        aria-label={`Open prepared copy ${displayPath(path)}`}
                         disabled={busy || history.isPlaceholderData}
                         focusableWhenDisabled
                         onClick={() => {
                           if (cache.isMutating({ mutationKey })) return;
                           rebuild.reset();
+                          relink.reset();
                           opening.mutate(copy.output);
                         }}
                       >
@@ -216,6 +260,78 @@ export function PreparedCopyHistory({
                         opening.variables === copy.output &&
                         (opening.isPending ? 'Checking prepared copy…' : opening.status)}
                     </div>
+                    {showLocation && location.isFetching && (
+                      <p role="status">Checking the saved location…</p>
+                    )}
+                    {showLocation && location.isError && (
+                      <>
+                        <p role="alert">
+                          Could not check the saved location. {errorMessage(location.error)}
+                        </p>
+                        <Button
+                          type="button"
+                          variant="link"
+                          onClick={(event) => {
+                            if (event.currentTarget === document.activeElement) {
+                              openAction.current?.focus({ preventScroll: true });
+                            }
+                            void location.refetch();
+                          }}
+                        >
+                          Retry location check
+                        </Button>
+                      </>
+                    )}
+                    {showLocation &&
+                      registration &&
+                      !registration.storedFingerprintMatchesReceipt && (
+                        <p>
+                          The registered copy has a different fingerprint. Check that copy in
+                          Library.
+                        </p>
+                      )}
+                    {showLocation &&
+                      binding &&
+                      registration?.storedFingerprintMatchesReceipt &&
+                      extension && (
+                        <Button
+                          ref={locateAction}
+                          type="button"
+                          variant="secondary"
+                          disabled={
+                            busy ||
+                            !location.isSuccess ||
+                            location.isFetching ||
+                            history.isPlaceholderData
+                          }
+                          focusableWhenDisabled
+                          onClick={() => {
+                            if (
+                              cache.isMutating({ mutationKey }) ||
+                              !location.isSuccess ||
+                              location.isFetching
+                            )
+                              return;
+                            rebuild.reset();
+                            relink.mutate([
+                              {
+                                sourceCopyId: entry.id,
+                                recordedOutput: copy.output,
+                                receiptSha256: binding.receiptSha256,
+                                copyId: registration.copyId,
+                                outputSha256: binding.outputSha256,
+                                registeredPath: registration.path,
+                              },
+                              extension,
+                            ]);
+                          }}
+                        >
+                          Locate prepared copy
+                        </Button>
+                      )}
+                    {relink.variables?.[0].recordedOutput === copy.output && (
+                      <div role="status">{relinkFeedback}</div>
+                    )}
                     {recovery && !needsCheck && (
                       <>
                         <p>{rebuildInstructions(recovery)}</p>

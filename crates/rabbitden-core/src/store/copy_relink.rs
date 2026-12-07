@@ -1,11 +1,12 @@
 use super::{
     psp_homebrew::read_homebrew_zip,
     ra_identity::{
-        prepared_destination_alias, prepared_destination_recorded, prepared_source_recorded,
+        check_prepared_relink, prepared_destination_alias, prepared_destination_recorded,
+        prepared_source_recorded, probe_source,
     },
 };
 use crate::{
-    Error, Library, Result,
+    Error, Library, RaSavedPreparedRelink, Result,
     backup::file_error,
     inventory, jobs,
     paths::{try_claim_scan, workspace_files},
@@ -30,6 +31,7 @@ pub struct CopyRelink {
 
 struct MissingCopy {
     path: String,
+    availability: String,
     locator: String,
     relative_path: String,
     sha256: String,
@@ -45,6 +47,32 @@ impl Library {
         expected_sha256: &str,
         selected: PathBuf,
     ) -> Result<CopyRelink> {
+        self.relink_local_copy(copy_id, expected_sha256, selected, None)
+            .await
+    }
+
+    /// Relink the recorded output and location reviewed before choosing a file.
+    pub async fn relink_saved_prepared_copy(
+        &self,
+        review: RaSavedPreparedRelink,
+        selected: PathBuf,
+    ) -> Result<CopyRelink> {
+        self.relink_local_copy(
+            &review.copy_id,
+            &review.output_sha256,
+            selected,
+            Some(&review),
+        )
+        .await
+    }
+
+    async fn relink_local_copy(
+        &self,
+        copy_id: &str,
+        expected_sha256: &str,
+        selected: PathBuf,
+        reviewed_preparation: Option<&RaSavedPreparedRelink>,
+    ) -> Result<CopyRelink> {
         let database = self.database_path.clone();
         let _lock = tokio::task::spawn_blocking(move || try_claim_scan(&database))
             .await??
@@ -52,28 +80,61 @@ impl Library {
         let mut read = self.pool.acquire().await?;
         let missing = sqlx::query_as!(
             MissingCopy,
-            "SELECT entry.path, root.locator, entry.relative_path, entry.sha256, entry.size_bytes,
+            "SELECT entry.path, entry.availability, root.locator, entry.relative_path, entry.sha256, entry.size_bytes,
                     root.windows_ntfs_identity
              FROM library_entries AS entry JOIN library_roots AS root ON root.id = entry.root_id
-             WHERE entry.id = ? AND entry.sha256 = ? AND entry.availability = 'missing'
+             WHERE entry.id = ? AND entry.sha256 = ?
                AND root.storage_kind = 'desktop_directory'",
             copy_id,
             expected_sha256,
         )
         .fetch_optional(&mut *read)
         .await?
+        .filter(|copy| reviewed_preparation.is_some() || copy.availability == "missing")
         .ok_or(Error::InvalidCopyRelink(
             "Select a missing copy from the current Library.",
         ))?;
+        let prepared = match reviewed_preparation {
+            Some(review) if Path::new(&missing.path) == review.registered_path => {
+                Some(check_prepared_relink(&mut read, review).await?)
+            }
+            Some(_) => {
+                return Err(Error::InvalidCopyRelink(
+                    "The prepared copy moved. Open it again in Library.",
+                ));
+            }
+            None => None,
+        };
         let recorded_archive = Path::new(&missing.relative_path)
             .extension()
             .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
             && prepared_source_recorded(&mut read, copy_id, expected_sha256).await?;
         drop(read);
         let database = self.database_path.clone();
-        let (verified, missing) = tokio::task::spawn_blocking(move || {
+        let original_source = prepared.as_ref().map(|(_, source)| source.clone());
+        let (verified, missing, original) = tokio::task::spawn_blocking(move || {
             let verified = verify_location(&missing, &selected, &database, recorded_archive)?;
-            Ok::<_, Error>((verified, missing))
+            let original = original_source
+                .map(|source| {
+                    let bytes =
+                        u64::try_from(source.size_bytes).map_err(|_| Error::LibraryChanged)?;
+                    let original = observe_verified_copy(
+                        Path::new(&source.locator),
+                        Path::new(&source.relative_path),
+                        bytes,
+                        &source.sha256,
+                        source.windows_ntfs_identity.as_deref(),
+                    )?
+                    .ok_or(Error::LibraryChanged)?;
+                    if original.file_identity()? == verified.observation.file_identity()? {
+                        return Err(Error::InvalidCopyRelink(
+                            "Choose a separate prepared file. This file links to the original.",
+                        ));
+                    }
+                    Ok(original)
+                })
+                .transpose()?;
+            Ok::<_, Error>((verified, missing, original))
         })
         .await??;
         let mut read = self.pool.acquire().await?;
@@ -90,6 +151,18 @@ impl Library {
             ));
         }
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        if let (Some(review), Some((placement, source))) = (reviewed_preparation, prepared) {
+            placement
+                .require_current(&mut write, &review.source_copy_id)
+                .await?;
+            if probe_source(&mut write, &review.source_copy_id)
+                .await?
+                .as_ref()
+                != Some(&source)
+            {
+                return Err(Error::LibraryChanged);
+            }
+        }
         if prepared_destination_recorded(&mut write, Path::new(&verified.path), Some(copy_id))
             .await?
         {
@@ -109,7 +182,7 @@ impl Library {
             "UPDATE library_entries
              SET path = ?, relative_path = ?, file_name = ?, extension = ?,
                  availability = 'present', scanned_at = ?
-             WHERE id = ? AND sha256 = ? AND path = ? AND availability = 'missing'",
+             WHERE id = ? AND sha256 = ? AND path = ? AND availability = ?",
             verified.path,
             verified.relative_path,
             verified.file_name,
@@ -118,6 +191,7 @@ impl Library {
             copy_id,
             expected_sha256,
             missing.path,
+            missing.availability,
         )
         .execute(&mut *write)
         .await?;
@@ -129,6 +203,9 @@ impl Library {
         inventory::advance_revision(&mut write).await?;
         let verified = tokio::task::spawn_blocking(move || {
             verified.observation.recheck()?;
+            if let Some(original) = original {
+                original.recheck()?;
+            }
             require_absent(&verified.old)?;
             verified.location.recheck_parent()?;
             Ok::<_, Error>(verified)
@@ -173,61 +250,9 @@ fn verify_location(
         Error::InvalidCopyRelink("Choose a file inside its registered Library folder.")
     })?;
     let previous = Path::new(&missing.relative_path);
-    let extension = previous
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .map(str::to_ascii_lowercase)
-        .filter(|extension| {
-            matches!(
-                extension.as_str(),
-                "nes"
-                    | "gb"
-                    | "gbc"
-                    | "gba"
-                    | "md"
-                    | "gen"
-                    | "sfc"
-                    | "smc"
-                    | "z64"
-                    | "v64"
-                    | "n64"
-                    | "sms"
-                    | "gg"
-                    | "32x"
-                    | "sg"
-                    | "a26"
-                    | "a78"
-                    | "lnx"
-                    | "jag"
-                    | "j64"
-                    | "ngp"
-                    | "ngc"
-                    | "ngpc"
-                    | "ws"
-                    | "wsc"
-                    | "vb"
-                    | "vboy"
-                    | "min"
-                    | "nds"
-                    | "dsi"
-                    | "ids"
-                    | "pce"
-                    | "duck"
-                    | "neo"
-                    | "col"
-                    | "cv"
-                    | "vec"
-                    | "chf"
-                    | "sv"
-                    | "fds"
-                    | "d88"
-                    | "pbp"
-                    | "zip"
-            )
-        })
-        .ok_or(Error::InvalidCopyRelink(
-            "Choose a missing cartridge, FDS or D88 disk image, PBP file, or supported ZIP.",
-        ))?;
+    let extension = relink_extension(previous).ok_or(Error::InvalidCopyRelink(
+        "Choose a missing cartridge, FDS or D88 disk image, PBP file, or supported ZIP.",
+    ))?;
     if !requested
         .extension()
         .is_some_and(|selected| selected.eq_ignore_ascii_case(&extension))
@@ -477,6 +502,60 @@ fn matching_destination_name(
         .is_some_and(|(selected, bound)| selected.to_uppercase() == bound.to_uppercase())
 }
 
+pub(super) fn relink_extension(path: &Path) -> Option<String> {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase)
+        .filter(|extension| {
+            matches!(
+                extension.as_str(),
+                "nes"
+                    | "gb"
+                    | "gbc"
+                    | "gba"
+                    | "md"
+                    | "gen"
+                    | "sfc"
+                    | "smc"
+                    | "z64"
+                    | "v64"
+                    | "n64"
+                    | "sms"
+                    | "gg"
+                    | "32x"
+                    | "sg"
+                    | "a26"
+                    | "a78"
+                    | "lnx"
+                    | "jag"
+                    | "j64"
+                    | "ngp"
+                    | "ngc"
+                    | "ngpc"
+                    | "ws"
+                    | "wsc"
+                    | "vb"
+                    | "vboy"
+                    | "min"
+                    | "nds"
+                    | "dsi"
+                    | "ids"
+                    | "pce"
+                    | "duck"
+                    | "neo"
+                    | "col"
+                    | "cv"
+                    | "vec"
+                    | "chf"
+                    | "sv"
+                    | "fds"
+                    | "d88"
+                    | "pbp"
+                    | "zip"
+            )
+        })
+}
+
 fn require_absent(path: &Path) -> Result<()> {
     match fs::symlink_metadata(path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -491,6 +570,30 @@ fn require_absent(path: &Path) -> Result<()> {
 mod tests {
     use super::*;
     use crate::{Availability, LibraryPageRequest};
+
+    #[tokio::test]
+    async fn generic_relink_requires_a_recorded_missing_copy() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("games");
+        fs::create_dir(&root).unwrap();
+        let old = root.join("old.nes");
+        let moved = root.join("moved.nes");
+        fs::write(&old, b"original cartridge").unwrap();
+        let library = Library::open(temp.path().join("library.sqlite"))
+            .await
+            .unwrap();
+        library.scan(&root).await.unwrap();
+        let copy = library.snapshot().await.unwrap().entries.remove(0);
+        let revision = library.library_overview().await.unwrap().revision;
+        assert_eq!(copy.availability, Availability::Present);
+        fs::rename(&old, &moved).unwrap();
+        assert!(matches!(
+            library.relink_cartridge(&copy.id, &copy.sha256, moved.clone()).await,
+            Err(Error::InvalidCopyRelink(message)) if message.contains("missing copy")
+        ));
+        assert_eq!(library.library_overview().await.unwrap().revision, revision);
+        assert_eq!(fs::read(moved).unwrap(), b"original cartridge");
+    }
 
     #[test]
     fn an_absent_destination_reserves_case_aliases_in_its_physical_parent() {

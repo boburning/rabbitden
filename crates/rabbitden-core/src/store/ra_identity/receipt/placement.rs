@@ -8,7 +8,7 @@ use std::{
 
 /// The immutable receipt and its verified inventory copy, once one has been opened.
 #[derive(Debug, PartialEq, Eq)]
-pub(in crate::store::ra_identity) struct RecordedPlacement {
+pub(in crate::store) struct RecordedPlacement {
     original: PathBuf,
     fingerprint: String,
     output_copy: Option<(String, PathBuf)>,
@@ -66,7 +66,7 @@ impl RecordedPlacement {
         self.output_copy.as_ref().map(|(id, _)| id.as_str())
     }
 
-    pub(in crate::store::ra_identity) async fn require_current(
+    pub(in crate::store) async fn require_current(
         &self,
         read: &mut SqliteConnection,
         source_copy_id: &str,

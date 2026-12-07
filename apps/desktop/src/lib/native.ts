@@ -34,6 +34,7 @@ import {
   type RaPreparedCopyOpenRequest,
   type RaPreparedCopyRecovery,
   type RaPreparedCopyRecoveryInput,
+  type RaSavedPreparedRelink,
   type RaWorkingOnMoveDirection,
   type RestoreDestination,
   type SaveComparison,
@@ -437,18 +438,22 @@ export async function chooseFolder(title = 'Add a folder to RAbbitDen'): Promise
   return typeof result === 'string' ? result : null;
 }
 
-export async function locateCartridge(copyId: string, sourceSha256: string, extension: string) {
+function chooseRelinkFile(extension: string) {
   const medium =
     extension === 'fds' || extension === 'd88'
       ? 'disk image'
       : extension === 'pbp'
         ? 'file'
         : 'cartridge';
-  const path = await open({
+  return open({
     title: extension === 'zip' ? 'Locate ZIP' : `Locate .${extension} ${medium}`,
     directory: false,
     multiple: false,
   });
+}
+
+export async function locateCartridge(copyId: string, sourceSha256: string, extension: string) {
+  const path = await chooseRelinkFile(extension);
   return typeof path === 'string'
     ? unwrapCommand(await commands.relinkCartridge(copyId, sourceSha256, path))
     : null;
@@ -672,6 +677,14 @@ export async function openPreparedCopyReceipt(copyId: string, sourceSha256: stri
 export const preparedCopyHistory = {
   list: async (copyId: string, before: RaPreparedCopyHistoryCursor | null) =>
     unwrapCommand(await commands.getPreparedCopyHistory(copyId, before)),
+  status: async (copyId: string, output: string) =>
+    unwrapCommand(await commands.getSavedPreparedCopyStatus(copyId, output)),
+  locate: async (review: RaSavedPreparedRelink, extension: string) => {
+    const path = await chooseRelinkFile(extension);
+    return typeof path === 'string'
+      ? unwrapCommand(await commands.relinkSavedPreparedCopy(review, path))
+      : null;
+  },
   open: async (copyId: string, sourceSha256: string, output: string) =>
     unwrapCommand(await commands.openSavedPreparedCopy(copyId, sourceSha256, output)),
   rebuild: async (

@@ -235,7 +235,9 @@ pub(crate) async fn run(
                     println!("Last recorded availability · {availability}");
                     if !copy.stored_fingerprint_matches_receipt {
                         println!("Library’s stored fingerprint differs from the receipt.");
-                    } else if copy.last_recorded_availability == Availability::Missing {
+                    } else if copy.last_recorded_availability == Availability::Missing
+                        && copy.locate_extension.is_some()
+                    {
                         println!(
                             "If you have located the file, run raden relink-cartridge <copy-id> <output-sha256> <found-path> to verify and relink it."
                         );

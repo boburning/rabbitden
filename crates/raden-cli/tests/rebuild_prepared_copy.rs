@@ -1,6 +1,6 @@
 use rabbitden_core::{
-    Availability, Library, RaLocalNesPatchFormat, RaNesPatchResult, RaPreparation,
-    RaPreparedCopyOpen, RaPreparedCopyRecovery, RaPreparedCopyRecoveryInput,
+    Availability, Error, Library, RaLocalNesPatchFormat, RaNesPatchResult, RaPreparation,
+    RaPreparedCopyOpen, RaPreparedCopyRecovery, RaPreparedCopyRecoveryInput, RaSavedPreparedRelink,
 };
 use serde_json::{Value, json};
 use std::{fs, process::Command};
@@ -553,6 +553,43 @@ async fn rebuilds_the_recorded_unpatched_version_at_its_verified_location() {
         prepared_status["registeredCopy"]["lastRecordedAvailability"],
         "present"
     );
+    let reviewed = |registered_path| RaSavedPreparedRelink {
+        source_copy_id: source.id.clone(),
+        recorded_output: output_text.into(),
+        receipt_sha256: prepared_status["receiptSha256"].as_str().unwrap().into(),
+        output_sha256: prepared.sha256.clone(),
+        copy_id: prepared.id.clone(),
+        registered_path,
+    };
+    let candidate = games.join("found-prepared.nes");
+    fs::hard_link(&original, &candidate).unwrap();
+    assert!(matches!(
+        library.relink_saved_prepared_copy(reviewed(output.clone()), candidate.clone()).await,
+        Err(Error::InvalidCopyRelink(message)) if message.contains("links to the original")
+    ));
+    fs::remove_file(&candidate).unwrap();
+    fs::write(&candidate, &image).unwrap();
+    assert!(matches!(
+        library.relink_saved_prepared_copy(reviewed(games.join("earlier-location.nes")), candidate.clone()).await,
+        Err(Error::InvalidCopyRelink(message)) if message.contains("prepared copy moved")
+    ));
+    assert_eq!(library.library_overview().await.unwrap().revision, before);
+    assert!(!output.exists());
+    let relink = library
+        .relink_saved_prepared_copy(reviewed(output.clone()), candidate.clone())
+        .await
+        .unwrap();
+    assert_eq!(relink.copy_id, prepared.id);
+    assert_eq!(relink.path, candidate.to_str().unwrap());
+    assert_ne!(library.library_overview().await.unwrap().revision, before);
+    assert_eq!(status(output_text)["registeredCopy"]["path"], relink.path);
+    fs::rename(&candidate, &output).unwrap();
+    library
+        .relink_saved_prepared_copy(reviewed(candidate), output.clone())
+        .await
+        .unwrap();
+    fs::remove_file(&output).unwrap();
+    let before = library.library_overview().await.unwrap().revision;
     history_command("absent", &source.id, &["status", output_text], 1);
     history_command("workspace", &prepared.id, &["status", output_text], 1);
     assert!(!root.join("absent").exists());
@@ -663,6 +700,7 @@ async fn rebuilds_the_recorded_unpatched_version_at_its_verified_location() {
             "path": output_text,
             "lastRecordedAvailability": "missing",
             "storedFingerprintMatchesReceipt": true,
+            "locateExtension": "nes",
         })
     );
     assert!(status(reserved.to_str().unwrap())["registeredCopy"].is_null());

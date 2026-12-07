@@ -136,14 +136,14 @@ pub use store::{
     RaPreparedCopyRecoveryInput, RaPreparedPatch, RaPreparedReceiptExport, RaPreparedVerification,
     RaPreparedVerificationState, RaRankTracking, RaSavedGame, RaSavedGameSetProgress,
     RaSavedGameSetProgressCatalog, RaSavedGameSource, RaSavedPreparedCopyRegistration,
-    RaSavedPreparedCopyStatus, RaSavedSetProgress, RaSavedSetProgressEvidence,
-    RaSavedSetProgressGap, RaSavedSetProgressState, RaSelectedGameProgress, RaSetKind,
-    RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault, RaSubsetPreference, RaSupportedFile,
-    RaSupportedFileImport, RaSupportedFileSource, RaSupportedFiles, RetroArchSaveContext,
-    SaveComparison, SaveFileExport, SaveHistoryCopyState, SaveHistoryEntry, SaveHistoryPage,
-    SaveHistorySelection, SaveRestore, SaveSnapshot, SaveSnapshotComparison, SaveSnapshotPage,
-    copy_restored_save, copy_reviewed_restored_save, verify_prepared_copy_with_limit_overrides,
-    verify_restored_save,
+    RaSavedPreparedCopyStatus, RaSavedPreparedRelink, RaSavedSetProgress,
+    RaSavedSetProgressEvidence, RaSavedSetProgressGap, RaSavedSetProgressState,
+    RaSelectedGameProgress, RaSetKind, RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault,
+    RaSubsetPreference, RaSupportedFile, RaSupportedFileImport, RaSupportedFileSource,
+    RaSupportedFiles, RetroArchSaveContext, SaveComparison, SaveFileExport, SaveHistoryCopyState,
+    SaveHistoryEntry, SaveHistoryPage, SaveHistorySelection, SaveRestore, SaveSnapshot,
+    SaveSnapshotComparison, SaveSnapshotPage, copy_restored_save, copy_reviewed_restored_save,
+    verify_prepared_copy_with_limit_overrides, verify_restored_save,
 };
 pub use store::{AndroidNesCheck, AndroidRaHashPageImport, PreparedAndroidNesCheck};
 pub use store::{AndroidPspHomebrewCheck, PreparedAndroidPspHomebrewCheck};
