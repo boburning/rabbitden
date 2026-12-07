@@ -329,6 +329,8 @@ Discover starts with **With achievements**. Choose **All games** or **Without ac
 
 Choose **Random** to draw one game from every locally saved match for the current system, search and achievement filter. The result keeps its own Game link, and opening it preserves the Discover search and page for Back. When a newer capture supersedes the displayed one, reload the catalog before drawing again.
 
+Remove the search or achievement refinement below the catalog controls to reset that choice. Removing the achievement refinement restores **With achievements**. Discover keeps the system and other refinement, starts at the first page, and returns keyboard focus to the corresponding field.
+
 Expand **Browse on RetroAchievements** to copy the official links, including when a saved catalog is missing or unavailable. [New Sets & Revisions](https://retroachievements.org/claims/completed) · [Most Requested Sets](https://retroachievements.org/games/requests) · [All Games](https://retroachievements.org/games)
 
 To save checked All Games pages for offline search, run `raden import-ra-public-catalog <page.html>... --captured-at <timestamp>`. Pass all numbered pages from one signed-out All Games capture. RADen stages the rows one page at a time and replaces only that system's saved catalog after every page and game passes validation. The input budget for direct inspection does not limit the import. An identical capture keeps its original timestamp. An older or invalid capture leaves the previously accepted catalog available.

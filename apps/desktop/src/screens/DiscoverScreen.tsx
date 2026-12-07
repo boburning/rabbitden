@@ -1,7 +1,7 @@
 import type { RaPublicCatalogBrowsePage } from '@rabbitden/contracts';
 import { skipToken, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, Link, useRouter, useRouterState } from '@tanstack/react-router';
-import { Search } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import { useEffect, useRef, type MouseEvent, type ReactNode, type RefObject } from 'react';
 
 import { CachedGameIcon } from '../components/CachedGameIcon';
@@ -104,6 +104,8 @@ function SavedCatalog({
   const resultHeading = useRef<HTMLHeadingElement>(null);
   const originLink = useRef<HTMLAnchorElement>(null);
   const retryPage = useRef<HTMLButtonElement>(null);
+  const searchField = useRef<HTMLInputElement>(null);
+  const achievementField = useRef<HTMLSelectElement>(null);
   const key = applicationKeys.publicCatalog(clientId);
   const systems = useInfiniteQuery({
     queryKey: [...key, 'systems'],
@@ -158,6 +160,13 @@ function SavedCatalog({
     target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [cannotReadSystems, heading, origin, page.isError, waitingForPage]);
   const achievementFilter = search.achievements ?? defaultDiscoverAchievementFilter;
+  const searchRefinement = search.q?.trim();
+  const achievementRefinement =
+    achievementFilter === 'any'
+      ? 'All games'
+      : achievementFilter === 'none'
+        ? 'Without achievements'
+        : null;
   const queryScope = JSON.stringify([system, search.q, achievementFilter]);
   const previous =
     history?.scope === queryScope && history.cursor === search.cursor ? history.previous : [];
@@ -324,6 +333,7 @@ function SavedCatalog({
             <Search size={17} aria-hidden="true" />
             <input
               id="catalog-search"
+              ref={searchField}
               type="search"
               value={search.q ?? ''}
               placeholder="Game title or RA ID"
@@ -335,6 +345,7 @@ function SavedCatalog({
           <label htmlFor="catalog-achievements">Achievements</label>
           <NativeSelect
             id="catalog-achievements"
+            ref={achievementField}
             value={achievementFilter}
             onChange={(event) => {
               const value = event.currentTarget.value;
@@ -360,6 +371,42 @@ function SavedCatalog({
           </Button>
         )}
       </search>
+      {(searchRefinement || achievementRefinement) && (
+        <ul className="catalog-refinements" aria-label="Catalog refinements">
+          {searchRefinement && (
+            <li>
+              <Button
+                variant="secondary"
+                type="button"
+                aria-label={`Clear search for ${searchRefinement}`}
+                onClick={() => {
+                  searchField.current?.focus();
+                  refine({ ...search, q: '' });
+                }}
+              >
+                <span>{searchRefinement}</span>
+                <X size={16} aria-hidden="true" />
+              </Button>
+            </li>
+          )}
+          {achievementRefinement && (
+            <li>
+              <Button
+                variant="secondary"
+                type="button"
+                aria-label={`Reset ${achievementRefinement} to With achievements`}
+                onClick={() => {
+                  achievementField.current?.focus();
+                  refine(firstPage(search, false));
+                }}
+              >
+                <span>{achievementRefinement}</span>
+                <X size={16} aria-hidden="true" />
+              </Button>
+            </li>
+          )}
+        </ul>
+      )}
 
       {systems.isRefetchError && !systems.isFetchNextPageError && (
         <CatalogReadFailure retry={() => void systems.refetch()} />
