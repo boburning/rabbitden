@@ -6,13 +6,14 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 
 import { ApplicationError, errorMessage } from '../lib/errors';
 import { formatDate } from '../lib/format';
 import {
+  applicationKeys,
   type GameWrapUpsClient,
   raProfileSelectionOptions,
   raSelectedProfileQueryOptions,
@@ -35,18 +36,67 @@ type Draft = { entryId: string; leftOff: string; nextStep: string };
 
 export function GameWrapUps({ clientId, gameId, profiles, service }: Props) {
   const heading = useId();
+  const section = useRef<HTMLElement>(null);
+  const headingElement = useRef<HTMLHeadingElement>(null);
+  const focusAfterCheck = useRef(false);
+  const [visible, setVisible] = useState(() => document.hasFocus());
+  const profileVerifiedHere = useRef(false);
   const [drafts, setDrafts] = useState<Record<string, Draft | null>>({});
   const [rejectedOwner, setRejectedOwner] = useState<{
     accountUlid: string;
     displayName: string;
   } | null>(null);
-  const profile = useQuery(raSelectedProfileQueryOptions(clientId, profiles));
-  const owner = rejectedOwner ?? (profile.isSuccess ? profile.data : undefined);
+  const cache = useQueryClient();
+  const options = raSelectedProfileQueryOptions(clientId, profiles);
+  const profile = useQuery({ ...options, refetchOnMount: 'always' });
+  const { refetch } = profile;
+  useEffect(() => {
+    let generation = 0;
+    const hide = () => {
+      generation++;
+      profileVerifiedHere.current = false;
+      focusAfterCheck.current = section.current?.contains(document.activeElement) ?? false;
+      setRejectedOwner(null);
+      setVisible(false);
+    };
+    const check = () => {
+      const request = ++generation;
+      profileVerifiedHere.current = false;
+      setVisible(false);
+      void cache
+        .cancelQueries({ queryKey: applicationKeys.raSelectedProfile(clientId), exact: true })
+        .then(async () => {
+          if (request !== generation) return;
+          await refetch();
+          if (request === generation) setVisible(true);
+        });
+    };
+    window.addEventListener('blur', hide);
+    window.addEventListener('focus', check);
+    return () => {
+      generation++;
+      window.removeEventListener('blur', hide);
+      window.removeEventListener('focus', check);
+    };
+  }, [cache, clientId, refetch]);
+
+  const checking = profile.isPending || (profile.isFetching && !profile.isFetchedAfterMount);
+  useLayoutEffect(() => {
+    profileVerifiedHere.current = visible && !checking && profile.isSuccess;
+    if (!visible || checking || !focusAfterCheck.current) return;
+    focusAfterCheck.current = false;
+    if (document.activeElement === document.body) headingElement.current?.focus();
+  }, [visible, checking, profile.isSuccess]);
+
+  const selected = profile.isSuccess ? profile.data : undefined;
+  const owner = visible && !checking ? (rejectedOwner ?? selected) : undefined;
   return (
-    <section className="ra-setup-form ra-game-wrap-ups" aria-labelledby={heading}>
-      <h2 id={heading}>Wrap-ups</h2>
-      {!rejectedOwner && profile.isPending && <p role="status">Opening the saved profile…</p>}
-      {!rejectedOwner && profile.isError && (
+    <section ref={section} className="ra-setup-form ra-game-wrap-ups" aria-labelledby={heading}>
+      <h2 id={heading} ref={headingElement} tabIndex={-1}>
+        Wrap-ups
+      </h2>
+      {visible && checking && <p role="status">Checking the saved profile…</p>}
+      {visible && !checking && !rejectedOwner && profile.isError && (
         <>
           <p role="alert">Couldn’t open the saved profile. {errorMessage(profile.error)}</p>
           <Button
@@ -75,7 +125,12 @@ export function GameWrapUps({ clientId, gameId, profiles, service }: Props) {
           recovering={rejectedOwner !== null}
           rejectOwner={() => {
             const { accountUlid, displayName } = owner;
-            setRejectedOwner({ accountUlid, displayName });
+            if (
+              profileVerifiedHere.current &&
+              cache.getQueryData(options.queryKey)?.accountUlid === accountUlid
+            ) {
+              setRejectedOwner({ accountUlid, displayName });
+            }
           }}
           restoreOwner={() => setRejectedOwner(null)}
         />

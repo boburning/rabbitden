@@ -2614,6 +2614,220 @@ export const GameRetriesAPrivateWrapUp: Story = {
   },
 };
 
+function gameWrapUpWindowFixture() {
+  const other = {
+    ...goalProfile,
+    accountUlid: '00000000000000000000000ABD',
+    displayName: 'Second fixture profile',
+  };
+  let active: Awaited<ReturnType<GoalProfiles['selected']>> = goalProfile;
+  let failNext = false;
+  let delayNext = false;
+  let finishRead: () => void = () => undefined;
+  const selected = fn<GoalProfiles['selected']>(async () => {
+    if (delayNext) {
+      delayNext = false;
+      const captured = active;
+      return new Promise((resolve) => {
+        finishRead = () => resolve(captured);
+      });
+    }
+    if (failNext) {
+      failNext = false;
+      throw new Error('Profile check interrupted');
+    }
+    return active;
+  });
+  const page = fn<WrapUpsClient['page']>(async (gameId, profile) => ({
+    gameId,
+    accountUlid: profile,
+    entries: [{ entryId: '1'.repeat(32), savedAt: observedAt }],
+    nextAfterEntryId: null,
+  }));
+  const read = fn<WrapUpsClient['read']>(async (_gameId, profile, entryId) => ({
+    entryId,
+    savedAt: observedAt,
+    leftOff:
+      profile === accountUlid
+        ? 'Blue door from the first profile.'
+        : 'Red door from the second profile.',
+    nextStep: '',
+  }));
+  let refuseSave: () => void = () => undefined;
+  const save = fn<WrapUpsClient['save']>(
+    async () =>
+      new Promise((_resolve, reject) => {
+        refuseSave = () =>
+          reject(
+            new ApplicationError({
+              code: 'invalid_ra_account_identifier',
+              message: 'The selected RetroAchievements profile changed.',
+            }),
+          );
+      }),
+  );
+  const client = {
+    ...wrapUpStoryArgs.client,
+    retroAchievementsProfiles: {
+      selected,
+      find: async () => goalProfile,
+      select: async () => goalProfile,
+    },
+    raGameWrapUps: { page, read, save },
+  } satisfies ApplicationClient;
+  return {
+    client,
+    page,
+    read,
+    save,
+    selected,
+    delayNextRead: () => {
+      delayNext = true;
+    },
+    finishOldRead: () => finishRead(),
+    selectSecondWithFailedRead: () => {
+      active = other;
+      failNext = true;
+    },
+    refuseSave: () => refuseSave(),
+    selectSecond: () => {
+      active = other;
+    },
+    returnToFirstWithFailedRead: () => {
+      active = goalProfile;
+      failNext = true;
+    },
+  };
+}
+
+export const GameHidesPrivateWrapUpAcrossWindowRefocus: Story = {
+  args: { initialEntry: `/game/${owningGameId}` },
+  loaders: [() => ({ fixture: gameWrapUpWindowFixture() })],
+  render: (args, { loaded }) => {
+    const fixture = loaded.fixture as ReturnType<typeof gameWrapUpWindowFixture>;
+    return <ApplicationScenario {...args} client={fixture.client} />;
+  },
+  play: async ({ canvas, userEvent, loaded }) => {
+    const fixture = loaded.fixture as ReturnType<typeof gameWrapUpWindowFixture>;
+    const panel = await canvas.findByRole('region', { name: 'Wrap-ups' });
+    const wrapUps = within(panel);
+    const view = panel.ownerDocument.defaultView ?? globalThis.window;
+    await userEvent.click(await wrapUps.findByRole('button', { name: 'Write a wrap-up' }));
+    await userEvent.type(
+      wrapUps.getByRole('textbox', { name: 'Where I left off' }),
+      'Hold this first profile draft.',
+    );
+    const readEarlier = async () => {
+      await userEvent.click(wrapUps.getByText('Earlier wrap-ups', { selector: 'summary' }));
+      await userEvent.click(await wrapUps.findByRole('button', { name: /^Read wrap-up/ }));
+    };
+    await readEarlier();
+    await expect(await wrapUps.findByText('Blue door from the first profile.')).toBeVisible();
+    await userEvent.click(wrapUps.getByRole('button', { name: 'Save wrap-up' }));
+    await waitFor(() => expect(fixture.save).toHaveBeenCalledTimes(1));
+
+    await fireEvent.blur(view);
+    await waitFor(() => expect(wrapUps.queryByRole('textbox')).not.toBeInTheDocument());
+    await expect(wrapUps.queryByText('Blue door from the first profile.')).not.toBeInTheDocument();
+    fixture.selectSecond();
+    fixture.refuseSave();
+    await fireEvent.focus(view);
+    await expect(await wrapUps.findByText('Second fixture profile')).toBeVisible();
+    await expect(wrapUps.queryByRole('textbox')).not.toBeInTheDocument();
+    await expect(wrapUps.queryByText('Blue door from the first profile.')).not.toBeInTheDocument();
+    await expect(fixture.read).toHaveBeenCalledTimes(1);
+    await readEarlier();
+    await expect(await wrapUps.findByText('Red door from the second profile.')).toBeVisible();
+
+    await fireEvent.blur(view);
+    fixture.returnToFirstWithFailedRead();
+    await fireEvent.focus(view);
+    const retry = await wrapUps.findByRole('button', { name: 'Retry profile' });
+    await expect(wrapUps.queryByRole('textbox')).not.toBeInTheDocument();
+    await expect(wrapUps.queryByText('Red door from the second profile.')).not.toBeInTheDocument();
+    await userEvent.click(retry);
+    await expect(await wrapUps.findByRole('textbox', { name: 'Where I left off' })).toHaveValue(
+      'Hold this first profile draft.',
+    );
+    await expect(fixture.page).toHaveBeenCalledTimes(2);
+    await expect(fixture.read).toHaveBeenCalledTimes(2);
+  },
+};
+
+export const GameUsesTheLatestWindowReturnForPrivateDrafts: Story = {
+  args: { initialEntry: `/game/${owningGameId}` },
+  loaders: [() => ({ fixture: gameWrapUpWindowFixture() })],
+  render: (args, { loaded }) => {
+    const fixture = loaded.fixture as ReturnType<typeof gameWrapUpWindowFixture>;
+    return <ApplicationScenario {...args} client={fixture.client} />;
+  },
+  play: async ({ canvas, userEvent, loaded }) => {
+    const fixture = loaded.fixture as ReturnType<typeof gameWrapUpWindowFixture>;
+    const panel = await canvas.findByRole('region', { name: 'Wrap-ups' });
+    const wrapUps = within(panel);
+    const view = panel.ownerDocument.defaultView ?? globalThis.window;
+    await userEvent.click(await wrapUps.findByRole('button', { name: 'Write a wrap-up' }));
+    await userEvent.type(
+      wrapUps.getByRole('textbox', { name: 'Where I left off' }),
+      'Keep this draft in the first profile.',
+    );
+    const startingReads = fixture.selected.mock.calls.length;
+    fixture.delayNextRead();
+    try {
+      await fireEvent.blur(view);
+      await fireEvent.focus(view);
+      await waitFor(() => expect(fixture.selected).toHaveBeenCalledTimes(startingReads + 1));
+      await fireEvent.blur(view);
+      fixture.selectSecond();
+      await fireEvent.focus(view);
+      await expect(await wrapUps.findByText('Second fixture profile')).toBeVisible();
+      fixture.finishOldRead();
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+      await expect(wrapUps.getByText('Second fixture profile')).toBeVisible();
+      await expect(wrapUps.queryByRole('textbox')).not.toBeInTheDocument();
+    } finally {
+      fixture.finishOldRead();
+    }
+  },
+};
+
+export const GameRevalidatesAfterAnEarlierProfileRejection: Story = {
+  args: { initialEntry: `/game/${owningGameId}` },
+  loaders: [() => ({ fixture: gameWrapUpWindowFixture() })],
+  render: (args, { loaded }) => {
+    const fixture = loaded.fixture as ReturnType<typeof gameWrapUpWindowFixture>;
+    return <ApplicationScenario {...args} client={fixture.client} />;
+  },
+  play: async ({ canvas, userEvent, loaded }) => {
+    const fixture = loaded.fixture as ReturnType<typeof gameWrapUpWindowFixture>;
+    const panel = await canvas.findByRole('region', { name: 'Wrap-ups' });
+    const wrapUps = within(panel);
+    const view = panel.ownerDocument.defaultView ?? globalThis.window;
+    fixture.page.mockRejectedValueOnce(
+      new ApplicationError({
+        code: 'invalid_ra_account_identifier',
+        message: 'The selected RetroAchievements profile changed.',
+      }),
+    );
+    await userEvent.click(await wrapUps.findByText('Earlier wrap-ups', { selector: 'summary' }));
+    await expect(
+      await wrapUps.findByRole('button', { name: 'Switch back to Synthetic player' }),
+    ).toBeVisible();
+    await fireEvent.blur(view);
+    fixture.selectSecondWithFailedRead();
+    await fireEvent.focus(view);
+    const retry = await wrapUps.findByRole('button', { name: 'Retry profile' });
+    await expect(
+      wrapUps.queryByRole('button', { name: 'Switch back to Synthetic player' }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(retry);
+    await expect(await wrapUps.findByText('Second fixture profile')).toBeVisible();
+    await expect(wrapUps.queryByRole('textbox')).not.toBeInTheDocument();
+  },
+};
+
 export const GameConcealsRejectedWrapUpDuringProfileRefresh: Story = {
   args: wrapUpStoryArgs,
   beforeEach: () => {
