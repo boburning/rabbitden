@@ -6,3 +6,4 @@ tooling/sqlx-cli/Cargo.lock text eol=lf
 # Keep the reviewed upstream source bytes identical on every OS.
 crates/rabbitden-rcheevos/vendor/** text eol=lf
 crates/rabbitden-rcheevos/vendor/src/rhash/md5.h whitespace=-blank-at-eol
+crates/rabbitden-rcheevos/vendor/src/rcheevos/consoleinfo.c whitespace=-blank-at-eol

@@ -11,6 +11,12 @@ export function guideTopicFromSearch(value: unknown) {
   return guideTopics.find(({ id }) => id === value)?.id;
 }
 
+type GuideReview = {
+  path: string;
+  draft?: true;
+  source?: { revision: string; date: string };
+};
+
 export type OfficialGuide = {
   id: string;
   title: string;
@@ -20,7 +26,7 @@ export type OfficialGuide = {
   topics: readonly GuideTopic[];
   workspace?: 'retroachievements' | 'emulators';
   followUp?: readonly string[];
-  review?: { path: string; draft?: true };
+  review?: GuideReview;
 };
 
 const reviewedDocs = {
@@ -28,11 +34,12 @@ const reviewedDocs = {
   date: '2026-12-01',
 };
 
-export function reviewedGuideAddress(path: string) {
-  return `https://github.com/RetroAchievements/docs/blob/${reviewedDocs.revision}/docs/${path}.md`;
+export function reviewedGuideSource({ path, source = reviewedDocs }: GuideReview) {
+  return {
+    date: source.date,
+    address: `https://github.com/RetroAchievements/docs/blob/${source.revision}/docs/${path}.md`,
+  };
 }
-
-export const guideReviewDate = reviewedDocs.date;
 
 export const officialGuides: readonly OfficialGuide[] = [
   {
@@ -82,7 +89,7 @@ export const officialGuides: readonly OfficialGuide[] = [
       'Learn how to find a signal in game memory, write achievement conditions, and test them.',
     topics: ['creating'],
     review: { path: 'developer-docs/getting-started-as-an-achievement-developer' },
-    followUp: ['junior-developer-program', 'development-claims'],
+    followUp: ['junior-developer-program', 'development-claims', 'adding-hashes'],
   },
   {
     id: 'junior-developer-program',
@@ -121,6 +128,34 @@ export const officialGuides: readonly OfficialGuide[] = [
     summary: 'Explore testing, feedback, artwork, and documentation contributions.',
     topics: ['contributing'],
     review: { path: 'general/ways-to-contribute' },
+    followUp: ['player-compatibility-testing'],
+  },
+  {
+    id: 'player-compatibility-testing',
+    title: 'Player Compatibility Testing',
+    href: 'https://docs.retroachievements.org/guidelines/content/player-compatibility-testing.html',
+    publisher: 'RetroAchievements',
+    summary:
+      'Ask a set maintainer about testing a candidate hash. Follow their assignment, test conditions, and reporting instructions.',
+    topics: ['playing', 'contributing'],
+    review: {
+      path: 'guidelines/content/player-compatibility-testing',
+      source: { revision: '3d378ad85ffd1fc24bac7693a727dc962333eeff', date: '2026-12-07' },
+    },
+  },
+  {
+    id: 'adding-hashes',
+    title: 'Adding Hashes',
+    href: 'https://docs.retroachievements.org/guidelines/content/adding-hashes.html',
+    publisher: 'RetroAchievements',
+    summary:
+      'Check the developer policy for adding a hash, including maintainer authority, QA approval, testing, and code notes.',
+    topics: ['creating'],
+    review: {
+      path: 'guidelines/content/adding-hashes',
+      source: { revision: '8855db8601d692b8ed0a440461c8220f7d3f5f2f', date: '2026-12-07' },
+    },
+    followUp: ['player-compatibility-testing'],
   },
   {
     id: 'retroachievements-setup',

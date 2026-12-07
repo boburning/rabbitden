@@ -78,8 +78,8 @@ pub use disc_playlists::{
     DiscWbfsExtent, DiscWbfsPart, DiscWbfsReview,
 };
 pub use last_retroarch_play::{
-    LastRetroArchPlay, RetroArchPlayTarget, RetroArchPlayTargetSystem, RetroArchSupportContext,
-    RetroArchSupportListing,
+    LastRetroArchPlay, RetroArchFrontendReport, RetroArchFrontendReportInput, RetroArchPlayTarget,
+    RetroArchPlayTargetSystem, RetroArchSupportContext, RetroArchSupportListing,
 };
 pub use launch_mode::{LaunchModePreference, PlayMode};
 pub use psp_homebrew::{
@@ -132,7 +132,8 @@ pub use studio_projects::{
     StudioDraftPlan, StudioPlanRevision, StudioPlanRevisionPage, StudioPlanRevisionSummary,
     StudioPlanSectionEdit, StudioProject, StudioProjectAttention, StudioProjectContext,
     StudioProjectEdit, StudioProjectPage, StudioProjectReferenceEdit, StudioSetPlan,
-    StudioSetPlanEdit, read_studio_plan_section, review_studio_draft_package,
+    StudioSetPlanEdit, StudioTriggerCheck, StudioTriggerStatus, read_studio_plan_section,
+    review_studio_draft_package, validate_studio_trigger_file,
 };
 // A snapshot test uses it on every platform; product code only on x64 Windows and Linux.
 pub use memories::{
@@ -232,7 +233,8 @@ pub(crate) use save_snapshots::MAX_SAVE_BYTES;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) use save_snapshots::export_verified_recovery_save;
 pub use save_snapshots::{
-    CartridgeSaveHandoffReview, RetroArchSaveContext, SaveComparison, SaveFileExport,
+    CartridgeSaveHandoffReview, PracticeAttempt, PracticeAttemptPage, PracticePlan,
+    PracticePlanPage, PracticePlanSummary, RetroArchSaveContext, SaveComparison, SaveFileExport,
     SaveHandoffOrigin, SaveHistoryCopyState, SaveHistoryEntry, SaveHistoryPage,
     SaveHistorySelection, SaveRestore, SaveSnapshot, SaveSnapshotComparison, SaveSnapshotPage,
     copy_restored_save, copy_reviewed_restored_save, verify_restored_save,

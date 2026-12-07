@@ -105,6 +105,65 @@ fn edits_active_drafts_without_replacing_their_identity_or_unselected_fields() {
 }
 
 #[test]
+fn preflights_one_local_trigger_with_pinned_rcheevos() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("trigger.txt");
+    let check = |definition: &str, exit| {
+        std::fs::write(&path, definition).unwrap();
+        output(
+            &temp,
+            "absent",
+            &["studio-projects", "validate-trigger", "trigger.txt"],
+            exit,
+        )
+    };
+
+    assert_eq!(
+        check("0xH1234=1\r\n", 0),
+        json!({"engineVersion": "12.5.0", "state": "valid"}),
+    );
+    assert_eq!(check("invalid", 1)["state"], "syntax_error");
+    let trailing = check("0xH1234=1)", 1);
+    assert_eq!(trailing["state"], "syntax_error");
+    assert_eq!(trailing["message"], "Unexpected text after the trigger");
+    let finding = check("0xH1234=1_N:0xH2345=2", 1);
+    assert_eq!(finding["state"], "validation_finding");
+    assert!(
+        finding["message"]
+            .as_str()
+            .unwrap()
+            .contains("expects another condition")
+    );
+    for invalid in [
+        "\n",
+        "0xH1234=1\n0xH2345=2",
+        "0xH1234=1\n\n",
+        "\t0xH1234=1",
+        "0xH1234=1\u{a0}",
+        &" ".repeat(4097),
+    ] {
+        assert_eq!(check(invalid, 1)["error"]["code"], "invalid_studio_project");
+    }
+    std::fs::write(&path, "0xH1234=1\n").unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_raden"))
+        .current_dir(temp.path())
+        .args([
+            "--json",
+            "studio-projects",
+            "validate-trigger",
+            "trigger.txt",
+        ])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&result.stdout).unwrap()["state"],
+        "valid",
+    );
+    assert!(!temp.path().join("absent").exists());
+}
+
+#[test]
 fn reads_studio_attention_from_the_saved_project_and_plan() {
     let temp = TempDir::new().unwrap();
     let run = |args: &[&str], expected: i32| {

@@ -51,6 +51,7 @@ mod ra_smart_library_shelf;
 mod ra_working_on;
 #[cfg(any(target_os = "linux", windows))]
 mod retroarch;
+mod retroarch_frontend_report;
 mod saves;
 mod studio_projects;
 mod watch;
@@ -956,6 +957,8 @@ enum Command {
         /// Library copy ID whose current saved fingerprint to compare.
         copy_id: String,
     },
+    /// Draft an issue you isolated to the RetroArch frontend.
+    RetroarchFrontendReportDraft(retroarch_frontend_report::Request),
     /// Show the last verified RetroArch play for a copy's saved fingerprint.
     LastRetroarchPlay {
         /// ID of the library copy whose play record to read.
@@ -1010,6 +1013,11 @@ enum Command {
         /// Continue with the next-before ID from the previous page.
         #[arg(long)]
         before: Option<String>,
+    },
+    /// Keep local Casual practice plans and attempt notes.
+    PracticePlan {
+        #[command(subcommand)]
+        command: saves::practice::Request,
     },
     /// Compare a local file with a saved snapshot.
     CompareSaveSnapshot { snapshot_id: String, path: PathBuf },
@@ -1489,6 +1497,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::RaManualUnlockDraft(request) => {
             return manual_unlock_draft::run(request, args.json);
         }
+        Command::StudioProjects {
+            request: studio_projects::Request::ValidateTrigger { file },
+        } => return studio_projects::validate_trigger(file, args.json).await,
         Command::VerifyPreparedBatch {
             request,
             report,
@@ -1528,6 +1539,15 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 print_prepared_verification(&report.state);
             }
             return Ok(u8::from(!matches!(report.state, State::Verified { .. })));
+        }
+        Command::RetroarchFrontendReportDraft(request) => {
+            let location = match &args.data_dir {
+                Some(directory) => LibraryLocation::Explicit(directory.join("library.sqlite3")),
+                None => {
+                    LibraryLocation::Channel(args.channel.map_or(Channel::Stable, Channel::from))
+                }
+            };
+            return retroarch_frontend_report::run(&location, request, args.json).await;
         }
         Command::VerifyRestoredSave { receipt, save } => {
             return saves::verify_restored(receipt, save, args.json).await;
@@ -2186,6 +2206,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         ))
         .await;
     }
+    if let Command::PracticePlan { command } = &args.command {
+        return Box::pin(saves::practice::run(&location, command, args.json)).await;
+    }
     if let Command::RetroarchSupportContext { copy_id } = &args.command {
         let context = location.retroarch_support_context(copy_id).await?;
         if args.json {
@@ -2530,8 +2553,14 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::CartridgeSaveHandoff { .. } => {
             unreachable!("cartridge save handoff uses its own workspace access")
         }
+        Command::PracticePlan { .. } => {
+            unreachable!("practice plans use their own workspace access")
+        }
         Command::RetroarchSupportContext { .. } => {
             unreachable!("support context reads an existing workspace")
+        }
+        Command::RetroarchFrontendReportDraft(_) => {
+            unreachable!("frontend report drafts can run without a workspace")
         }
         Command::RaWorkingOn(_) => unreachable!("Working on uses its own workspace access"),
         Command::RaGameWrapUps(_) => unreachable!("wrap-ups use their own workspace access"),

@@ -15,7 +15,7 @@ pub(super) fn read_notes_file(
         .map_err(|error| file_error(path, error))?
         .is_file()
     {
-        return Err(invalid("Choose a regular UTF-8 text file for the notes"));
+        return Err(invalid("Choose a regular UTF-8 text file"));
     }
     let mut notes = Vec::new();
     file.take(MAX_NOTES_BYTES as u64 + 1)
@@ -24,5 +24,5 @@ pub(super) fn read_notes_file(
     if notes.len() > MAX_NOTES_BYTES {
         return Err(invalid(too_large));
     }
-    String::from_utf8(notes).map_err(|_| invalid("Choose a UTF-8 text file for the notes"))
+    String::from_utf8(notes).map_err(|_| invalid("Choose a UTF-8 text file"))
 }

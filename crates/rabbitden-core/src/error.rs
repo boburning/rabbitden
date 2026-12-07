@@ -38,6 +38,7 @@ pub enum ErrorCode {
     LibraryChanged,
     BackupDestinationInUse,
     InvalidSaveSnapshot,
+    InvalidPracticePlan,
     InvalidDiscPlaylist,
     InvalidEmulatorInstallation,
     InvalidEmulatorContent,
@@ -99,6 +100,7 @@ impl std::fmt::Display for ErrorCode {
             Self::LibraryChanged => "library_changed",
             Self::BackupDestinationInUse => "backup_destination_in_use",
             Self::InvalidSaveSnapshot => "invalid_save_snapshot",
+            Self::InvalidPracticePlan => "invalid_practice_plan",
             Self::InvalidDiscPlaylist => "invalid_disc_playlist",
             Self::InvalidEmulatorInstallation => "invalid_emulator_installation",
             Self::InvalidEmulatorContent => "invalid_emulator_content",
@@ -264,6 +266,8 @@ pub enum Error {
     #[error("{0}")]
     InvalidSaveSnapshot(&'static str),
     #[error("{0}")]
+    InvalidPracticePlan(&'static str),
+    #[error("{0}")]
     InvalidDiscPlaylist(&'static str),
     #[error("{0}")]
     InvalidEmulatorInstallation(&'static str),
@@ -361,6 +365,7 @@ impl Error {
             Self::LibraryChanged => ErrorCode::LibraryChanged,
             Self::BackupDestinationInUse(_) => ErrorCode::BackupDestinationInUse,
             Self::InvalidSaveSnapshot(_) => ErrorCode::InvalidSaveSnapshot,
+            Self::InvalidPracticePlan(_) => ErrorCode::InvalidPracticePlan,
             Self::InvalidDiscPlaylist(_) => ErrorCode::InvalidDiscPlaylist,
             Self::InvalidEmulatorInstallation(_) => ErrorCode::InvalidEmulatorInstallation,
             Self::InvalidEmulatorContent(_) | Self::InvalidPspHomebrewZip(_) => {
