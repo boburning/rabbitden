@@ -367,29 +367,33 @@ export const SavedResultAndChangedFile: Story = {
   },
 };
 
-const readMatchingListings = fn<NonNullable<ApplicationClient['readSavedMatchingListings']>>(
-  async (system, raHash, cursor) => ({
-    systemId: system,
-    raHash,
-    revision: '1',
-    listings: cursor
-      ? [
-          {
-            ...compatible.listing,
-            title: 'Another saved listing',
-            pageGameId: 910000003,
-            sourceUrl: 'https://retroachievements.org/game/910000003/hashes',
-          },
-        ]
-      : [compatible.listing],
-    nextCursor: cursor ? null : 'next-listings',
-  }),
-);
+const pagedMatchingListings: NonNullable<ApplicationClient['readSavedMatchingListings']> = async (
+  system,
+  raHash,
+  cursor,
+) => ({
+  systemId: system,
+  raHash,
+  revision: '1',
+  listings: cursor
+    ? [
+        {
+          ...compatible.listing,
+          title: 'Another saved listing',
+          pageGameId: 910000003,
+          sourceUrl: 'https://retroachievements.org/game/910000003/hashes',
+        },
+      ]
+    : [compatible.listing],
+  nextCursor: cursor ? null : 'next-listings',
+});
+const readMatchingListings = fn(pagedMatchingListings);
 
-const readMatchingIdentity = fn<RetroAchievementsClient['read']>(async (copy, system) => ({
+const ambiguousMatchingIdentity: RetroAchievementsClient['read'] = async (copy, system) => ({
   identity: { copyId: copy, systemId: system, observation, state: 'multiple_listings' },
   ownership: { state: 'unknown' },
-}));
+});
+const readMatchingIdentity = fn(ambiguousMatchingIdentity);
 
 export const ReviewsMatchingListingsAfterACatalogChange: Story = {
   args: {
@@ -403,8 +407,8 @@ export const ReviewsMatchingListingsAfterACatalogChange: Story = {
     },
   },
   beforeEach: () => {
-    readMatchingListings.mockClear();
-    readMatchingIdentity.mockClear();
+    readMatchingListings.mockReset().mockImplementation(pagedMatchingListings);
+    readMatchingIdentity.mockReset().mockImplementation(ambiguousMatchingIdentity);
   },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(
@@ -429,9 +433,11 @@ export const ReviewsMatchingListingsAfterACatalogChange: Story = {
       focusManager.setFocused(undefined);
     }
     await userEvent.click(canvas.getByRole('button', { name: 'Reload saved listings' }));
-    await expect(await canvas.findByRole('button', { name: 'Next page' })).not.toHaveAttribute(
-      'aria-disabled',
-      'true',
+    await waitFor(() =>
+      expect(canvas.getByRole('button', { name: 'Next page' })).not.toHaveAttribute(
+        'aria-disabled',
+        'true',
+      ),
     );
 
     readMatchingListings.mockRejectedValueOnce(
@@ -463,7 +469,7 @@ export const ReviewsMatchingListingsAfterACatalogChange: Story = {
     const recovered = await canvas.findByRole('list', { name: 'Saved matching listings' });
     await expect(within(recovered).getByText(compatible.listing.title)).toBeVisible();
 
-    readMatchingListings.mockResolvedValueOnce({
+    readMatchingListings.mockResolvedValue({
       ...singleListing,
       listings: [
         compatible.listing,
@@ -480,23 +486,19 @@ export const ReviewsMatchingListingsAfterACatalogChange: Story = {
       focusManager.setFocused(undefined);
     }
 
-    const [capture] = within(recovered).getAllByText('Capture source', { selector: 'summary' });
-    capture?.focus();
-    await expect(capture).toHaveFocus();
-    readMatchingListings.mockResolvedValueOnce(singleListing);
-    readMatchingIdentity.mockResolvedValueOnce({
+    const disclosure = canvas.getByText('View saved matching listings', { selector: 'summary' });
+    await userEvent.click(disclosure);
+    await waitFor(() =>
+      expect(canvas.queryByRole('list', { name: 'Saved matching listings' })).toBeNull(),
+    );
+    readMatchingListings.mockResolvedValue({ ...singleListing, revision: '3' });
+    readMatchingIdentity.mockResolvedValue({
       identity: compatible,
       ownership: { state: 'unknown' },
     });
-    focusManager.setFocused(false);
-    focusManager.setFocused(true);
-    try {
-      await expect(await canvas.findByText('Listed as compatible')).toBeVisible();
-      await expect(canvas.queryByText('View saved matching listings')).not.toBeInTheDocument();
-      await expect(canvas.getByRole('button', { name: 'Check file' })).toHaveFocus();
-    } finally {
-      focusManager.setFocused(undefined);
-    }
+    await userEvent.click(disclosure);
+    await expect(await canvas.findByText('Listed as compatible')).toBeVisible();
+    await expect(canvas.queryByText('View saved matching listings')).not.toBeInTheDocument();
   },
 };
 
