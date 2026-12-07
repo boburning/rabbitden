@@ -322,6 +322,10 @@ export async function readSavedGameCredits(gameId: number) {
   return file ? unwrapCommand(await commands.inspectSavedGameCredits(gameId, file)) : null;
 }
 
+export async function readSavedGameSetProgress(gameId: number, accountUlid: string) {
+  return unwrapCommand(await commands.getRaSavedGameSetProgress(gameId, accountUlid));
+}
+
 export const savedGameMembership = {
   read: async (gameId: number) =>
     unwrapCommand(await commands.getSavedLibraryGameMembership(gameId)),

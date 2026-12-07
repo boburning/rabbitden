@@ -1,4 +1,3 @@
-import type { RaOfficialAwardKind } from '@rabbitden/contracts';
 import { Link } from '@tanstack/react-router';
 import { useId } from 'react';
 
@@ -6,20 +5,13 @@ import { Button } from '@/components/ui/button';
 import { IndeterminateProgress } from '@/components/ui/indeterminate-progress';
 
 import { ApplicationError, errorMessage } from '../lib/errors';
-import { formatDate } from '../lib/format';
+import { awardLabels, formatDate } from '../lib/format';
 import {
   useRefreshRetroAchievementsProgress,
   useSavedRetroAchievementsProgress,
   type RetroAchievementsRequest,
 } from '../lib/library-queries';
 import { SavedAchievementDates, type SavedAchievementView } from './SavedAchievementDates';
-
-const awardLabels = {
-  beaten_casual: 'Beaten (Casual)',
-  beaten_hardcore: 'Beaten (Hardcore)',
-  completed: 'Completed',
-  mastered: 'Mastered',
-} satisfies Record<RaOfficialAwardKind, string>;
 
 export function RetroAchievementsProgress({
   clientId,

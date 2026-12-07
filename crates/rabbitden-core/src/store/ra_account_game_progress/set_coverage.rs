@@ -14,6 +14,7 @@ use sqlx::SqliteConnection;
 use std::{collections::HashSet, num::NonZeroU32};
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaSavedGameSetProgress {
     pub game_id: u32,
@@ -22,6 +23,7 @@ pub struct RaSavedGameSetProgress {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaSavedGameSetProgressCatalog {
     pub source_url: String,
@@ -32,6 +34,7 @@ pub struct RaSavedGameSetProgressCatalog {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaSavedSetProgress {
     #[serde(flatten)]
@@ -41,6 +44,7 @@ pub struct RaSavedSetProgress {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(
     tag = "state",
     rename_all = "snake_case",
@@ -69,6 +73,26 @@ impl LibraryLocation {
         account: Option<&str>,
         game_id: NonZeroU32,
     ) -> Result<RaSavedGameSetProgress> {
+        self.read_saved_game_set_progress(account, None, game_id)
+            .await
+    }
+
+    /// Read saved set progress only while the expected account remains selected.
+    pub async fn ra_selected_game_set_progress(
+        &self,
+        expected_account: &str,
+        game_id: NonZeroU32,
+    ) -> Result<RaSavedGameSetProgress> {
+        self.read_saved_game_set_progress(None, Some(expected_account), game_id)
+            .await
+    }
+
+    async fn read_saved_game_set_progress(
+        &self,
+        account: Option<&str>,
+        expected_account: Option<&str>,
+        game_id: NonZeroU32,
+    ) -> Result<RaSavedGameSetProgress> {
         let path = route_database_path(self)?;
         let pool = schema::open_read_only(&path).await?;
         let mut read = pool.begin().await?;
@@ -78,6 +102,11 @@ impl LibraryLocation {
             ));
         }
         let account_ulid = saved_account(&mut read, account).await?;
+        if expected_account.is_some_and(|expected| expected != account_ulid) {
+            return Err(Error::InvalidRaAccountIdentifier(
+                "The selected RetroAchievements profile changed. Reload saved set progress.",
+            ));
+        }
         let catalog = if let Some(saved) = read_game_sets(&mut read, game_id.get()).await? {
             let mut sets = Vec::with_capacity(saved.sets.len());
             for set in saved.sets {
@@ -113,6 +142,7 @@ impl LibraryLocation {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum RaSavedSetProgressGap {
     PublishedMembershipUnavailable,
@@ -124,6 +154,7 @@ pub enum RaSavedSetProgressGap {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaSavedSetProgressEvidence {
     pub backing_game_id: Option<NonZeroU32>,

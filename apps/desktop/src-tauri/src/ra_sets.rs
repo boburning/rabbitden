@@ -1,4 +1,6 @@
-use rabbitden_core::{RaGameSets, RaPublicGameAdvisory, RaSavedArtworkAdvisory};
+use rabbitden_core::{
+    RaGameSets, RaPublicGameAdvisory, RaSavedArtworkAdvisory, RaSavedGameSetProgress,
+};
 use serde::Serialize;
 use specta::Type;
 use std::num::NonZeroU32;
@@ -63,6 +65,20 @@ pub(crate) async fn get_ra_game_sets(
         .library()
         .await?
         .ra_game_sets(game_id)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn get_ra_saved_game_set_progress(
+    game_id: NonZeroU32,
+    account_ulid: String,
+    state: State<'_, AppState>,
+) -> Result<RaSavedGameSetProgress, CommandError> {
+    state
+        .location
+        .ra_selected_game_set_progress(&account_ulid, game_id)
         .await
         .map_err(CommandError::inventory)
 }
