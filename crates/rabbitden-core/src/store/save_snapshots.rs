@@ -38,7 +38,7 @@ pub struct SaveSnapshot {
     context: Option<Json<RetroArchSaveContext>>,
 }
 
-#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+#[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
 impl SaveSnapshot {
     pub(crate) fn retroarch_context(&self) -> Option<&RetroArchSaveContext> {
         self.context.as_ref().map(|context| &context.0)
