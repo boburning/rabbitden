@@ -74,6 +74,7 @@ impl RaCredentialStore {
     pub(crate) async fn store_tracked_retroarch(
         &self,
         credential: &TrackedRetroArchCredential,
+        selection_guard: crate::paths::WorkspaceLock,
     ) -> Result<RaCredentialStatus> {
         #[derive(serde::Serialize)]
         struct StoredPair<'a> {
@@ -99,6 +100,9 @@ impl RaCredentialStore {
             return Err(crate::RaWebApiFailure::InvalidResponse.into());
         }
         self.with_store(move |service| {
+            // Keep the selection stable even if the caller's runtime shuts down
+            // while this native write is still running.
+            let _selection_guard = selection_guard;
             native_entry(service, TRACKED_RETROARCH_ACCOUNT)?
                 .set_secret(&secret)
                 .map_err(|_| Error::CredentialStoreUnavailable)?;

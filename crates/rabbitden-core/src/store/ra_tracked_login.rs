@@ -11,12 +11,13 @@ use super::{
 };
 use crate::{
     Error, Library, LibraryLocation, RaWebApiFailure, Result,
+    paths::try_claim_ra_account_selection,
     ra_credentials::{RaCredentialStore, TrackedRetroArchCredential},
     ra_web_api::RaWebApi,
 };
 use rabbitden_rcheevos::login::{LoginRejection, LoginResponse, login_request, login_response};
 use serde::Serialize;
-use sqlx::{Sqlite, Transaction};
+use sqlx::SqliteConnection;
 use zeroize::Zeroizing;
 
 #[cfg(test)]
@@ -53,7 +54,7 @@ impl LibraryLocation {
             .obtain_tracked_retroarch(api, None, PROFILE_URL, key, username, password)
             .await?;
         drop(key_bytes);
-        library.publish_tracked_retroarch(store, credential).await
+        library.publish_tracked_retroarch(&store, credential).await
     }
 }
 
@@ -115,9 +116,8 @@ impl Library {
         if profile.account_ulid != selected.account_ulid {
             return Err(Error::RaLoginAccountMismatch);
         }
-        let mut write = self
-            .begin_tracked_account_write(&profile.account_ulid)
-            .await?;
+        let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        require_selected_account(&mut write, &profile.account_ulid).await?;
         write_account_profile(&mut write, &profile, started).await?;
         write.commit().await?;
         Ok(TrackedRetroArchCredential {
@@ -129,38 +129,30 @@ impl Library {
 
     async fn publish_tracked_retroarch(
         &self,
-        store: RaCredentialStore,
+        store: &RaCredentialStore,
         credential: TrackedRetroArchCredential,
     ) -> Result<TrackedRetroArchSetup> {
-        let library = self.clone();
-        // A native credential write can outlive its awaiting caller. Keep the
-        // selection guarded until the native operation returns, even on cancellation.
-        tokio::spawn(async move {
-            let guard = library
-                .begin_tracked_account_write(&credential.account_ulid)
-                .await?;
-            let result = store.store_tracked_retroarch(&credential).await;
-            // This transaction only holds write intent. It has no database changes to commit.
-            drop(guard);
-            result?;
-            Ok(TrackedRetroArchSetup {
-                account_ulid: credential.account_ulid,
-                display_name: credential.user,
-            })
+        let guard = try_claim_ra_account_selection(self.database_path())?;
+        // Wait for any prior selection transaction to settle, even if its caller
+        // was canceled during commit. Only hold the selection lock at the keychain.
+        let mut check = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        require_selected_account(&mut check, &credential.account_ulid).await?;
+        check.rollback().await?;
+        store.store_tracked_retroarch(&credential, guard).await?;
+        Ok(TrackedRetroArchSetup {
+            account_ulid: credential.account_ulid,
+            display_name: credential.user,
         })
-        .await
-        .map_err(|_| Error::CredentialStoreUnavailable)?
     }
+}
 
-    async fn begin_tracked_account_write(
-        &self,
-        account_ulid: &str,
-    ) -> Result<Transaction<'static, Sqlite>> {
-        let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        match saved_account(&mut write, None).await {
-            Ok(selected) if selected == account_ulid => Ok(write),
-            Ok(_) | Err(Error::InvalidRaAccountIdentifier(_)) => Err(Error::RaLoginAccountMismatch),
-            Err(error) => Err(error),
-        }
+async fn require_selected_account(
+    connection: &mut SqliteConnection,
+    account_ulid: &str,
+) -> Result<()> {
+    match saved_account(connection, None).await {
+        Ok(selected) if selected == account_ulid => Ok(()),
+        Ok(_) | Err(Error::InvalidRaAccountIdentifier(_)) => Err(Error::RaLoginAccountMismatch),
+        Err(error) => Err(error),
     }
 }

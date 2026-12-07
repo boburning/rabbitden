@@ -11,14 +11,17 @@ use std::{
 
 const SCAN_LOCK_SUFFIX: &str = "-scan-lock";
 const SCHEMA_LOCK_SUFFIX: &str = "-schema-lock";
+const RA_ACCOUNT_LOCK_SUFFIX: &str = "-ra-account-lock";
 pub(crate) const SCAN_SCRATCH_PREFIX: &str = ".rabbitden-scan-";
-const WORKSPACE_SIDECARS: [&str; 5] = [
+const WORKSPACE_SIDECARS: [&str; 6] = [
     "-wal",
     "-shm",
     "-journal",
     SCAN_LOCK_SUFFIX,
     SCHEMA_LOCK_SUFFIX,
+    RA_ACCOUNT_LOCK_SUFFIX,
 ];
+pub(crate) type WorkspaceFiles = [PathBuf; WORKSPACE_SIDECARS.len() + 1];
 
 pub(crate) fn verify_saved_root_path(path: &Path) -> Result<()> {
     let current = std::fs::canonicalize(path).map_err(|source| Error::ScanSource {
@@ -38,7 +41,7 @@ pub(crate) fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
-pub(crate) fn workspace_files(database: &Path) -> [PathBuf; 6] {
+pub(crate) fn workspace_files(database: &Path) -> WorkspaceFiles {
     std::array::from_fn(|index| {
         if index == 0 {
             database.to_path_buf()
@@ -96,9 +99,9 @@ pub(crate) fn has_workspace_sidecar_suffix(path: &Path) -> bool {
     })
 }
 
-pub(crate) struct ScanLock(File);
+pub(crate) struct WorkspaceLock(File);
 
-impl Drop for ScanLock {
+impl Drop for WorkspaceLock {
     fn drop(&mut self) {
         // A child between fork and exec may still hold the same open descriptor.
         // Release ownership now rather than relying on the last close.
@@ -106,8 +109,14 @@ impl Drop for ScanLock {
     }
 }
 
-pub(crate) fn try_claim_scan(database: &Path) -> Result<Option<ScanLock>> {
-    Ok(try_claim_file(&with_suffix(database, SCAN_LOCK_SUFFIX))?.map(ScanLock))
+pub(crate) fn try_claim_scan(database: &Path) -> Result<Option<WorkspaceLock>> {
+    Ok(try_claim_file(&with_suffix(database, SCAN_LOCK_SUFFIX))?.map(WorkspaceLock))
+}
+
+pub(crate) fn try_claim_ra_account_selection(database: &Path) -> Result<WorkspaceLock> {
+    try_claim_file(&with_suffix(database, RA_ACCOUNT_LOCK_SUFFIX))?
+        .map(WorkspaceLock)
+        .ok_or(Error::RaAccountSelectionBusy)
 }
 
 pub(crate) fn try_claim_file(path: &Path) -> Result<Option<File>> {

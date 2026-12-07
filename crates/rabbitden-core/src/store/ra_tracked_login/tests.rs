@@ -257,13 +257,39 @@ async fn clearing_the_selected_account_blocks_credential_publication() {
         .await
         .unwrap();
 
-    let result = library.publish_tracked_retroarch(store, credential).await;
+    let result = library.publish_tracked_retroarch(&store, credential).await;
 
     assert_eq!(
         result.unwrap_err().code(),
         crate::ErrorCode::RaLoginAccountMismatch
     );
     assert!(library.selected_ra_account().await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn credential_publication_blocks_selection_changes_but_allows_other_writes() {
+    let scratch = tempfile::tempdir().unwrap();
+    let library = selected_library(&scratch).await;
+    let other = LibraryLocation::Explicit(scratch.path().join("library.sqlite3"))
+        .open()
+        .await
+        .unwrap();
+    let guard = try_claim_ra_account_selection(library.database_path()).unwrap();
+
+    let error = other.select_ra_account(None).await.unwrap_err();
+    assert_eq!(error.code(), crate::ErrorCode::RaAccountSelectionBusy);
+    other
+        .save_launch_mode(None, Some(crate::PlayMode::Casual))
+        .await
+        .unwrap();
+    let selected = library.selected_ra_account().await.unwrap().unwrap();
+    assert_eq!(selected.account_ulid, ACCOUNT);
+
+    drop(guard);
+    other.select_ra_account(None).await.unwrap();
+    assert!(library.selected_ra_account().await.unwrap().is_none());
+    let mode = library.launch_mode_preference(None).await.unwrap();
+    assert_eq!(mode.workspace_default, Some(crate::PlayMode::Casual));
 }
 
 #[tokio::test]

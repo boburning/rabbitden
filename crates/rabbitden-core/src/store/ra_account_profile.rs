@@ -1,4 +1,4 @@
-use crate::{Error, Library, Result};
+use crate::{Error, Library, Result, paths::try_claim_ra_account_selection};
 use jiff::Timestamp;
 use serde::Serialize;
 #[cfg(feature = "ra-web-api")]
@@ -102,25 +102,31 @@ impl Library {
         &self,
         account_ulid: Option<&str>,
     ) -> Result<Option<RaAccountProfile>> {
-        let Some(account_ulid) = account_ulid else {
-            sqlx::query!("DELETE FROM ra_account_selection WHERE singleton = 1")
-                .execute(&self.pool)
-                .await?;
-            return Ok(None);
+        let _selection_guard = try_claim_ra_account_selection(self.database_path())?;
+        let profile = match account_ulid {
+            Some(account_ulid) => Some(self.ra_account_profile(account_ulid).await?.ok_or(
+                Error::InvalidRaAccountIdentifier(
+                    "Refresh the RetroAchievements profile before selecting it",
+                ),
+            )?),
+            None => None,
         };
-        let profile = self.ra_account_profile(account_ulid).await?.ok_or(
-            Error::InvalidRaAccountIdentifier(
-                "Refresh the RetroAchievements profile before selecting it",
-            ),
-        )?;
-        sqlx::query!(
-            "INSERT INTO ra_account_selection (singleton, account_ulid) VALUES (1, ?)
+        let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        if let Some(profile) = &profile {
+            sqlx::query!(
+                "INSERT INTO ra_account_selection (singleton, account_ulid) VALUES (1, ?)
              ON CONFLICT(singleton) DO UPDATE SET account_ulid = excluded.account_ulid",
-            profile.account_ulid
-        )
-        .execute(&self.pool)
-        .await?;
-        Ok(Some(profile))
+                profile.account_ulid
+            )
+            .execute(&mut *write)
+            .await?;
+        } else {
+            sqlx::query!("DELETE FROM ra_account_selection WHERE singleton = 1")
+                .execute(&mut *write)
+                .await?;
+        }
+        write.commit().await?;
+        Ok(profile)
     }
 
     /// Read a cached profile by stable ULID without a network or credential store.

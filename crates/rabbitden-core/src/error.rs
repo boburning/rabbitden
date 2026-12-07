@@ -67,6 +67,7 @@ pub enum ErrorCode {
     RaWebApiInvalidResponse,
     RaLoginRejected,
     RaLoginAccountMismatch,
+    RaAccountSelectionBusy,
 }
 
 impl std::fmt::Display for ErrorCode {
@@ -126,6 +127,7 @@ impl std::fmt::Display for ErrorCode {
             Self::RaWebApiInvalidResponse => "ra_web_api_invalid_response",
             Self::RaLoginRejected => "ra_login_rejected",
             Self::RaLoginAccountMismatch => "ra_login_account_mismatch",
+            Self::RaAccountSelectionBusy => "ra_account_selection_busy",
         })
     }
 }
@@ -170,6 +172,10 @@ pub enum Error {
         "This RetroAchievements sign-in does not match the selected profile. Select the matching profile and try again"
     )]
     RaLoginAccountMismatch,
+    #[error(
+        "Another operation is using the selected RetroAchievements profile. Try again when it finishes"
+    )]
+    RaAccountSelectionBusy,
     #[error("The scan root must be an existing directory: {}", shown(.0))]
     InvalidRoot(PathBuf),
     #[error("The library does not contain root {0}")]
@@ -318,6 +324,7 @@ impl Error {
             },
             Self::RaLoginRejected => ErrorCode::RaLoginRejected,
             Self::RaLoginAccountMismatch => ErrorCode::RaLoginAccountMismatch,
+            Self::RaAccountSelectionBusy => ErrorCode::RaAccountSelectionBusy,
             Self::InvalidRoot(_) => ErrorCode::InvalidRoot,
             Self::RootNotFound(_) => ErrorCode::RootNotFound,
             Self::RootBindingChanged => ErrorCode::RootBindingChanged,

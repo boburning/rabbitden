@@ -8,8 +8,8 @@ use crate::{
     WorkspaceInventoryComparison, WorkspaceRestoreStatus,
     backup::{StagedOutput, connect, file_error, inspect_workspace_backup},
     paths::{
-        has_workspace_sidecar_suffix, require_private_save_workspace, try_claim_scan,
-        workspace_files,
+        has_workspace_sidecar_suffix, require_private_save_workspace,
+        try_claim_ra_account_selection, try_claim_scan, workspace_files,
     },
     schema::{inspect_workspace, open_read_only},
 };
@@ -295,6 +295,7 @@ async fn apply(
         return Err(Error::WorkspaceRestoreChanged);
     }
     let _scan_lock = try_claim_scan(&destination.database)?.ok_or(Error::ScanInProgress)?;
+    let _selection_guard = try_claim_ra_account_selection(&destination.database)?;
     require_unlinked_files(&destination.database)?;
     let workspace = connect(
         SqliteConnectOptions::new()
