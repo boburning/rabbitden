@@ -99,7 +99,7 @@ jobs:
     # Main pushes only build and save the cache; they are not Android evidence.
     name: ${{ github.event_name == 'push' && 'android-library (build and cache only, no emulator)' || 'android-library' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     env:
       SQLX_OFFLINE: 'true'
       SQLX_OFFLINE_DIR: ${{ github.workspace }}/.sqlx
