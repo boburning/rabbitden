@@ -40,6 +40,7 @@ mod credentials;
 mod emulator_signals;
 mod notification_profiles;
 mod ppsspp;
+mod prepared_copy_history;
 mod ra_game_wrap_ups;
 mod ra_library_shelf;
 mod ra_read_limits;
@@ -749,6 +750,8 @@ enum Command {
         /// Path to the prepared file to check.
         output: PathBuf,
     },
+    /// Find or export a receipt saved when desktop Library prepared a copy.
+    PreparedCopyHistory(prepared_copy_history::Request),
     /// Rebuild a missing copy from its recorded desktop preparation. Supply a patch option when the receipt used a patch.
     #[command(group(clap::ArgGroup::new("patch").args(["ips_patch", "bps_patch", "catalog_patch"])))]
     RebuildPreparedCopy {
@@ -2103,6 +2106,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     if let Command::RaGameWrapUps(request) = args.command {
         return ra_game_wrap_ups::run(&location, request, args.json).await;
     }
+    if let Command::PreparedCopyHistory(request) = args.command {
+        return prepared_copy_history::run(&location, request, args.json).await;
+    }
     if let Command::NotificationProfiles { request } = args.command {
         return notification_profiles::run(&location, request, args.json).await;
     }
@@ -2329,6 +2335,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         Command::RaWorkingOn(_) => unreachable!("Working on uses its own workspace access"),
         Command::RaGameWrapUps(_) => unreachable!("wrap-ups use their own workspace access"),
+        Command::PreparedCopyHistory(_) => unreachable!("receipt history opens read-only"),
         Command::NotificationProfiles { .. } => {
             unreachable!("notification profiles use their own workspace access")
         }

@@ -1,9 +1,14 @@
 use super::{
-    ParsedPreparationReceipt, RaPreparedCopyRecovery, RaPreparedCopyRecoveryInput, RecordedRecipe,
-    invalid,
+    ParsedPreparationReceipt, RaPreparedCopyRecovery, RaPreparedCopyRecoveryInput,
+    RaPreparedReceiptExport, RecordedRecipe, invalid, write_prepared_copy_receipt,
 };
-use crate::{Library, RaPreparation, RaPreparedCopyOpen, Result};
+use crate::{
+    Error, Library, LibraryLocation, RaPreparation, RaPreparedCopyOpen, Result, schema,
+    store::ra_public_set_routes::route_database_path,
+};
 use serde::{Deserialize, Serialize};
+use sqlx::SqliteConnection;
+use std::path::Path;
 
 const PAGE_SIZE: usize = 12;
 
@@ -61,72 +66,10 @@ impl Library {
         source_copy_id: &str,
         before: Option<RaPreparedCopyHistoryCursor>,
     ) -> Result<RaPreparedCopyHistoryPage> {
-        let limit = (PAGE_SIZE + 1) as i64;
-        let rows = if let Some(before) = before {
-            sqlx::query_as!(
-                HistoryRow,
-                r#"SELECT receipt.output_path, receipt.recorded_at, receipt.receipt_sha256,
-                          receipt.receipt_json AS "receipt_json!", entry.path AS "relocated_output?"
-                   FROM prepared_copy_receipts AS receipt
-                   LEFT JOIN library_entries AS entry ON entry.id = receipt.output_copy_id
-                   WHERE receipt.source_copy_id = ? AND receipt.receipt_json IS NOT NULL
-                     AND (receipt.recorded_at, receipt.output_path) < (?, ?)
-                   ORDER BY receipt.recorded_at DESC, receipt.output_path DESC LIMIT ?"#,
-                source_copy_id,
-                before.recorded_at,
-                before.output,
-                limit,
-            )
-            .fetch_all(&self.pool)
-            .await?
-        } else {
-            sqlx::query_as!(
-                HistoryRow,
-                r#"SELECT receipt.output_path, receipt.recorded_at, receipt.receipt_sha256,
-                          receipt.receipt_json AS "receipt_json!", entry.path AS "relocated_output?"
-                   FROM prepared_copy_receipts AS receipt
-                   LEFT JOIN library_entries AS entry ON entry.id = receipt.output_copy_id
-                   WHERE receipt.source_copy_id = ? AND receipt.receipt_json IS NOT NULL
-                   ORDER BY receipt.recorded_at DESC, receipt.output_path DESC LIMIT ?"#,
-                source_copy_id,
-                limit,
-            )
-            .fetch_all(&self.pool)
-            .await?
-        };
-        let source_copy_id = source_copy_id.to_owned();
-        tokio::task::spawn_blocking(move || {
-            let next_before = rows.get(PAGE_SIZE).map(|_| RaPreparedCopyHistoryCursor {
-                recorded_at: rows[PAGE_SIZE - 1].recorded_at.clone(),
-                output: rows[PAGE_SIZE - 1].output_path.clone(),
-            });
-            let copies = rows
-                .into_iter()
-                .take(PAGE_SIZE)
-                .map(|row| {
-                    let receipt = row.verify(&source_copy_id)?;
-                    let recovery = receipt
-                        .recorded_recipe()
-                        .as_ref()
-                        .map(RecordedRecipe::route);
-                    let relocated_output =
-                        row.relocated_output.filter(|path| path != &row.output_path);
-                    Ok(RaPreparedCopyHistoryItem {
-                        output: row.output_path,
-                        relocated_output,
-                        listing_title: receipt.copy.listing.title,
-                        recorded_at: row.recorded_at,
-                        source_sha256: receipt.copy.source_sha256,
-                        recovery,
-                    })
-                })
-                .collect::<Result<_>>()?;
-            Ok(RaPreparedCopyHistoryPage {
-                copies,
-                next_before,
-            })
-        })
-        .await?
+        let mut read = self.pool.acquire().await?;
+        let rows = read_prepared_copy_history(&mut read, source_copy_id, before).await?;
+        drop(read);
+        prepare_history_page(rows, source_copy_id).await
     }
 
     /// Verify and open the existing file for one saved preparation.
@@ -169,25 +112,162 @@ impl Library {
         source_copy_id: &str,
         output: &str,
     ) -> Result<Option<ParsedPreparationReceipt>> {
-        let Some(row) = sqlx::query_as!(
+        let mut read = self.pool.acquire().await?;
+        let Some(row) = read_preparation_receipt(&mut read, source_copy_id, output).await? else {
+            return Ok(None);
+        };
+        drop(read);
+        let copy_id = source_copy_id.to_owned();
+        tokio::task::spawn_blocking(move || row.verify(&copy_id).map(Some)).await?
+    }
+}
+
+impl LibraryLocation {
+    /// Read saved preparation history without opening a workspace for updates.
+    pub async fn prepared_copy_history(
+        &self,
+        source_copy_id: &str,
+        before: Option<RaPreparedCopyHistoryCursor>,
+    ) -> Result<RaPreparedCopyHistoryPage> {
+        let database = route_database_path(self)?;
+        let pool = schema::open_read_only(&database).await?;
+        let mut read = pool.begin().await?;
+        inspect_receipt_workspace(&mut read, &database).await?;
+        let rows = read_prepared_copy_history(&mut read, source_copy_id, before).await?;
+        read.commit().await?;
+        prepare_history_page(rows, source_copy_id).await
+    }
+
+    /// Export the unchanged saved receipt for the exact original copy and recorded output.
+    pub async fn export_saved_prepared_copy_receipt(
+        &self,
+        source_copy_id: &str,
+        output: &str,
+        destination: &Path,
+    ) -> Result<RaPreparedReceiptExport> {
+        let database = route_database_path(self)?;
+        let pool = schema::open_read_only(&database).await?;
+        let mut read = pool.begin().await?;
+        inspect_receipt_workspace(&mut read, &database).await?;
+        let row = read_preparation_receipt(&mut read, source_copy_id, output)
+            .await?
+            .ok_or_else(|| invalid("This preparation is no longer recorded in this workspace"))?;
+        read.commit().await?;
+        let source_copy_id = source_copy_id.to_owned();
+        let destination = destination.to_owned();
+        tokio::task::spawn_blocking(move || {
+            row.verify(&source_copy_id)?;
+            write_prepared_copy_receipt(&row.receipt_json, &destination, &database)
+        })
+        .await?
+    }
+}
+
+async fn inspect_receipt_workspace(read: &mut SqliteConnection, database: &Path) -> Result<()> {
+    if !schema::inspect_workspace(read, database).await? {
+        return Err(Error::InvalidWorkspaceSchema(
+            "Open this workspace in RAbbitDen to update it before reading saved preparations.",
+        ));
+    }
+    Ok(())
+}
+
+async fn read_prepared_copy_history(
+    read: &mut SqliteConnection,
+    source_copy_id: &str,
+    before: Option<RaPreparedCopyHistoryCursor>,
+) -> Result<Vec<HistoryRow>> {
+    let limit = (PAGE_SIZE + 1) as i64;
+    Ok(if let Some(before) = before {
+        sqlx::query_as!(
             HistoryRow,
             r#"SELECT receipt.output_path, receipt.recorded_at, receipt.receipt_sha256,
+                          receipt.receipt_json AS "receipt_json!", entry.path AS "relocated_output?"
+                   FROM prepared_copy_receipts AS receipt
+                   LEFT JOIN library_entries AS entry ON entry.id = receipt.output_copy_id
+                   WHERE receipt.source_copy_id = ? AND receipt.receipt_json IS NOT NULL
+                     AND (receipt.recorded_at, receipt.output_path) < (?, ?)
+                   ORDER BY receipt.recorded_at DESC, receipt.output_path DESC LIMIT ?"#,
+            source_copy_id,
+            before.recorded_at,
+            before.output,
+            limit,
+        )
+        .fetch_all(&mut *read)
+        .await?
+    } else {
+        sqlx::query_as!(
+            HistoryRow,
+            r#"SELECT receipt.output_path, receipt.recorded_at, receipt.receipt_sha256,
+                          receipt.receipt_json AS "receipt_json!", entry.path AS "relocated_output?"
+                   FROM prepared_copy_receipts AS receipt
+                   LEFT JOIN library_entries AS entry ON entry.id = receipt.output_copy_id
+                   WHERE receipt.source_copy_id = ? AND receipt.receipt_json IS NOT NULL
+                   ORDER BY receipt.recorded_at DESC, receipt.output_path DESC LIMIT ?"#,
+            source_copy_id,
+            limit,
+        )
+        .fetch_all(&mut *read)
+        .await?
+    })
+}
+
+async fn prepare_history_page(
+    rows: Vec<HistoryRow>,
+    source_copy_id: &str,
+) -> Result<RaPreparedCopyHistoryPage> {
+    let source_copy_id = source_copy_id.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let next_before = rows.get(PAGE_SIZE).map(|_| RaPreparedCopyHistoryCursor {
+            recorded_at: rows[PAGE_SIZE - 1].recorded_at.clone(),
+            output: rows[PAGE_SIZE - 1].output_path.clone(),
+        });
+        let copies = rows
+            .into_iter()
+            .take(PAGE_SIZE)
+            .map(|row| {
+                let receipt = row.verify(&source_copy_id)?;
+                let recovery = receipt
+                    .recorded_recipe()
+                    .as_ref()
+                    .map(RecordedRecipe::route);
+                let relocated_output = row.relocated_output.filter(|path| path != &row.output_path);
+                Ok(RaPreparedCopyHistoryItem {
+                    output: row.output_path,
+                    relocated_output,
+                    listing_title: receipt.copy.listing.title,
+                    recorded_at: row.recorded_at,
+                    source_sha256: receipt.copy.source_sha256,
+                    recovery,
+                })
+            })
+            .collect::<Result<_>>()?;
+        Ok(RaPreparedCopyHistoryPage {
+            copies,
+            next_before,
+        })
+    })
+    .await?
+}
+
+async fn read_preparation_receipt(
+    read: &mut SqliteConnection,
+    source_copy_id: &str,
+    output: &str,
+) -> Result<Option<HistoryRow>> {
+    Ok(sqlx::query_as!(
+        HistoryRow,
+        r#"SELECT receipt.output_path, receipt.recorded_at, receipt.receipt_sha256,
                       receipt.receipt_json AS "receipt_json!", entry.path AS "relocated_output?"
                FROM prepared_copy_receipts AS receipt
                LEFT JOIN library_entries AS entry ON entry.id = receipt.output_copy_id
                WHERE receipt.source_copy_id = ? AND receipt.output_path = ?
                  AND receipt.receipt_json IS NOT NULL"#,
-            source_copy_id,
-            output,
-        )
-        .fetch_optional(&self.pool)
-        .await?
-        else {
-            return Ok(None);
-        };
-        let copy_id = source_copy_id.to_owned();
-        tokio::task::spawn_blocking(move || row.verify(&copy_id).map(Some)).await?
-    }
+        source_copy_id,
+        output,
+    )
+    .fetch_optional(read)
+    .await?)
 }
 
 #[cfg(test)]

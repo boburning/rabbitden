@@ -417,8 +417,9 @@ async fn rebuilds_the_recorded_unpatched_version_at_its_verified_location() {
     };
     let output = copy.output.clone();
     let receipt = root.join("unpatched.json");
-    let receipt_bytes = serde_json::to_vec(&result).unwrap();
-    fs::write(&receipt, &receipt_bytes).unwrap();
+    let mut saved_receipt = serde_json::to_value(&result).unwrap();
+    saved_receipt.sort_all_objects();
+    let receipt_bytes = serde_json::to_vec(&saved_receipt).unwrap();
     let output_text = output.to_str().unwrap();
     let reopen = || library.open_saved_prepared_copy(&source.id, &source.sha256, output_text);
     let opened = reopen().await.unwrap();
@@ -426,6 +427,48 @@ async fn rebuilds_the_recorded_unpatched_version_at_its_verified_location() {
         panic!("Expected the recorded copy to open: {opened:?}");
     };
     fs::remove_file(&output).unwrap();
+    let history_command = |workspace, source, request: &[&str], code| {
+        let result = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(root)
+            .args([
+                "--data-dir",
+                workspace,
+                "--json",
+                "prepared-copy-history",
+                source,
+            ])
+            .args(request)
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(code), "{result:?}");
+        result.stdout
+    };
+    let before = library.library_overview().await.unwrap().revision;
+    let listing = history_command("workspace", &source.id, &["list"], 0);
+    let listing: Value = serde_json::from_slice(&listing).unwrap();
+    assert_eq!(listing["copies"].as_array().unwrap().len(), 1);
+    assert_eq!(listing["copies"][0]["output"], output_text);
+    assert!(listing["copies"][0]["relocatedOutput"].is_null());
+    assert!(listing["nextBefore"].is_null());
+    let cursor = json!({
+        "recordedAt": listing["copies"][0]["recordedAt"],
+        "output": output_text,
+    })
+    .to_string();
+    let next = history_command("workspace", &source.id, &["list", "--before", &cursor], 0);
+    let next: Value = serde_json::from_slice(&next).unwrap();
+    assert_eq!(next["copies"], json!([]));
+    history_command("absent", &source.id, &["list"], 1);
+    assert!(!root.join("absent").exists());
+    let export = ["export", output_text, "unpatched.json"];
+    history_command("workspace", &prepared.id, &export, 1);
+    assert!(!receipt.exists());
+    history_command("workspace", &source.id, &export, 0);
+    assert_eq!(fs::read(&receipt).unwrap(), receipt_bytes);
+    history_command("workspace", &source.id, &export, 1);
+    assert_eq!(fs::read(&receipt).unwrap(), receipt_bytes);
+    assert!(!output.exists());
+    assert_eq!(library.library_overview().await.unwrap().revision, before);
 
     let rebuild = |code| {
         let result = Command::new(env!("CARGO_BIN_EXE_raden"))
@@ -499,22 +542,19 @@ async fn rebuilds_the_recorded_unpatched_version_at_its_verified_location() {
         .unwrap();
     let relocated = std::path::PathBuf::from(moved.path);
 
-    let history = library
-        .prepared_copy_history(&source.id, None)
-        .await
-        .unwrap();
-    let record = history
-        .copies
+    let listing = history_command("workspace", &source.id, &["list"], 0);
+    let listing: Value = serde_json::from_slice(&listing).unwrap();
+    let records = listing["copies"].as_array().unwrap();
+    let record = records
         .iter()
-        .find(|item| item.output == output_text)
+        .find(|item| item["output"] == output_text)
         .unwrap();
-    assert_eq!(record.relocated_output.as_deref(), relocated.to_str());
-    let separate_record = history
-        .copies
+    assert_eq!(record["relocatedOutput"], relocated.to_str().unwrap());
+    let separate_record = records
         .iter()
-        .find(|item| item.output == reserved.to_str().unwrap())
+        .find(|item| item["output"] == reserved.to_str().unwrap())
         .unwrap();
-    assert!(separate_record.relocated_output.is_none());
+    assert!(separate_record["relocatedOutput"].is_null());
     let RaPreparedCopyOpen::Opened { entry: moved } = reopen().await.unwrap() else {
         panic!("Expected history to open the relocated result");
     };
