@@ -1,0 +1,117 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT catalog.system_name, catalog.source_url, catalog.captured_at,\n                      catalog.capture_sha256, catalog.game_count,\n                      CAST(selected.value AS INTEGER) AS \"game_id!: i64\",\n                      game.title AS \"title?\", game.published_achievements AS \"published_achievements?\",\n                      game.game_icon_path AS \"game_icon_path?\"\n               FROM json_each(?) AS selected\n               JOIN ra_public_system_catalog AS catalog ON catalog.system_id = ?\n               LEFT JOIN ra_public_system_games AS game\n                 ON game.system_id = catalog.system_id AND game.game_id = selected.value\n               ORDER BY selected.key",
+  "describe": {
+    "columns": [
+      {
+        "name": "system_name",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_public_system_catalog",
+            "name": "system_name"
+          }
+        }
+      },
+      {
+        "name": "source_url",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_public_system_catalog",
+            "name": "source_url"
+          }
+        }
+      },
+      {
+        "name": "captured_at",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_public_system_catalog",
+            "name": "captured_at"
+          }
+        }
+      },
+      {
+        "name": "capture_sha256",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_public_system_catalog",
+            "name": "capture_sha256"
+          }
+        }
+      },
+      {
+        "name": "game_count",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_public_system_catalog",
+            "name": "game_count"
+          }
+        }
+      },
+      {
+        "name": "game_id!: i64",
+        "ordinal": 5,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "title?",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_public_system_games",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "published_achievements?",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_public_system_games",
+            "name": "published_achievements"
+          }
+        }
+      },
+      {
+        "name": "game_icon_path?",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_public_system_games",
+            "name": "game_icon_path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "5dfcb1e32805866d71f8e90ceb229c682b2e66cd2007ce2924731b3ca2fa591d"
+}

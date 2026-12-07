@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 #[cfg(feature = "ra-public-html")]
 use sqlx::Connection;
+use std::collections::HashSet;
 #[cfg(feature = "ra-public-html")]
 use std::path::PathBuf;
 
@@ -131,6 +132,20 @@ pub struct RaPublicCatalogBrowsePage {
     pub matching_games: u32,
     pub games: Vec<RaPublicSystemGame>,
     pub next_cursor: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaPublicCatalogComparison {
+    pub catalog: RaPublicCatalogSummary,
+    pub selections: Vec<RaPublicCatalogComparisonEntry>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaPublicCatalogComparisonEntry {
+    pub game_id: u32,
+    pub game: Option<RaPublicSystemGame>,
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
@@ -521,6 +536,79 @@ impl Library {
             .map(|(page, _)| page))
     }
 
+    /// Compare exact selected IDs using one saved system capture and no title matching.
+    pub async fn compare_ra_public_catalog_games(
+        &self,
+        system_id: u32,
+        game_ids: &[u32],
+    ) -> Result<Option<RaPublicCatalogComparison>> {
+        if system_id == 0
+            || !(1..=usize::from(MAX_PAGE_SIZE)).contains(&game_ids.len())
+            || game_ids.contains(&0)
+        {
+            return Err(Error::InvalidLibraryPage(
+                "Choose a positive system ID and between 1 and 100 positive game IDs",
+            ));
+        }
+        let mut seen = HashSet::with_capacity(game_ids.len());
+        let game_ids = game_ids
+            .iter()
+            .copied()
+            .filter(|game_id| seen.insert(*game_id))
+            .collect::<Vec<_>>();
+        let selected_ids = serde_json::to_string(&game_ids)?;
+        let stored_system_id = i64::from(system_id);
+        let rows = sqlx::query!(
+            r#"SELECT catalog.system_name, catalog.source_url, catalog.captured_at,
+                      catalog.capture_sha256, catalog.game_count,
+                      CAST(selected.value AS INTEGER) AS "game_id!: i64",
+                      game.title AS "title?", game.published_achievements AS "published_achievements?",
+                      game.game_icon_path AS "game_icon_path?"
+               FROM json_each(?) AS selected
+               JOIN ra_public_system_catalog AS catalog ON catalog.system_id = ?
+               LEFT JOIN ra_public_system_games AS game
+                 ON game.system_id = catalog.system_id AND game.game_id = selected.value
+               ORDER BY selected.key"#,
+            selected_ids,
+            stored_system_id,
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let Some(first) = rows.first() else {
+            return Ok(None);
+        };
+        let catalog = RaPublicCatalogSummary {
+            system_id,
+            system_name: first.system_name.clone(),
+            source_url: first.source_url.clone(),
+            captured_at: first.captured_at.clone(),
+            capture_sha256: first.capture_sha256.clone(),
+            game_count: first.game_count as u32,
+        };
+        let selections = rows
+            .into_iter()
+            .map(|row| {
+                let game_id = row.game_id as u32;
+                RaPublicCatalogComparisonEntry {
+                    game_id,
+                    game: row.title.zip(row.published_achievements).map(
+                        |(title, published_achievements)| RaPublicSystemGame {
+                            game_id,
+                            title,
+                            published_achievements: published_achievements as u32,
+                            hashes_page_url: source_url(row.game_id),
+                            game_icon_path: row.game_icon_path,
+                        },
+                    ),
+                }
+            })
+            .collect();
+        Ok(Some(RaPublicCatalogComparison {
+            catalog,
+            selections,
+        }))
+    }
+
     /// Draw one game from the full saved result and return its bounded capture summary.
     pub async fn draw_ra_public_catalog_browse_game(
         &self,
@@ -872,6 +960,65 @@ mod tests {
                 .game_icon_path
                 .is_none()
         );
+    }
+
+    #[tokio::test]
+    async fn comparison_distinguishes_missing_games_from_zero_published_achievements() {
+        let workspace = tempfile::tempdir().unwrap();
+        let library = Library::open(workspace.path().join("library.sqlite3"))
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO ra_public_system_catalog
+             (system_id, system_name, source_url, captured_at, capture_sha256, game_count, pages)
+             VALUES (4, 'Fixture system', 'https://retroachievements.org', '2026-01-01T00:00:00Z', ?, 2, '[]'),
+                    (7, 'Other system', 'https://retroachievements.org', '2026-01-01T00:00:00Z', ?, 1, '[]')",
+        )
+        .bind("a".repeat(64))
+        .bind("b".repeat(64))
+        .execute(&library.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO ra_public_system_games
+             (system_id, game_id, title, search_title, published_achievements)
+             VALUES (4, 17, 'Game with a set', 'game with a set', 3),
+                    (4, 28, 'Game 109', 'game 109', 0),
+                    (7, 109, 'Other system game', 'other system game', 8)",
+        )
+        .execute(&library.pool)
+        .await
+        .unwrap();
+
+        let comparison = library
+            .compare_ra_public_catalog_games(4, &[28, 109, 17, 28])
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(comparison.catalog.system_id, 4);
+        assert_eq!(comparison.catalog.capture_sha256, "a".repeat(64));
+        let selections = comparison
+            .selections
+            .iter()
+            .map(|entry| {
+                (
+                    entry.game_id,
+                    entry.game.as_ref().map(|game| game.published_achievements),
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(selections, [(28, Some(0)), (109, None), (17, Some(3))]);
+        assert!(
+            library
+                .compare_ra_public_catalog_games(9, &[28])
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(matches!(
+            library.compare_ra_public_catalog_games(4, &[0]).await,
+            Err(Error::InvalidLibraryPage(_))
+        ));
     }
 
     #[tokio::test]

@@ -182,9 +182,9 @@ pub use store::{
     RaPreparedPatchCatalog,
 };
 pub use store::{
-    RaCatalogAchievementFilter, RaPublicCatalogBrowsePage, RaPublicCatalogPage,
-    RaPublicCatalogRequest, RaPublicCatalogSummary, RaPublicCatalogSystem, RaPublicCatalogSystems,
-    RaSavedPublicCatalog,
+    RaCatalogAchievementFilter, RaPublicCatalogBrowsePage, RaPublicCatalogComparison,
+    RaPublicCatalogComparisonEntry, RaPublicCatalogPage, RaPublicCatalogRequest,
+    RaPublicCatalogSummary, RaPublicCatalogSystem, RaPublicCatalogSystems, RaSavedPublicCatalog,
 };
 pub use store::{
     RaChecklistPageSetRoute, RaChecklistPageSetRouteStatus, RaChecklistSavedSetRoute, RaGameWrapUp,

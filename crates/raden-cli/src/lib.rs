@@ -463,6 +463,14 @@ enum Command {
         #[arg(long, conflicts_with_all = ["limit", "cursor"])]
         random: bool,
     },
+    /// Compare selected game IDs in one saved public system catalog.
+    RaPublicCatalogCompare {
+        #[arg(long)]
+        system_id: NonZeroU32,
+        /// Compare these RetroAchievements game IDs in selection order.
+        #[arg(required = true, num_args = 1..=100)]
+        game_ids: Vec<NonZeroU32>,
+    },
     /// Read the private cache for one saved RetroAchievements game icon.
     RaGameIcon {
         game_id: NonZeroU32,
@@ -2442,6 +2450,37 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 if let Some(cursor) = page.next_cursor {
                     println!("Next page cursor");
                     println!("{cursor}");
+                }
+            } else {
+                println!("No public catalog is saved for system {system_id}.");
+            }
+            Ok(0)
+        }
+        Command::RaPublicCatalogCompare {
+            system_id,
+            game_ids,
+        } => {
+            let game_ids = game_ids
+                .into_iter()
+                .map(NonZeroU32::get)
+                .collect::<Vec<_>>();
+            let comparison = library
+                .compare_ra_public_catalog_games(system_id.get(), &game_ids)
+                .await?;
+            if args.json {
+                emit_json(&comparison)?;
+            } else if let Some(comparison) = comparison {
+                println!("Saved catalog for {}", comparison.catalog.system_name);
+                println!(
+                    "Captured {} from {}",
+                    comparison.catalog.captured_at, comparison.catalog.source_url
+                );
+                for selection in comparison.selections {
+                    if let Some(game) = selection.game {
+                        print_public_catalog_game(&game);
+                    } else {
+                        println!("{} · Absent from this saved catalog", selection.game_id);
+                    }
                 }
             } else {
                 println!("No public catalog is saved for system {system_id}.");
