@@ -1245,6 +1245,8 @@ Use `raden studio-projects edit <project-id> --title "Harbor outline"` to rename
 
 Use `raden studio-projects list` to browse active drafts and `show <project-id>` to read one project. The list continues from the previous page with `--after <project-id>`. Use `archive <project-id>` to move a draft out of the active list, `list --archived` to browse archived drafts, and `restore <project-id>` to move a draft back. Both actions preserve its ID, title, and references. The commands work offline. A full workspace backup retains the drafts and their IDs. Workspace replacement and undo restore their saved archive state.
 
+Export one draft’s title and user-entered references with `raden studio-projects export <project-id> <new-draft.json>`. The package has no local project ID, archive state, or approval evidence. It leaves the original draft and any existing destination file unchanged. Run `raden studio-projects review-package <draft.json>` to read the title, references and package fingerprint without opening a workspace. Then run `raden studio-projects import <draft.json> --reviewed-sha256 <fingerprint>` to create a separate active draft. If the file changes after review, repeat the review before importing.
+
 ### Local workspace backup
 
 In the desktop application, open **Recovery** and select **Save backup**. To restore, choose a backup and an unused folder or channel. Select **Review restore** to check the contents and destination. If the review is ready, select **Restore workspace**. The desktop and RADen use the same backup checks. The desktop uses the system file and folder pickers.
