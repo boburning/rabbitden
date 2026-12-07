@@ -191,18 +191,16 @@ export function GameMemories({ clientId, gameId, service, blindMode }: Props) {
     if (blind) {
       setReveal(false);
       if (openId !== null && memory?.spoiler !== false) {
+        // Read before the section unmounts: only focus inside it needs a new place.
+        setClosedByBlind(detailSection.current?.contains(document.activeElement) ?? false);
         setOpenId(null);
-        setClosedByBlind(true);
       }
     }
   }
   useEffect(() => {
     if (!closedByBlind) return;
     setClosedByBlind(false);
-    // Focus was inside the closed memory only if it fell back to the page.
-    if (document.activeElement === document.body || document.activeElement === null) {
-      addButton.current?.focus();
-    }
+    addButton.current?.focus();
   }, [closedByBlind]);
 
   // The core applies Blind to every list. A page that disagrees with the shown choice means one
