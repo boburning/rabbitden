@@ -1,10 +1,10 @@
 use super::{
-    MAX_NOTES_BYTES, is_hidden_character, missing, normalize_day, normalize_id, normalize_title,
-    route_database_path,
+    MAX_NOTES_BYTES, is_hidden_character, memory_export_destination, missing, normalize_day,
+    normalize_id, normalize_title, route_database_path,
 };
 use crate::{
     Error, LibraryLocation, Result,
-    backup::{StagedOutput, available_destination, file_error},
+    backup::{StagedOutput, file_error},
     paths::workspace_files,
 };
 use serde::Serialize;
@@ -147,10 +147,7 @@ impl LibraryLocation {
         let destination = destination.to_owned();
         let reserved = workspace_files(&route_database_path(self)?);
         tokio::task::spawn_blocking(move || {
-            let output = available_destination(&destination)?;
-            if output.to_str().is_none() {
-                return Err(Error::UnsupportedPath(output));
-            }
+            let output = memory_export_destination(&destination)?;
             if reserved.contains(&output) {
                 return Err(Error::BackupDestinationInUse(output));
             }
