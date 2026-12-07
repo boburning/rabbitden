@@ -19,7 +19,8 @@ mod public_html;
 pub use android::PreparedAndroidRaHashPage;
 #[cfg(feature = "ra-public-html")]
 pub use hash_page_review::{
-    RaHashPageEvidence, RaHashPageReview, RaSupportedHash, RaSupportedHashChange,
+    RaHashPageEvidence, RaHashPageRawCopyMatches, RaHashPageReview, RaSupportedHash,
+    RaSupportedHashChange,
 };
 #[cfg(feature = "ra-public-html")]
 pub use public_html::game_overview::{

@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT o.ra_hash, COUNT(*) AS \"copy_count!: i64\"\n           FROM json_each(?) AS changed\n           CROSS JOIN ra_copy_hash_observations AS o ON o.system_id = ? AND o.ra_hash = changed.value\n           CROSS JOIN library_entries AS e ON e.id = o.copy_id AND e.sha256 = o.file_sha256\n           WHERE o.raw_input = 1 AND o.engine_version = ? AND o.reader_version = ?\n             AND o.validator_version = ? AND e.availability = 'present'\n           GROUP BY o.ra_hash",
+  "describe": {
+    "columns": [
+      {
+        "name": "ra_hash",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_copy_hash_observations",
+            "name": "ra_hash"
+          }
+        }
+      },
+      {
+        "name": "copy_count!: i64",
+        "ordinal": 1,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "2f8dd8143c2ce67080a19427c3d32e2b067fe172dc3bdcf13288851bcc6946e9"
+}
