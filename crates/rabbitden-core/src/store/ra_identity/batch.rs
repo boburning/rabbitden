@@ -315,13 +315,11 @@ impl Library {
         preparation: Value,
     ) -> RaPreparationBatchOutcome {
         let output = request.output.clone();
+        let overrides = self.ra_read_limits;
         let checked = tokio::task::spawn_blocking(move || {
             let result = (|| {
-                let (destination, verification) = check_prior_output(
-                    &preparation,
-                    &output,
-                    ArchiveReadLimitOverrides::default(),
-                )?;
+                let (destination, verification) =
+                    check_prior_output(&preparation, &output, overrides)?;
                 let recovery = if matches!(
                     verification.state,
                     RaPreparedVerificationState::OutputMissing

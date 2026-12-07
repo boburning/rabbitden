@@ -126,6 +126,9 @@ pub(super) async fn run(
                         | RaPreparedVerificationState::ReaderChanged => {
                             println!("the previous receipt needs a fresh preparation.");
                         }
+                        RaPreparedVerificationState::UnsupportedCartridge { reason } => {
+                            super::print_ra_probe(reason);
+                        }
                         _ => println!("could not verify the previous output."),
                     }
                 }

@@ -468,6 +468,8 @@ fn retries_a_saved_batch_and_preserves_verified_and_changed_outputs() {
             "request.json",
             "--retry-from",
             "second.json",
+            "--checkpoint",
+            "complete.jsonl",
         ],
         0,
     );
@@ -490,6 +492,32 @@ fn retries_a_saved_batch_and_preserves_verified_and_changed_outputs() {
         limited["items"][0]["verification"]["reason"]["reason"],
         json!({"kind": "resourceLimit", "resource": "decodedBytes", "limit": "1048576"})
     );
+    for prior in [
+        ["--retry-from", "complete.json"],
+        ["--resume-checkpoint", "complete.jsonl"],
+    ] {
+        let result = run(
+            &[
+                &["prepare-ra-batch", "request.json", "--ra-decoded-mib", "1"][..],
+                &prior,
+            ]
+            .concat(),
+            1,
+        );
+        assert_eq!(result["items"][0]["state"], "prior_output");
+        assert_eq!(
+            result["items"][0]["verification"],
+            limited["items"][0]["verification"]
+        );
+        assert_eq!(
+            result["items"][0]["preparation"],
+            retried["items"][0]["preparation"]
+        );
+        assert_eq!(
+            fs::read(directory.join("output/kept.nes")).unwrap(),
+            cartridge
+        );
+    }
     fs::remove_file(directory.join("output/deleted.nes")).unwrap();
     let mut withdrawn = listing;
     withdrawn["capturedAt"] = json!("2026-01-02T00:00:00Z");
