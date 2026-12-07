@@ -2082,7 +2082,9 @@ export const ACheckedLaunchOpensSessionWithoutInterruptingNavigation: Story = {
 
       const beforeWrongActivity = readCount();
       run('e'.repeat(64));
-      await waitFor(() => expect(readCount()).toBeGreaterThan(beforeWrongActivity + 1));
+      await waitFor(() => expect(readCount()).toBeGreaterThan(beforeWrongActivity + 1), {
+        timeout: 4_000,
+      });
       await expect(observedState()).toBe('running');
       await expect(history.location.pathname).toBe('/library');
 

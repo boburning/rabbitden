@@ -70,6 +70,11 @@ export function SessionScreen() {
           Check current session again
         </Button>
       )}
+      {backTo && (
+        <Button type="button" variant="link" onClick={() => router.history.back()}>
+          Back to {backTo}
+        </Button>
+      )}
       {launch && (
         <article ref={requestRef} className="session-launch">
           <h2>{current.isError ? 'Last checked launch request' : 'Launch request'}</h2>
@@ -115,11 +120,7 @@ export function SessionScreen() {
           <p>Emulator and RetroAchievements observations are unavailable here.</p>
         </article>
       )}
-      {backTo ? (
-        <Button type="button" variant="link" onClick={() => router.history.back()}>
-          Back to {backTo}
-        </Button>
-      ) : (
+      {!backTo && (
         <Link className="text-button" to="/home">
           Return to Home
         </Link>
