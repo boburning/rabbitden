@@ -45,6 +45,7 @@ type InventoryResultsMount = {
   mountedScan: string;
   retainedOpen: symbol | undefined;
 };
+type SaveReviewRequest = { snapshot: SavedSnapshot; control?: HTMLButtonElement };
 
 function PageReadFailure({
   error,
@@ -400,6 +401,7 @@ function InventoryResults({
     offPage: boolean;
     focus?: boolean;
     snapshot?: SavedSnapshot;
+    reviewAttempt?: number;
   } | null>();
   async function readSaveReview(snapshotId: string, copyId: string, sha256: string) {
     const opened = await client.saveHistory?.open(snapshotId);
@@ -512,11 +514,12 @@ function InventoryResults({
   const resultsRegion = useRef<HTMLDivElement>(null);
   const invoker = useRef<HTMLButtonElement | null>(null);
   const restoreFocus = useRef(false);
-  const pendingReview = useRef<HTMLButtonElement | null>(null);
+  const pendingReview = useRef<SaveReviewRequest | null>(null);
   const review = useMutation({
-    mutationFn: ({ snapshot }: { snapshot: SavedSnapshot; control?: HTMLButtonElement }) =>
+    mutationFn: ({ snapshot }: SaveReviewRequest) =>
       readSaveReview(snapshot.id, snapshot.copyId, snapshot.copySha256),
-    onSuccess: (opened, { snapshot, control }) => {
+    onSuccess: (opened, request) => {
+      const { snapshot, control } = request;
       if (!control) {
         setSelection((current) =>
           current?.snapshot?.id === snapshot.id
@@ -525,9 +528,15 @@ function InventoryResults({
         );
         return;
       }
-      if (pendingReview.current !== control || !control.isConnected) return;
+      if (pendingReview.current !== request || !control.isConnected) return;
       invoker.current = control;
-      setSelection({ ...opened, offPage: true, focus: document.activeElement === control });
+      const focus = document.activeElement === control;
+      setSelection((current) => ({
+        ...opened,
+        offPage: true,
+        focus,
+        reviewAttempt: (current?.reviewAttempt ?? 0) + 1,
+      }));
       updateReturnCopy(opened.entry, opened.snapshot.id);
     },
     networkMode: 'always',
@@ -612,10 +621,11 @@ function InventoryResults({
             clientId={client.id}
             service={client.saveHistory}
             opening={review.isPending ? review.variables.snapshot.id : undefined}
-            openError={review.variables?.control === pendingReview.current ? review.error : null}
+            openError={review.variables === pendingReview.current ? review.error : null}
             onReview={({ snapshot }, control) => {
-              pendingReview.current = control;
-              review.mutate({ snapshot, control });
+              const request = { snapshot, control };
+              pendingReview.current = request;
+              review.mutate(request);
             }}
           />
         )}
@@ -662,7 +672,7 @@ function InventoryResults({
       </div>
       {selected && (
         <FileDetails
-          key={`${selected.id}-${selected.sha256}-${selection?.snapshot?.id ?? ''}`}
+          key={`${selected.id}-${selected.sha256}-${selection?.snapshot?.id ?? ''}-${selection?.reviewAttempt ?? 0}`}
           entry={selected}
           sample={sample}
           onRelinked={async (fileName, focus) => {

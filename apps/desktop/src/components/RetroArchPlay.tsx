@@ -424,6 +424,8 @@ export function RetroArchPlay({
   const canReviewSave = reviewingCartridgeSave
     ? hasSaveScope
     : reviewedCheckpointId !== undefined && hasCheckpointScope;
+  // Cartridge records use the listing and hash. The native launch checks the current game owner separately.
+  const recordedOwner = reviewingCartridgeSave ? null : (expectedOwnerGameId ?? null);
   const currentSaveContext =
     !reviewedContext ||
     (canReviewSave &&
@@ -432,7 +434,7 @@ export function RetroArchPlay({
       reviewedContext.systemId === saveReview?.checkedSystemId &&
       reviewedContext.pageGameId === pageGameId &&
       reviewedContext.raHash === raHash &&
-      (reviewedContext.ownerGameId ?? null) === (expectedOwnerGameId ?? null) &&
+      (reviewedContext.ownerGameId ?? null) === recordedOwner &&
       reviewedContext.accountObserved == null &&
       reviewedContext.modeObserved == null);
   const canStart =
@@ -440,7 +442,13 @@ export function RetroArchPlay({
     currentSaveContext &&
     !needsCopyCheck &&
     (!needsListingCapture || listingCaptureSha256 !== undefined);
-  const snapshots = history.data?.pages.flatMap((page) => page.snapshots) ?? [];
+  const pagedSaves = history.data?.pages.flatMap((page) => page.snapshots) ?? [];
+  const reviewedCartridgeSave = reviewingCartridgeSave && currentSaveContext ? reviewedSave : null;
+  const selectedReviewedSave =
+    reviewedCartridgeSave?.id === snapshotId ? reviewedCartridgeSave : null;
+  const snapshots = reviewedCartridgeSave
+    ? [reviewedCartridgeSave, ...pagedSaves.filter(({ id }) => id !== reviewedCartridgeSave.id)]
+    : pagedSaves;
   const selectedSave = snapshots.find((snapshot) => snapshot.id === snapshotId);
   const hasSelection = keepLocalSave && snapshotId !== '';
   const unavailableSelection = snapshotId !== '' && !selectedSave;
@@ -518,7 +526,7 @@ export function RetroArchPlay({
       !saved.data ||
       pageGameId === undefined ||
       (hasCheckpointScope && !keepLocalSave && checkpoint.isFetching) ||
-      (hasSelection && (unavailableSelection || history.isRefetchError));
+      (hasSelection && (unavailableSelection || (!selectedReviewedSave && history.isRefetchError)));
   useLayoutEffect(() => {
     if (!primaryDisabled && primaryAction.current) onPrimaryAction?.(primaryAction.current);
   }, [onPrimaryAction, primaryDisabled]);
@@ -573,6 +581,12 @@ export function RetroArchPlay({
       : id || keepCheckpoint
         ? 'record_checkpoint'
         : 'temporary_play';
+    const reviewedSnapshot =
+      fromCheckpoint && id === reviewedCheckpointId
+        ? resumePoint
+        : hasSelection
+          ? selectedSave
+          : null;
     const request: LaunchRequest = {
       command: {
         copyId,
@@ -583,11 +597,7 @@ export function RetroArchPlay({
         inputSnapshotId: id ?? (hasSelection ? snapshotId : null),
         expectedOwnerGameId: expectedOwnerGameId ?? null,
         requireUnowned: expectedOwnerGameId === null,
-        ...(id != null &&
-          id === reviewedCheckpointId &&
-          resumePoint && {
-            reviewedCheckpointSha256: resumePoint.sha256,
-          }),
+        ...(reviewedSnapshot && { reviewedSnapshotSha256: reviewedSnapshot.sha256 }),
         rawListingCaptureSha256: listingCaptureSha256 ?? null,
         reviewedSetup: { executable: saved.data.executable, core: saved.data.core },
       },

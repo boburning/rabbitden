@@ -80,8 +80,8 @@ impl RetroArchSaveContext {
 }
 
 #[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
-pub(crate) enum LaunchCheckpoint<'a> {
-    Latest(&'a str),
+pub(crate) enum LaunchSnapshot<'a> {
+    LatestCheckpoint(&'a str),
     Reviewed {
         staged: &'a SaveSnapshot,
         expected_sha256: &'a str,
@@ -96,7 +96,7 @@ pub(crate) enum LaunchOwner {
 }
 
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-impl<'a> LaunchCheckpoint<'a> {
+impl<'a> LaunchSnapshot<'a> {
     pub(crate) fn from_staged(
         snapshot: &'a SaveSnapshot,
         reviewed_sha256: Option<&'a str>,
@@ -106,7 +106,7 @@ impl<'a> LaunchCheckpoint<'a> {
                 staged: snapshot,
                 expected_sha256,
             },
-            None => Self::Latest(&snapshot.id),
+            None => Self::LatestCheckpoint(&snapshot.id),
         }
     }
 }
@@ -836,11 +836,11 @@ impl Library {
         order: i64,
         scope: &crate::RetroArchPlayScope,
         ra_hash: &str,
-        expected_checkpoint: Option<(LaunchCheckpoint<'_>, u32)>,
+        expected_snapshot: Option<(LaunchSnapshot<'_>, u32)>,
         expected_owner: Option<(u32, LaunchOwner)>,
     ) -> Result<sqlx::Transaction<'_, sqlx::Sqlite>> {
         // Hold the writer slot until the child opens to keep the copy, owner and
-        // checkpoint evidence current through launch.
+        // selected snapshot evidence current through launch.
         let mut launch = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let allowed = sqlx::query_scalar!(
             r#"SELECT EXISTS(
@@ -876,9 +876,9 @@ impl Library {
                 return Err(Error::LibraryChanged);
             }
         }
-        if let Some((checkpoint, system_id)) = expected_checkpoint {
-            match checkpoint {
-                LaunchCheckpoint::Latest(expected) => {
+        if let Some((snapshot, system_id)) = expected_snapshot {
+            match snapshot {
+                LaunchSnapshot::LatestCheckpoint(expected) => {
                     if latest_retroarch_checkpoint(
                         &mut launch,
                         scope,
@@ -894,21 +894,26 @@ impl Library {
                         ));
                     }
                 }
-                LaunchCheckpoint::Reviewed {
+                LaunchSnapshot::Reviewed {
                     staged,
                     expected_sha256,
                 } => {
                     let current = read_snapshot_summary(&mut launch, &staged.id).await?;
-                    if staged.sha256 != expected_sha256
-                        || current.as_ref() != Some(staged)
-                        || !reviewed_checkpoint_matches_current(
-                            &mut launch,
-                            staged,
-                            scope,
-                            ra_hash,
-                            system_id,
-                        )
-                        .await?
+                    if staged.sha256 != expected_sha256 || current.as_ref() != Some(staged) {
+                        return Err(invalid(
+                            "The selected save changed. Open it again from Save history.",
+                        ));
+                    }
+                    if staged.context.as_ref().is_some_and(|context| {
+                        context.0.format == crate::emulators::retroarch_session::CHECKPOINT_FORMAT
+                    }) && !reviewed_checkpoint_matches_current(
+                        &mut launch,
+                        staged,
+                        scope,
+                        ra_hash,
+                        system_id,
+                    )
+                    .await?
                     {
                         return Err(invalid(
                             "The selected checkpoint changed. Open it again from Save history.",
@@ -2100,8 +2105,49 @@ mod tests {
         ));
         assert!(!output.exists());
 
-        stage(&copy.sha256).await.unwrap();
+        let staged = stage(&copy.sha256).await.unwrap();
         assert_eq!(tokio::fs::read(&output).await.unwrap(), save.content);
+        let scope = crate::RetroArchPlayScope {
+            copy_id: copy.id.clone(),
+            source_sha256: copy.sha256.clone(),
+            page_game_id: 5,
+        };
+        let order = library.reserve_retroarch_play_order().await.unwrap();
+        let guard_reviewed = |fingerprint| {
+            library.guard_retroarch_launch(
+                order,
+                &scope,
+                &ra_hash,
+                Some((
+                    LaunchSnapshot::Reviewed {
+                        staged: &staged,
+                        expected_sha256: fingerprint,
+                    },
+                    7,
+                )),
+                None,
+            )
+        };
+        guard_reviewed(&staged.sha256)
+            .await
+            .unwrap()
+            .rollback()
+            .await
+            .unwrap();
+        assert!(matches!(
+            guard_reviewed("different reviewed bytes").await,
+            Err(Error::InvalidSaveSnapshot(_))
+        ));
+        sqlx::query("UPDATE save_snapshots SET file_name = ? WHERE id = ?")
+            .bind("changed.srm")
+            .bind(&snapshot.id)
+            .execute(&library.pool)
+            .await
+            .unwrap();
+        assert!(matches!(
+            guard_reviewed(&staged.sha256).await,
+            Err(Error::InvalidSaveSnapshot(_))
+        ));
         tokio::fs::remove_file(&output).await.unwrap();
         sqlx::query("UPDATE save_snapshots SET content = ? WHERE id = ?")
             .bind(b"changed SRAM!".as_slice())
@@ -2115,11 +2161,6 @@ mod tests {
         ));
         assert!(!output.exists());
 
-        let scope = crate::RetroArchPlayScope {
-            copy_id: copy.id.clone(),
-            source_sha256: copy.sha256.clone(),
-            page_game_id: 5,
-        };
         assert!(
             library
                 .verified_retroarch_checkpoint(&scope, &ra_hash, 7, None, |_| true)
@@ -2198,7 +2239,7 @@ mod tests {
                 other_order,
                 &scope,
                 &ra_hash,
-                Some((LaunchCheckpoint::Latest(&checkpoint.id), 7)),
+                Some((LaunchSnapshot::LatestCheckpoint(&checkpoint.id), 7)),
                 Some((7, LaunchOwner::Current(None))),
             )
             .await
@@ -2274,7 +2315,7 @@ mod tests {
                 &scope,
                 &ra_hash,
                 Some((
-                    LaunchCheckpoint::Reviewed {
+                    LaunchSnapshot::Reviewed {
                         staged: &earlier,
                         expected_sha256: &earlier.sha256,
                     },
@@ -2294,7 +2335,7 @@ mod tests {
                     &scope,
                     &ra_hash,
                     Some((
-                        LaunchCheckpoint::Reviewed {
+                        LaunchSnapshot::Reviewed {
                             staged: &earlier,
                             expected_sha256: "different verified bytes",
                         },
@@ -2304,7 +2345,7 @@ mod tests {
                 )
                 .await,
             Err(Error::InvalidSaveSnapshot(
-                "The selected checkpoint changed. Open it again from Save history."
+                "The selected save changed. Open it again from Save history."
             ))
         ));
         assert!(matches!(
@@ -2313,7 +2354,7 @@ mod tests {
                     next_order,
                     &scope,
                     &ra_hash,
-                    Some((LaunchCheckpoint::Latest(&older_id), 7)),
+                    Some((LaunchSnapshot::LatestCheckpoint(&older_id), 7)),
                     None,
                 )
                 .await,
@@ -2326,7 +2367,7 @@ mod tests {
                 next_order,
                 &scope,
                 &ra_hash,
-                Some((LaunchCheckpoint::Latest(&next.id), 7)),
+                Some((LaunchSnapshot::LatestCheckpoint(&next.id), 7)),
                 None,
             )
             .await
@@ -2355,7 +2396,7 @@ mod tests {
                     &scope,
                     &ra_hash,
                     Some((
-                        LaunchCheckpoint::Reviewed {
+                        LaunchSnapshot::Reviewed {
                             staged: &earlier,
                             expected_sha256: &earlier.sha256,
                         },
@@ -2382,7 +2423,7 @@ mod tests {
                     next_order,
                     &scope,
                     &ra_hash,
-                    Some((LaunchCheckpoint::Latest(&next.id), 7)),
+                    Some((LaunchSnapshot::LatestCheckpoint(&next.id), 7)),
                     None,
                 )
                 .await,
@@ -2447,7 +2488,7 @@ mod tests {
                     later_order,
                     &scope,
                     &ra_hash,
-                    Some((LaunchCheckpoint::Latest(&older_id), 7)),
+                    Some((LaunchSnapshot::LatestCheckpoint(&older_id), 7)),
                     None,
                 )
                 .await,
