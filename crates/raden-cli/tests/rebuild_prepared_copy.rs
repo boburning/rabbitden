@@ -445,7 +445,36 @@ async fn rebuilds_the_recorded_unpatched_version_at_its_verified_location() {
         assert_eq!(result.status.code(), Some(code), "{result:?}");
         result.stdout
     };
+    let run_open_saved = |source_sha256: &str, extra: &[&str], json: bool| {
+        Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(root)
+            .args(["--data-dir", "workspace"])
+            .args(json.then_some("--json"))
+            .args([
+                "prepared-copy-history",
+                &source.id,
+                "open",
+                output_text,
+                "--source-sha256",
+                source_sha256,
+            ])
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+    let open_saved = |extra: &[&str], code| {
+        let output = run_open_saved(&source.sha256, extra, true);
+        assert_eq!(output.status.code(), Some(code), "{output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let open_error = |source_sha256: &str, extra: &[&str]| {
+        let output = run_open_saved(source_sha256, extra, false);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        String::from_utf8(output.stderr).unwrap()
+    };
     let before = library.library_overview().await.unwrap().revision;
+    assert_eq!(open_saved(&[], 1)["state"], "output_missing");
+    assert!(open_error(&source.sha256, &[]).contains("recovery options with list --json"));
     let listing = history_command("workspace", &source.id, &["list"], 0);
     let listing: Value = serde_json::from_slice(&listing).unwrap();
     assert_eq!(listing["copies"].as_array().unwrap().len(), 1);
@@ -641,12 +670,31 @@ async fn rebuilds_the_recorded_unpatched_version_at_its_verified_location() {
     let rebuilt = rebuild_saved(&source.sha256, &[], 0);
     assert_eq!(rebuilt["copy"]["output"], relocated.to_str().unwrap());
     assert_eq!(library.library_overview().await.unwrap().revision, before);
-    let RaPreparedCopyOpen::Opened { entry: recovered } = reopen().await.unwrap() else {
-        panic!("Expected to open the rebuilt copy at the relocated path");
-    };
-    assert_eq!(recovered.id, prepared.id);
-    assert_eq!(fs::read(output).unwrap(), image);
-    assert_eq!(fs::read(relocated).unwrap(), image);
+    let limited = open_saved(&["--ra-source-mib", "1"], 1);
+    assert_eq!(limited["state"], "read_limit_exceeded");
+    assert!(
+        open_error(&source.sha256, &["--ra-source-mib", "1"])
+            .contains("read limit prevented verification")
+    );
+    assert!(open_error(&stale_sha256, &[]).contains("source fingerprint from history"));
+    assert_eq!(library.library_overview().await.unwrap().revision, before);
+    let recovered = open_saved(&[], 0);
+    assert_eq!(recovered["state"], "opened");
+    assert_eq!(recovered["entry"]["id"], prepared.id);
+    assert_eq!(recovered["entry"]["path"], relocated.to_str().unwrap());
+    assert_eq!(recovered["entry"]["availability"], "present");
+    assert_eq!(fs::read(&output).unwrap(), image);
+    assert_eq!(fs::read(&relocated).unwrap(), image);
     assert_eq!(fs::read(original).unwrap(), image);
     assert_eq!(fs::read(receipt).unwrap(), receipt_bytes);
+
+    let after_open = library.library_overview().await.unwrap().revision;
+    image[16] = 1;
+    fs::write(&relocated, &image).unwrap();
+    assert_eq!(open_saved(&[], 1)["state"], "output_changed");
+    assert_eq!(
+        library.library_overview().await.unwrap().revision,
+        after_open
+    );
+    assert_eq!(fs::read(relocated).unwrap(), image);
 }

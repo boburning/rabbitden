@@ -2,7 +2,7 @@ use crate::{emit_json, report_ra_preparation, terminal_label};
 use clap::{Args, Subcommand};
 use rabbitden_core::{
     ArchiveReadLimitOverrides, Error, LibraryLocation, RaLocalNesPatchFormat,
-    RaPreparedCopyHistoryCursor, RaPreparedCopyRecoveryInput, Result,
+    RaPreparedCopyHistoryCursor, RaPreparedCopyOpen, RaPreparedCopyRecoveryInput, Result,
 };
 use std::path::PathBuf;
 
@@ -66,14 +66,22 @@ enum Action {
     },
     /// Rebuild a missing copy from its saved receipt.
     Rebuild {
-        /// Original output path from the history row.
-        recorded_output: String,
-        /// Source SHA-256 from the selected history row.
-        #[arg(long, value_name = "SHA256")]
-        source_sha256: String,
+        #[command(flatten)]
+        copy: RecordedCopySelection,
         #[command(flatten)]
         patch: RebuildPatchArguments,
     },
+    /// Verify the prepared copy and register it in Library.
+    Open(RecordedCopySelection),
+}
+
+#[derive(Args)]
+struct RecordedCopySelection {
+    /// Original output path from the history row.
+    recorded_output: String,
+    /// Source SHA-256 from the selected history row.
+    #[arg(long, value_name = "SHA256")]
+    source_sha256: String,
 }
 
 fn parse_cursor(
@@ -141,11 +149,7 @@ pub(crate) async fn run(
                 }
             }
         }
-        Action::Rebuild {
-            recorded_output,
-            source_sha256,
-            patch,
-        } => {
+        Action::Rebuild { copy, patch } => {
             let input = patch.recovery_input()?;
             let library = location
                 .open()
@@ -154,13 +158,80 @@ pub(crate) async fn run(
             let preparation = library
                 .rebuild_saved_prepared_copy(
                     &source_copy_id,
-                    &source_sha256,
-                    &recorded_output,
+                    &copy.source_sha256,
+                    &copy.recorded_output,
                     input,
                 )
                 .await?;
             return report_ra_preparation(&preparation, json);
         }
+        Action::Open(copy) => {
+            let library = location
+                .open()
+                .await?
+                .with_ra_read_limit_overrides(read_limits);
+            let outcome = library
+                .open_saved_prepared_copy(
+                    &source_copy_id,
+                    &copy.source_sha256,
+                    &copy.recorded_output,
+                )
+                .await?;
+            return report_open(&outcome, json);
+        }
     }
     Ok(0)
+}
+
+fn report_open(outcome: &RaPreparedCopyOpen, json: bool) -> Result<u8> {
+    use RaPreparedCopyOpen as Outcome;
+
+    if json {
+        emit_json(outcome)?;
+    } else {
+        match outcome {
+            Outcome::Opened { entry } => println!(
+                "Verified Library copy {} at {}.",
+                terminal_label(&entry.id),
+                terminal_label(&entry.path),
+            ),
+            Outcome::OutsideLibraryFolder => {
+                eprintln!("The recorded output is outside its registered Library folder.");
+            }
+            Outcome::ReceiptForAnotherSource => {
+                eprintln!("The receipt differs from the selected source copy or fingerprint.");
+            }
+            Outcome::ReceiptVersionChanged => {
+                eprintln!("The cartridge check version changed. Prepare a new copy.");
+            }
+            Outcome::ReceiptNotRecorded => {
+                eprintln!("This preparation is no longer recorded in this workspace.");
+            }
+            Outcome::SourceChanged => {
+                eprintln!(
+                    "Check that the original file is available and matches the source fingerprint from history."
+                );
+            }
+            Outcome::OutputMissing => {
+                eprintln!(
+                    "The prepared copy is missing. Check its path and recovery options with list --json."
+                );
+            }
+            Outcome::OutputChanged => {
+                eprintln!("The prepared file differs from the recorded output.");
+            }
+            Outcome::ListingChanged => {
+                eprintln!(
+                    "The current supported hash listing no longer confirms this prepared copy."
+                );
+            }
+            Outcome::LocationOccupied => {
+                eprintln!("Another Library copy occupies the recorded output location.");
+            }
+            Outcome::ReadLimitExceeded => {
+                eprintln!("A cartridge read limit prevented verification.")
+            }
+        }
+    }
+    Ok(u8::from(!matches!(outcome, Outcome::Opened { .. })))
 }
