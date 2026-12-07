@@ -447,6 +447,8 @@ export function RetroAchievementsCheck(
     result.observation?.fileSha256 === request.sha256
       ? listing
       : undefined;
+  const reviewingCheckpoint = request.reviewedSave?.context?.format === 'retroarch_state_auto';
+  const verifiedUnowned = confirmedListing !== undefined && data?.ownership?.state === 'unknown';
   const requiresRawSave = ['d88', 'dsk', 'po', '2mg', 'cas', 'tvc', 'uze'].includes(extension);
   const canSaveCopy = !requiresRawSave || result?.observation?.rawInput === true;
   const status = checkError || (result ? describeSavedRaIdentity(result) : null);
@@ -626,7 +628,14 @@ export function RetroAchievementsCheck(
               : undefined
           }
           isFileCheckPending={rawCartridge ? isChecking : undefined}
-          expectedOwnerGameId={game?.gameId}
+          expectedOwnerGameId={
+            game?.gameId ?? (reviewingCheckpoint && verifiedUnowned ? null : undefined)
+          }
+          verifiedUnowned={verifiedUnowned}
+          allowStart={
+            !reviewingCheckpoint ||
+            (confirmedListing !== undefined && (game !== undefined || verifiedUnowned))
+          }
           gameBoyColorRaw={rawGameBoyColor && result?.observation?.rawInput === true}
           raHash={result?.observation?.raHash}
           profile={playProfile}

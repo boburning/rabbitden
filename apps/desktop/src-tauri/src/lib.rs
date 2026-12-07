@@ -1490,6 +1490,7 @@ struct RetroArchPlayRequest {
     page_game_id: u32,
     session: RetroArchSession,
     input_snapshot_id: Option<String>,
+    reviewed_checkpoint_sha256: Option<String>,
     system: RetroArchSetupSystem,
     expected_owner_game_id: Option<u32>,
     #[serde(default)]
@@ -1518,13 +1519,12 @@ async fn play_retroarch(
         page_game_id,
         session,
         input_snapshot_id,
+        reviewed_checkpoint_sha256,
         system,
         expected_owner_game_id,
         require_unowned,
         raw_listing_capture_sha256,
     } = request;
-    #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
-    let _ = require_unowned;
     let LibraryLocation::Channel(channel) = state.location else {
         return Ok(RetroArchPlayResult::UnsupportedPlatform);
     };
@@ -1548,6 +1548,7 @@ async fn play_retroarch(
                     listing_capture_sha256: capture,
                     session,
                     input_snapshot_id: input_snapshot_id.as_deref(),
+                    reviewed_checkpoint_sha256: reviewed_checkpoint_sha256.as_deref(),
                     expected_owner_game_id,
                     require_unowned,
                 },
@@ -1561,7 +1562,9 @@ async fn play_retroarch(
         system,
         session,
         input_snapshot_id: input_snapshot_id.as_deref(),
+        reviewed_checkpoint_sha256: reviewed_checkpoint_sha256.as_deref(),
         expected_owner_game_id,
+        require_unowned,
     };
     if let Some(capture) = raw_listing_capture_sha256 {
         let supported_session = match session {
@@ -1600,17 +1603,33 @@ async fn play_retroarch(
     .map_err(CommandError::inventory)
 }
 
-#[tauri::command]
-#[specta::specta]
-async fn get_retroarch_checkpoint(
-    state: State<'_, AppState>,
+#[derive(Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+struct RetroArchCheckpointRequest {
     copy_id: String,
     source_sha256: String,
     page_game_id: u32,
     ra_hash: String,
     system: RetroArchSetupSystem,
     game_boy_color: bool,
+    reviewed_id: Option<String>,
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn get_retroarch_checkpoint(
+    state: State<'_, AppState>,
+    request: RetroArchCheckpointRequest,
 ) -> Result<Option<rabbitden_core::SaveSnapshot>, CommandError> {
+    let RetroArchCheckpointRequest {
+        copy_id,
+        source_sha256,
+        page_game_id,
+        ra_hash,
+        system,
+        game_boy_color,
+        reviewed_id,
+    } = request;
     let scope = RetroArchPlayScope {
         copy_id,
         source_sha256,
@@ -1626,6 +1645,7 @@ async fn get_retroarch_checkpoint(
                 &scope,
                 &ra_hash,
                 cartridge,
+                reviewed_id.as_deref(),
             )
             .await
             .map_err(CommandError::inventory);
@@ -1642,6 +1662,7 @@ async fn get_retroarch_checkpoint(
             state.library().await?,
             &scope,
             &ra_hash,
+            reviewed_id.as_deref(),
         )
         .await
         .map_err(CommandError::inventory);
@@ -1649,9 +1670,15 @@ async fn get_retroarch_checkpoint(
     if !retroarch_play_available(standard) {
         return Ok(None);
     }
-    rabbitden_core::read_retroarch_checkpoint(state.library().await?, &scope, &ra_hash, standard)
-        .await
-        .map_err(CommandError::inventory)
+    rabbitden_core::read_retroarch_checkpoint(
+        state.library().await?,
+        &scope,
+        &ra_hash,
+        standard,
+        reviewed_id.as_deref(),
+    )
+    .await
+    .map_err(CommandError::inventory)
 }
 
 #[tauri::command]

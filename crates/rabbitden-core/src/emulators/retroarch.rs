@@ -221,6 +221,7 @@ pub(super) struct ManagedRetroArchPlay<'a> {
     pub active: &'a ActiveRetroArchPlay,
     pub expected_owner_game_id: Option<u32>,
     pub require_unowned: bool,
+    pub reviewed_checkpoint_sha256: Option<&'a str>,
 }
 
 impl RetroArchSession {
@@ -493,16 +494,20 @@ pub(super) async fn run_retroarch_content(
     managed: Option<ManagedRetroArchPlay<'_>>,
     content: RetroArchContent<'_>,
 ) -> Result<RetroArchSessionResult> {
-    let (active, expected_owner_game_id, require_unowned) =
-        managed.map_or((None, None, false), |play| {
+    let (active, expected_owner_game_id, require_unowned, reviewed_checkpoint_sha256) = managed
+        .map_or((None, None, false, None), |play| {
             (
                 Some(play.active),
                 play.expected_owner_game_id,
                 play.require_unowned,
+                play.reviewed_checkpoint_sha256,
             )
         });
     #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
-    let _ = (active, require_unowned);
+    let _ = active;
+    if require_unowned && expected_owner_game_id.is_some() {
+        return Err(Error::LibraryChanged);
+    }
     if matches!(session, RetroArchSession::RecordCheckpoint)
         && !cfg!(all(
             any(windows, target_os = "linux"),
@@ -531,6 +536,14 @@ pub(super) async fn run_retroarch_content(
         core,
         input_snapshot_id,
     } = selection;
+    if reviewed_checkpoint_sha256.is_some()
+        && (input_snapshot_id.is_none_or(str::is_empty)
+            || !matches!(session, RetroArchSession::RecordCheckpoint))
+    {
+        return Err(Error::InvalidSaveSnapshot(
+            "Choose a checkpoint from Save history before starting RetroArch",
+        ));
+    }
     if input_snapshot_id.is_some()
         && !matches!(
             session,
@@ -773,8 +786,19 @@ pub(super) async fn run_retroarch_content(
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     let checkpoint_owner = launch_owner.filter(|_| save_checkpoint);
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-    let expected_owner = (save_checkpoint || launch_owner.is_some() || require_unowned)
-        .then_some((copy.system_id, launch_owner));
+    let expected_owner = if require_unowned {
+        Some((
+            copy.system_id,
+            crate::store::LaunchOwner::Unowned {
+                raw_input: raw_cartridge,
+            },
+        ))
+    } else {
+        (save_checkpoint || launch_owner.is_some()).then_some((
+            copy.system_id,
+            crate::store::LaunchOwner::Current(launch_owner),
+        ))
+    };
     let config = directory.join(CONFIG);
     #[cfg(windows)]
     if !matches!(session, RetroArchSession::HeadlessProbe) {
@@ -848,6 +872,7 @@ pub(super) async fn run_retroarch_content(
             _ => None,
         };
         let staged = linux::installation::stage(&directory, &executable, &core, profile).await?;
+        let mut staged_checkpoint = None;
         let save = if let Some((format, file_name, expected_bytes)) = save_file {
             let context = build_save_context(
                 &copy,
@@ -859,7 +884,7 @@ pub(super) async fn run_retroarch_content(
             );
             let path = directory.join(file_name);
             if let Some(id) = input_snapshot_id {
-                library
+                let staged_save = library
                     .stage_retroarch_snapshot(
                         id,
                         &copy.copy_id,
@@ -868,6 +893,9 @@ pub(super) async fn run_retroarch_content(
                         &path,
                     )
                     .await?;
+                if save_checkpoint && active.is_some() {
+                    staged_checkpoint = Some(staged_save);
+                }
                 if let Some(expected_bytes) = expected_bytes {
                     check_cartridge_save_length(&path, expected_bytes).await?;
                 }
@@ -887,11 +915,16 @@ pub(super) async fn run_retroarch_content(
                 order,
                 &scope,
                 &copy.ra_hash,
-                input_snapshot_id
-                    .filter(|_| save_checkpoint && active.is_some())
-                    .map(|id| (id, copy.system_id)),
+                staged_checkpoint.as_ref().map(|snapshot| {
+                    (
+                        crate::store::LaunchCheckpoint::from_staged(
+                            snapshot,
+                            reviewed_checkpoint_sha256,
+                        ),
+                        copy.system_id,
+                    )
+                }),
                 expected_owner,
-                require_unowned,
             )
             .await?;
         if raw_cartridge {
@@ -953,6 +986,8 @@ pub(super) async fn run_retroarch_content(
             staged.require_windowed_play_profile(profile)?;
         }
         #[cfg(target_arch = "x86_64")]
+        let mut staged_checkpoint = None;
+        #[cfg(target_arch = "x86_64")]
         if let Some((format, name)) = match session {
             RetroArchSession::RecordLocalSave => Some(("srm", windows::CARTRIDGE_SAVE)),
             RetroArchSession::RecordCheckpoint => Some((
@@ -977,7 +1012,7 @@ pub(super) async fn run_retroarch_content(
             );
             if let Some(id) = input_snapshot_id {
                 let path = directory.join(name);
-                library
+                let staged_save = library
                     .stage_retroarch_snapshot(
                         id,
                         &copy.copy_id,
@@ -986,6 +1021,9 @@ pub(super) async fn run_retroarch_content(
                         &path,
                     )
                     .await?;
+                if save_checkpoint && active.is_some() {
+                    staged_checkpoint = Some(staged_save);
+                }
                 if let Some(expected_bytes) = expected_bytes {
                     check_cartridge_save_length(&path, expected_bytes).await?;
                 }
@@ -1022,11 +1060,16 @@ pub(super) async fn run_retroarch_content(
                         order,
                         &scope,
                         &copy.ra_hash,
-                        input_snapshot_id
-                            .filter(|_| save_checkpoint && active.is_some())
-                            .map(|id| (id, copy.system_id)),
+                        staged_checkpoint.as_ref().map(|snapshot| {
+                            (
+                                crate::store::LaunchCheckpoint::from_staged(
+                                    snapshot,
+                                    reviewed_checkpoint_sha256,
+                                ),
+                                copy.system_id,
+                            )
+                        }),
                         expected_owner,
-                        require_unowned,
                     )
                     .await?,
             )
@@ -1542,6 +1585,57 @@ fn file_error(path: &Path, source: io::Error) -> Error {
 #[cfg(test)]
 mod tests {
     use super::{GAME_BOY_CARTRIDGE, NES_CARTRIDGE, RetroArchSession, observe};
+
+    #[cfg(target_arch = "x86_64")]
+    #[tokio::test]
+    async fn reviewed_checkpoint_request_requires_a_selection_in_checkpoint_mode() {
+        use super::{
+            ManagedRetroArchPlay, RetroArchContent, RetroArchSelection, run_retroarch_content,
+        };
+        use crate::{ActiveRetroArchPlay, Error, LibraryLocation};
+        use std::path::Path;
+
+        let directory = tempfile::tempdir().unwrap();
+        let library = LibraryLocation::Explicit(directory.path().join("library.sqlite3"))
+            .open()
+            .await
+            .unwrap();
+        let active = ActiveRetroArchPlay::default();
+        for (input_snapshot_id, session) in [
+            (None, RetroArchSession::RecordCheckpoint),
+            (Some(""), RetroArchSession::RecordCheckpoint),
+            (Some("selected"), RetroArchSession::RecordLocalSave),
+        ] {
+            let result = run_retroarch_content(
+                &library,
+                None,
+                RetroArchSelection {
+                    copy_id: "unopened copy",
+                    expected_source_sha256: None,
+                    page_game_id: 5,
+                    executable: Path::new("unused executable"),
+                    core: Path::new("unused core"),
+                    input_snapshot_id,
+                },
+                session,
+                std::future::pending(),
+                Some(ManagedRetroArchPlay {
+                    active: &active,
+                    expected_owner_game_id: None,
+                    require_unowned: false,
+                    reviewed_checkpoint_sha256: Some("selected fingerprint"),
+                }),
+                RetroArchContent::Standard(None),
+            )
+            .await;
+            assert!(matches!(
+                result,
+                Err(Error::InvalidSaveSnapshot(
+                    "Choose a checkpoint from Save history before starting RetroArch"
+                ))
+            ));
+        }
+    }
 
     #[cfg(target_arch = "x86_64")]
     #[tokio::test]

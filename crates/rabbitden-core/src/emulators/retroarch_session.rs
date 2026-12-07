@@ -160,7 +160,9 @@ pub struct SavedRetroArchPlay<'a> {
     pub system: RetroArchSystem,
     pub session: RetroArchSession,
     pub input_snapshot_id: Option<&'a str>,
+    pub reviewed_checkpoint_sha256: Option<&'a str>,
     pub expected_owner_game_id: Option<u32>,
+    pub require_unowned: bool,
 }
 
 /// A patch selected for an isolated NES headless probe.
@@ -215,7 +217,9 @@ pub async fn play_saved_retroarch(
             system,
             session,
             input_snapshot_id,
+            reviewed_checkpoint_sha256,
             expected_owner_game_id,
+            require_unowned,
         } = play;
         #[cfg(target_os = "linux")]
         if matches!(session, RetroArchSession::HeadlessProbe) {
@@ -253,7 +257,8 @@ pub async fn play_saved_retroarch(
             Some(super::retroarch::ManagedRetroArchPlay {
                 active,
                 expected_owner_game_id,
-                require_unowned: false,
+                require_unowned,
+                reviewed_checkpoint_sha256,
             }),
             Some(super::retroarch::RetroArchProbe {
                 system,
@@ -285,7 +290,9 @@ pub async fn play_saved_retroarch_game_boy_color(
             system,
             session,
             input_snapshot_id,
+            reviewed_checkpoint_sha256,
             expected_owner_game_id,
+            require_unowned,
         } = play;
         if !matches!(system, RetroArchSystem::GameBoy) {
             return Ok(RetroArchPlayResult::UnsupportedPlatform);
@@ -316,7 +323,8 @@ pub async fn play_saved_retroarch_game_boy_color(
             Some(super::retroarch::ManagedRetroArchPlay {
                 active,
                 expected_owner_game_id,
-                require_unowned: false,
+                require_unowned,
+                reviewed_checkpoint_sha256,
             }),
             Some(listing_capture_sha256),
         )
@@ -342,6 +350,7 @@ pub struct SavedRawCartridgePlay<'a> {
     pub listing_capture_sha256: &'a str,
     pub session: RetroArchSession,
     pub input_snapshot_id: Option<&'a str>,
+    pub reviewed_checkpoint_sha256: Option<&'a str>,
     pub expected_owner_game_id: Option<u32>,
     pub require_unowned: bool,
 }
@@ -361,6 +370,7 @@ pub async fn play_saved_raw_cartridge(
         listing_capture_sha256,
         session,
         input_snapshot_id,
+        reviewed_checkpoint_sha256,
         expected_owner_game_id,
         require_unowned,
     } = play;
@@ -400,6 +410,7 @@ pub async fn play_saved_raw_cartridge(
             active,
             expected_owner_game_id,
             require_unowned,
+            reviewed_checkpoint_sha256,
         }),
         RetroArchContent::Raw(cartridge, Some(listing_capture_sha256)),
     )
@@ -439,41 +450,49 @@ fn play_result(result: RetroArchSessionResult) -> RetroArchPlayResult {
     }
 }
 
-/// Verify the latest checkpoint for this exact game and library fingerprint.
+/// Verify the selected checkpoint for this game and copy, or use the latest matching checkpoint.
 /// The pinned emulator files and checkpoint payload are checked again at launch.
 pub async fn read_retroarch_checkpoint(
     library: &Library,
     scope: &RetroArchPlayScope,
     ra_hash: &str,
     system: RetroArchSystem,
+    reviewed_id: Option<&str>,
 ) -> Result<Option<SaveSnapshot>> {
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
         library
-            .verified_retroarch_checkpoint(scope, ra_hash, system.system_id(), |snapshot| {
-                snapshot.retroarch_context().is_some_and(|context| {
-                    super::retroarch::known_checkpoint_context(
-                        context,
-                        scope.page_game_id,
-                        ra_hash,
-                        system,
-                    )
-                })
-            })
+            .verified_retroarch_checkpoint(
+                scope,
+                ra_hash,
+                system.system_id(),
+                reviewed_id,
+                |snapshot| {
+                    snapshot.retroarch_context().is_some_and(|context| {
+                        super::retroarch::known_checkpoint_context(
+                            context,
+                            scope.page_game_id,
+                            ra_hash,
+                            system,
+                        )
+                    })
+                },
+            )
             .await
     }
     #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     {
-        let _ = (library, scope, ra_hash, system);
+        let _ = (library, scope, ra_hash, system, reviewed_id);
         Ok(None)
     }
 }
 
-/// Verify the newest checkpoint for this platform's pinned Game Boy Color profile.
+/// Verify a reviewed or latest checkpoint for this platform's pinned Game Boy Color profile.
 pub async fn read_retroarch_game_boy_color_checkpoint(
     library: &Library,
     scope: &RetroArchPlayScope,
     ra_hash: &str,
+    reviewed_id: Option<&str>,
 ) -> Result<Option<SaveSnapshot>> {
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
@@ -482,6 +501,7 @@ pub async fn read_retroarch_game_boy_color_checkpoint(
                 scope,
                 ra_hash,
                 crate::store::GAME_BOY_COLOR_SYSTEM_ID,
+                reviewed_id,
                 |snapshot| {
                     snapshot.retroarch_context().is_some_and(|context| {
                         super::retroarch::known_game_boy_color_checkpoint_context(
@@ -496,31 +516,38 @@ pub async fn read_retroarch_game_boy_color_checkpoint(
     }
     #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     {
-        let _ = (library, scope, ra_hash);
+        let _ = (library, scope, ra_hash, reviewed_id);
         Ok(None)
     }
 }
 
-/// Verify the latest local checkpoint for the selected raw cartridge.
+/// Verify a reviewed or latest checkpoint for the selected raw cartridge.
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub async fn read_raw_retroarch_checkpoint(
     library: &Library,
     scope: &RetroArchPlayScope,
     ra_hash: &str,
     cartridge: super::retroarch::RawCartridge,
+    reviewed_id: Option<&str>,
 ) -> Result<Option<SaveSnapshot>> {
     library
-        .verified_retroarch_checkpoint(scope, ra_hash, cartridge.system_id(), |snapshot| {
-            snapshot.retroarch_context().is_some_and(|context| {
-                context.content_sha256 == scope.source_sha256
-                    && super::retroarch::known_raw_checkpoint_context(
-                        context,
-                        scope.page_game_id,
-                        ra_hash,
-                        cartridge,
-                    )
-            })
-        })
+        .verified_retroarch_checkpoint(
+            scope,
+            ra_hash,
+            cartridge.system_id(),
+            reviewed_id,
+            |snapshot| {
+                snapshot.retroarch_context().is_some_and(|context| {
+                    context.content_sha256 == scope.source_sha256
+                        && super::retroarch::known_raw_checkpoint_context(
+                            context,
+                            scope.page_game_id,
+                            ra_hash,
+                            cartridge,
+                        )
+                })
+            },
+        )
         .await
 }
 

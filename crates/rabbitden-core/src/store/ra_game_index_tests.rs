@@ -149,8 +149,10 @@ async fn refresh_rematches_a_saved_hash_and_preserves_rows_on_invalid_pages() {
             &scope,
             &observation.ra_hash,
             None,
-            Some((crate::RetroArchSystem::NesFamicom.system_id(), Some(101))),
-            false,
+            Some((
+                crate::RetroArchSystem::NesFamicom.system_id(),
+                crate::store::save_snapshots::LaunchOwner::Current(Some(101)),
+            )),
         )
     };
     launch().await.unwrap().rollback().await.unwrap();

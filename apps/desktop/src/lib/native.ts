@@ -520,16 +520,18 @@ export const retroArchSetup = {
     raHash: string,
     system: RetroArchSetupSystem,
     gameBoyColor = false,
+    reviewedId?: string,
   ) =>
     unwrapCommand(
-      await commands.getRetroarchCheckpoint(
+      await commands.getRetroarchCheckpoint({
         copyId,
         sourceSha256,
         pageGameId,
         raHash,
         system,
         gameBoyColor,
-      ),
+        reviewedId: reviewedId ?? null,
+      }),
     ),
   exportSave: async (
     copyId: string,
@@ -625,6 +627,7 @@ export const retroArchSetup = {
     expectedOwnerGameId: number | null,
     rawListingCaptureSha256: string | null = null,
     requireUnowned?: boolean,
+    reviewedCheckpointSha256?: string,
   ) =>
     unwrapCommand(
       await commands.playRetroarch({
@@ -637,6 +640,7 @@ export const retroArchSetup = {
         expectedOwnerGameId,
         rawListingCaptureSha256,
         ...(requireUnowned ? { requireUnowned } : {}),
+        ...(reviewedCheckpointSha256 ? { reviewedCheckpointSha256 } : {}),
       }),
     ),
 };
