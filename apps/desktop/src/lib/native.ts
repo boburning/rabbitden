@@ -213,6 +213,27 @@ export const savedLibraryGames = {
     unwrapCommand(await commands.undoSavedLibraryGameRemoval(gameId, removalId)),
 };
 
+export async function exportShelfChecklistReference(
+  shelfId: string,
+  revision: number,
+  includePrivateNote: boolean,
+) {
+  const destination = await save({
+    title: 'Save offline checklist reference',
+    defaultPath: `checklist-revision-${revision}.html`,
+    filters: [{ name: 'HTML', extensions: ['html'] }],
+  });
+  if (!destination) return null;
+  return unwrapCommand(
+    await commands.exportRaShelfChecklistReference(
+      shelfId,
+      revision,
+      destination,
+      includePrivateNote,
+    ),
+  );
+}
+
 export const shelfChecklistRevisions = {
   compare: async (shelfId: string, link: string) =>
     unwrapCommand(await commands.compareRaShelfChecklistRevision(shelfId, link)),

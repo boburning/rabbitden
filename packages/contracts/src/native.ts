@@ -58,6 +58,7 @@ export const commands = {
 	checkRaChecklistSavedRoutes: (link: string, offset: number, pageSize: number, options?: InvokeOptions) => typedError<RaChecklistPageSetRoute[], CommandError_Serialize>(__TAURI_INVOKE("check_ra_checklist_saved_routes", { link, offset, pageSize }, options)),
 	adoptRaGameChecklist: (name: string, link: string, options?: InvokeOptions) => typedError<ChecklistShelfAdoption, CommandError_Serialize>(__TAURI_INVOKE("adopt_ra_game_checklist", { name, link }, options)),
 	getRaShelfChecklistSource: (shelfId: string, revision: number | null, offset: number, options?: InvokeOptions) => typedError<RaChecklistSourcePage_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_shelf_checklist_source", { shelfId, revision, offset }, options)),
+	exportRaShelfChecklistReference: (shelfId: string, revision: number, destination: string, includePrivateNote: boolean, options?: InvokeOptions) => typedError<ChecklistReferenceExport_Serialize, CommandError_Serialize>(__TAURI_INVOKE("export_ra_shelf_checklist_reference", { shelfId, revision, destination, includePrivateNote }, options)),
 	compareRaShelfChecklistRevision: (shelfId: string, link: string, options?: InvokeOptions) => typedError<RaGameChecklistComparison_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("compare_ra_shelf_checklist_revision", { shelfId, link }, options)),
 	adoptRaShelfChecklistRevision: (shelfId: string, link: string, reviewedToken: string, options?: InvokeOptions) => typedError<ChecklistShelfRevision, CommandError_Serialize>(__TAURI_INVOKE("adopt_ra_shelf_checklist_revision", { shelfId, link, reviewedToken }, options)),
 	refreshRaGameSets: (gameId: number, options?: InvokeOptions) => typedError<RaGameSets_Serialize, CommandError_Serialize>(__TAURI_INVOKE("refresh_ra_game_sets", { gameId }, options)),
@@ -370,6 +371,22 @@ export type ChecklistLinkPreview_Serialize = {
 	kind: RaChecklistKind,
 	targetAccount: string,
 	groups: RaChecklistGroup_Serialize[],
+};
+
+export type ChecklistReferenceExport = ChecklistReferenceExport_Serialize | ChecklistReferenceExport_Deserialize;
+
+export type ChecklistReferenceExport_Deserialize = {
+	output: string,
+	revision: number,
+	includesPrivateNote: boolean,
+	directorySyncError?: string | null,
+};
+
+export type ChecklistReferenceExport_Serialize = {
+	output: string,
+	revision: number,
+	includesPrivateNote: boolean,
+	directorySyncError: string | null,
 };
 
 export type ChecklistShelfAdoption = {

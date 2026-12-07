@@ -8,9 +8,11 @@ import { formatChecklistReference, formatDate } from '../lib/format';
 import {
   applicationKeys,
   type ManualShelvesClient,
+  type ShelfChecklistExportClient,
   type ShelfChecklistRevisionClient,
 } from '../lib/library-queries';
 import { LibraryPageNavigation } from './LibraryPageNavigation';
+import { ManualShelfChecklistExport } from './ManualShelfChecklistExport';
 import { ManualShelfChecklistRevision } from './ManualShelfChecklistRevision';
 
 type Props = {
@@ -18,6 +20,7 @@ type Props = {
   shelfId: string;
   read: ManualShelvesClient['checklistSource'];
   revisions: ShelfChecklistRevisionClient | null;
+  exportReference?: ShelfChecklistExportClient | undefined;
 };
 
 const PAGE_SIZE = 30;
@@ -44,7 +47,7 @@ export function ManualShelfChecklistSource(props: Props) {
   );
 }
 
-function ChecklistSourcePages({ clientId, shelfId, read, revisions }: Props) {
+function ChecklistSourcePages({ clientId, shelfId, read, revisions, exportReference }: Props) {
   const heading = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const openedRevision = useRef<number | null>(null);
@@ -215,6 +218,14 @@ function ChecklistSourcePages({ clientId, shelfId, read, revisions }: Props) {
           first={source && offset > 0 ? () => setOffset(0) : undefined}
           prev={source && offset > 0 ? () => setOffset(Math.max(0, offset - PAGE_SIZE)) : undefined}
           next={next != null ? () => setOffset(next) : undefined}
+        />
+      )}
+      {exportReference && (source || latestKnownRevision !== null) && (
+        <ManualShelfChecklistExport
+          clientId={clientId}
+          shelfId={shelfId}
+          shownRevision={source && !result.isFetching && !adopting ? source.revision : null}
+          saveReference={exportReference}
         />
       )}
       {revisions && (

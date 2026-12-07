@@ -427,6 +427,9 @@ export type LaunchModeClient = NonNullable<ApplicationClient['launchModePreferen
 export type RaPlayerGoalClient = NonNullable<ApplicationClient['raPlayerGoal']>;
 export type SavedRaGoalsClient = NonNullable<ApplicationClient['savedRaGoals']>;
 export type ManualShelvesClient = NonNullable<ApplicationClient['manualShelves']>;
+export type ShelfChecklistExportClient = NonNullable<
+  ApplicationClient['exportShelfChecklistReference']
+>;
 export type ShelfChecklistRevisionClient = NonNullable<
   ApplicationClient['shelfChecklistRevisions']
 >;

@@ -58,6 +58,7 @@ import {
   savedLibraryGames,
   manualShelves,
   shelfChecklistRevisions,
+  exportShelfChecklistReference,
   savedGameMembership,
   retroAchievementsSets,
   retroArchSetup,
@@ -136,6 +137,7 @@ export interface ApplicationClient {
     | (Omit<typeof manualShelves, 'notes'> & { notes: (typeof manualShelves)['notes'] | null })
     | null;
   readonly shelfChecklistRevisions: typeof shelfChecklistRevisions | null;
+  readonly exportShelfChecklistReference?: typeof exportShelfChecklistReference;
   readonly savedGameMembership: typeof savedGameMembership | null;
   readonly importSavedPublicCatalog: typeof importSavedPublicCatalog | null;
   readonly importSavedPublicHashPage: typeof importSavedPublicHashPage | null;
@@ -242,6 +244,7 @@ const nativeClient: ApplicationClient = {
   savedLibraryGames,
   manualShelves,
   shelfChecklistRevisions,
+  exportShelfChecklistReference,
   savedGameMembership,
   importSavedPublicCatalog,
   importSavedPublicHashPage,
