@@ -2316,6 +2316,21 @@ input[type='search']::-webkit-search-cancel-button {
   min-block-size: 2.75rem;
 }
 
+.guide-topic {
+  display: grid;
+  gap: 0.35rem;
+  inline-size: min(100%, 18rem);
+}
+
+.guide-topic .select-field {
+  min-inline-size: 0;
+}
+
+.guide-topic select {
+  inline-size: 100%;
+  min-block-size: 2.75rem;
+}
+
 .guide-results {
   margin: 0;
   padding: 0;

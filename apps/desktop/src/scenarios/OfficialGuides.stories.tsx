@@ -98,7 +98,7 @@ export const RecoversAnUnavailableGuideAndClearsTheSearch: Story = {
     await expect(input).toHaveFocus();
     await userEvent.type(input, 'retired-source');
     await expect(canvas.getByText('No guides match your search.')).toBeVisible();
-    await userEvent.click(canvas.getByRole('button', { name: 'Clear' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Clear filters' }));
     await expect(input).toHaveFocus();
     await expect(input).toHaveValue('');
     await expect(
@@ -177,5 +177,101 @@ export const ShowsTheExactReviewedDraftAndAnUnpinnedPublisherIndex: Story = {
     await expect(
       canvas.queryByRole('button', { name: 'Copy reviewed revision address' }),
     ).toBeNull();
+  },
+};
+
+export const KeepsTopicAndTextOnGuideReturn: Story = {
+  loaders: [
+    async () => ({
+      history: createMemoryHistory({ initialEntries: ['/guides?topic=support&q=emulator'] }),
+    }),
+  ],
+  render: (args, { loaded }) => (
+    <ApplicationScenario
+      {...args}
+      history={loaded.history as ReturnType<typeof createMemoryHistory>}
+    />
+  ),
+  play: async ({ canvas, userEvent, loaded }) => {
+    const history = loaded.history as ReturnType<typeof createMemoryHistory>;
+    const topic = await canvas.findByRole('combobox', { name: 'Topic' });
+    await expect(topic).toHaveValue('support');
+    await expect(canvas.getByRole('searchbox', { name: 'Find a guide' })).toHaveValue('emulator');
+    await expect(
+      canvas.queryByRole('link', { name: 'Ways to contribute to RetroAchievements' }),
+    ).toBeNull();
+    const open = () => canvas.getByRole('link', { name: 'RetroAchievements emulator support' });
+    open().focus();
+    await userEvent.keyboard('{Enter}');
+    const heading = await canvas.findByRole('heading', {
+      name: 'RetroAchievements emulator support',
+    });
+    await expect(heading).toHaveFocus();
+    await expect(history.location.search).toContain('topic=support');
+    await expect(history.location.search).toContain('q=emulator');
+    history.back();
+    const restoredTopic = await canvas.findByRole('combobox', { name: 'Topic' });
+    await expect(restoredTopic).toHaveValue('support');
+    await expect(open()).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.click(await canvas.findByRole('link', { name: 'Return to guide search' }));
+    await expect(await canvas.findByRole('combobox', { name: 'Topic' })).toHaveValue('support');
+    await expect(open()).toHaveFocus();
+    await userEvent.selectOptions(canvas.getByRole('combobox', { name: 'Topic' }), 'creating');
+    await expect(canvas.getByRole('searchbox', { name: 'Find a guide' })).toHaveValue('emulator');
+    await expect(await canvas.findByText('No guides match your search.')).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Clear filters' }));
+    await expect(canvas.getByRole('searchbox', { name: 'Find a guide' })).toHaveFocus();
+    await expect(canvas.getByRole('searchbox', { name: 'Find a guide' })).toHaveValue('');
+    await expect(canvas.getByRole('combobox', { name: 'Topic' })).toHaveValue('');
+    await expect(await canvas.findByRole('heading', { name: 'Start here' })).toBeVisible();
+    await expect(history.location.search).toBe('');
+    await userEvent.selectOptions(canvas.getByRole('combobox', { name: 'Topic' }), 'contributing');
+    await expect(
+      canvas.getByRole('link', { name: 'Ways to contribute to RetroAchievements' }),
+    ).toBeVisible();
+    await expect(canvas.queryByRole('link', { name: 'RetroAchievements FAQ' })).toBeNull();
+  },
+};
+
+export const IgnoresAnUnrecognizedTopicInAReaderAddress: Story = {
+  loaders: [
+    async () => ({
+      history: createMemoryHistory({
+        initialEntries: ['/guides?topic=%5B%22support%22%5D&q=emulator&guide=emulator-support'],
+      }),
+    }),
+  ],
+  render: (args, { loaded }) => (
+    <ApplicationScenario
+      {...args}
+      history={loaded.history as ReturnType<typeof createMemoryHistory>}
+    />
+  ),
+  play: async ({ canvas, userEvent, loaded }) => {
+    const history = loaded.history as ReturnType<typeof createMemoryHistory>;
+    await expect(
+      await canvas.findByRole('heading', { name: 'RetroAchievements emulator support' }),
+    ).toHaveFocus();
+    await userEvent.click(canvas.getByRole('link', { name: 'Return to guide search' }));
+    await expect(await canvas.findByRole('combobox', { name: 'Topic' })).toHaveValue('');
+    await expect(canvas.getByRole('searchbox', { name: 'Find a guide' })).toHaveValue('emulator');
+    await expect(
+      canvas.getByRole('link', { name: 'RetroAchievements emulator support' }),
+    ).toHaveFocus();
+    await expect(history.location.search).not.toContain('topic=');
+
+    history.push('/guides?topic=support&q=%5B%22emulator%22%5D&guide=emulator-support');
+    await expect(
+      await canvas.findByRole('heading', { name: 'RetroAchievements emulator support' }),
+    ).toBeVisible();
+    await userEvent.click(canvas.getByRole('link', { name: 'Return to guide search' }));
+    await expect(await canvas.findByRole('searchbox', { name: 'Find a guide' })).toHaveValue('');
+    await expect(canvas.getByRole('combobox', { name: 'Topic' })).toHaveValue('support');
+    await userEvent.click(canvas.getByRole('link', { name: 'RetroAchievements emulator support' }));
+    await expect(
+      await canvas.findByRole('heading', { name: 'RetroAchievements emulator support' }),
+    ).toBeVisible();
+    await expect(history.location.search).not.toContain('q=');
   },
 };

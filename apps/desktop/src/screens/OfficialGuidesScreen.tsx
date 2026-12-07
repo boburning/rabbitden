@@ -4,18 +4,26 @@ import { useEffect, useRef } from 'react';
 
 import { CopyText } from '../components/CopyText';
 import { Button } from '../components/ui/button';
+import { NativeSelect } from '../components/ui/native-select';
 import { useApplication } from '../lib/application-context';
 import {
   guideReviewDate,
   guideStartingPoints,
+  guideTopicFromSearch,
+  guideTopics,
   officialGuides,
   reviewedGuideAddress,
+  type GuideTopic,
 } from '../lib/official-guides';
 
 const route = getRouteApi('/guides');
 
+function guideSearchFilters(q?: string, topic?: GuideTopic) {
+  return { ...(q ? { q } : {}), ...(topic ? { topic } : {}) };
+}
+
 export function OfficialGuidesScreen() {
-  const { guide: requested, q, from } = route.useSearch();
+  const { guide: requested, q, from, topic } = route.useSearch();
   const navigate = route.useNavigate();
   const { data } = useApplication();
   const searchInput = useRef<HTMLInputElement>(null);
@@ -25,8 +33,11 @@ export function OfficialGuidesScreen() {
   const guide = officialGuides.find(({ id }) => id === requested);
   const reviewAddress = guide?.review && reviewedGuideAddress(guide.review.path);
   const query = q?.trim().toLowerCase() ?? '';
-  const matches = officialGuides.filter(({ title, summary, publisher }) =>
-    [title, summary, publisher].some((value) => value.toLowerCase().includes(query)),
+  const filters = guideSearchFilters(q, topic);
+  const matches = officialGuides.filter(
+    ({ title, summary, publisher, topics }) =>
+      (!topic || topics.includes(topic)) &&
+      [title, summary, publisher].some((value) => value.toLowerCase().includes(query)),
   );
 
   useEffect(() => {
@@ -48,8 +59,8 @@ export function OfficialGuidesScreen() {
     };
   }
 
-  function setQuery(next: string) {
-    void navigate({ search: next ? { q: next } : {}, replace: true });
+  function setFilters(nextQuery?: string, nextTopic?: GuideTopic) {
+    void navigate({ search: guideSearchFilters(nextQuery, nextTopic), replace: true });
   }
 
   return (
@@ -104,7 +115,7 @@ export function OfficialGuidesScreen() {
               <p>Choose another guide from the index.</p>
             )}
           </section>
-          <Link className="text-button" to="/guides" search={q ? { q } : {}}>
+          <Link className="text-button" to="/guides" search={filters}>
             Return to guide search
           </Link>
         </>
@@ -120,24 +131,39 @@ export function OfficialGuidesScreen() {
                   id="guide-search"
                   type="search"
                   value={q ?? ''}
-                  onChange={(event) => setQuery(event.currentTarget.value)}
+                  onChange={(event) => setFilters(event.currentTarget.value, topic)}
                 />
               </span>
-              {q && (
+              {(q || topic) && (
                 <Button
                   variant="secondary"
                   type="button"
                   onClick={() => {
-                    setQuery('');
+                    setFilters();
                     searchInput.current?.focus();
                   }}
                 >
-                  Clear
+                  Clear filters
                 </Button>
               )}
             </div>
+            <div className="guide-topic">
+              <label htmlFor="guide-topic">Topic</label>
+              <NativeSelect
+                id="guide-topic"
+                value={topic ?? ''}
+                onChange={(event) => setFilters(q, guideTopicFromSearch(event.currentTarget.value))}
+              >
+                <option value="">All topics</option>
+                {guideTopics.map(({ id, label }) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
           </search>
-          {!q && (
+          {!q && !topic && (
             <section className="guide-start" aria-labelledby="guide-start-heading">
               <h2 id="guide-start-heading">Start here</h2>
               <ul>
@@ -164,7 +190,7 @@ export function OfficialGuidesScreen() {
                     ref={rememberLink(`result:${id}`)}
                     className="text-button"
                     to="/guides"
-                    search={{ ...(q ? { q } : {}), guide: id }}
+                    search={{ ...filters, guide: id }}
                   >
                     {title}
                   </Link>
