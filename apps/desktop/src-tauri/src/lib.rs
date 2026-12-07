@@ -2009,8 +2009,8 @@ pub fn run() {
     let builder =
         builder.register_asynchronous_uri_scheme_protocol("raden-icon", cached_game_icon::respond);
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
-    let builder =
-        builder.register_asynchronous_uri_scheme_protocol("raden-memory", memories::scheme::respond);
+    let builder = builder
+        .register_asynchronous_uri_scheme_protocol("raden-memory", memories::scheme::respond);
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri_plugin_android_library::init());
     let builder = builder.setup(move |app| {

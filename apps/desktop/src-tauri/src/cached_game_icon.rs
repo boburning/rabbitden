@@ -109,7 +109,11 @@ pub(crate) fn respond(
         return;
     };
     let Some(admission) = state.cached_icon_budget.admit() else {
-        responder.respond(image_response(StatusCode::SERVICE_UNAVAILABLE, Vec::new(), PNG));
+        responder.respond(image_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            Vec::new(),
+            PNG,
+        ));
         return;
     };
     tauri::async_runtime::spawn(async move {

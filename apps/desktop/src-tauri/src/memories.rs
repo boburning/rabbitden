@@ -172,8 +172,10 @@ pub(super) mod scheme {
             return None;
         }
         let (id, version) = uri.path().strip_prefix('/')?.split_once('/')?;
-        let valid_id =
-            id.len() == 32 && id.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
+        let valid_id = id.len() == 32
+            && id
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
         let valid_version =
             (1..=32).contains(&version.len()) && version.bytes().all(|byte| byte.is_ascii_digit());
         (valid_id && valid_version).then(|| id.to_owned())
