@@ -447,34 +447,42 @@ impl Library {
             let ExportableReceipt::Prepared { copy } =
                 ExportableReceipt::parse(receipt_json.as_bytes())?;
             copy.validate()?;
-            if !destination
-                .extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
-            {
-                return Err(invalid("Choose a filename ending in .json"));
-            }
-            let output = available_destination(&destination)?;
-            if workspace_files(&database).contains(&output) {
-                return Err(Error::BackupDestinationInUse(output));
-            }
-            if output.to_str().is_none() {
-                return Err(Error::UnsupportedPath(output));
-            }
-            let staged = StagedOutput::new(output.parent().unwrap_or(&output))?;
-            staged
-                .file()
-                .write_all(receipt_json.as_bytes())
-                .map_err(|error| file_error(staged.path(), error))?;
-            let directory_sync_error = staged
-                .publish_with_directory_sync(&output)?
-                .map(|error| error.to_string());
-            Ok(RaPreparedReceiptExport {
-                output,
-                directory_sync_error,
-            })
+            write_prepared_copy_receipt(receipt_json.as_bytes(), &destination, &database)
         })
         .await?
     }
+}
+
+fn write_prepared_copy_receipt(
+    receipt_json: &[u8],
+    destination: &Path,
+    database: &Path,
+) -> Result<RaPreparedReceiptExport> {
+    if !destination
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
+    {
+        return Err(invalid("Choose a filename ending in .json"));
+    }
+    let output = available_destination(destination)?;
+    if workspace_files(database).contains(&output) {
+        return Err(Error::BackupDestinationInUse(output));
+    }
+    if output.to_str().is_none() {
+        return Err(Error::UnsupportedPath(output));
+    }
+    let staged = StagedOutput::new(output.parent().unwrap_or(&output))?;
+    staged
+        .file()
+        .write_all(receipt_json)
+        .map_err(|error| file_error(staged.path(), error))?;
+    let directory_sync_error = staged
+        .publish_with_directory_sync(&output)?
+        .map(|error| error.to_string());
+    Ok(RaPreparedReceiptExport {
+        output,
+        directory_sync_error,
+    })
 }
 
 /// Confirm that the exact original bytes were used by a workspace preparation.
