@@ -1855,6 +1855,25 @@ input[type='search']::-webkit-search-cancel-button {
   color: var(--text);
   font-weight: 600;
 }
+.saved-matching-listings > summary {
+  inline-size: fit-content;
+  color: var(--text);
+  cursor: pointer;
+  font-weight: 550;
+}
+.saved-matching-listings > :is(p, ul) {
+  margin-block-start: 8px;
+}
+.saved-matching-listings > ul {
+  display: grid;
+  gap: 8px;
+  padding-inline-start: 1.125rem;
+  list-style: disc;
+}
+.saved-matching-listings li summary {
+  inline-size: fit-content;
+  cursor: pointer;
+}
 .ra-file-check .detail-facts,
 .ra-file-check .detail-facts > div {
   margin: 0;

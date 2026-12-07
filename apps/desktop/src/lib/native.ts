@@ -1070,6 +1070,14 @@ export const ppssppPlay = {
   },
 };
 
+export async function readSavedMatchingListings(
+  systemId: number,
+  raHash: string,
+  cursor: string | null,
+) {
+  return unwrapCommand(await commands.getRaListingMatches(systemId, raHash, 10, cursor));
+}
+
 export const retroAchievements = {
   read: async (copyId: string, systemId: number) =>
     unwrapCommand(await commands.getRaGameOwnership(copyId, systemId)),

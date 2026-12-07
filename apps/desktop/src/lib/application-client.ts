@@ -53,6 +53,7 @@ import {
   rebindRoot,
   folderWatch,
   reconcileFolders,
+  readSavedMatchingListings,
   refreshRoot,
   retroAchievements,
   retroAchievementsCredentials,
@@ -163,6 +164,7 @@ export interface ApplicationClient {
     Partial<Pick<typeof saveHistory, 'compare'>>;
   readonly manualSaves: typeof manualSaves | null;
   readonly retroAchievements: typeof retroAchievements | null;
+  readonly readSavedMatchingListings?: typeof readSavedMatchingListings;
   readonly retroAchievementsCredentials: typeof retroAchievementsCredentials | null;
   readonly launchModePreference: typeof launchModePreference | null;
   readonly notificationProfiles: typeof notificationProfiles | null;
@@ -282,6 +284,7 @@ const nativeClient: ApplicationClient = {
   manualSaves,
   portable: portableFolders,
   retroAchievements,
+  readSavedMatchingListings,
   retroAchievementsCredentials,
   launchModePreference,
   notificationProfiles,

@@ -64,6 +64,7 @@ import { NesPatchPreparation } from './NesPatchPreparation';
 import { RetroAchievementsProgress } from './RetroAchievementsProgress';
 import { RetroAchievementsSets } from './RetroAchievementsSets';
 import { RetroArchPlay } from './RetroArchPlay';
+import { SavedMatchingListings } from './SavedMatchingListings';
 import { VerifiedCartridgeCopy } from './VerifiedCartridgeCopy';
 
 function ownerStatus(ownership: RaOwnerState | undefined) {
@@ -439,14 +440,13 @@ export function RetroAchievementsCheck(
   const game = data?.ownership?.state === 'matched' ? data.ownership.game : undefined;
   const indexStatus = ownerStatus(data?.ownership);
   const listing = result?.state === 'listed_compatible' ? result.listing : undefined;
-  const confirmedListing =
+  const currentResult =
     request.available &&
     !saved.isError &&
     result?.copyId === request.copyId &&
     result.systemId === request.systemId &&
-    result.observation?.fileSha256 === request.sha256
-      ? listing
-      : undefined;
+    result.observation?.fileSha256 === request.sha256;
+  const confirmedListing = currentResult ? listing : undefined;
   const reviewingCheckpoint = request.reviewedSave?.context?.format === 'retroarch_state_auto';
   const verifiedUnowned = confirmedListing !== undefined && data?.ownership?.state === 'unknown';
   const requiresRawSave = ['d88', 'dsk', 'po', '2mg', 'cas', 'tvc', 'uze'].includes(extension);
@@ -581,6 +581,16 @@ export function RetroAchievementsCheck(
           </div>
         )}
       </div>
+      {currentResult &&
+        result?.state === 'multiple_listings' &&
+        hash &&
+        client.readSavedMatchingListings && (
+          <SavedMatchingListings
+            key={`${request.clientId}:${request.copyId}:${request.sha256}:${request.systemId}:${hash}`}
+            systemId={request.systemId}
+            raHash={hash}
+          />
+        )}
       {game && (
         <Link
           className="text-button"

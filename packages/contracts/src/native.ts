@@ -54,6 +54,7 @@ export const commands = {
 	removeSavedLibraryGame: (gameId: number, savedAt: string, options?: InvokeOptions) => typedError<RaLibraryGameMembership_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("remove_saved_library_game", { gameId, savedAt }, options)),
 	undoSavedLibraryGameRemoval: (gameId: number, removalId: string, options?: InvokeOptions) => typedError<RaLibraryGameUndo_Serialize, CommandError_Serialize>(__TAURI_INVOKE("undo_saved_library_game_removal", { gameId, removalId }, options)),
 	getRaGameOwnership: (copyId: string, systemId: number, options?: InvokeOptions) => typedError<RaGameOwnership_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_game_ownership", { copyId, systemId }, options)),
+	getRaListingMatches: (systemId: number, raHash: string, pageSize: number, cursor: string | null, options?: InvokeOptions) => typedError<RaListingMatchPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_listing_matches", { systemId, raHash, pageSize, cursor }, options)),
 	getRaSavedGame: (gameId: number, options?: InvokeOptions) => typedError<RaSavedGame | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_game", { gameId }, options)),
 	getRaSavedGameProgress: (gameId: number, options?: InvokeOptions) => typedError<RaSelectedGameProgress_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_game_progress", { gameId }, options)),
 	getRaSavedAchievementDates: (gameId: number, accountUlid: string, cursor: string | null, filter: RaAchievementProgressFilter, options?: InvokeOptions) => typedError<RaAchievementProgressPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_achievement_dates", { gameId, accountUlid, cursor, filter }, options)),
@@ -1950,6 +1951,24 @@ export type RaListingMatch = {
 	capturedAt: string,
 	captureSha256: string,
 	labels: string[],
+};
+
+export type RaListingMatchPage = RaListingMatchPage_Serialize | RaListingMatchPage_Deserialize;
+
+export type RaListingMatchPage_Deserialize = {
+	systemId: number,
+	raHash: string,
+	revision: string,
+	listings: RaListingMatch[],
+	nextCursor?: string | null,
+};
+
+export type RaListingMatchPage_Serialize = {
+	systemId: number,
+	raHash: string,
+	revision: string,
+	listings: RaListingMatch[],
+	nextCursor: string | null,
 };
 
 /**  A local patch format supported when rebuilding a recorded NES copy. */
