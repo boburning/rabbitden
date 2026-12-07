@@ -356,6 +356,27 @@ fn transfers_reviewed_metadata_as_a_separate_active_studio_draft() {
     assert!(!temp.path().join("incoming").exists());
 
     fs::write(&file, &saved_bytes).unwrap();
+    let collision = temp.path().join("collision");
+    fs::create_dir(&collision).unwrap();
+    let wal = collision.join("library.sqlite3-wal");
+    fs::write(&wal, &saved_bytes).unwrap();
+    fs::hard_link(&wal, temp.path().join("alternate.json")).unwrap();
+    for selected in ["collision/library.sqlite3-wal", "alternate.json"] {
+        let result = run(
+            "collision",
+            &["import", selected, "--reviewed-sha256", fingerprint],
+            1,
+        );
+        assert_eq!(result["error"]["code"], "invalid_studio_project");
+        assert!(
+            result["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("sidecar files")
+        );
+        assert_eq!(fs::read(&wal).unwrap(), saved_bytes);
+        assert!(!collision.join("library.sqlite3").exists());
+    }
     let imported = run("incoming", &import, 0);
     let imported_id = imported["projectId"].as_str().unwrap();
     assert_ne!(imported_id, id);

@@ -96,7 +96,11 @@ impl LibraryLocation {
                 "Use the package SHA-256 shown in the draft review",
             ));
         }
-        let review = review_studio_draft_package(path).await?;
+        let database = match self {
+            Self::Channel(channel) => channel.checked_database_path()?,
+            Self::Explicit(database) => database.clone(),
+        };
+        let review = read_studio_draft_package(path, Some(database)).await?;
         if !review.package_sha256.eq_ignore_ascii_case(reviewed_sha256) {
             return Err(Error::InvalidStudioProject(
                 "The draft package changed. Review it again before importing",
@@ -109,17 +113,35 @@ impl LibraryLocation {
 
 /// Inspect and fingerprint a package without opening a workspace for changes.
 pub async fn review_studio_draft_package(path: &Path) -> Result<StudioDraftPackageReview> {
+    read_studio_draft_package(path, None).await
+}
+
+async fn read_studio_draft_package(
+    path: &Path,
+    database: Option<PathBuf>,
+) -> Result<StudioDraftPackageReview> {
     let path = path.to_owned();
     tokio::task::spawn_blocking(move || {
-        let file = open_no_follow(&path).map_err(|error| file_error(&path, error))?;
-        if !file
-            .metadata()
-            .map_err(|error| file_error(&path, error))?
-            .is_file()
-        {
-            return Err(Error::InvalidStudioProject(
-                "Choose a regular draft package file",
-            ));
+        let handle = open_no_follow(&path)
+            .and_then(same_file::Handle::from_file)
+            .map_err(|error| file_error(&path, error))?;
+        let file = handle.as_file();
+        if !file.metadata().map_err(|error| file_error(&path, error))?.is_file() {
+            return Err(Error::InvalidStudioProject("Choose a regular draft package file"));
+        }
+        if let Some(database) = database {
+            for reserved in workspace_files(&database) {
+                match open_no_follow(&reserved).and_then(same_file::Handle::from_file) {
+                    Ok(workspace_file) if workspace_file == handle => {
+                        return Err(Error::InvalidStudioProject(
+                            "Choose a draft package outside the destination’s database and sidecar files",
+                        ));
+                    }
+                    Ok(_) => (),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+                    Err(error) => return Err(file_error(&reserved, error)),
+                }
+            }
         }
         let mut bytes = Vec::new();
         file.take(MAX_PACKAGE_BYTES + 1)
