@@ -9,7 +9,7 @@
   "source_changes": false,
   "upstream_tool_maintenance_advisory": "RUSTSEC-2026-0543: chrono remains an upstream CLI-only dependency; app graph is checked separately.",
   "lockfile": "Cargo.lock",
-  "lockfile_sha256": "236578186d161ef5768d6821836e187bdf47197a712e15563899b403f7acb75e",
+  "lockfile_sha256": "e3173da3edc503c5f79f34a6c1b9560da39153ca0517ad398ea10e495ee7065b",
   "provisioning_steps": [
     "Use vp run db:provision; the following verified steps are implemented in scripts/provision-sqlx-cli.ts.",
     "Download source and verify sha256 against this record.",
@@ -22,5 +22,6 @@
   "validated_lock_sqlite_version": "0.39.1",
   "validated_lock_pin_project_lite_version": "0.2.19",
   "validated_lock_crypto_bigint_version": "0.7.9",
-  "validated_lock_ctutils_version": "0.4.8"
+  "validated_lock_ctutils_version": "0.4.8",
+  "validated_lock_serde_json_version": "1.0.157"
 }
