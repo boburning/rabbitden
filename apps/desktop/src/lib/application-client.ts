@@ -45,6 +45,7 @@ import {
   raContentAdvisories,
   raPlayerGoal,
   savedRaGoals,
+  raGameWrapUps,
   raWorkingOn,
   raWorkingOnNotes,
   rebindRoot,
@@ -158,6 +159,7 @@ export interface ApplicationClient {
   readonly raContentAdvisories: typeof raContentAdvisories | null;
   readonly raPlayerGoal: typeof raPlayerGoal | null;
   readonly savedRaGoals: typeof savedRaGoals | null;
+  readonly raGameWrapUps?: typeof raGameWrapUps;
   readonly raWorkingOn: typeof raWorkingOn | null;
   readonly raWorkingOnNotes: typeof raWorkingOnNotes | null;
   readonly retroArchSetup: typeof retroArchSetup | null;
@@ -268,6 +270,7 @@ const nativeClient: ApplicationClient = {
   raContentAdvisories,
   raPlayerGoal,
   savedRaGoals,
+  raGameWrapUps,
   raWorkingOn,
   raWorkingOnNotes,
   retroArchSetup,

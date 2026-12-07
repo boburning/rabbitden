@@ -82,6 +82,9 @@ export const commands = {
 	getRaPlayerGoalAssessment: (gameId: number, accountUlid: string, options?: InvokeOptions) => typedError<RaPlayerGoalAssessment_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_player_goal_assessment", { gameId, accountUlid }, options)),
 	saveRaPlayerGoal: (gameId: number, accountUlid: string, setId: number, kind: RaPlayerGoalKind, mode: PlayMode, options?: InvokeOptions) => typedError<RaPlayerGoalSave, CommandError_Serialize>(__TAURI_INVOKE("save_ra_player_goal", { gameId, accountUlid, setId, kind, mode }, options)),
 	clearRaPlayerGoal: (gameId: number, accountUlid: string, setId: number, kind: RaPlayerGoalKind, mode: PlayMode, options?: InvokeOptions) => typedError<RaPlayerGoalClear, CommandError_Serialize>(__TAURI_INVOKE("clear_ra_player_goal", { gameId, accountUlid, setId, kind, mode }, options)),
+	getRaGameWrapUps: (gameId: number, accountUlid: string, after: string | null, options?: InvokeOptions) => typedError<RaGameWrapUpPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_game_wrap_ups", { gameId, accountUlid, after }, options)),
+	getRaGameWrapUp: (gameId: number, accountUlid: string, entryId: string, options?: InvokeOptions) => typedError<RaGameWrapUp | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_game_wrap_up", { gameId, accountUlid, entryId }, options)),
+	saveRaGameWrapUp: (gameId: number, accountUlid: string, entryId: string, leftOff: string, nextStep: string, options?: InvokeOptions) => typedError<RaGameWrapUpReceipt, CommandError_Serialize>(__TAURI_INVOKE("save_ra_game_wrap_up", { gameId, accountUlid, entryId, leftOff, nextStep }, options)),
 	getRaWorkingOnPage: (gameId: number, setId: number, accountUlid: string, pageSize: number, cursor: string | null, options?: InvokeOptions) => typedError<RaWorkingOnPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_working_on_page", { gameId, setId, accountUlid, pageSize, cursor }, options)),
 	removeRaWorkingOn: (gameId: number, setId: number, accountUlid: string, achievementId: number, options?: InvokeOptions) => typedError<boolean, CommandError_Serialize>(__TAURI_INVOKE("remove_ra_working_on", { gameId, setId, accountUlid, achievementId }, options)),
 	moveRaWorkingOn: (gameId: number, setId: number, accountUlid: string, achievementId: number, direction: RaWorkingOnMoveDirection, options?: InvokeOptions) => typedError<RaWorkingOnMove, CommandError_Serialize>(__TAURI_INVOKE("move_ra_working_on", { gameId, setId, accountUlid, achievementId, direction }, options)),
@@ -1345,6 +1348,40 @@ export type RaGameSets_Serialize = {
 	captureSha256: string,
 	sourceKind: RaCatalogSourceKind,
 	sets: RaGameSet_Serialize[],
+};
+
+export type RaGameWrapUp = {
+	entryId: string,
+	savedAt: string,
+	leftOff: string,
+	nextStep: string,
+};
+
+export type RaGameWrapUpPage = RaGameWrapUpPage_Serialize | RaGameWrapUpPage_Deserialize;
+
+export type RaGameWrapUpPage_Deserialize = {
+	accountUlid: string,
+	gameId: number,
+	entries: RaGameWrapUpSummary[],
+	nextAfterEntryId?: string | null,
+};
+
+export type RaGameWrapUpPage_Serialize = {
+	accountUlid: string,
+	gameId: number,
+	entries: RaGameWrapUpSummary[],
+	nextAfterEntryId: string | null,
+};
+
+export type RaGameWrapUpReceipt = {
+	entryId: string,
+	savedAt: string,
+	added: boolean,
+};
+
+export type RaGameWrapUpSummary = {
+	entryId: string,
+	savedAt: string,
 };
 
 /**  An on-demand identification observation for a selected library copy. */

@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { ApplicationError, errorMessage } from '../lib/errors';
 import { formatDate } from '../lib/format';
 import {
-  applicationKeys,
+  raProfileSelectionOptions,
   raSelectedProfileQueryOptions,
   type RaProfileClient,
 } from '../lib/library-queries';
@@ -26,19 +26,10 @@ export function RetroAchievementsProfile({
   const cache = useQueryClient();
   const selectedOptions = raSelectedProfileQueryOptions(clientId, service);
   const selectedKey = selectedOptions.queryKey;
-  const selectionKey = [...selectedKey, 'select'] as const;
+  const selectionOptions = raProfileSelectionOptions(clientId, service, cache);
+  const selectionKey = selectionOptions.mutationKey;
   const selected = useQuery(selectedOptions);
-  const select = useMutation({
-    mutationKey: selectionKey,
-    mutationFn: (accountUlid: string | null) => service.select(accountUlid),
-    networkMode: 'always',
-    retry: false,
-    onSuccess: async (profile) => {
-      await cache.cancelQueries({ queryKey: selectedKey, exact: true });
-      cache.setQueryData(selectedKey, profile);
-      await cache.resetQueries({ queryKey: applicationKeys.raSelectedProgress(clientId) });
-    },
-  });
+  const select = useMutation(selectionOptions);
   const find = useMutation({
     mutationFn: (identifier: string) => service.find(identifier),
     networkMode: 'always',

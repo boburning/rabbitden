@@ -10,6 +10,7 @@ use sqlx::{Sqlite, SqliteConnection, Transaction};
 use std::{num::NonZeroU32, path::PathBuf};
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaGameWrapUpSummary {
     pub entry_id: String,
@@ -17,6 +18,7 @@ pub struct RaGameWrapUpSummary {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaGameWrapUp {
     pub entry_id: String,
@@ -26,6 +28,7 @@ pub struct RaGameWrapUp {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaGameWrapUpPage {
     pub account_ulid: String,
@@ -35,6 +38,7 @@ pub struct RaGameWrapUpPage {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaGameWrapUpReceipt {
     pub entry_id: String,
@@ -50,9 +54,31 @@ impl LibraryLocation {
         game_id: NonZeroU32,
         entry_id: &str,
     ) -> Result<Option<RaGameWrapUp>> {
+        self.read_game_wrap_up(account, None, game_id, entry_id)
+            .await
+    }
+
+    /// Read one private wrap-up only while the expected profile remains selected.
+    pub async fn ra_selected_game_wrap_up(
+        &self,
+        expected_account: &str,
+        game_id: NonZeroU32,
+        entry_id: &str,
+    ) -> Result<Option<RaGameWrapUp>> {
+        self.read_game_wrap_up(None, Some(expected_account), game_id, entry_id)
+            .await
+    }
+
+    async fn read_game_wrap_up(
+        &self,
+        account: Option<&str>,
+        expected_account: Option<&str>,
+        game_id: NonZeroU32,
+        entry_id: &str,
+    ) -> Result<Option<RaGameWrapUp>> {
         let entry_id = normalize_entry_id(entry_id)?;
         let mut read = self.open_game_wrap_ups().await?;
-        let account = saved_account(&mut read, account).await?;
+        let account = wrap_up_account(&mut read, account, expected_account).await?;
         let game = i64::from(game_id.get());
         let entry = read_wrap_up(&mut read, &account, game, &entry_id).await?;
         read.commit().await?;
@@ -67,6 +93,30 @@ impl LibraryLocation {
         limit: u16,
         after: Option<&str>,
     ) -> Result<RaGameWrapUpPage> {
+        self.read_game_wrap_up_page(account, None, game_id, limit, after)
+            .await
+    }
+
+    /// Read wrap-up dates only while the expected profile remains selected.
+    pub async fn ra_selected_game_wrap_ups(
+        &self,
+        expected_account: &str,
+        game_id: NonZeroU32,
+        limit: u16,
+        after: Option<&str>,
+    ) -> Result<RaGameWrapUpPage> {
+        self.read_game_wrap_up_page(None, Some(expected_account), game_id, limit, after)
+            .await
+    }
+
+    async fn read_game_wrap_up_page(
+        &self,
+        account: Option<&str>,
+        expected_account: Option<&str>,
+        game_id: NonZeroU32,
+        limit: u16,
+        after: Option<&str>,
+    ) -> Result<RaGameWrapUpPage> {
         if !(1..=100).contains(&limit) {
             return Err(Error::InvalidLibraryPage(
                 "Choose a page size between 1 and 100",
@@ -74,7 +124,7 @@ impl LibraryLocation {
         }
         let after = after.map(normalize_entry_id).transpose()?;
         let mut read = self.open_game_wrap_ups().await?;
-        let account_ulid = saved_account(&mut read, account).await?;
+        let account_ulid = wrap_up_account(&mut read, account, expected_account).await?;
         let game = i64::from(game_id.get());
         let before = match after {
             None => i64::MAX,
@@ -160,6 +210,39 @@ impl LibraryLocation {
         left_off: &str,
         next_step: &str,
     ) -> Result<RaGameWrapUpReceipt> {
+        self.save_game_wrap_up(account, None, game_id, entry_id, left_off, next_step)
+            .await
+    }
+
+    /// Save a draft only while its expected profile remains selected.
+    pub async fn save_selected_ra_game_wrap_up(
+        &self,
+        expected_account: &str,
+        game_id: NonZeroU32,
+        entry_id: &str,
+        left_off: &str,
+        next_step: &str,
+    ) -> Result<RaGameWrapUpReceipt> {
+        self.save_game_wrap_up(
+            None,
+            Some(expected_account),
+            game_id,
+            Some(entry_id),
+            left_off,
+            next_step,
+        )
+        .await
+    }
+
+    async fn save_game_wrap_up(
+        &self,
+        account: Option<&str>,
+        expected_account: Option<&str>,
+        game_id: NonZeroU32,
+        entry_id: Option<&str>,
+        left_off: &str,
+        next_step: &str,
+    ) -> Result<RaGameWrapUpReceipt> {
         if left_off.trim().is_empty() && next_step.trim().is_empty() {
             return Err(Error::InvalidRaGameWrapUp(
                 "Write where you left off or what you plan to do next",
@@ -173,7 +256,7 @@ impl LibraryLocation {
         let entry_id = entry_id.map(normalize_entry_id).transpose()?;
         let library = self.open().await?;
         let mut write = library.pool.begin_with("BEGIN IMMEDIATE").await?;
-        let account = saved_account(&mut write, account).await?;
+        let account = wrap_up_account(&mut write, account, expected_account).await?;
         let game = i64::from(game_id.get());
         let saved_at = Timestamp::now().to_string();
 
@@ -212,6 +295,20 @@ impl LibraryLocation {
             added: true,
         })
     }
+}
+
+async fn wrap_up_account(
+    connection: &mut SqliteConnection,
+    account: Option<&str>,
+    expected: Option<&str>,
+) -> Result<String> {
+    let account = saved_account(connection, account).await?;
+    if expected.is_some_and(|expected| expected != account) {
+        return Err(Error::InvalidRaAccountIdentifier(
+            "The selected RetroAchievements profile changed. Switch back to retry this wrap-up.",
+        ));
+    }
+    Ok(account)
 }
 
 async fn read_wrap_up(

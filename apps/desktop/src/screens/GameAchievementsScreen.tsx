@@ -15,6 +15,7 @@ import { GameFinishGoal } from '../components/GameFinishGoal';
 import { GameLibraryMembership } from '../components/GameLibraryMembership';
 import { GameRetroArchPlay } from '../components/GameRetroArchPlay';
 import { GameWorkingOn } from '../components/GameWorkingOn';
+import { GameWrapUps } from '../components/GameWrapUps';
 import { LaunchModeSetting } from '../components/LaunchModeSetting';
 import { RetroAchievementsProgress } from '../components/RetroAchievementsProgress';
 import { useApplication } from '../lib/application-context';
@@ -274,6 +275,15 @@ export function GameAchievementsScreen() {
                 }}
               />
             )}
+          {capabilities.data?.localInventory && client.raGameWrapUps && profiles && (
+            <GameWrapUps
+              key={`wrap-ups-${client.id}-${game.gameId}`}
+              clientId={client.id}
+              gameId={game.gameId}
+              profiles={profiles}
+              service={client.raGameWrapUps}
+            />
+          )}
           {result.isSuccess && capabilities.data?.localInventory && client.launchModePreference && (
             <LaunchModeSetting
               key={`launch-mode-${game.gameId}`}
