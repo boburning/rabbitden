@@ -233,7 +233,8 @@ pub(crate) use save_snapshots::MAX_SAVE_BYTES;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) use save_snapshots::export_verified_recovery_save;
 pub use save_snapshots::{
-    CartridgeSaveHandoffReview, RetroArchSaveContext, SaveComparison, SaveFileExport,
+    CartridgeSaveHandoffReview, PracticeAttempt, PracticeAttemptPage, PracticePlan,
+    PracticePlanPage, PracticePlanSummary, RetroArchSaveContext, SaveComparison, SaveFileExport,
     SaveHandoffOrigin, SaveHistoryCopyState, SaveHistoryEntry, SaveHistoryPage,
     SaveHistorySelection, SaveRestore, SaveSnapshot, SaveSnapshotComparison, SaveSnapshotPage,
     copy_restored_save, copy_reviewed_restored_save, verify_restored_save,
