@@ -184,7 +184,7 @@ export const commands = {
 	saveRetroarchFiles: (files: RetroArchFiles, system: RetroArchSetupSystem, options?: InvokeOptions) => typedError<RetroArchSetupCheck_Serialize, CommandError_Serialize>(__TAURI_INVOKE("save_retroarch_files", { files, system }, options)),
 	getRetroarchRecoveryFiles: (copyId: string, sourceSha256: string, kind: RetroArchRecoveryKind, options?: InvokeOptions) => typedError<RetroArchRecoveryFiles_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_recovery_files", { copyId, sourceSha256, kind }, options)),
 	exportRetroarchRecoveryFile: (copyId: string, sourceSha256: string, kind: RetroArchRecoveryKind, selected: string, destination: string, options?: InvokeOptions) => typedError<SaveFileExport_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("export_retroarch_recovery_file", { copyId, sourceSha256, kind, selected, destination }, options)),
-	keepRetroarchRecoveryCheckpoint: (copyId: string, sourceSha256: string, selected: string, recordSha256: string, options?: InvokeOptions) => typedError<SaveSnapshot_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("keep_retroarch_recovery_checkpoint", { copyId, sourceSha256, selected, recordSha256 }, options)),
+	keepRetroarchRecoveryFile: (copyId: string, sourceSha256: string, kind: RetroArchRecoveryKind, selected: string, recordSha256: string, options?: InvokeOptions) => typedError<SaveSnapshot_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("keep_retroarch_recovery_file", { copyId, sourceSha256, kind, selected, recordSha256 }, options)),
 	getRetroarchSaveHistory: (copyId: string, sourceSha256: string, pageGameId: number, raHash: string, before: string | null, options?: InvokeOptions) => typedError<SaveSnapshotPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_save_history", { copyId, sourceSha256, pageGameId, raHash, before }, options)),
 	compareRetroarchSave: (copyId: string, sourceSha256: string, pageGameId: number, raHash: string, snapshotId: string, path: string, options?: InvokeOptions) => typedError<SaveComparison | null, CommandError_Serialize>(__TAURI_INVOKE("compare_retroarch_save", { copyId, sourceSha256, pageGameId, raHash, snapshotId, path }, options)),
 	exportRetroarchSave: (copyId: string, sourceSha256: string, pageGameId: number, raHash: string, snapshotId: string, destination: string, options?: InvokeOptions) => typedError<SaveRestore_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("export_retroarch_save", { copyId, sourceSha256, pageGameId, raHash, snapshotId, destination }, options)),
@@ -2532,14 +2532,14 @@ export type RetroArchRecoveryFile_Deserialize = {
 	path: string,
 	savedSha256: string,
 	sizeBytes: number,
-	checkpointRecordSha256?: string | null,
+	recoveryRecordSha256?: string | null,
 };
 
 export type RetroArchRecoveryFile_Serialize = {
 	path: string,
 	savedSha256: string,
 	sizeBytes: number,
-	checkpointRecordSha256?: string,
+	recoveryRecordSha256?: string,
 };
 
 export type RetroArchRecoveryFiles = RetroArchRecoveryFiles_Serialize | RetroArchRecoveryFiles_Deserialize;

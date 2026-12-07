@@ -1,7 +1,6 @@
 use super::{
-    CheckpointRecoveryRecord, RetroArchRecoveryFiles, RetroArchRecoveryKind,
-    add_checkpoint_records, checkpoint, read_checkpoint_and_payload, reader, recovery_scope,
-    workspace_files,
+    RecoveryRecord, RetroArchRecoveryFiles, RetroArchRecoveryKind, add_recovery_records,
+    read_record_and_payload, reader, record, recovery_scope, workspace_files,
 };
 use crate::{
     Channel, Error, LibraryLocation, Result, SaveFileExport,
@@ -24,11 +23,9 @@ use std::{
 pub(crate) async fn retain(
     channel: Option<Channel>,
     database: &Path,
-    copy_id: String,
-    source_sha256: String,
     content: Vec<u8>,
     fingerprint: LocalFingerprint,
-    record: Option<CheckpointRecoveryRecord>,
+    record: RecoveryRecord,
 ) -> Result<String> {
     let database = database.to_owned();
     tokio::task::spawn_blocking(move || {
@@ -36,12 +33,8 @@ pub(crate) async fn retain(
             Some(channel) => LibraryLocation::Channel(channel),
             None => LibraryLocation::Explicit(database),
         };
-        let kind = if record.is_some() {
-            RetroArchRecoveryKind::Checkpoint
-        } else {
-            RetroArchRecoveryKind::CartridgeSave
-        };
-        let (root, parts) = scope_path(&location, &copy_id, &source_sha256, kind)?;
+        let kind = record.kind()?;
+        let (root, parts) = scope_path(&location, &record.copy_id, &record.source_sha256, kind)?;
         fs::create_dir_all(&root).map_err(|error| file_error(&root, error))?;
         retain_at(
             &root,
@@ -49,7 +42,7 @@ pub(crate) async fn retain(
             &content,
             &fingerprint,
             kind,
-            record.as_ref(),
+            Some(&record),
         )
     })
     .await?
@@ -150,34 +143,16 @@ fn existing_scope(
     }
 }
 
-fn recovery_suffix(kind: RetroArchRecoveryKind) -> &'static str {
-    match kind {
-        RetroArchRecoveryKind::Checkpoint => ".state.auto",
-        RetroArchRecoveryKind::CartridgeSave => ".srm",
-    }
-}
-
 fn recovery_checksum(name: &str, kind: RetroArchRecoveryKind) -> Option<&str> {
     let key = name
         .strip_prefix("retroarch-save-")?
-        .strip_suffix(recovery_suffix(kind))?;
-    let checksum = match (kind, key.split_once('-')) {
-        (RetroArchRecoveryKind::Checkpoint, Some((checksum, record_sha256)))
-            if checkpoint::is_record_sha256(record_sha256) =>
-        {
-            checksum
-        }
-        (_, None) => key,
+        .strip_suffix(kind.suffix())?;
+    let checksum = match key.split_once('-') {
+        Some((checksum, record_sha256)) if record::is_record_sha256(record_sha256) => checksum,
+        None => key,
         _ => return None,
     };
-    is_lower_hex(checksum, 64).then_some(checksum)
-}
-
-fn is_lower_hex(checksum: &str, length: usize) -> bool {
-    checksum.len() == length
-        && checksum
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    record::is_record_sha256(checksum).then_some(checksum)
 }
 
 pub(super) fn read(
@@ -191,9 +166,14 @@ pub(super) fn read(
     };
     let anchored = directory_path(&directory);
     let mut files = reader::read(&anchored, &display, |name| recovery_checksum(name, kind))?;
-    if matches!(kind, RetroArchRecoveryKind::Checkpoint) {
-        add_checkpoint_records(&mut files, &anchored, location, copy_id, source_sha256);
-    }
+    add_recovery_records(
+        &mut files,
+        &anchored,
+        location,
+        copy_id,
+        source_sha256,
+        kind,
+    );
     Ok(files)
 }
 
@@ -201,19 +181,20 @@ pub(super) fn restore(
     location: &LibraryLocation,
     copy_id: &str,
     source_sha256: &str,
+    kind: RetroArchRecoveryKind,
     selected: &Path,
     record_sha256: &str,
-) -> Result<(CheckpointRecoveryRecord, SaveBytes)> {
-    let kind = RetroArchRecoveryKind::Checkpoint;
+) -> Result<(RecoveryRecord, SaveBytes)> {
     let (display, directory) =
         existing_scope(location, copy_id, source_sha256, kind)?.ok_or_else(|| wrong_file(kind))?;
     let (name, checksum) = selected_name(&display, kind, selected)?;
     let source = directory_path(&directory).join(name);
-    read_checkpoint_and_payload(
+    read_record_and_payload(
         &source,
         location,
         copy_id,
         source_sha256,
+        kind,
         checksum,
         record_sha256,
     )
@@ -277,7 +258,7 @@ fn retain_at(
     content: &[u8],
     fingerprint: &LocalFingerprint,
     kind: RetroArchRecoveryKind,
-    record: Option<&CheckpointRecoveryRecord>,
+    record: Option<&RecoveryRecord>,
 ) -> Result<String> {
     let display = parts
         .into_iter()
@@ -287,8 +268,8 @@ fn retain_at(
     // Use the same descriptor-relative publication path as Linux emulator
     // preferences. Keep the handle until the write and recheck complete.
     let anchored = directory_path(&directory);
-    let suffix = recovery_suffix(kind);
-    let record = record.and_then(|record| checkpoint::encode(record).ok());
+    let suffix = kind.suffix();
+    let record = record.and_then(|record| record::encode(record).ok());
     let name = match &record {
         Some(record) => format!(
             "retroarch-save-{}-{}{suffix}",
@@ -324,7 +305,7 @@ fn retain_at(
     check_binding()?;
     if let Some(record) = &record {
         // The independently verified bytes remain exportable if the record cannot be kept.
-        let _ = checkpoint::publish(&output, record, check_binding);
+        let _ = record::publish(&output, record, check_binding);
     }
     Ok(reported_name)
 }
@@ -464,7 +445,7 @@ mod tests {
             assert_eq!(listed.files.len(), 1);
             assert_eq!(Path::new(&listed.files[0].path), retained);
             assert!(list(other_kind).files.is_empty());
-            let output = root.path().join(format!("export{}", recovery_suffix(kind)));
+            let output = root.path().join(format!("export{}", kind.suffix()));
             assert!(
                 export_from_scope(&scope, display, &[], other_kind, retained, &output).is_err()
             );
@@ -484,9 +465,7 @@ mod tests {
             let changed = list(kind);
             assert!(changed.files.is_empty());
             assert_eq!(changed.changed, 1);
-            let new_output = root
-                .path()
-                .join(format!("changed{}", recovery_suffix(kind)));
+            let new_output = root.path().join(format!("changed{}", kind.suffix()));
             assert!(export_from_scope(&scope, display, &[], kind, retained, &new_output).is_err());
             assert!(!new_output.exists());
             assert_eq!(fs::read(output).unwrap(), content);
@@ -543,7 +522,30 @@ mod tests {
 
     #[tokio::test]
     async fn explicit_recovery_uses_the_opened_path_after_workspace_replacement() {
-        use crate::channel::{RETROARCH_WORKSPACE_NAMESPACE, explicit_workspace_cache};
+        for kind in [
+            RetroArchRecoveryKind::Checkpoint,
+            RetroArchRecoveryKind::CartridgeSave,
+        ] {
+            verify_explicit_recovery(kind).await;
+        }
+    }
+
+    async fn verify_explicit_recovery(kind: RetroArchRecoveryKind) {
+        use crate::{
+            channel::{RETROARCH_WORKSPACE_NAMESPACE, explicit_workspace_cache},
+            emulators::retroarch_session::CHECKPOINT_FORMAT,
+        };
+
+        let (file_name, format, other_kind) = match kind {
+            RetroArchRecoveryKind::Checkpoint => (
+                "cartridge.state.auto",
+                CHECKPOINT_FORMAT,
+                RetroArchRecoveryKind::CartridgeSave,
+            ),
+            RetroArchRecoveryKind::CartridgeSave => {
+                ("cartridge.srm", "srm", RetroArchRecoveryKind::Checkpoint)
+            }
+        };
 
         let root = tempfile::tempdir().unwrap();
         let selected = root.path().join("selected");
@@ -557,15 +559,15 @@ mod tests {
 
         fs::rename(&selected, root.path().join("moved")).unwrap();
         std::os::unix::fs::symlink(&other, &selected).unwrap();
-        let content = b"captured checkpoint";
+        let content = b"captured save";
         let fingerprint = fingerprint_reader(content.as_slice(), None, || Ok(())).unwrap();
-        let record = CheckpointRecoveryRecord::new(
-            super::super::CheckpointWorkspace {
+        let record = RecoveryRecord::new(
+            super::super::RecoveryWorkspace {
                 binding: &super::super::workspace_binding(&database, None),
                 copy_id: "copy",
                 source_sha256: "source",
             },
-            "cartridge.state.auto",
+            file_name,
             "2026-12-01T00:00:00Z".into(),
             2,
             crate::RetroArchSaveContext {
@@ -578,7 +580,7 @@ mod tests {
                 retroarch_version: "1.20.0".into(),
                 executable_sha256: "d".repeat(64),
                 core_sha256: "e".repeat(64),
-                format: crate::emulators::retroarch_session::CHECKPOINT_FORMAT.into(),
+                format: format.into(),
                 account_observed: None,
                 mode_observed: None,
                 input_snapshot_id: None,
@@ -586,17 +588,9 @@ mod tests {
             &fingerprint,
         );
         let retained = PathBuf::from(
-            retain(
-                None,
-                &database,
-                "copy".into(),
-                "source".into(),
-                content.to_vec(),
-                fingerprint,
-                Some(record),
-            )
-            .await
-            .unwrap(),
+            retain(None, &database, content.to_vec(), fingerprint, record)
+                .await
+                .unwrap(),
         );
         assert!(
             fs::canonicalize(&retained)
@@ -607,7 +601,6 @@ mod tests {
         assert!(fs::read_dir(&other).unwrap().next().is_none());
         fs::write(other.join("library.sqlite3"), b"replacement workspace").unwrap();
 
-        let kind = RetroArchRecoveryKind::Checkpoint;
         let replaced = super::super::read_retroarch_recovery_files(
             LibraryLocation::Explicit(database.clone()),
             "copy".into(),
@@ -630,11 +623,25 @@ mod tests {
         .unwrap();
         assert_eq!(listed.files.len(), 1);
         assert_eq!(Path::new(&listed.files[0].path), retained);
-        let approved = listed.files[0].checkpoint_record_sha256.as_deref().unwrap();
+        let approved = listed.files[0].recovery_record_sha256.as_deref().unwrap();
 
-        let (record, _) = checkpoint::read(
+        let location = LibraryLocation::Explicit(database.clone());
+        let (restored, bytes) =
+            restore(&location, "copy", "source", kind, &retained, approved).unwrap();
+        assert_eq!(restored.file_name, file_name);
+        assert_eq!(restored.context.format, format);
+        assert_eq!(restored.launch_order, 2);
+        assert_eq!(bytes.fingerprint.sha256, listed.files[0].saved_sha256);
+        assert_eq!(bytes.fingerprint.size_bytes, content.len() as u64);
+        assert!(matches!(
+            restore(&location, "copy", "source", other_kind, &retained, approved),
+            Err(Error::InvalidSaveSnapshot(_))
+        ));
+
+        let (record, _) = record::read(
             &retained,
-            super::super::CheckpointWorkspace {
+            kind,
+            super::super::RecoveryWorkspace {
                 binding: &super::super::workspace_binding(&database, None),
                 copy_id: "copy",
                 source_sha256: "source",
@@ -662,9 +669,9 @@ mod tests {
         let other_location = LibraryLocation::Explicit(other_database);
         let copied = read(&other_location, "copy", "source", kind).unwrap();
         assert_eq!(copied.files.len(), 1);
-        assert!(copied.files[0].checkpoint_record_sha256.is_none());
+        assert!(copied.files[0].recovery_record_sha256.is_none());
         assert!(matches!(
-            restore(&other_location, "copy", "source", &moved, approved),
+            restore(&other_location, "copy", "source", kind, &moved, approved),
             Err(Error::InvalidSaveSnapshot(_))
         ));
         fs::remove_dir_all(
@@ -674,7 +681,7 @@ mod tests {
         )
         .unwrap();
 
-        let record_path = checkpoint::record_path(&retained);
+        let record_path = record::record_path(&retained);
         let original_record = fs::read(&record_path).unwrap();
         let mut changed_record: serde_json::Value =
             serde_json::from_slice(&original_record).unwrap();
@@ -690,8 +697,8 @@ mod tests {
         .unwrap();
         assert_eq!(changed.files.len(), 1);
         assert_eq!(changed.files[0].saved_sha256, listed.files[0].saved_sha256);
-        assert!(changed.files[0].checkpoint_record_sha256.is_none());
-        let output = root.path().join("export.state.auto");
+        assert!(changed.files[0].recovery_record_sha256.is_none());
+        let output = root.path().join(format!("export{}", kind.suffix()));
         let exported = super::super::export_retroarch_recovery_file(
             LibraryLocation::Explicit(database.clone()),
             "copy".into(),

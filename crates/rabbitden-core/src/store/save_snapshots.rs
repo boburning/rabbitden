@@ -119,7 +119,7 @@ pub(crate) struct SaveBytes {
 struct RetroArchSnapshotCapture<'a> {
     context: &'a RetroArchSaveContext,
     launch_order: Option<i64>,
-    checkpoint_id: Option<String>,
+    recovery_id: Option<String>,
     captured_at: Option<&'a str>,
 }
 
@@ -657,9 +657,7 @@ impl Library {
     ) -> Result<crate::RetroArchSaveCapture> {
         use crate::{
             RetroArchSaveCapture,
-            emulators::retroarch_recovery::{
-                CheckpointRecoveryRecord, CheckpointWorkspace, workspace_binding,
-            },
+            emulators::retroarch_recovery::{RecoveryRecord, RecoveryWorkspace, workspace_binding},
         };
 
         let file_name = snapshot_file_name(file.path)?;
@@ -678,21 +676,18 @@ impl Library {
         {
             return Err(invalid("The save size does not match this cartridge"));
         }
-        let checkpoint = (context.format == crate::emulators::retroarch_session::CHECKPOINT_FORMAT)
-            .then(|| {
-                CheckpointRecoveryRecord::new(
-                    CheckpointWorkspace {
-                        binding: &workspace_binding(&self.database_path, channel),
-                        copy_id,
-                        source_sha256,
-                    },
-                    file_name,
-                    jobs::now(),
-                    launch_order,
-                    context.clone(),
-                    &save.fingerprint,
-                )
-            });
+        let record = RecoveryRecord::new(
+            RecoveryWorkspace {
+                binding: &workspace_binding(&self.database_path, channel),
+                copy_id,
+                source_sha256,
+            },
+            file_name,
+            jobs::now(),
+            launch_order,
+            context,
+            &save.fingerprint,
+        );
         let publication = self
             .publish_save_snapshot(
                 copy_id,
@@ -700,14 +695,10 @@ impl Library {
                 file_name,
                 &save,
                 Some(RetroArchSnapshotCapture {
-                    context: &context,
-                    launch_order: Some(launch_order),
-                    checkpoint_id: checkpoint
-                        .as_ref()
-                        .map(CheckpointRecoveryRecord::snapshot_id),
-                    captured_at: checkpoint
-                        .as_ref()
-                        .map(|record| record.captured_at.as_str()),
+                    context: &record.context,
+                    launch_order: Some(record.launch_order),
+                    recovery_id: Some(record.snapshot_id()),
+                    captured_at: Some(&record.captured_at),
                 }),
             )
             .await;
@@ -719,11 +710,9 @@ impl Library {
                 let retained = crate::emulators::retroarch_recovery::retain(
                     channel,
                     &self.database_path,
-                    copy_id.to_owned(),
-                    source_sha256.to_owned(),
                     save.content,
                     save.fingerprint,
-                    checkpoint,
+                    record,
                 )
                 .await;
                 let retained_file = Some(retained.unwrap_or(recovery_path));
@@ -736,13 +725,14 @@ impl Library {
         })
     }
 
-    /// Verify an explicitly selected retained checkpoint and retry its original publication.
+    /// Verify an explicitly selected retained RetroArch file and retry its original publication.
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-    pub async fn keep_recovered_retroarch_checkpoint(
+    pub async fn keep_recovered_retroarch_file(
         &self,
         channel: Option<crate::Channel>,
         copy_id: String,
         source_sha256: String,
+        kind: crate::RetroArchRecoveryKind,
         selected: PathBuf,
         record_sha256: String,
     ) -> Result<SaveSnapshot> {
@@ -753,16 +743,17 @@ impl Library {
                     .await
                     .map_err(|error| file_error(&database, error))?;
                 if canonical != self.database_path {
-                    return Err(invalid("Open the workspace that kept this checkpoint"));
+                    return Err(invalid("Open the workspace that kept this RetroArch file"));
                 }
                 crate::LibraryLocation::Channel(channel)
             }
             None => crate::LibraryLocation::Explicit(self.database_path.clone()),
         };
-        let (record, save) = crate::emulators::retroarch_recovery::read_reviewed_checkpoint(
+        let (record, save) = crate::emulators::retroarch_recovery::read_reviewed_recovery(
             location,
             copy_id,
             source_sha256,
+            kind,
             selected,
             record_sha256,
         )
@@ -775,7 +766,7 @@ impl Library {
             Some(RetroArchSnapshotCapture {
                 context: &record.context,
                 launch_order: Some(record.launch_order),
-                checkpoint_id: Some(record.snapshot_id()),
+                recovery_id: Some(record.snapshot_id()),
                 captured_at: Some(&record.captured_at),
             }),
         )
@@ -939,9 +930,9 @@ impl Library {
     ) -> Result<SaveSnapshot> {
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         require_private_save_workspace(&self.database_path)?;
-        let checkpoint_id = capture
+        let recovery_id = capture
             .as_ref()
-            .and_then(|capture| capture.checkpoint_id.as_deref());
+            .and_then(|capture| capture.recovery_id.as_deref());
         let captured_at = capture
             .as_ref()
             .and_then(|capture| capture.captured_at)
@@ -970,7 +961,7 @@ impl Library {
                 "The workspace changed before it could store the RetroArch save",
             ));
         }
-        if let Some(id) = checkpoint_id
+        if let Some(id) = recovery_id
             && let Some(existing) = read_snapshot_summary(&mut write, id).await?
         {
             if existing.copy_id == copy_id
@@ -981,12 +972,24 @@ impl Library {
                 && existing.sha256 == save.fingerprint.sha256
                 && existing.context.as_ref().map(|context| &context.0)
                     == context.as_ref().map(|context| context.0)
+                && sqlx::query_scalar!(
+                    r#"SELECT EXISTS(
+                           SELECT 1 FROM save_snapshots WHERE id = ? AND content = ?
+                           AND json_type(context, '$.launchOrder') = 'integer'
+                           AND json_extract(context, '$.launchOrder') = ?
+                       ) AS "matches_capture!: bool""#,
+                    id,
+                    save.content,
+                    launch_order,
+                )
+                .fetch_one(&mut *write)
+                .await?
             {
                 write.commit().await?;
                 return Ok(existing);
             }
             return Err(invalid(
-                "The workspace contains a different checkpoint for this recovery record",
+                "The workspace contains a different save for this recovery record",
             ));
         }
         let snapshot = sqlx::query_as!(
@@ -1006,7 +1009,7 @@ impl Library {
                ))
                RETURNING id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256,
                          context as "context: Json<RetroArchSaveContext>""#,
-            checkpoint_id, copy_sha256, file_name, captured_at, size_bytes, save.fingerprint.sha256, save.content,
+            recovery_id, copy_sha256, file_name, captured_at, size_bytes, save.fingerprint.sha256, save.content,
             launch_order, context as _, context as _, launch_order, copy_id,
             manual_fingerprint, manual_fingerprint
         )
@@ -1842,6 +1845,86 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn recovery_retry_refuses_an_existing_snapshot_with_changed_bytes_or_order() {
+        let temp = tempfile::tempdir().unwrap();
+        let games = temp.path().join("games");
+        fs::create_dir(&games).unwrap();
+        fs::write(games.join("original.nes"), b"synthetic cartridge").unwrap();
+        let library = LibraryLocation::Explicit(temp.path().join("library.sqlite3"))
+            .open()
+            .await
+            .unwrap();
+        library.scan(&games).await.unwrap();
+        let inventory = library.snapshot().await.unwrap();
+        let copy = &inventory.entries[0];
+        let bytes = b"captured SRAM";
+        let save = SaveBytes {
+            fingerprint: fingerprint_reader(bytes.as_slice(), None, || Ok(())).unwrap(),
+            content: bytes.to_vec(),
+        };
+        let context = RetroArchSaveContext {
+            system_id: 7,
+            page_game_id: 42,
+            owner_game_id: None,
+            ra_hash: "a".repeat(32),
+            listing_capture_sha256: "b".repeat(64),
+            content_sha256: copy.sha256.clone(),
+            retroarch_version: "1.22.2".into(),
+            executable_sha256: "c".repeat(64),
+            core_sha256: "d".repeat(64),
+            format: "srm".into(),
+            account_observed: None,
+            mode_observed: None,
+            input_snapshot_id: None,
+        };
+        let order = library.reserve_retroarch_play_order().await.unwrap();
+        let id = "a".repeat(32);
+        let publish = || {
+            library.publish_save_snapshot(
+                &copy.id,
+                Some(&copy.sha256),
+                "cartridge.srm",
+                &save,
+                Some(RetroArchSnapshotCapture {
+                    context: &context,
+                    launch_order: Some(order),
+                    recovery_id: Some(id.clone()),
+                    captured_at: Some("2026-12-01T00:00:00Z"),
+                }),
+            )
+        };
+        assert_eq!(publish().await.unwrap().id, id);
+        assert_eq!(publish().await.unwrap().id, id);
+
+        sqlx::query("UPDATE save_snapshots SET content = zeroblob(size_bytes) WHERE id = ?")
+            .bind(&id)
+            .execute(&library.pool)
+            .await
+            .unwrap();
+        let changed_bytes = publish().await;
+
+        sqlx::query("UPDATE save_snapshots SET content = ?, context = json_remove(context, '$.launchOrder') WHERE id = ?")
+            .bind(bytes.as_slice())
+            .bind(&id)
+            .execute(&library.pool)
+            .await
+            .unwrap();
+        let missing_order = publish().await;
+
+        assert!(matches!(changed_bytes, Err(Error::InvalidSaveSnapshot(_))));
+        assert!(matches!(missing_order, Err(Error::InvalidSaveSnapshot(_))));
+        assert_eq!(
+            library
+                .save_snapshots(&copy.id, None)
+                .await
+                .unwrap()
+                .snapshots
+                .len(),
+            1
+        );
+    }
+
+    #[tokio::test]
     async fn retroarch_input_requires_verified_bytes_and_matching_copy_revision() {
         let temp = tempfile::tempdir().unwrap();
         let games = temp.path().join("games");
@@ -1972,7 +2055,7 @@ mod tests {
                 Some(RetroArchSnapshotCapture {
                     context: &context(),
                     launch_order: None,
-                    checkpoint_id: None,
+                    recovery_id: None,
                     captured_at: None,
                 }),
             )
@@ -2055,7 +2138,7 @@ mod tests {
                 Some(RetroArchSnapshotCapture {
                     context: &expected,
                     launch_order: Some(order),
-                    checkpoint_id: None,
+                    recovery_id: None,
                     captured_at: None,
                 }),
             )
@@ -2080,7 +2163,7 @@ mod tests {
                 Some(RetroArchSnapshotCapture {
                     context: &other_system,
                     launch_order: Some(other_order),
-                    checkpoint_id: None,
+                    recovery_id: None,
                     captured_at: None,
                 }),
             )
@@ -2142,7 +2225,7 @@ mod tests {
                 Some(RetroArchSnapshotCapture {
                     context: &matching_context,
                     launch_order: Some(next_order),
-                    checkpoint_id: None,
+                    recovery_id: None,
                     captured_at: None,
                 }),
             )
@@ -2317,7 +2400,7 @@ mod tests {
                     Some(RetroArchSnapshotCapture {
                         context: &matching_context,
                         launch_order: Some(order),
-                        checkpoint_id: None,
+                        recovery_id: None,
                         captured_at: None,
                     }),
                 )
@@ -2402,7 +2485,7 @@ mod tests {
                 Some(RetroArchSnapshotCapture {
                     context: &context(),
                     launch_order: None,
-                    checkpoint_id: None,
+                    recovery_id: None,
                     captured_at: None,
                 }),
             )

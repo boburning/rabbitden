@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS(\n                           SELECT 1 FROM save_snapshots WHERE id = ? AND content = ?\n                           AND json_type(context, '$.launchOrder') = 'integer'\n                           AND json_extract(context, '$.launchOrder') = ?\n                       ) AS \"matches_capture!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "matches_capture!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b1c043b110f3d427d31e230a98b88aaa6b97d8d202c15ac7c58fe8f39dc2202b"
+}

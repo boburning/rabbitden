@@ -157,7 +157,7 @@ Back from a game to its previous desktop Library results restores the selected s
 
 Before offering **Continue playing**, the app checks the latest matching RetroArch checkpoint against its saved size and SHA-256. If verification fails, **Review checkpoint** opens the recovery controls. **Play from start** opens a fresh game and preserves saved checkpoints. The launch rechecks the checkpoint it will load.
 
-On Windows x64, **Checkpoint recovery files** lists files retained after a failed workspace write, including after the app restarts. RAbbitDen checks the exact copy and source fingerprint, and verifies the retained bytes again when exporting to a new file. The export leaves the game, the retained checkpoint and existing files in place.
+On Windows and Linux x64, **Checkpoint recovery files** and **Save recovery files** list files retained after a failed workspace write for the qualified RetroArch setup. RAbbitDen checks the exact copy and source fingerprint before exporting to a new file. When the original capture record is available, Library can also retry the write to Save history. Both actions preserve the retained file, the game, and existing saves.
 
 Use stable source IDs for games, sets, systems, achievements, and hashes. Maintain explicit relationships for translations, hacks, editions, parallel releases, and subsets. Ambiguous matches require a visible choice or source correction. Do not merge identities merely because titles normalize to the same text.
 

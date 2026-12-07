@@ -25,16 +25,13 @@ pub(super) enum RecoveryCommand {
         /// Unused output path.
         output: PathBuf,
     },
-    /// Verify a listed checkpoint and keep it in the same workspace's save history.
-    KeepCheckpoint {
-        /// Logical copy ID from the RetroArch session.
-        copy_id: String,
+    /// Verify a listed file and keep it in the same workspace's Save history.
+    Keep {
+        #[command(flatten)]
+        scope: RecoveryScope,
         /// File shown by the recovery list.
         selected: PathBuf,
-        /// Source SHA-256 from that session.
-        #[arg(long)]
-        source_sha256: String,
-        /// Checkpoint record SHA-256 shown by the recovery list.
+        /// Recovery record SHA-256 shown by the recovery list.
         #[arg(long)]
         record_sha256: String,
     },
@@ -98,8 +95,8 @@ pub(super) async fn recover(
                         file.size_bytes,
                         file.saved_sha256,
                     );
-                    if let Some(record_sha256) = file.checkpoint_record_sha256 {
-                        println!("  Checkpoint record SHA-256 {record_sha256}");
+                    if let Some(record_sha256) = file.recovery_record_sha256 {
+                        println!("  Recovery record SHA-256 {record_sha256}");
                     }
                 }
                 if found.changed > 0 || found.unreadable > 0 {
@@ -140,10 +137,9 @@ pub(super) async fn recover(
             }
             Ok(u8::from(saved.directory_sync_error.is_some()))
         }
-        RecoveryCommand::KeepCheckpoint {
-            copy_id,
+        RecoveryCommand::Keep {
+            scope,
             selected,
-            source_sha256,
             record_sha256,
         } => {
             let channel = match &location {
@@ -153,10 +149,11 @@ pub(super) async fn recover(
             let saved = location
                 .open()
                 .await?
-                .keep_recovered_retroarch_checkpoint(
+                .keep_recovered_retroarch_file(
                     channel,
-                    copy_id.clone(),
-                    source_sha256.clone(),
+                    scope.copy_id.clone(),
+                    scope.source_sha256.clone(),
+                    scope.kind.into(),
                     selected.clone(),
                     record_sha256.clone(),
                 )
@@ -164,7 +161,7 @@ pub(super) async fn recover(
             if json {
                 emit_json(&saved)?;
             } else {
-                println!("Kept checkpoint {} in Save history.", saved.id);
+                println!("Kept snapshot {} in Save history.", saved.id);
             }
             Ok(0)
         }
