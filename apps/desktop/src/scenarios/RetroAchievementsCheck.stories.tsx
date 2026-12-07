@@ -529,8 +529,8 @@ const temporaryPlayClient = {
     readHistory: async () => ({ snapshots: [], nextBefore: null }),
     readCheckpoint: async () => null,
     selectFile: async () => null,
-    check: async () => ({ state: 'unsupported_platform' }),
-    save: async () => ({ state: 'unsupported_platform' }),
+    check: async () => ({ observedAt: null, result: { state: 'unsupported_platform' } }),
+    save: async () => ({ observedAt: null, result: { state: 'unsupported_platform' } }),
     play: temporaryPlay,
   },
 } satisfies ApplicationClient;

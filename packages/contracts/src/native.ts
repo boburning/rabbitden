@@ -174,11 +174,11 @@ export const commands = {
 	reviewPortableFolders: (path: string, after: string | null, fingerprint: string | null, options?: InvokeOptions) => typedError<PortableLibrary_Serialize, CommandError_Serialize>(__TAURI_INVOKE("review_portable_folders", { path, after, fingerprint }, options)),
 	reviewPortableCopies: (path: string, root: string, after: string | null, fingerprint: string, options?: InvokeOptions) => typedError<PortableCopyPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("review_portable_copies", { path, root, after, fingerprint }, options)),
 	bindPortableFolder: (path: string, root: string, directory: string, fingerprint: string, options?: InvokeOptions) => typedError<PortableBinding, CommandError_Serialize>(__TAURI_INVOKE("bind_portable_folder", { path, root, directory, fingerprint }, options)),
-	checkRetroarchSetup: (executable: string, core: string, system: RetroArchSetupSystem, options?: InvokeOptions) => typedError<RetroArchSetup, CommandError_Serialize>(__TAURI_INVOKE("check_retroarch_setup", { executable, core, system }, options)),
+	checkRetroarchSetup: (executable: string, core: string, system: RetroArchSetupSystem, options?: InvokeOptions) => typedError<RetroArchSetupCheck_Serialize, CommandError_Serialize>(__TAURI_INVOKE("check_retroarch_setup", { executable, core, system }, options)),
 	getRecentRetroarchPlay: (forHome: boolean, options?: InvokeOptions) => typedError<RetroArchPlayTarget_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_recent_retroarch_play", { forHome }, options)),
 	getGameRetroarchPlayTargets: (gameId: number, options?: InvokeOptions) => typedError<RetroArchPlayTarget_Serialize[], CommandError_Serialize>(__TAURI_INVOKE("get_game_retroarch_play_targets", { gameId }, options)),
-	getRetroarchFiles: (system: RetroArchSetupSystem, options?: InvokeOptions) => typedError<RetroArchFiles | null, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_files", { system }, options)),
-	saveRetroarchFiles: (files: RetroArchFiles, system: RetroArchSetupSystem, options?: InvokeOptions) => typedError<RetroArchSetup, CommandError_Serialize>(__TAURI_INVOKE("save_retroarch_files", { files, system }, options)),
+	getRetroarchFiles: (system: RetroArchSetupSystem, options?: InvokeOptions) => typedError<SavedRetroArchSetup_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_files", { system }, options)),
+	saveRetroarchFiles: (files: RetroArchFiles, system: RetroArchSetupSystem, options?: InvokeOptions) => typedError<RetroArchSetupCheck_Serialize, CommandError_Serialize>(__TAURI_INVOKE("save_retroarch_files", { files, system }, options)),
 	getRetroarchRecoveryFiles: (copyId: string, sourceSha256: string, kind: RetroArchRecoveryKind, options?: InvokeOptions) => typedError<RetroArchRecoveryFiles, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_recovery_files", { copyId, sourceSha256, kind }, options)),
 	exportRetroarchRecoveryFile: (copyId: string, sourceSha256: string, kind: RetroArchRecoveryKind, selected: string, destination: string, options?: InvokeOptions) => typedError<SaveFileExport_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("export_retroarch_recovery_file", { copyId, sourceSha256, kind, selected, destination }, options)),
 	getRetroarchSaveHistory: (copyId: string, sourceSha256: string, pageGameId: number, raHash: string, before: string | null, options?: InvokeOptions) => typedError<SaveSnapshotPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_save_history", { copyId, sourceSha256, pageGameId, raHash, before }, options)),
@@ -2299,7 +2299,6 @@ export type RetroArchBinaryFingerprints = {
 	coreSha256: string,
 };
 
-/**  Device choices. Current qualification is checked against the selected files. */
 export type RetroArchFiles = {
 	executable: string,
 	core: string,
@@ -2472,7 +2471,19 @@ export type RetroArchSessionReceipt_Serialize = {
 	playRecordWarning?: string,
 };
 
-export type RetroArchSetup = { state: "unsupported_platform" } | { state: "unqualified_build"; retroarchVersion: string; executableMatches: boolean; coreMatches: boolean } | { state: "qualified"; retroarchVersion: string };
+export type RetroArchSetup = { state: "unsupported_platform" } | { state: "rejected"; reason: string } | { state: "unqualified_build"; retroarchVersion: string; executableMatches: boolean; coreMatches: boolean } | { state: "qualified"; retroarchVersion: string };
+
+export type RetroArchSetupCheck = RetroArchSetupCheck_Serialize | RetroArchSetupCheck_Deserialize;
+
+export type RetroArchSetupCheck_Deserialize = {
+	result: RetroArchSetup,
+	observedAt?: string | null,
+};
+
+export type RetroArchSetupCheck_Serialize = {
+	result: RetroArchSetup,
+	observedAt: string | null,
+};
 
 export type RetroArchSetupProfile = "windows_portable" | "linux_x11";
 
@@ -2640,6 +2651,23 @@ export type SaveSnapshot_Serialize = {
 	sizeBytes: number,
 	sha256: string,
 	context?: RetroArchSaveContext_Serialize,
+};
+
+/**  A device choice and the file observation made when it was saved. */
+export type SavedRetroArchSetup = SavedRetroArchSetup_Serialize | SavedRetroArchSetup_Deserialize;
+
+/**  A device choice and the file observation made when it was saved. */
+export type SavedRetroArchSetup_Deserialize = {
+	executable: string,
+	core: string,
+	lastCheck?: RetroArchSetupCheck_Deserialize | null,
+};
+
+/**  A device choice and the file observation made when it was saved. */
+export type SavedRetroArchSetup_Serialize = {
+	executable: string,
+	core: string,
+	lastCheck?: RetroArchSetupCheck_Serialize,
 };
 
 export type SavedSetAdvisories = SavedSetAdvisories_Serialize | SavedSetAdvisories_Deserialize;

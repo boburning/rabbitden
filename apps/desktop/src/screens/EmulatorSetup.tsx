@@ -9,7 +9,7 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { PpssppSetup } from '../components/PpssppSetup';
 import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
-import { displayPath } from '../lib/format';
+import { displayPath, formatDate } from '../lib/format';
 import {
   capabilitiesQueryOptions,
   savedRetroArchQueryOptions,
@@ -17,7 +17,7 @@ import {
   type RetroArchSetupSystem,
 } from '../lib/library-queries';
 
-type SetupResult = Awaited<ReturnType<RetroArchSetupClient['check']>>;
+type SetupResult = Awaited<ReturnType<RetroArchSetupClient['check']>>['result'];
 type FileSelection = Parameters<RetroArchSetupClient['save']>[0];
 
 const supportedSetup = 'RetroArch setup is available on Windows and Linux x64.';
@@ -138,23 +138,16 @@ function RetroArchForm({
   const busy = saved.isPending || working;
   const selection = draft ?? saved.data;
   const { executable, core } = selection ?? {};
-  const savedCheck = useQuery({
-    queryKey: ['check-saved-retroarch-files', application.id, system, executable, core],
-    queryFn: () => (executable && core ? client.check(executable, core, system) : null),
-    enabled: !draft && Boolean(executable && core),
-    networkMode: 'always',
-    retry: false,
-    gcTime: 0,
-  });
   const check = useMutation({
     mutationKey,
     networkMode: 'always',
     mutationFn: ({ files, save }: { files: FileSelection; save: boolean }) =>
       save ? client.save(files, system) : client.check(files.executable, files.core, system),
-    onSuccess: async (result, { files, save }) => {
-      if (!save || result.state !== 'qualified') return;
+    onSuccess: async (observation, { files, save }) => {
+      if (!save || observation.result.state !== 'qualified') return;
       await queryClient.cancelQueries({ queryKey: savedKey, exact: true });
-      queryClient.setQueryData(savedKey, files);
+      queryClient.setQueryData(savedKey, () => ({ ...files, lastCheck: observation }));
+      setDraft(undefined);
     },
   });
   const picker = useMutation({
@@ -167,11 +160,14 @@ function RetroArchForm({
       check.reset();
     },
   });
-  const result = check.data ?? (!draft && !check.isPending ? savedCheck.data : null);
+  const checkedSelection =
+    check.variables?.files.executable === executable && check.variables?.files.core === core;
+  const latest = checkedSelection ? check.data : undefined;
+  const observed = latest ?? (draft ? undefined : saved.data?.lastCheck);
   const failure =
     picker.error ??
-    check.error ??
-    (!draft && !check.data && !check.isPending ? (savedCheck.error ?? saved.error) : null);
+    (checkedSelection ? check.error : null) ??
+    (!draft && !latest ? saved.error : null);
   const hasBothFiles = Boolean(executable && core);
 
   function checkFiles(save: boolean) {
@@ -238,14 +234,28 @@ function RetroArchForm({
       <div className="emulator-setup-status" role="status">
         {failure ? (
           <p className="recovery-error">{errorMessage(failure)}</p>
-        ) : result?.state === 'qualified' && check.variables?.save ? (
-          <p>RetroArch setup saved on this device.</p>
-        ) : result ? (
-          <p>{describeSetup(result, label, coreName)}</p>
         ) : saved.isPending ? (
           <p>Opening saved setup…</p>
-        ) : !draft && savedCheck.isFetching ? (
-          <p>Checking saved files…</p>
+        ) : observed ? (
+          <>
+            {latest?.result.state === 'qualified' && check.variables?.save && (
+              <p>RetroArch setup saved on this device.</p>
+            )}
+            <p className={observed.result.state === 'rejected' ? 'recovery-error' : undefined}>
+              {describeSetup(observed.result, label, coreName)}
+            </p>
+            {observed.observedAt && (
+              <p>
+                {latest ? 'Files checked ' : 'Saved files checked '}
+                <time dateTime={observed.observedAt}>
+                  {formatDate(observed.observedAt, 'medium')}
+                </time>
+                .
+              </p>
+            )}
+          </>
+        ) : hasBothFiles && !check.isPending ? (
+          <p>Check setup to review these files.</p>
         ) : null}
       </div>
     </form>
@@ -255,7 +265,9 @@ function RetroArchForm({
 function describeSetup(result: SetupResult, system: string, core: string): string {
   switch (result.state) {
     case 'qualified':
-      return `RetroArch ${result.retroarchVersion} and ${core} match the files qualified for ${system} play.`;
+      return `RetroArch ${result.retroarchVersion} and ${core} passed the ${system} file check.`;
+    case 'rejected':
+      return result.reason;
     case 'unsupported_platform':
       return supportedSetup;
     case 'unqualified_build': {

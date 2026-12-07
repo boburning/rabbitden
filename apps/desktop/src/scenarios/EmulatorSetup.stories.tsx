@@ -1,9 +1,8 @@
 import type { RetroArchSetupProfile } from '@rabbitden/contracts';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect } from 'storybook/test';
+import { expect, waitFor } from 'storybook/test';
 
 import { createFixtureClient, type ApplicationClient } from '../lib/application-client';
-import { ApplicationError } from '../lib/errors';
 import { emptyLibrary } from '../lib/library-state';
 import { ApplicationScenario } from './ApplicationScenario';
 
@@ -20,29 +19,38 @@ function setupFixture(profile: RetroArchSetupProfile = 'windows_portable'): Appl
   const linux = profile === 'linux_x11';
   const fixture = createFixtureClient('emulator-setup', emptyLibrary);
   let corePicks = 0;
+  let observations = 0;
   const saved = new Map<
     Parameters<SetupClient['readSaved']>[0],
-    Parameters<SetupClient['save']>[0]
+    NonNullable<Awaited<ReturnType<SetupClient['readSaved']>>>
   >();
   const check: SetupClient['check'] = async (_, core, system) => {
+    const observedAt = new Date(Date.UTC(2026, 11, 7, 18, observations++)).toISOString();
     if (linux) {
       if (core !== (system === 'game_boy' ? linuxCore : linuxNesCore)) {
-        throw new ApplicationError({
-          code: 'invalid_emulator_installation',
-          message:
-            'This Linux Game Boy setup requires the verified Debian RetroArch and Gambatte builds',
-        });
-      }
-      return { state: 'qualified', retroarchVersion: '1.20.0' };
-    }
-    return core === qualifiedCore
-      ? { state: 'qualified', retroarchVersion: '1.22.2' }
-      : {
-          state: 'unqualified_build',
-          retroarchVersion: '1.22.2',
-          executableMatches: true,
-          coreMatches: false,
+        return {
+          observedAt,
+          result: {
+            state: 'rejected',
+            reason:
+              'This Linux Game Boy setup requires the verified Debian RetroArch and Gambatte builds',
+          },
         };
+      }
+      return { observedAt, result: { state: 'qualified', retroarchVersion: '1.20.0' } };
+    }
+    return {
+      observedAt,
+      result:
+        core === qualifiedCore
+          ? { state: 'qualified', retroarchVersion: '1.22.2' }
+          : {
+              state: 'unqualified_build',
+              retroarchVersion: '1.22.2',
+              executableMatches: true,
+              coreMatches: false,
+            },
+    };
   };
   return {
     ...fixture,
@@ -74,9 +82,11 @@ function setupFixture(profile: RetroArchSetupProfile = 'windows_portable'): Appl
       readHistory: async () => ({ snapshots: [], nextBefore: null }),
       readCheckpoint: async () => null,
       save: async (files, system) => {
-        const result = await check(files.executable, files.core, system);
-        if (result.state === 'qualified') saved.set(system, files);
-        return result;
+        const observation = await check(files.executable, files.core, system);
+        if (observation.result.state === 'qualified') {
+          saved.set(system, { ...files, lastCheck: observation });
+        }
+        return observation;
       },
       play: async () => ({ state: 'unsupported_platform' }),
     },
@@ -92,7 +102,7 @@ type Story = StoryObj<typeof meta>;
 
 export const CheckSelectedFiles: Story = {
   render: (args) => <ApplicationScenario {...args} client={setupFixture()} />,
-  play: async ({ canvas, userEvent }) => {
+  play: async ({ canvas, canvasElement, userEvent }) => {
     await expect(await canvas.findByRole('link', { name: 'Emulators' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -105,28 +115,42 @@ export const CheckSelectedFiles: Story = {
     await userEvent.keyboard('{Enter}');
     const incorrect = 'Choose FCEUmm from the RetroArch 1.22.2 Windows x64 core archive.';
     await expect(await canvas.findByText(incorrect)).toBeVisible();
+    await expect(canvasElement.querySelector('time')).toHaveAttribute(
+      'datetime',
+      '2026-12-07T18:00:00.000Z',
+    );
     await expect(check).toHaveFocus();
     await userEvent.click(canvas.getByRole('button', { name: 'Choose FCEUmm' }));
     await expect(await canvas.findByText(qualifiedCore)).toBeVisible();
     await expect(canvas.queryByText(incorrect)).not.toBeInTheDocument();
+    await expect(canvasElement.querySelector('time')).not.toBeInTheDocument();
     await userEvent.click(check);
     await expect(
-      await canvas.findByText(
-        'RetroArch 1.22.2 and FCEUmm match the files qualified for NES and Famicom play.',
-      ),
+      await canvas.findByText('RetroArch 1.22.2 and FCEUmm passed the NES and Famicom file check.'),
     ).toBeVisible();
     const save = canvas.getByRole('button', { name: 'Save setup' });
     save.focus();
     await userEvent.keyboard('{Enter}');
     await expect(await canvas.findByText('RetroArch setup saved on this device.')).toBeVisible();
+    const savedAt = '2026-12-07T18:02:00.000Z';
+    await expect(canvasElement.querySelector('time')).toHaveAttribute('datetime', savedAt);
     await expect(save).toHaveFocus();
     const system = canvas.getByRole('combobox', { name: 'System' });
     await userEvent.selectOptions(system, 'game_boy');
     await expect(await canvas.findByRole('button', { name: 'Choose Gambatte' })).toBeVisible();
     await expect(canvas.getByText('No core selected')).toBeVisible();
+    await expect(canvasElement.querySelector('time')).not.toBeInTheDocument();
     await expect(canvas.getByRole('button', { name: 'Save setup' })).toBeDisabled();
     await userEvent.selectOptions(system, 'nes_famicom');
     await expect(await canvas.findByText(qualifiedCore)).toBeVisible();
+    await expect(canvasElement.querySelector('time')).toHaveAttribute('datetime', savedAt);
+    await userEvent.click(canvas.getByRole('button', { name: 'Check setup' }));
+    await waitFor(() =>
+      expect(canvasElement.querySelector('time')).toHaveAttribute(
+        'datetime',
+        '2026-12-07T18:03:00.000Z',
+      ),
+    );
   },
 };
 
@@ -156,7 +180,7 @@ export const CheckAndSaveLinuxSetups: Story = {
     await expect(await canvas.findByText(linuxCore)).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Check setup' }));
     await expect(
-      await canvas.findByText(/1.20.0 and Gambatte match the files qualified for Game Boy play/),
+      await canvas.findByText(/1.20.0 and Gambatte passed the Game Boy file check/),
     ).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Save setup' }));
     await expect(await canvas.findByText('RetroArch setup saved on this device.')).toBeVisible();

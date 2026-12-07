@@ -1502,13 +1502,19 @@ pub(super) fn check_linux_setup(
     executable: &Path,
     core: &Path,
     profile: CartridgeProfile,
-) -> Result<super::RetroArchSetup> {
+) -> Result<super::retroarch_setup::SetupInspection> {
+    use super::retroarch_setup::SetupInspection;
+
     check_core_name(core, profile.as_cartridge().2)?;
     let executable = canonical_file(executable)?;
     let core = canonical_file(core)?;
-    linux::installation::check_setup(Path::new(&executable), Path::new(&core), profile)?;
-    Ok(super::RetroArchSetup::Qualified {
-        retroarch_version: linux::installation::VERSION,
+    let mismatch =
+        linux::installation::setup_mismatch(Path::new(&executable), Path::new(&core), profile)?;
+    Ok(match mismatch {
+        Some(reason) => SetupInspection::Mismatch(reason),
+        None => SetupInspection::Complete(super::RetroArchSetup::Qualified {
+            retroarch_version: linux::installation::VERSION.to_owned(),
+        }),
     })
 }
 

@@ -1,7 +1,5 @@
-use super::RetroArchFiles;
-#[cfg(target_os = "linux")]
-use super::RetroArchSetup;
 use super::RetroArchSystem;
+use super::SavedRetroArchSetup;
 use super::retroarch::CartridgeProfile;
 #[cfg(target_os = "linux")]
 mod linux;
@@ -29,29 +27,39 @@ fn retroarch_filename(profile: CartridgeProfile) -> &'static str {
     }
 }
 
-#[cfg(windows)]
 pub(super) fn read_retroarch(
     channel: Channel,
     profile: CartridgeProfile,
-) -> Result<Option<RetroArchFiles>> {
+) -> Result<Option<SavedRetroArchSetup>> {
     read(
         channel,
         retroarch_filename(profile),
-        validate_retroarch_paths,
+        |setup: &SavedRetroArchSetup| {
+            validate_retroarch_paths(&setup.executable, &setup.core)?;
+            if let Some(check) = &setup.last_check
+                && (!matches!(check.result, super::RetroArchSetup::Qualified { .. })
+                    || check
+                        .observed_at
+                        .as_deref()
+                        .is_none_or(|at| at.parse::<jiff::Timestamp>().is_err()))
+            {
+                return Err(io::Error::other("Invalid saved RetroArch check"));
+            }
+            Ok(())
+        },
     )
 }
 
-#[cfg(windows)]
 pub(super) fn save_retroarch(
     channel: Channel,
     profile: CartridgeProfile,
-    files: &RetroArchFiles,
+    setup: &SavedRetroArchSetup,
 ) -> Result<()> {
     save(
         channel,
         retroarch_filename(profile),
-        files,
-        &[&files.executable, &files.core],
+        setup,
+        &[&setup.executable, &setup.core],
     )
 }
 
@@ -71,7 +79,7 @@ pub(super) fn save_ppsspp_archive(channel: Channel, archive: &str) -> Result<()>
 }
 
 #[cfg(target_os = "linux")]
-fn linux_retroarch_filename(profile: CartridgeProfile) -> &'static str {
+fn retroarch_filename(profile: CartridgeProfile) -> &'static str {
     match profile {
         CartridgeProfile::Standard(RetroArchSystem::GameBoy) => "retroarch-linux-game-boy.json",
         CartridgeProfile::Standard(RetroArchSystem::NesFamicom) => "retroarch-linux-nes.json",
@@ -80,37 +88,6 @@ fn linux_retroarch_filename(profile: CartridgeProfile) -> &'static str {
         #[cfg(target_arch = "x86_64")]
         CartridgeProfile::GameBoyAdvance => "retroarch-linux-game-boy-advance.json",
     }
-}
-
-#[cfg(target_os = "linux")]
-pub(super) fn read_linux_retroarch(
-    channel: Channel,
-    profile: CartridgeProfile,
-) -> Result<Option<RetroArchFiles>> {
-    read(
-        channel,
-        linux_retroarch_filename(profile),
-        validate_retroarch_paths,
-    )
-}
-
-#[cfg(target_os = "linux")]
-pub(super) fn save_linux_retroarch(
-    channel: Channel,
-    profile: CartridgeProfile,
-    files: &RetroArchFiles,
-) -> Result<RetroArchSetup> {
-    let filename = linux_retroarch_filename(profile);
-    validate_retroarch_paths(files).map_err(|_| {
-        Error::InvalidEmulatorInstallation("Choose full paths to the RetroArch files")
-    })?;
-    let qualified = super::retroarch::check_linux_setup(
-        Path::new(&files.executable),
-        Path::new(&files.core),
-        profile,
-    )?;
-    save(channel, filename, files, &[&files.executable, &files.core])?;
-    Ok(qualified)
 }
 
 #[cfg(target_os = "linux")]
@@ -230,8 +207,8 @@ fn save(
     result.map_err(|error| file_error(&path, error))
 }
 
-pub(super) fn validate_retroarch_paths(files: &RetroArchFiles) -> io::Result<()> {
-    if [files.executable.as_str(), files.core.as_str()]
+pub(super) fn validate_retroarch_paths(executable: &str, core: &str) -> io::Result<()> {
+    if [executable, core]
         .into_iter()
         .all(|path| Path::new(path).is_absolute())
     {
