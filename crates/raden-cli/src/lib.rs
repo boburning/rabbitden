@@ -458,6 +458,9 @@ enum Command {
         /// Continue with the cursor from the previous page.
         #[arg(long)]
         cursor: Option<String>,
+        /// Draw one game from the complete filtered saved result.
+        #[arg(long, conflicts_with_all = ["limit", "cursor"])]
+        random: bool,
     },
     /// Read the private cache for one saved RetroAchievements game icon.
     RaGameIcon {
@@ -2386,16 +2389,23 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             achievements,
             limit,
             cursor,
+            random,
         } => {
-            let page = library
-                .ra_public_catalog_page(rabbitden_core::RaPublicCatalogRequest {
-                    system_id: system_id.get(),
-                    query,
-                    achievements: achievements.into(),
-                    page_size: limit,
-                    cursor,
-                })
-                .await?;
+            let page = if random {
+                library
+                    .draw_ra_public_catalog_game(system_id.get(), query, achievements.into())
+                    .await?
+            } else {
+                library
+                    .ra_public_catalog_page(rabbitden_core::RaPublicCatalogRequest {
+                        system_id: system_id.get(),
+                        query,
+                        achievements: achievements.into(),
+                        page_size: limit,
+                        cursor,
+                    })
+                    .await?
+            };
             if args.json {
                 emit_json(&page)?;
             } else if let Some(page) = page {
@@ -2407,6 +2417,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     "Captured {} from {}",
                     page.catalog.captured_at, page.catalog.source_url
                 );
+                if random && page.games.is_empty() {
+                    println!("No saved catalog games match this draw.");
+                }
                 for game in page.games {
                     print_public_catalog_game(&game);
                 }

@@ -64,6 +64,7 @@ async fn searches_complete_saved_catalog_and_restores_the_exact_capture() {
         )
     };
     assert!(page(&[], 0).is_null());
+    assert!(page(&["--random"], 0).is_null());
     save(1, &[(8, "ΚΟΣΜΟΣ", 2), (5, "Ärger 100% _", 0)], None);
     save(
         2,
@@ -97,6 +98,43 @@ async fn searches_complete_saved_catalog_and_restores_the_exact_capture() {
     for prefix in ["ΚΟΣ", "κος"] {
         assert_eq!(page(&["--query", prefix], 0)["games"][0]["gameId"], 8);
     }
+
+    let draw = page(&["--random", "--achievements", "published"], 0);
+    assert_eq!(draw["catalog"], original["catalog"]);
+    assert_eq!(draw["matchingGames"], 2);
+    assert_eq!(draw["games"].as_array().unwrap().len(), 1);
+    assert!(matches!(draw["games"][0]["gameId"].as_u64(), Some(8 | 12)));
+    assert!(draw["nextCursor"].is_null());
+
+    let late_game = page(
+        &["--random", "--query", "12", "--achievements", "published"],
+        0,
+    );
+    assert_eq!(late_game["matchingGames"], 1);
+    assert_eq!(late_game["games"][0]["gameId"], 12);
+    assert!(late_game["nextCursor"].is_null());
+    let empty = page(&["--random", "--query", "12", "--achievements", "none"], 0);
+    assert_eq!(empty["catalog"], original["catalog"]);
+    assert_eq!(empty["matchingGames"], 0);
+    assert_eq!(empty["games"], json!([]));
+    assert!(empty["nextCursor"].is_null());
+    for args in [["--limit", "1"], ["--cursor", cursor]] {
+        let outcome = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .args([
+                "--data-dir",
+                "workspace",
+                "ra-public-catalog",
+                "--system-id",
+                "4",
+                "--random",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(outcome.status.code(), Some(2), "{outcome:?}");
+    }
+    assert_eq!(run(&["ra-library-games"], 0)["games"], json!([]));
 
     run(&["backup-workspace", "prior.sqlite3"], 0);
     save(

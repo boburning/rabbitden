@@ -142,6 +142,11 @@ struct Cursor {
     after: u32,
 }
 
+enum CatalogSelection {
+    Page,
+    Draw,
+}
+
 impl Library {
     /// Read cached art for a canonical game only when its current catalog match is unique.
     #[cfg(feature = "ra-web-api")]
@@ -438,7 +443,37 @@ impl Library {
         &self,
         request: RaPublicCatalogRequest,
     ) -> Result<Option<RaPublicCatalogPage>> {
-        let Some((page, sources)) = self.read_ra_public_catalog_page(request, true).await? else {
+        self.read_ra_public_catalog_report(request, CatalogSelection::Page)
+            .await
+    }
+
+    /// Draw one game from every saved result matching the system and filters.
+    pub async fn draw_ra_public_catalog_game(
+        &self,
+        system_id: u32,
+        query: Option<String>,
+        achievements: RaCatalogAchievementFilter,
+    ) -> Result<Option<RaPublicCatalogPage>> {
+        let request = RaPublicCatalogRequest {
+            system_id,
+            query,
+            achievements,
+            page_size: 1,
+            cursor: None,
+        };
+        self.read_ra_public_catalog_report(request, CatalogSelection::Draw)
+            .await
+    }
+
+    async fn read_ra_public_catalog_report(
+        &self,
+        request: RaPublicCatalogRequest,
+        selection: CatalogSelection,
+    ) -> Result<Option<RaPublicCatalogPage>> {
+        let Some((page, sources)) = self
+            .read_ra_public_catalog_page(request, true, selection)
+            .await?
+        else {
             return Ok(None);
         };
         let RaPublicCatalogSummary {
@@ -471,7 +506,7 @@ impl Library {
         request: RaPublicCatalogRequest,
     ) -> Result<Option<RaPublicCatalogBrowsePage>> {
         Ok(self
-            .read_ra_public_catalog_page(request, false)
+            .read_ra_public_catalog_page(request, false, CatalogSelection::Page)
             .await?
             .map(|(page, _)| page))
     }
@@ -480,6 +515,7 @@ impl Library {
         &self,
         mut request: RaPublicCatalogRequest,
         include_sources: bool,
+        selection: CatalogSelection,
     ) -> Result<Option<(RaPublicCatalogBrowsePage, String)>> {
         if request.system_id == 0 || !(1..=MAX_PAGE_SIZE).contains(&request.page_size) {
             return Err(Error::InvalidLibraryPage(
@@ -566,20 +602,37 @@ impl Library {
         )
         .fetch_one(&mut *read)
         .await?;
-        let limit = i64::from(request.page_size) + 1;
+        let drawing = matches!(selection, CatalogSelection::Draw);
+        let limit = if drawing {
+            1
+        } else {
+            i64::from(request.page_size) + 1
+        };
+        // SQLite random() excludes i64::MIN, so abs() is defined for every draw.
+        let offset = if drawing && matching_games > 0 {
+            sqlx::query_scalar!(
+                r#"SELECT abs(random()) % ? AS "offset!: i64""#,
+                matching_games
+            )
+            .fetch_one(&mut *read)
+            .await?
+        } else {
+            0
+        };
         let rows = sqlx::query!(
             "SELECT game_id, title, published_achievements, game_icon_path FROM ra_public_system_games
              WHERE system_id = ? AND game_id > ?
                  AND (COALESCE(?, published_achievements > 0) = (published_achievements > 0))
                  AND (? IS NULL OR instr(search_title, ?) > 0 OR game_id = ?)
-             ORDER BY game_id LIMIT ?",
+             ORDER BY game_id LIMIT ? OFFSET ?",
             system_id,
             after,
             has_achievements,
             query,
             query,
             exact_id,
-            limit
+            limit,
+            offset
         )
         .fetch_all(&mut *read)
         .await?;
