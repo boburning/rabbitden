@@ -556,3 +556,100 @@ fn transfers_reviewed_metadata_as_a_separate_active_studio_draft() {
     assert_eq!(run("original", &["show", id], 0), archived);
     assert_eq!(fs::read(&file).unwrap(), saved_bytes);
 }
+
+#[test]
+fn transfers_explicit_private_plans_with_the_reviewed_project() {
+    use std::fs;
+
+    let temp = TempDir::new().unwrap();
+    let run = |workspace: &str, args: &[&str], expected: i32| {
+        output(
+            &temp,
+            workspace,
+            &[&["studio-projects"][..], args].concat(),
+            expected,
+        )
+    };
+    let project = run(
+        "source",
+        &[
+            "create",
+            "Portable project",
+            "--system-id",
+            "7",
+            "--game-id",
+            "111",
+        ],
+        0,
+    );
+    let id = project["projectId"].as_str().unwrap();
+    let package = temp.path().join("plan.json");
+    assert_eq!(
+        run("source", &["export", id, "plan.json", "--include-plan"], 1)["error"]["code"],
+        "invalid_studio_project"
+    );
+    assert!(!package.exists());
+
+    let coverage = format!(
+        "Route A\r\n{}",
+        "\u{0000}".repeat(64 * 1024 - "Route A\r\n".len())
+    );
+    let questions = "Which route should earn the final point?\n確認";
+    fs::write(temp.path().join("coverage.txt"), &coverage).unwrap();
+    fs::write(temp.path().join("questions.txt"), questions).unwrap();
+    let saved_plan = run(
+        "source",
+        &[
+            "plan",
+            id,
+            "edit",
+            "--coverage",
+            "coverage.txt",
+            "--open-questions",
+            "questions.txt",
+        ],
+        0,
+    );
+    let archived = run("source", &["archive", id], 0);
+    run("source", &["export", id, "plan.json", "--include-plan"], 0);
+    let exact_bytes = fs::read(&package).unwrap();
+    assert!(exact_bytes.len() > 4 * 1024);
+    let review = run("destination", &["review-package", "plan.json"], 0);
+    assert!(!temp.path().join("destination").exists());
+    assert_eq!(review["draft"]["formatVersion"], 2);
+    assert_eq!(
+        review["draft"]["plan"],
+        json!({"coverage": coverage, "openQuestions": questions})
+    );
+    let fingerprint = review["packageSha256"].as_str().unwrap();
+    let import = ["import", "plan.json", "--reviewed-sha256", fingerprint];
+
+    let mut changed = review["draft"].clone();
+    changed["plan"]["openQuestions"] = json!("Different after review");
+    fs::write(&package, serde_json::to_vec(&changed).unwrap()).unwrap();
+    assert_eq!(
+        run("destination", &import, 1)["error"]["code"],
+        "invalid_studio_project"
+    );
+    assert!(!temp.path().join("destination").exists());
+    changed["plan"]["coverage"] = json!("x".repeat(64 * 1024 + 1));
+    fs::write(&package, serde_json::to_vec(&changed).unwrap()).unwrap();
+    assert_eq!(
+        run("destination", &["review-package", "plan.json"], 1)["error"]["code"],
+        "invalid_studio_project"
+    );
+    fs::write(&package, &exact_bytes).unwrap();
+
+    let imported = run("destination", &import, 0);
+    let imported_id = imported["projectId"].as_str().unwrap();
+    assert_ne!(imported_id, id);
+    assert_eq!(imported["context"], project["context"]);
+    assert!(imported["archivedAt"].is_null());
+    let imported_plan = run("destination", &["plan", imported_id], 0);
+    assert_eq!(imported_plan["coverage"], saved_plan["coverage"]);
+    assert_eq!(imported_plan["openQuestions"], saved_plan["openQuestions"]);
+    assert_eq!(imported_plan["updatedAt"], imported["createdAt"]);
+    assert_eq!(run("source", &["show", id], 0), archived);
+    assert_eq!(run("source", &["plan", id], 0), saved_plan);
+    assert_eq!(fs::read(package).unwrap(), exact_bytes);
+}

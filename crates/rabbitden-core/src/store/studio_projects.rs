@@ -9,7 +9,7 @@ mod package;
 mod plan;
 
 pub use package::{
-    StudioDraftPackage, StudioDraftPackageExport, StudioDraftPackageReview,
+    StudioDraftPackage, StudioDraftPackageExport, StudioDraftPackageReview, StudioDraftPlan,
     review_studio_draft_package,
 };
 
@@ -93,28 +93,9 @@ impl LibraryLocation {
     ) -> Result<StudioProject> {
         let title = project_title(title)?;
         context.validate()?;
-        let system = context.system_id.map(|id| i64::from(id.get()));
-        let game = context.game_id.map(|id| i64::from(id.get()));
-        let set = context.set_id.map(|id| i64::from(id.get()));
-        let now = format!("{:.9}", Timestamp::now());
         let library = self.open().await?;
-        sqlx::query_as!(
-            StoredProject,
-            "INSERT INTO studio_projects (project_id, title, system_id, game_id, set_id,
-                                          created_at, updated_at)
-             VALUES (lower(hex(randomblob(16))), ?, ?, ?, ?, ?, ?)
-             RETURNING project_id, title, system_id, game_id, set_id,
-                       created_at, updated_at, archived_at",
-            title,
-            system,
-            game,
-            set,
-            now,
-            now
-        )
-        .fetch_one(&library.pool)
-        .await?
-        .try_into()
+        let mut connection = library.pool.acquire().await?;
+        insert_project(&mut connection, title, context).await
     }
 
     /// Read an active or archived project by its stable ID without updating it.
@@ -286,6 +267,34 @@ impl LibraryLocation {
         }
         Ok(read)
     }
+}
+
+async fn insert_project(
+    write: &mut SqliteConnection,
+    title: &str,
+    context: StudioProjectContext,
+) -> Result<StudioProject> {
+    let system = context.system_id.map(|id| i64::from(id.get()));
+    let game = context.game_id.map(|id| i64::from(id.get()));
+    let set = context.set_id.map(|id| i64::from(id.get()));
+    let now = format!("{:.9}", Timestamp::now());
+    sqlx::query_as!(
+        StoredProject,
+        "INSERT INTO studio_projects (project_id, title, system_id, game_id, set_id,
+                                          created_at, updated_at)
+             VALUES (lower(hex(randomblob(16))), ?, ?, ?, ?, ?, ?)
+             RETURNING project_id, title, system_id, game_id, set_id,
+                       created_at, updated_at, archived_at",
+        title,
+        system,
+        game,
+        set,
+        now,
+        now
+    )
+    .fetch_one(write)
+    .await?
+    .try_into()
 }
 
 async fn read_project(

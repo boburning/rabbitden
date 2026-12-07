@@ -40,10 +40,13 @@ pub(crate) enum Request {
         #[command(subcommand)]
         change: Option<PlanAction>,
     },
-    /// Export the project’s title and references to a new portable draft file.
+    /// Export a new portable draft package.
     Export {
         project_id: String,
         destination: PathBuf,
+        /// Include the saved private set-plan sections.
+        #[arg(long)]
+        include_plan: bool,
     },
     /// Preview a portable draft without changing the workspace.
     ReviewPackage { file: PathBuf },
@@ -246,17 +249,10 @@ pub(crate) async fn run(location: &LibraryLocation, request: Request, json: bool
                 match &plan.updated_at {
                     Some(updated) => {
                         println!("Set plan for {}", plan.project_id);
-                        for (heading, content) in [
-                            ("Intended coverage", plan.coverage.as_deref()),
-                            ("Open questions", plan.open_questions.as_deref()),
-                        ] {
-                            if let Some(content) = content {
-                                println!("{heading}");
-                                for line in content.lines() {
-                                    println!("{}", terminal_label(line));
-                                }
-                            }
-                        }
+                        print_plan_sections(
+                            plan.coverage.as_deref(),
+                            plan.open_questions.as_deref(),
+                        );
                         println!("Updated {}", terminal_label(updated));
                     }
                     None => println!("No set plan saved for this Studio project."),
@@ -271,6 +267,10 @@ pub(crate) async fn run(location: &LibraryLocation, request: Request, json: bool
             } else {
                 println!("{}", terminal_label(&review.draft.title));
                 print_context(&review.draft.context);
+                if let Some(plan) = &review.draft.plan {
+                    println!("Private set plan");
+                    print_plan_sections(plan.coverage.as_deref(), plan.open_questions.as_deref());
+                }
                 println!("Package SHA-256 · {}", review.package_sha256);
                 println!("Import creates a separate active draft.");
             }
@@ -279,9 +279,10 @@ pub(crate) async fn run(location: &LibraryLocation, request: Request, json: bool
         Request::Export {
             project_id,
             destination,
+            include_plan,
         } => {
             let export = location
-                .export_studio_draft_package(&project_id, &destination)
+                .export_studio_draft_package(&project_id, &destination, include_plan)
                 .await?;
             if json {
                 emit_json(&export)?;
@@ -290,6 +291,9 @@ pub(crate) async fn run(location: &LibraryLocation, request: Request, json: bool
                     "Draft package saved to {}.",
                     terminal_label(&export.output.to_string_lossy())
                 );
+                if include_plan {
+                    println!("The file includes the saved private set plan.");
+                }
                 if let Some(error) = export.directory_sync_error {
                     eprintln!(
                         "Could not sync the output folder · {}",
@@ -343,6 +347,20 @@ fn plan_section(text: Option<&str>, clear: bool) -> StudioPlanSectionEdit<'_> {
         (Some(text), _) => StudioPlanSectionEdit::Set(text),
         (None, true) => StudioPlanSectionEdit::Clear,
         (None, false) => StudioPlanSectionEdit::Keep,
+    }
+}
+
+fn print_plan_sections(coverage: Option<&str>, open_questions: Option<&str>) {
+    for (heading, content) in [
+        ("Intended coverage", coverage),
+        ("Open questions", open_questions),
+    ] {
+        if let Some(content) = content {
+            println!("{heading}");
+            for line in content.lines() {
+                println!("{}", terminal_label(line));
+            }
+        }
     }
 }
 
