@@ -1500,6 +1500,9 @@ async fn run_raw_play(
 async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     let ra_read_limits = args.ra_read_limits.overrides();
     match &args.command {
+        Command::StudioProjects {
+            request: studio_projects::Request::ReplayTrigger { trigger, fixture },
+        } => return studio_projects::replay_trigger(trigger, fixture, args.json).await,
         Command::RaManualUnlockDraft(request) => {
             return manual_unlock_draft::run(request, args.json);
         }

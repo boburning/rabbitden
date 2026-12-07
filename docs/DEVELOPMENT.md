@@ -437,6 +437,8 @@ On Windows, a cartridge check compares the opened directory with the saved NTFS 
 
 When a saved hash matches multiple listings, open **View saved matching listings** in the Library file details. This reads the saved page IDs, titles, labels, and capture sources without opening the game or contacting RetroAchievements. Use **First page** if the workspace changes between pages. If the first page no longer has multiple matches, Library reloads the saved check. Preparation requires a unique saved match.
 
+When a current file check calculates a RetroAchievements hash and finds no match in the imported public listings, Library offers **Read player compatibility testing guidelines**. The guide explains the official program and who decides whether a candidate hash can be tested. Use Back to return to the checked copy and the same Library search.
+
 In RADen, use `raden ra-listing-matches --system-id <id> <hash>` with the observation’s system and RetroAchievements hash. Add `--json` for the labels and next cursor. Pass `nextCursor` to `--cursor` with the same system and hash.
 
 Use `raden ra-identity-batch --system-id <id> <copy-id>...` to review 1 to 50 selected copies for one system. RADen reads the current catalog and saved observations from one workspace snapshot. The report includes one result per requested copy in the same order, including unavailable copies and copies without an observation. Add `--json` to save the result array. Re-run the same batch after importing a newer catalog capture to see which matches changed. The read leaves saved hashes, inventory and game files as they were.
@@ -1349,6 +1351,19 @@ Run `raden studio-projects export-user-trigger <source-User.txt> <line-number> <
 Run `raden studio-projects attention <project-id>` to see missing system and game references, missing intended coverage, and any recorded open questions. Use `--json` to read the same findings. Both formats keep the private plan text in the plan view. Attention includes archived drafts and leaves the project and plan timestamps alone. Set references are optional for local drafts. Assessing the note contents and publication readiness requires separate review.
 
 Export one draft’s title and user-entered references with `raden studio-projects export <project-id> <new-draft.json>`. This is the default package. Add `--include-plan` to also include saved intended coverage and open questions in the file. Choose that option when you intend to transfer the private notes. Run `raden studio-projects review-package <draft.json>` to inspect the contents and get the package fingerprint. Then run `raden studio-projects import <draft.json> --reviewed-sha256 <fingerprint>` to create a separate active draft with the included plan. If the file changes after review, repeat the review before importing. The source project keeps its identity, plan and archive state.
+
+Run `raden studio-projects replay-trigger <trigger.txt> <fixture.json> --json` to evaluate a trigger against explicitly supplied memory bytes. For `0xH1000=1`, this version 1 fixture starts with a true frame, lets the condition go false, then triggers on the third frame.
+
+```json
+{
+  "version": 1,
+  "memoryStart": 4096,
+  "framesHex": ["01", "00", "01"],
+  "expectation": { "state": "trigger_on_frame", "frame": 3 }
+}
+```
+
+Use `{"state":"no_trigger"}` for a fixture that should never trigger. Supply 1–32 equal-length frames with two hex digits per byte, up to 4096 bytes per frame and 64 KiB for the JSON file. The first byte in each frame is the chosen start address. The pinned evaluator starts in its reset state, reports the first trigger frame, and reports unsupported when it needs bytes outside the fixture or encounters a legacy function operand. The report includes the parsed expression and its fingerprint, the exact fixture fingerprint, and the runtime version and revision. Both replay and static preflight reject legacy function operands before parsing. A failed expectation, syntax error or unsupported fixture exits nonzero. This result records synthetic input only. Native replay and official progress require their own evidence.
 
 ### Local workspace backup
 
