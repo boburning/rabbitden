@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT entry_id, saved_at, left_off, next_step FROM ra_game_wrap_ups\n         WHERE account_ulid = ? AND game_id = ? AND entry_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "entry_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_game_wrap_ups",
+            "name": "entry_id"
+          }
+        }
+      },
+      {
+        "name": "saved_at",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_game_wrap_ups",
+            "name": "saved_at"
+          }
+        }
+      },
+      {
+        "name": "left_off",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_game_wrap_ups",
+            "name": "left_off"
+          }
+        }
+      },
+      {
+        "name": "next_step",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_game_wrap_ups",
+            "name": "next_step"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "98071253dbc92b05b105169fd624b76d3a7e568cede44cff4eecafb77382e5d6"
+}

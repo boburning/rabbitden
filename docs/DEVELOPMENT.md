@@ -991,6 +991,14 @@ Run `raden ra-goals` to browse saved finish goals for the selected profile acros
 
 On desktop, open **Saved finish goals** in your Library to browse the selected profile’s goals. Each entry shows the goal’s set and mode. Open a game from this list to view its saved set.
 
+### Save a local game wrap-up
+
+Run `raden ra-game-wrap-ups <game-id> save --left-off left-off.txt --next-step next-step.txt` for the selected saved profile. Either UTF-8 text file may be omitted. Keep each field within 64 KiB. Pass `--account <ULID>` before the action to use a different saved profile.
+
+Use `list` to browse earlier entries, newest first. The list includes their IDs and dates. Use `show <entry-id>` to read the private text and `list --after <entry-id>` to continue a page in the same profile and game. To make a save safe to retry, supply the same unique 32-character hexadecimal `--entry-id` and files on each attempt. Saving different text requires a new entry ID.
+
+Wrap-ups record the player's own notes. Full workspace backup and restore retains these entries alongside the saved finish goal and Working on objectives.
+
 ### Keep local Working on objectives
 
 Use `raden ra-working-on <game-id> <set-id> list` to read the selected saved profile's objectives in their saved order. Use `add <achievement-id>` or `remove <achievement-id>` after the set ID to change the list. Put `--account <ULID>` before the action to work with a different saved profile. Reuse `--cursor` with the same profile, game and set to continue a list page.

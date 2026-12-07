@@ -61,6 +61,7 @@ const CONTENT_TABLES: &[&str] = &[
     "ra_working_on",
     "ra_working_on_notes",
     "ra_working_on_order_tokens",
+    "ra_game_wrap_ups",
     "ra_library_game_membership",
     "ra_library_shelves",
     "ra_library_shelf_games",
@@ -572,14 +573,14 @@ async fn replace_state(connection: &mut SqliteConnection) -> Result<i64> {
          SET seq = max(saved.seq, coalesce((
              SELECT src.seq FROM incoming.sqlite_sequence src WHERE src.name = saved.name
          ), saved.seq))
-         WHERE saved.name IN ('scan_history', 'scan_issues', 'save_snapshots', 'ra_working_on')",
+         WHERE saved.name IN ('scan_history', 'scan_issues', 'save_snapshots', 'ra_working_on', 'ra_game_wrap_ups')",
     )
     .execute(&mut *connection)
     .await?;
     sqlx::query(
         "INSERT INTO main.sqlite_sequence (name, seq)
          SELECT name, seq FROM incoming.sqlite_sequence src
-         WHERE src.name IN ('scan_history', 'scan_issues', 'save_snapshots', 'ra_working_on')
+         WHERE src.name IN ('scan_history', 'scan_issues', 'save_snapshots', 'ra_working_on', 'ra_game_wrap_ups')
            AND NOT EXISTS (SELECT 1 FROM main.sqlite_sequence saved WHERE saved.name = src.name)",
     )
     .execute(&mut *connection)
