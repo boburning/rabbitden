@@ -2806,7 +2806,7 @@ export const BrowseTheSavedSetWithoutBorrowingBaseAchievements: Story = {
     await expect(selector).toHaveValue('71');
     await expect(canvas.getByText('Challenge · 1 published achievement')).toBeVisible();
     await expect(
-      canvas.getByText('Saved achievements for this set are unavailable.'),
+      canvas.getByText('The saved achievement list for this set is unavailable.'),
     ).toBeVisible();
     await expect(readGamePageProgress).not.toHaveBeenCalled();
     await expect(canvas.getByRole('option', { name: 'Set 71 · Synthetic time trial' })).toHaveValue(
@@ -10836,10 +10836,12 @@ export const ReadsProgressForTheViewedAdditionalSet: Story = {
     selectAllSetProfile.mockReset();
     readAllSetProgress.mockReset();
     const capture = allSetProgressCapture(owningGameId, accountUlid);
-    readAllSetProgress.mockResolvedValueOnce({
-      ...capture,
-      catalog: { ...capture.catalog, captureSha256: 'c'.repeat(64) },
-    });
+    readAllSetProgress
+      .mockResolvedValueOnce({
+        ...capture,
+        catalog: { ...capture.catalog, captureSha256: 'c'.repeat(64) },
+      })
+      .mockResolvedValueOnce({ ...capture, catalog: null });
   },
   play: async ({ canvas, userEvent }) => {
     const selector = await canvas.findByRole('combobox', { name: 'View set' });
@@ -10848,7 +10850,12 @@ export const ReadsProgressForTheViewedAdditionalSet: Story = {
     await expect(canvas.queryByText('0 of 0 unlocked · 0 in Hardcore')).not.toBeInTheDocument();
     reload.focus();
     await userEvent.keyboard('{Enter}');
-    await expect(canvas.getByText('Saved progress across sets')).toHaveFocus();
+    const disclosure = canvas.getByText('Saved progress across sets');
+    await expect(disclosure).toHaveFocus();
+    await expect(await canvas.findByText('The saved set catalog is unavailable.')).toBeVisible();
+    await expect(canvas.queryByText('0 of 0 unlocked · 0 in Hardcore')).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole('button', { name: 'Reload sets and progress' }));
+    await expect(disclosure).toHaveFocus();
     await expect(await canvas.findByText('0 of 0 unlocked · 0 in Hardcore')).toBeVisible();
     await expect(canvas.getByText('No award reported in this capture.')).toBeVisible();
     await expect(canvas.queryByText('2 of 3 unlocked · 1 in Hardcore')).not.toBeInTheDocument();

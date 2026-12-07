@@ -98,7 +98,7 @@ export function GameAchievementSets({
             {catalog.sourceKind === 'web_api' ? 'Fetched' : 'Imported capture'}{' '}
             <time dateTime={catalog.capturedAt}>{formatDate(catalog.capturedAt)}</time>
           </p>
-          <p>Saved achievements for this set are unavailable.</p>
+          <p>The saved achievement list for this set is unavailable.</p>
         </div>
       )}
       {progress}

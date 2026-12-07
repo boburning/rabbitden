@@ -60,7 +60,8 @@ export function GameAllSetProgress({
     progress.error.code === 'invalid_ra_account_identifier';
   const saved = profileChanged ? undefined : progress.data;
   const catalog = saved?.catalog;
-  const catalogChanged = showViewed && catalog && catalog.captureSha256 !== viewedSet.captureSha256;
+  const catalogChanged =
+    showViewed && saved !== undefined && catalog?.captureSha256 !== viewedSet.captureSha256;
   const selected =
     showViewed && !catalogChanged
       ? catalog?.sets.find((set) => set.setId === viewedSet.setId)
@@ -119,7 +120,11 @@ export function GameAllSetProgress({
         </div>
       ) : catalogChanged ? (
         <div ref={setRecovery}>
-          <p role="status">Saved sets and progress use different catalog captures.</p>
+          <p role="status">
+            {catalog
+              ? 'Saved sets and progress use different catalog captures.'
+              : 'The saved set catalog is unavailable.'}
+          </p>
           <Button type="button" variant="secondary" onClick={() => void retryProgress()}>
             Reload sets and progress
           </Button>
