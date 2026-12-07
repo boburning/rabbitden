@@ -132,12 +132,18 @@ class AndroidLibraryPlugin(private val activity: Activity) : Plugin(activity) {
             Thread({
                 val available = try {
                     canReadFolder(args)
-                } catch (_: RuntimeException) {
+                } catch (_: SecurityException) {
                     false
+                } catch (_: Exception) {
+                    null
                 } finally {
                     checkingAccess.set(false)
                 }
-                invoke.resolve(JSObject().put("available", available))
+                if (available == null) {
+                    invoke.reject("Could not check Android folder access.")
+                } else {
+                    invoke.resolve(JSObject().put("available", available))
+                }
             }, "RAbbitDen Android folder access").start()
         } catch (_: RuntimeException) {
             checkingAccess.set(false)
@@ -274,7 +280,7 @@ class AndroidLibraryPlugin(private val activity: Activity) : Plugin(activity) {
         descriptor: ParcelFileDescriptor,
     ): String?
 
-    private fun canReadFolder(args: FolderAccessArgs): Boolean {
+    private fun canReadFolder(args: FolderAccessArgs): Boolean? {
         val id = String(CharArray(args.document_id.size) { args.document_id[it].toChar() })
         val tree = resolver.retainedTree(args.authority, id) ?: return false
         val folder = DocumentsContract.buildDocumentUriUsingTree(tree, id)
@@ -283,16 +289,23 @@ class AndroidLibraryPlugin(private val activity: Activity) : Plugin(activity) {
         val cancel = Runnable { signal.cancel() }
         handler.postDelayed(cancel, 4000)
         return try {
-            resolver.query(
-                folder,
-                arrayOf(DocumentsContract.Document.COLUMN_MIME_TYPE),
-                null,
-                null,
-                null,
-                signal,
-            )?.use { entry ->
-                entry.moveToFirst() && entry.getString(0) == DocumentsContract.Document.MIME_TYPE_DIR
-            } ?: false
+            // A direct client reports transport failure separately from an empty provider reply.
+            val client = resolver.acquireUnstableContentProviderClient(folder) ?: return null
+            client.use { provider ->
+                val available = provider.query(
+                    folder,
+                    arrayOf(DocumentsContract.Document.COLUMN_MIME_TYPE),
+                    null,
+                    null,
+                    null,
+                    signal,
+                )?.use { entry ->
+                    entry.moveToFirst() &&
+                        entry.getString(0) == DocumentsContract.Document.MIME_TYPE_DIR
+                } ?: false
+                signal.throwIfCanceled()
+                available
+            }
         } finally {
             handler.removeCallbacks(cancel)
         }

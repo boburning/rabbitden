@@ -33,6 +33,7 @@ export function AndroidLibrary({
   const router = useRouter();
   const selected = useSearch({ from: '/library', select: (search) => search.folder });
   const selectId = useId();
+  const folderSelect = useRef<HTMLSelectElement>(null);
   const queryClient = useQueryClient();
   const folderQueryKey = [...applicationKeys.all(clientId), 'android-folders'];
   const mutationKey = [...folderQueryKey, 'operation'];
@@ -50,26 +51,42 @@ export function AndroidLibrary({
       return latest;
     }, undefined);
   const accessKey = [...applicationKeys.all(clientId), 'android-folder-access'];
+  const folderAccessKey = [...accessKey, folder?.id];
   const access = useQuery({
-    queryKey: [...accessKey, folder?.id],
+    queryKey: folderAccessKey,
     queryFn: () => (folder ? inventory.folderAccess(folder.id) : null),
     enabled: Boolean(folder),
     networkMode: 'always',
+    retry: false,
   });
+  // A check started on activity return still owns the native worker.
+  const recheckAccess = () =>
+    queryClient.invalidateQueries({ queryKey: accessKey }, { cancelRefetch: false });
+  const recheckGrantedFolder = async (id: string) => {
+    // An earlier provider read may have sampled access before the picker saved the grant.
+    const pendingChecks = queryClient.getQueryCache().findAll({
+      queryKey: accessKey,
+      fetchStatus: 'fetching',
+    });
+    await Promise.allSettled(
+      pendingChecks.map((query) => query.promise).filter((pending) => pending !== undefined),
+    );
+    await queryClient.invalidateQueries(
+      { queryKey: [...accessKey, id], exact: true },
+      { cancelRefetch: false },
+    );
+  };
   const refreshAccess = () =>
-    Promise.all([
-      queryClient.invalidateQueries({ queryKey: folderQueryKey }),
-      queryClient.invalidateQueries({ queryKey: accessKey }),
-    ]);
+    Promise.all([queryClient.invalidateQueries({ queryKey: folderQueryKey }), recheckAccess()]);
   const pick = useMutation({
     mutationKey,
     mutationFn: inventory.pickFolder,
     networkMode: 'always',
     onSuccess: async (id) => {
       if (!id) return;
+      await recheckGrantedFolder(id);
       await queryClient.resetQueries({ queryKey: filesKey(clientId) });
       await queryClient.invalidateQueries({ queryKey: folderQueryKey });
-      await queryClient.invalidateQueries({ queryKey: accessKey });
       await navigate({ search: { folder: id }, state: {} });
     },
     onError: refreshAccess,
@@ -81,7 +98,12 @@ export function AndroidLibrary({
     networkMode: 'always',
     onSuccess: async (id, { reconnect }) => {
       if (!id) return;
-      await refreshAccess();
+      if (reconnect) {
+        await recheckGrantedFolder(id);
+        await queryClient.invalidateQueries({ queryKey: folderQueryKey });
+      } else {
+        await refreshAccess();
+      }
       const location = router.state.location;
       if (
         reconnect &&
@@ -94,8 +116,10 @@ export function AndroidLibrary({
     },
     onError: refreshAccess,
   });
-  const accessUnavailable = access.data === false || access.isError;
-  const accessAvailable = access.data === true && !access.isError;
+  const accessUnavailable = access.isSuccess && access.data === false;
+  const accessAvailable = access.isSuccess && access.data === true;
+  const checkingAccess = access.isFetching;
+  const accessFailed = access.isError && !checkingAccess;
   const selectedScan = scan.variables?.rootId === folder?.id;
 
   return (
@@ -150,6 +174,7 @@ export function AndroidLibrary({
           <div className="android-folder-selection">
             <label htmlFor={selectId}>Folder</label>
             <NativeSelect
+              ref={folderSelect}
               id={selectId}
               value={folder.id}
               onChange={(event) => {
@@ -166,10 +191,14 @@ export function AndroidLibrary({
               <Button
                 type="button"
                 variant="secondary"
-                disabled={busy}
+                disabled={busy || checkingAccess}
                 focusableWhenDisabled
                 onClick={() => {
-                  if (queryClient.isMutating({ mutationKey, exact: true })) return;
+                  if (
+                    queryClient.isMutating({ mutationKey, exact: true }) ||
+                    queryClient.isFetching({ queryKey: folderAccessKey, exact: true })
+                  )
+                    return;
                   pick.reset();
                   scan.mutate({ rootId: folder.id, reconnect: accessUnavailable });
                 }}
@@ -177,19 +206,37 @@ export function AndroidLibrary({
                 {accessUnavailable ? 'Reconnect folder' : 'Rescan folder'}
               </Button>
             )}
+            {accessFailed && (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={busy}
+                focusableWhenDisabled
+                onClick={(event) => {
+                  if (document.activeElement === event.currentTarget) folderSelect.current?.focus();
+                  void access.refetch({ cancelRefetch: false });
+                }}
+              >
+                Retry access check
+              </Button>
+            )}
           </div>
-          {accessUnavailable && (
-            <p className="page-notice">
-              Folder access unavailable. Reconnect this folder to read its current files.
-            </p>
-          )}
+          {checkingAccess && <p className="page-notice">Checking folder access…</p>}
+          <div role="status">
+            {accessFailed && <p className="page-notice">{errorMessage(access.error)}</p>}
+            {accessUnavailable && !checkingAccess && (
+              <p className="page-notice">
+                Folder access unavailable. Reconnect this folder to read its current files.
+              </p>
+            )}
+          </div>
           {folder.completedAt ? (
             <AndroidFolderFiles
               key={JSON.stringify([clientId, folder.id])}
               clientId={clientId}
               folder={folder}
               inventory={inventory}
-              available={accessAvailable}
+              available={accessAvailable && !checkingAccess}
             />
           ) : (
             <p>Choose this folder again to read its files.</p>

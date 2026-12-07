@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { onlineManager } from '@tanstack/react-query';
+import { focusManager, onlineManager } from '@tanstack/react-query';
 import { expect, fn, waitFor } from 'storybook/test';
 
 import { createFixtureClient, type ApplicationClient } from '../lib/application-client';
@@ -262,8 +262,20 @@ export const CheckARetainedPspHomebrewPackage: Story = {
   },
 };
 
+const rescanFolderAccess = fn<Inventory['folderAccess']>();
+const readRescanFolders = fn(client.androidInventory.folders);
+
 export const RescanARetainedFolder: Story = {
-  args: { client },
+  args: {
+    client: {
+      ...client,
+      androidInventory: {
+        ...client.androidInventory,
+        folderAccess: rescanFolderAccess,
+        folders: readRescanFolders,
+      },
+    },
+  },
   beforeEach: () => {
     retained = true;
     rescanned = false;
@@ -272,8 +284,11 @@ export const RescanARetainedFolder: Story = {
     firstPageRead = undefined;
     rescanFolder.mockClear();
     pickFolder.mockClear();
+    rescanFolderAccess.mockReset().mockResolvedValue(true);
+    readRescanFolders.mockClear();
     return () => {
       rescanned = false;
+      focusManager.setFocused(undefined);
     };
   },
   play: async ({ canvas, userEvent }) => {
@@ -285,15 +300,233 @@ export const RescanARetainedFolder: Story = {
     await expect(canvas.getByRole('combobox', { name: 'Folder' })).toHaveValue(rootId);
     await expect(rescanFolder).toHaveBeenCalledWith(rootId);
     await expect(pickFolder).not.toHaveBeenCalled();
-    rescanFolder.mockRejectedValueOnce(new Error('Could not rescan the Android folder.'));
-    await userEvent.click(rescan);
+    let finishScan: (error?: Error) => void = () => {};
+    const scan = new Promise<string | null>((resolve, reject) => {
+      finishScan = (error) => {
+        if (error) reject(error);
+        else resolve(null);
+      };
+    });
+    let finishAccess = () => {};
+    const movedFolder = new Promise<boolean>((resolve) => {
+      finishAccess = () => resolve(false);
+    });
+    rescanFolder.mockReturnValueOnce(scan);
+    let providerBusy = false;
+    rescanFolderAccess.mockImplementation(async (id) => {
+      if (id !== rootId) return true;
+      if (providerBusy) throw new Error('Could not check Android folder access.');
+      providerBusy = true;
+      try {
+        return await movedFolder;
+      } finally {
+        providerBusy = false;
+      }
+    });
+    try {
+      await userEvent.click(rescan);
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await expect(await canvas.findByText('Checking folder access…')).toBeVisible();
+      const readsAtResume = readRescanFolders.mock.calls.length;
+      const checksAtResume = rescanFolderAccess.mock.calls.length;
+      finishScan(new Error('Could not rescan the Android folder.'));
+      await waitFor(() =>
+        expect(readRescanFolders.mock.calls.length).toBeGreaterThan(readsAtResume),
+      );
+      await expect(rescanFolderAccess).toHaveBeenCalledTimes(checksAtResume);
+    } finally {
+      finishScan();
+      finishAccess();
+    }
     await expect(await canvas.findByText('Could not rescan the Android folder.')).toBeVisible();
+    await expect(await canvas.findByRole('button', { name: 'Reconnect folder' })).toBeVisible();
     await expect(await canvas.findByText('New Game.nes')).toBeVisible();
     await userEvent.selectOptions(canvas.getByRole('combobox', { name: 'Folder' }), secondRootId);
     await expect(await canvas.findByText('Archived Game.nes')).toBeVisible();
     await expect(
       canvas.queryByText('Could not rescan the Android folder.'),
     ).not.toBeInTheDocument();
+  },
+};
+
+const checkFolderAccess = fn<Inventory['folderAccess']>();
+let failAccessCheck: (() => void) | undefined;
+let confirmAccess: (() => void) | undefined;
+
+export const RetryFolderAccessWithSavedFiles: Story = {
+  args: {
+    client: {
+      ...client,
+      androidInventory: { ...client.androidInventory, folderAccess: checkFolderAccess },
+    },
+  },
+  beforeEach: () => {
+    rescanned = false;
+    revision = 0;
+    checkRevision = 0;
+    firstPageRead = undefined;
+    checkFolderAccess.mockReset();
+    checkFolderAccess.mockImplementationOnce(
+      () =>
+        new Promise<boolean>((_, reject) => {
+          failAccessCheck = () =>
+            reject(
+              new ApplicationError({
+                code: 'filesystem_error',
+                message: 'Android did not finish checking folder access.',
+              }),
+            );
+        }),
+    );
+    checkFolderAccess.mockImplementation((id) =>
+      id === rootId
+        ? new Promise<boolean>((resolve) => {
+            confirmAccess = () => resolve(true);
+          })
+        : Promise.resolve(true),
+    );
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByText('Evening Game.nes')).toBeVisible();
+    await expect(await canvas.findByText('Checking folder access…')).toBeVisible();
+    await expect(canvas.queryByRole('button', { name: 'Rescan folder' })).not.toBeInTheDocument();
+    failAccessCheck?.();
+    await expect(
+      await canvas.findByText('Android did not finish checking folder access.'),
+    ).toBeVisible();
+    await expect(canvas.getByText('Evening Game.nes')).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: 'Reconnect folder' }),
+    ).not.toBeInTheDocument();
+    await expect(checkFolderAccess).toHaveBeenCalledTimes(1);
+
+    const retry = canvas.getByRole('button', { name: 'Retry access check' });
+    retry.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('Checking folder access…')).toBeVisible();
+    await expect(canvas.getByRole('combobox', { name: 'Folder' })).toHaveFocus();
+    await waitFor(() => expect(checkFolderAccess.mock.calls).toEqual([[rootId], [rootId]]));
+    confirmAccess?.();
+
+    await expect(await canvas.findByRole('button', { name: 'Rescan folder' })).toBeEnabled();
+    await expect(canvas.getByRole('combobox', { name: 'Folder' })).toHaveValue(rootId);
+    await expect(canvas.getByText('Evening Game.nes')).toBeVisible();
+
+    // TanStack Query keeps the last result while reopening the saved folder.
+    const folder = canvas.getByRole('combobox', { name: 'Folder' });
+    await userEvent.selectOptions(folder, secondRootId);
+    await expect(await canvas.findByText('Archived Game.nes')).toBeVisible();
+    await userEvent.selectOptions(folder, rootId);
+    await expect(await canvas.findByText('Checking folder access…')).toBeVisible();
+    await expect(await canvas.findByText('Evening Game.nes')).toBeVisible();
+    const rescan = canvas.getByRole('button', { name: 'Rescan folder' });
+    await expect(rescan).toHaveAttribute('aria-disabled', 'true');
+    await waitFor(() =>
+      expect(checkFolderAccess.mock.calls).toEqual([[rootId], [rootId], [secondRootId], [rootId]]),
+    );
+    confirmAccess?.();
+    await waitFor(() => expect(rescan).not.toHaveAttribute('aria-disabled', 'true'));
+  },
+};
+
+const checkAddedFolderAccess = fn<Inventory['folderAccess']>();
+let finishPreGrantCheck: (() => void) | undefined;
+
+export const RecheckAccessAfterAddingTheSameFolder: Story = {
+  args: {
+    client: {
+      ...client,
+      androidInventory: { ...client.androidInventory, folderAccess: checkAddedFolderAccess },
+    },
+  },
+  beforeEach: () => {
+    rescanned = false;
+    revision = 0;
+    checkRevision = 0;
+    firstPageRead = undefined;
+    pickFolder.mockClear();
+    checkAddedFolderAccess.mockReset().mockResolvedValue(true);
+    checkAddedFolderAccess.mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finishPreGrantCheck = () => resolve(false);
+        }),
+    );
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByText('Evening Game.nes')).toBeVisible();
+    await expect(await canvas.findByText('Checking folder access…')).toBeVisible();
+    try {
+      await userEvent.click(canvas.getByRole('button', { name: 'Add folder' }));
+      await expect(pickFolder).toHaveBeenCalledTimes(1);
+      await expect(canvas.getByText('Opening the folder…')).toBeVisible();
+      await expect(checkAddedFolderAccess.mock.calls).toEqual([[rootId]]);
+    } finally {
+      finishPreGrantCheck?.();
+    }
+    await expect(await canvas.findByText('Folder ready.')).toBeVisible();
+    await expect(await canvas.findByRole('button', { name: 'Rescan folder' })).toBeEnabled();
+    await expect(checkAddedFolderAccess.mock.calls).toEqual([[rootId], [rootId]]);
+    await expect(canvas.getByText('Evening Game.nes')).toBeVisible();
+  },
+};
+
+export const RecheckGrantAfterLeavingAnUnfinishedFolder: Story = {
+  ...RecheckAccessAfterAddingTheSameFolder,
+  beforeEach: () => {
+    rescanned = false;
+    revision = 0;
+    checkRevision = 0;
+    firstPageRead = undefined;
+    pickFolder.mockReset();
+    pickFolder.mockImplementationOnce(async () => {
+      revision += 1;
+      return secondRootId;
+    });
+    checkAddedFolderAccess.mockReset();
+    let providerBusy = true;
+    const abandonedFolder = new Promise<boolean>((resolve) => {
+      finishPreGrantCheck = () => {
+        providerBusy = false;
+        resolve(false);
+      };
+    });
+    checkAddedFolderAccess.mockImplementation(async (id) => {
+      if (id === rootId) return abandonedFolder;
+      if (providerBusy) throw new Error('Could not check Android folder access.');
+      return true;
+    });
+    return () => {
+      pickFolder.mockImplementation(async () => {
+        retained = true;
+        revision += 1;
+        return rootId;
+      });
+    };
+  },
+  play: async ({ canvas, userEvent }) => {
+    try {
+      await expect(await canvas.findByText('Checking folder access…')).toBeVisible();
+      await userEvent.selectOptions(canvas.getByRole('combobox', { name: 'Folder' }), secondRootId);
+      await expect(await canvas.findByText('Archived Game.nes')).toBeVisible();
+      await expect(await canvas.findByRole('button', { name: 'Retry access check' })).toBeVisible();
+      await userEvent.click(canvas.getByRole('button', { name: 'Add folder' }));
+      await expect(pickFolder).toHaveBeenCalledTimes(1);
+      await expect(canvas.getByText('Opening the folder…')).toBeVisible();
+      await expect(checkAddedFolderAccess.mock.calls).toEqual([[rootId], [secondRootId]]);
+    } finally {
+      finishPreGrantCheck?.();
+    }
+    await expect(await canvas.findByText('Folder ready.')).toBeVisible();
+    await expect(await canvas.findByRole('button', { name: 'Rescan folder' })).toBeEnabled();
+    await expect(checkAddedFolderAccess.mock.calls).toEqual([
+      [rootId],
+      [secondRootId],
+      [secondRootId],
+    ]);
+    await expect(canvas.getByRole('combobox', { name: 'Folder' })).toHaveValue(secondRootId);
+    await expect(canvas.getByText('Archived Game.nes')).toBeVisible();
   },
 };
 
