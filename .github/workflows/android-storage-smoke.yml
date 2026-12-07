@@ -17,6 +17,7 @@ on:
       - tooling/android-storage-smoke/**
       - '!tooling/android-storage-smoke/*.md'
       - '!tooling/android-storage-smoke/app-library.sh'
+      - '!tooling/android-storage-smoke/app-library-retry.sh'
       - apps/desktop/src-tauri/android-library/android/src/main/java/ProviderInventoryCursor.kt
       - apps/desktop/src-tauri/android-library/src/lib.rs
       - apps/desktop/src-tauri/android-library/Cargo.toml

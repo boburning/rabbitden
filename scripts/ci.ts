@@ -11,6 +11,7 @@ const androidSmokeInputs = new Set([
   'InventoryCursorSmoke.kt',
   'StorageSmokeActivity.kt',
   'app-library.sh',
+  'app-library-retry.sh',
   'boot.sh',
   'controls.sh',
   'run.sh',
