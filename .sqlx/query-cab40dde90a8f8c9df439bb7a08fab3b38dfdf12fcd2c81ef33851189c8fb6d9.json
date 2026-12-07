@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT goals.game_id, goals.set_id, goals.kind, goals.mode,\n                   sets.source_type AS \"source_type?\", sets.published_achievements AS \"published_achievements?\",\n                   (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(title) END\n                    FROM (SELECT title FROM ra_game_index WHERE game_id = goals.game_id LIMIT 2)) AS \"title?: String\"\n               FROM ra_player_goals AS goals\n               LEFT JOIN ra_game_sets AS sets ON sets.game_id = goals.game_id AND sets.set_id = goals.set_id\n               WHERE goals.account_ulid = ? AND goals.game_id > ?\n               ORDER BY goals.game_id LIMIT ?",
+  "query": "WITH profile_goals AS (\n                   SELECT goals.game_id, goals.set_id, goals.kind, goals.mode,\n                          sets.source_type, sets.published_achievements,\n                          (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(title) END\n                           FROM (SELECT title FROM ra_game_index WHERE game_id = goals.game_id LIMIT 2)) AS title\n                   FROM ra_player_goals AS goals\n                   LEFT JOIN ra_game_sets AS sets ON sets.game_id = goals.game_id AND sets.set_id = goals.set_id\n                   WHERE goals.account_ulid = ? AND goals.game_id > ?\n               )\n               SELECT game_id, set_id, kind, mode, source_type AS \"source_type?\",\n                      published_achievements AS \"published_achievements?\", title AS \"title?: String\"\n               FROM profile_goals\n               WHERE (? IS NULL OR instr(lower(title), lower(?)) > 0 OR game_id = ?)\n               ORDER BY game_id LIMIT ?",
   "describe": {
     "columns": [
       {
@@ -77,7 +77,7 @@
       }
     ],
     "parameters": {
-      "Right": 3
+      "Right": 6
     },
     "nullable": [
       false,
@@ -89,5 +89,5 @@
       true
     ]
   },
-  "hash": "c2c10e32494fbaa2364011b895240eadf9ec2c8bdc66b5dc8cd413fd9e14f037"
+  "hash": "cab40dde90a8f8c9df439bb7a08fab3b38dfdf12fcd2c81ef33851189c8fb6d9"
 }
