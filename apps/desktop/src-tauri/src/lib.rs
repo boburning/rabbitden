@@ -1884,6 +1884,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             cartridge_patch::open_prepared_copy_receipt,
             cartridge_patch::get_prepared_copy_history,
             cartridge_patch::get_saved_prepared_copy_status,
+            cartridge_patch::relink_saved_prepared_copy,
             cartridge_patch::open_saved_prepared_copy,
             cartridge_patch::rebuild_saved_prepared_copy,
             cartridge_patch::review_catalog_patch,

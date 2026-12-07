@@ -1,6 +1,7 @@
 use super::{
     ParsedPreparationReceipt, RaPreparedCopyRecovery, RaPreparedCopyRecoveryInput,
-    RaPreparedReceiptExport, RecordedRecipe, invalid, write_prepared_copy_receipt,
+    RaPreparedReceiptExport, RecordedPlacement, RecordedRecipe, invalid,
+    write_prepared_copy_receipt,
 };
 use crate::{
     Availability, Error, Library, LibraryLocation, RaPreparation, RaPreparedCopyOpen, Result,
@@ -8,7 +9,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use sqlx::SqliteConnection;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const PAGE_SIZE: usize = 12;
 
@@ -46,6 +47,7 @@ pub struct RaPreparedCopyHistoryItem {
 #[serde(rename_all = "camelCase")]
 pub struct RaSavedPreparedCopyStatus {
     pub recorded_output: String,
+    pub receipt_sha256: String,
     pub output_sha256: String,
     pub registered_copy: Option<RaSavedPreparedCopyRegistration>,
 }
@@ -59,6 +61,18 @@ pub struct RaSavedPreparedCopyRegistration {
     pub last_recorded_availability: Availability,
     pub stored_fingerprint_matches_receipt: bool,
     pub locate_extension: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct RaSavedPreparedRelink {
+    pub source_copy_id: String,
+    pub recorded_output: String,
+    pub receipt_sha256: String,
+    pub copy_id: String,
+    pub output_sha256: String,
+    pub registered_path: PathBuf,
 }
 
 struct HistoryRow {
@@ -143,6 +157,42 @@ impl Library {
     }
 }
 
+pub(in crate::store) async fn check_prepared_relink(
+    read: &mut SqliteConnection,
+    review: &RaSavedPreparedRelink,
+) -> Result<(RecordedPlacement, super::super::ProbeSource)> {
+    let changed =
+        || Error::InvalidCopyRelink("The prepared copy changed. Open it again in Library.");
+    let row = read_preparation_receipt(read, &review.source_copy_id, &review.recorded_output)
+        .await?
+        .filter(|row| row.receipt_sha256 == review.receipt_sha256)
+        .ok_or_else(changed)?;
+    let source_copy_id = review.source_copy_id.clone();
+    let receipt = tokio::task::spawn_blocking(move || row.verify(&source_copy_id)).await??;
+    if receipt.copy.recorded.output_sha256 != review.output_sha256 {
+        return Err(changed());
+    }
+    let placement = RecordedPlacement::find(
+        read,
+        &review.source_copy_id,
+        &receipt.copy.output,
+        &review.receipt_sha256,
+    )
+    .await?
+    .filter(|placement| {
+        placement.output_copy_id() == Some(review.copy_id.as_str())
+            && placement.destination() == review.registered_path
+    })
+    .ok_or_else(changed)?;
+    let source = super::super::probe_source(read, &review.source_copy_id)
+        .await?
+        .filter(|source| {
+            source.availability == "present" && source.sha256 == receipt.copy.source_sha256
+        })
+        .ok_or(Error::LibraryChanged)?;
+    Ok((placement, source))
+}
+
 impl LibraryLocation {
     /// Read saved preparation history without opening a workspace for updates.
     pub async fn prepared_copy_history(
@@ -209,6 +259,7 @@ impl LibraryLocation {
             .transpose()?;
         Ok(RaSavedPreparedCopyStatus {
             recorded_output: output.to_owned(),
+            receipt_sha256: receipt.fingerprint,
             output_sha256,
             registered_copy,
         })

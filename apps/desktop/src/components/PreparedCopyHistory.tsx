@@ -17,7 +17,6 @@ import {
   applicationKeys,
   refreshCopyEvidence,
   refreshPreparedCopyHistory,
-  type LocateCartridgeClient,
   type PreparedCopyHistoryClient,
   usePreparedCopyOpening,
 } from '../lib/library-queries';
@@ -89,13 +88,11 @@ export function PreparedCopyHistory({
   clientId,
   entry,
   service,
-  locate,
   onOpened,
 }: {
   clientId: string;
   entry: LibraryEntry;
   service: PreparedCopyHistoryClient;
-  locate: LocateCartridgeClient | null;
   onOpened: (entry: LibraryEntry) => void;
 }) {
   const disclosure = useRef<HTMLDetailsElement>(null);
@@ -141,9 +138,10 @@ export function PreparedCopyHistory({
   });
   const missingOutput = opening.data?.state === 'output_missing' ? opening.variables : undefined;
   const location = useQuery({
-    queryKey: [...queryKey, 'location', missingOutput],
-    queryFn: missingOutput && locate ? () => service.status(entry.id, missingOutput) : skipToken,
+    queryKey: [...queryKey, 'location', missingOutput, opening.submittedAt],
+    queryFn: missingOutput ? () => service.status(entry.id, missingOutput) : skipToken,
     enabled: open,
+    gcTime: 0,
     networkMode: 'always',
     retry: false,
   });
@@ -152,12 +150,8 @@ export function PreparedCopyHistory({
   const extension = registration?.locateExtension;
   const relink = useMutation({
     mutationKey: [...mutationKey, 'locate'],
-    mutationFn: async (request: {
-      output: string;
-      copyId: string;
-      sha256: string;
-      extension: string;
-    }) => locate?.(request.copyId, request.sha256, request.extension) ?? null,
+    mutationFn: (request: Parameters<PreparedCopyHistoryClient['locate']>) =>
+      service.locate(...request),
     onSuccess: async (result) => {
       if (!result) return;
       if (locateAction.current === document.activeElement) {
@@ -304,23 +298,38 @@ export function PreparedCopyHistory({
                           ref={locateAction}
                           type="button"
                           variant="secondary"
-                          disabled={busy || location.isFetching || history.isPlaceholderData}
+                          disabled={
+                            busy ||
+                            !location.isSuccess ||
+                            location.isFetching ||
+                            history.isPlaceholderData
+                          }
                           focusableWhenDisabled
                           onClick={() => {
-                            if (cache.isMutating({ mutationKey })) return;
+                            if (
+                              cache.isMutating({ mutationKey }) ||
+                              !location.isSuccess ||
+                              location.isFetching
+                            )
+                              return;
                             rebuild.reset();
-                            relink.mutate({
-                              output: copy.output,
-                              copyId: registration.copyId,
-                              sha256: binding.outputSha256,
+                            relink.mutate([
+                              {
+                                sourceCopyId: entry.id,
+                                recordedOutput: copy.output,
+                                receiptSha256: binding.receiptSha256,
+                                copyId: registration.copyId,
+                                outputSha256: binding.outputSha256,
+                                registeredPath: registration.path,
+                              },
                               extension,
-                            });
+                            ]);
                           }}
                         >
                           Locate prepared copy
                         </Button>
                       )}
-                    {relink.variables?.output === copy.output && (
+                    {relink.variables?.[0].recordedOutput === copy.output && (
                       <div role="status">{relinkFeedback}</div>
                     )}
                     {recovery && !needsCheck && (

@@ -1,6 +1,6 @@
 use rabbitden_core::{
-    Availability, Library, RaLocalNesPatchFormat, RaNesPatchResult, RaPreparation,
-    RaPreparedCopyOpen, RaPreparedCopyRecovery, RaPreparedCopyRecoveryInput,
+    Availability, Error, Library, RaLocalNesPatchFormat, RaNesPatchResult, RaPreparation,
+    RaPreparedCopyOpen, RaPreparedCopyRecovery, RaPreparedCopyRecoveryInput, RaSavedPreparedRelink,
 };
 use serde_json::{Value, json};
 use std::{fs, process::Command};
@@ -553,6 +553,29 @@ async fn rebuilds_the_recorded_unpatched_version_at_its_verified_location() {
         prepared_status["registeredCopy"]["lastRecordedAvailability"],
         "present"
     );
+    let reviewed = |registered_path| RaSavedPreparedRelink {
+        source_copy_id: source.id.clone(),
+        recorded_output: output_text.into(),
+        receipt_sha256: prepared_status["receiptSha256"].as_str().unwrap().into(),
+        output_sha256: prepared.sha256.clone(),
+        copy_id: prepared.id.clone(),
+        registered_path,
+    };
+    let alias = games.join("linked-to-original.nes");
+    fs::hard_link(&original, &alias).unwrap();
+    assert!(matches!(
+        library.relink_saved_prepared_copy(reviewed(output.clone()), alias.clone()).await,
+        Err(Error::InvalidCopyRelink(message)) if message.contains("links to the original")
+    ));
+    fs::remove_file(&alias).unwrap();
+    fs::write(&alias, &image).unwrap();
+    assert!(matches!(
+        library.relink_saved_prepared_copy(reviewed(games.join("earlier-location.nes")), alias.clone()).await,
+        Err(Error::InvalidCopyRelink(message)) if message.contains("prepared copy moved")
+    ));
+    assert_eq!(library.library_overview().await.unwrap().revision, before);
+    assert!(!output.exists());
+    fs::remove_file(&alias).unwrap();
     history_command("absent", &source.id, &["status", output_text], 1);
     history_command("workspace", &prepared.id, &["status", output_text], 1);
     assert!(!root.join("absent").exists());

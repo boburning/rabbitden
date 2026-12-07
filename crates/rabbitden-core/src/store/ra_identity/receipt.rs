@@ -27,9 +27,10 @@ const MAX_RECEIPT_BYTES: usize = 64 * 1024;
 
 mod history;
 mod placement;
+pub(in crate::store) use history::check_prepared_relink;
 pub use history::{
     RaPreparedCopyHistoryCursor, RaPreparedCopyHistoryItem, RaPreparedCopyHistoryPage,
-    RaSavedPreparedCopyRegistration, RaSavedPreparedCopyStatus,
+    RaSavedPreparedCopyRegistration, RaSavedPreparedCopyStatus, RaSavedPreparedRelink,
 };
 pub(super) use placement::{RecordedPlacement, bind_prepared_output};
 pub(in crate::store) use placement::{prepared_destination_alias, prepared_destination_recorded};

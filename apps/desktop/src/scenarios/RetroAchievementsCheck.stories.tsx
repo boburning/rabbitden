@@ -6149,6 +6149,7 @@ function preparedOpenRefreshFixture({
       }),
       preparedCopyHistory: {
         status: async () => null,
+        locate: async () => null,
         list: async () => ({
           copies: [
             {
@@ -6330,6 +6331,7 @@ export const ReopensFromPreparedCopyHistory: Story = {
       }),
       preparedCopyHistory: {
         status: async () => null,
+        locate: async () => null,
         list: listSavedPreparations,
         open: openSavedPreparation,
         rebuild: rebuildSavedPreparation,
@@ -6443,6 +6445,7 @@ export const RetriesARecordedCatalogPatch: Story = {
       }),
       preparedCopyHistory: {
         status: async () => null,
+        locate: async () => null,
         list: async () => ({
           copies: [
             {
@@ -6523,28 +6526,35 @@ export const LocatesTheRegisteredPreparedCopyFromHistory: Story = {
   loaders: [
     async () => {
       let relocated = false;
-      const status = fn<NonNullable<ApplicationClient['preparedCopyHistory']>['status']>(
-        async () => ({
-          recordedOutput: preparedCopyPath,
-          outputSha256: preparedEntry.sha256,
-          registeredCopy: {
-            copyId: preparedEntry.id,
-            path: preparedCopyPath,
-            lastRecordedAvailability: 'present',
-            storedFingerprintMatchesReceipt: true,
-            locateExtension: 'nes',
-          },
-        }),
-      );
-      status.mockRejectedValueOnce(new Error('The saved location could not be read.'));
-      const locate = fn<NonNullable<ApplicationClient['locateCartridge']>>(async () => {
-        relocated = true;
-        return {
+      const readStatus: NonNullable<
+        ApplicationClient['preparedCopyHistory']
+      >['status'] = async () => ({
+        recordedOutput: preparedCopyPath,
+        receiptSha256: 'f'.repeat(64),
+        outputSha256: preparedEntry.sha256,
+        registeredCopy: {
           copyId: preparedEntry.id,
-          path: relocatedPreparedPath,
-          fileName: preparedEntry.fileName,
-        };
+          path: preparedCopyPath,
+          lastRecordedAvailability: 'present',
+          storedFingerprintMatchesReceipt: true,
+          locateExtension: 'nes',
+        },
       });
+      const readFailure = new Error('The saved location could not be read.');
+      const status = fn(readStatus)
+        .mockRejectedValueOnce(readFailure)
+        .mockImplementationOnce(readStatus)
+        .mockRejectedValueOnce(readFailure);
+      const locate = fn<NonNullable<ApplicationClient['preparedCopyHistory']>['locate']>(
+        async () => {
+          relocated = true;
+          return {
+            copyId: preparedEntry.id,
+            path: relocatedPreparedPath,
+            fileName: preparedEntry.fileName,
+          };
+        },
+      );
       locate.mockResolvedValueOnce(null);
       locate.mockRejectedValueOnce(
         new ApplicationError({
@@ -6559,7 +6569,6 @@ export const LocatesTheRegisteredPreparedCopyFromHistory: Story = {
           ...(await progressClient.readCapabilities()),
           patching: true,
         }),
-        locateCartridge: locate,
         preparedCopyHistory: {
           list: async () => ({
             copies: [
@@ -6575,6 +6584,7 @@ export const LocatesTheRegisteredPreparedCopyFromHistory: Story = {
             nextBefore: null,
           }),
           status,
+          locate,
           open: async () =>
             relocated
               ? { state: 'opened', entry: { ...preparedEntry, path: relocatedPreparedPath } }
@@ -6601,7 +6611,18 @@ export const LocatesTheRegisteredPreparedCopyFromHistory: Story = {
     await userEvent.click(open);
     await userEvent.click(await canvas.findByRole('button', { name: 'Retry location check' }));
     const locate = await canvas.findByRole('button', { name: 'Locate prepared copy' });
+    await waitFor(() => expect(locate).not.toHaveAttribute('aria-disabled', 'true'));
     await expect(open).toHaveFocus();
+    try {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      const retry = await canvas.findByRole('button', { name: 'Retry location check' });
+      await expect(locate).toHaveAttribute('aria-disabled', 'true');
+      await userEvent.click(retry);
+      await waitFor(() => expect(locate).not.toHaveAttribute('aria-disabled', 'true'));
+    } finally {
+      focusManager.setFocused(undefined);
+    }
     await userEvent.click(locate);
     await expect(await canvas.findByText('File selection canceled.')).toBeVisible();
     await expect(locate).toHaveFocus();
@@ -6612,8 +6633,14 @@ export const LocatesTheRegisteredPreparedCopyFromHistory: Story = {
     await expect(locate).toHaveFocus();
     await userEvent.click(locate);
     await expect(loaded.locate).toHaveBeenLastCalledWith(
-      preparedEntry.id,
-      preparedEntry.sha256,
+      {
+        sourceCopyId: copyId,
+        recordedOutput: preparedCopyPath,
+        receiptSha256: 'f'.repeat(64),
+        copyId: preparedEntry.id,
+        outputSha256: preparedEntry.sha256,
+        registeredPath: preparedCopyPath,
+      },
       'nes',
     );
     const reopened = await canvas.findByRole('button', {
@@ -6638,6 +6665,7 @@ export const RebuildsAPreparedCopyFromItsOriginal: Story = {
       }),
       preparedCopyHistory: {
         status: async () => null,
+        locate: async () => null,
         list: async () => ({
           copies: [
             {

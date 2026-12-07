@@ -1,11 +1,12 @@
 use super::{
     psp_homebrew::read_homebrew_zip,
     ra_identity::{
-        prepared_destination_alias, prepared_destination_recorded, prepared_source_recorded,
+        check_prepared_relink, prepared_destination_alias, prepared_destination_recorded,
+        prepared_source_recorded, probe_source,
     },
 };
 use crate::{
-    Error, Library, Result,
+    Error, Library, RaSavedPreparedRelink, Result,
     backup::file_error,
     inventory, jobs,
     paths::{try_claim_scan, workspace_files},
@@ -46,6 +47,32 @@ impl Library {
         expected_sha256: &str,
         selected: PathBuf,
     ) -> Result<CopyRelink> {
+        self.relink_local_copy(copy_id, expected_sha256, selected, None)
+            .await
+    }
+
+    /// Relink the recorded output and location reviewed before choosing a file.
+    pub async fn relink_saved_prepared_copy(
+        &self,
+        review: RaSavedPreparedRelink,
+        selected: PathBuf,
+    ) -> Result<CopyRelink> {
+        self.relink_local_copy(
+            &review.copy_id,
+            &review.output_sha256,
+            selected,
+            Some(&review),
+        )
+        .await
+    }
+
+    async fn relink_local_copy(
+        &self,
+        copy_id: &str,
+        expected_sha256: &str,
+        selected: PathBuf,
+        reviewed_preparation: Option<&RaSavedPreparedRelink>,
+    ) -> Result<CopyRelink> {
         let database = self.database_path.clone();
         let _lock = tokio::task::spawn_blocking(move || try_claim_scan(&database))
             .await??
@@ -66,15 +93,47 @@ impl Library {
         .ok_or(Error::InvalidCopyRelink(
             "Select the saved copy from the current Library.",
         ))?;
+        let prepared = match reviewed_preparation {
+            Some(review) if Path::new(&missing.path) == review.registered_path => {
+                Some(check_prepared_relink(&mut read, review).await?)
+            }
+            Some(_) => {
+                return Err(Error::InvalidCopyRelink(
+                    "The prepared copy moved. Open it again in Library.",
+                ));
+            }
+            None => None,
+        };
         let recorded_archive = Path::new(&missing.relative_path)
             .extension()
             .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
             && prepared_source_recorded(&mut read, copy_id, expected_sha256).await?;
         drop(read);
         let database = self.database_path.clone();
-        let (verified, missing) = tokio::task::spawn_blocking(move || {
+        let original_source = prepared.as_ref().map(|(_, source)| source.clone());
+        let (verified, missing, original) = tokio::task::spawn_blocking(move || {
             let verified = verify_location(&missing, &selected, &database, recorded_archive)?;
-            Ok::<_, Error>((verified, missing))
+            let original = original_source
+                .map(|source| {
+                    let bytes =
+                        u64::try_from(source.size_bytes).map_err(|_| Error::LibraryChanged)?;
+                    let original = observe_verified_copy(
+                        Path::new(&source.locator),
+                        Path::new(&source.relative_path),
+                        bytes,
+                        &source.sha256,
+                        source.windows_ntfs_identity.as_deref(),
+                    )?
+                    .ok_or(Error::LibraryChanged)?;
+                    if original.file_identity()? == verified.observation.file_identity()? {
+                        return Err(Error::InvalidCopyRelink(
+                            "Choose a separate prepared file. This file links to the original.",
+                        ));
+                    }
+                    Ok(original)
+                })
+                .transpose()?;
+            Ok::<_, Error>((verified, missing, original))
         })
         .await??;
         let mut read = self.pool.acquire().await?;
@@ -91,6 +150,18 @@ impl Library {
             ));
         }
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        if let (Some(review), Some((placement, source))) = (reviewed_preparation, prepared) {
+            placement
+                .require_current(&mut write, &review.source_copy_id)
+                .await?;
+            if probe_source(&mut write, &review.source_copy_id)
+                .await?
+                .as_ref()
+                != Some(&source)
+            {
+                return Err(Error::LibraryChanged);
+            }
+        }
         if prepared_destination_recorded(&mut write, Path::new(&verified.path), Some(copy_id))
             .await?
         {
@@ -131,6 +202,9 @@ impl Library {
         inventory::advance_revision(&mut write).await?;
         let verified = tokio::task::spawn_blocking(move || {
             verified.observation.recheck()?;
+            if let Some(original) = original {
+                original.recheck()?;
+            }
             require_absent(&verified.old)?;
             verified.location.recheck_parent()?;
             Ok::<_, Error>(verified)

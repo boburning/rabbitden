@@ -31,11 +31,12 @@ pub use preparation::{
     RaCatalogPatchReview, RaCatalogPatchReviewResult, RaNesPatchResult, RaNesPatchReview,
     RaPreparation, RaPreparedCopy, RaPreparedCopyOpen, RaPreparedCopyOpenRequest, RaPreparedPatch,
 };
+pub(super) use receipt::check_prepared_relink;
 pub use receipt::{
     RaLocalNesPatchFormat, RaPreparedCopyHistoryCursor, RaPreparedCopyHistoryItem,
     RaPreparedCopyHistoryPage, RaPreparedCopyRecovery, RaPreparedCopyRecoveryInput,
     RaPreparedReceiptExport, RaPreparedVerification, RaPreparedVerificationState,
-    RaSavedPreparedCopyRegistration, RaSavedPreparedCopyStatus,
+    RaSavedPreparedCopyRegistration, RaSavedPreparedCopyStatus, RaSavedPreparedRelink,
     verify_prepared_copy_with_limit_overrides,
 };
 pub(super) const MAX_BPS_PATCH_BYTES: usize = 16 * 1024 * 1024;
