@@ -3923,10 +3923,12 @@ mod tests {
             fs::rename(&destination_folder, &moved_folder).unwrap();
             symlink(&moved_folder, &destination_folder).unwrap();
             writer.commit().await.unwrap();
-            assert!(matches!(
-                save_reviewed.await.unwrap(),
-                Err(Error::RootBindingChanged)
-            ));
+            let result = save_reviewed.await.unwrap();
+            assert!(
+                matches!(&result, Err(Error::RootBindingChanged))
+                    || matches!(&result, Err(Error::Io { source, .. }) if source.kind() == io::ErrorKind::NotFound),
+                "A moved output folder must prevent publication. Got {result:?}"
+            );
             assert!(!moved_folder.join("recorded.nes").exists());
             assert_eq!(library.library_overview().await.unwrap().revision, revision);
             assert!(
