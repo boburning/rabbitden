@@ -463,7 +463,26 @@ export const ReviewsMatchingListingsAfterACatalogChange: Story = {
     const recovered = await canvas.findByRole('list', { name: 'Saved matching listings' });
     await expect(within(recovered).getByText(compatible.listing.title)).toBeVisible();
 
-    within(recovered).getByText('Capture source', { selector: 'summary' }).focus();
+    readMatchingListings.mockResolvedValueOnce({
+      ...singleListing,
+      listings: [
+        compatible.listing,
+        { ...compatible.listing, title: 'Another saved listing', pageGameId: 910000003 },
+      ],
+    });
+    canvas.getByRole('button', { name: 'Next page' }).focus();
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    try {
+      await waitFor(() => expect(canvas.queryByRole('button', { name: 'Next page' })).toBeNull());
+      await expect(canvas.getByRole('button', { name: 'Check file' })).toHaveFocus();
+    } finally {
+      focusManager.setFocused(undefined);
+    }
+
+    const [capture] = within(recovered).getAllByText('Capture source', { selector: 'summary' });
+    capture?.focus();
+    await expect(capture).toHaveFocus();
     readMatchingListings.mockResolvedValueOnce(singleListing);
     readMatchingIdentity.mockResolvedValueOnce({
       identity: compatible,

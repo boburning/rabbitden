@@ -77,7 +77,16 @@ function MatchingListingsPage({ systemId, raHash, onListingsChanged, focusCheckF
   function firstPage() {
     feedback.current?.focus();
     if (position.cursor) setPosition({ cursor: null, number: 1 });
-    else void page.refetch();
+    else {
+      if (changed) onListingsChanged();
+      void page.refetch();
+    }
+  }
+
+  function nextPage() {
+    if (!next) return;
+    feedback.current?.focus();
+    setPosition({ cursor: next, number: position.number + 1 });
   }
 
   return (
@@ -96,21 +105,6 @@ function MatchingListingsPage({ systemId, raHash, onListingsChanged, focusCheckF
             : errorMessage(page.error)}
         </p>
       )}
-      {changed && (
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={page.isFetching}
-          focusableWhenDisabled
-          onClick={() => {
-            feedback.current?.focus();
-            onListingsChanged();
-            void page.refetch();
-          }}
-        >
-          Reload saved listings
-        </Button>
-      )}
       {listings.length > 0 && (
         <ul aria-label="Saved matching listings">
           {listings.map((listing) => (
@@ -122,34 +116,57 @@ function MatchingListingsPage({ systemId, raHash, onListingsChanged, focusCheckF
           ))}
         </ul>
       )}
-      {!changed && (page.isError || position.cursor || next) && (
-        <nav className="page-controls" aria-label="Matching listing pages">
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={page.isFetching || (!position.cursor && !page.isError)}
-            focusableWhenDisabled
-            onClick={firstPage}
-          >
-            {page.isError && !position.cursor ? 'Reload saved listings' : 'First page'}
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={page.isFetching || !next}
-            focusableWhenDisabled
-            onClick={() => {
-              if (next) {
-                feedback.current?.focus();
-                setPosition({ cursor: next, number: position.number + 1 });
-              }
-            }}
-          >
-            Next page
-          </Button>
-        </nav>
+      {(changed || page.isError || position.cursor || next) && (
+        <MatchingPageControls
+          reload={changed || (page.isError && !position.cursor)}
+          firstDisabled={page.isFetching || (!position.cursor && !page.isError && !changed)}
+          nextDisabled={page.isFetching || !next}
+          onFirstPage={firstPage}
+          onNextPage={nextPage}
+          focusCheckFile={focusCheckFile}
+        />
       )}
     </>
+  );
+}
+
+function MatchingPageControls({
+  reload,
+  firstDisabled,
+  nextDisabled,
+  onFirstPage,
+  onNextPage,
+  focusCheckFile,
+}: {
+  reload: boolean;
+  firstDisabled: boolean;
+  nextDisabled: boolean;
+  onFirstPage: () => void;
+  onNextPage: () => void;
+  focusCheckFile: () => void;
+}) {
+  const controls = useFocusOnRemoval<HTMLElement>(focusCheckFile);
+  return (
+    <nav ref={controls} className="page-controls" aria-label="Matching listing pages">
+      <Button
+        variant="secondary"
+        size="sm"
+        disabled={firstDisabled}
+        focusableWhenDisabled
+        onClick={onFirstPage}
+      >
+        {reload ? 'Reload saved listings' : 'First page'}
+      </Button>
+      <Button
+        variant="secondary"
+        size="sm"
+        disabled={nextDisabled}
+        focusableWhenDisabled
+        onClick={onNextPage}
+      >
+        Next page
+      </Button>
+    </nav>
   );
 }
 
