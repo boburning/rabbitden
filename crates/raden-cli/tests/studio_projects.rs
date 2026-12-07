@@ -131,4 +131,65 @@ fn keeps_independent_project_identity_through_archive_and_workspace_restore() {
     assert!(restored["archivedAt"].is_null());
     assert_eq!(projects("restored", &["restore", original_id], 0), restored);
     assert_eq!(run(&["show", original_id], 0), archived);
+
+    output(
+        &temp,
+        "restored",
+        &["backup-workspace", "preserved.sqlite3"],
+        0,
+    );
+    let replacement = [
+        "drafts.sqlite3",
+        "restored",
+        "--preserved-backup",
+        "preserved.sqlite3",
+    ];
+    let preview = output(
+        &temp,
+        "workspace",
+        &[&["preview-replace"][..], &replacement].concat(),
+        0,
+    );
+    output(
+        &temp,
+        "workspace",
+        &[
+            &["replace-workspace"][..],
+            &replacement,
+            &["--fingerprint", preview["fingerprint"].as_str().unwrap()],
+        ]
+        .concat(),
+        0,
+    );
+    assert_eq!(projects("restored", &["show", original_id], 0), archived);
+    assert_eq!(
+        projects("restored", &["list"], 0)["projects"],
+        json!([second])
+    );
+
+    let undo = [
+        "preserved.sqlite3",
+        "restored",
+        "--installed-backup",
+        "drafts.sqlite3",
+    ];
+    let preview = output(
+        &temp,
+        "workspace",
+        &[&["preview-undo-replacement"][..], &undo].concat(),
+        0,
+    );
+    output(
+        &temp,
+        "workspace",
+        &[
+            &["undo-replacement"][..],
+            &undo,
+            &["--fingerprint", preview["fingerprint"].as_str().unwrap()],
+        ]
+        .concat(),
+        0,
+    );
+    assert_eq!(projects("restored", &["show", original_id], 0), restored);
+    assert_eq!(run(&["show", original_id], 0), archived);
 }

@@ -74,6 +74,7 @@ const CONTENT_TABLES: &[&str] = &[
     "workspace_launch_mode",
     "game_launch_modes",
     "notification_profiles",
+    "studio_projects",
 ];
 
 #[derive(Clone, Copy)]
