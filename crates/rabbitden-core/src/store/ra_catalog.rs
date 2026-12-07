@@ -165,6 +165,50 @@ pub struct RaListingMatch {
     pub labels: Vec<String>,
 }
 
+/// Fingerprints captured when reviewing a public Supported Game Hashes page.
+#[derive(Clone, Copy)]
+pub struct RaHashPageImportGuard<'a> {
+    pub candidate_sha256: &'a str,
+    pub previous_sha256: Option<&'a str>,
+}
+
+impl RaHashPageImportGuard<'_> {
+    fn check_candidate(self, actual: &str) -> Result<()> {
+        let is_fingerprint =
+            |value: &str| value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit());
+        if !is_fingerprint(self.candidate_sha256)
+            || self
+                .previous_sha256
+                .is_some_and(|value| !is_fingerprint(value))
+        {
+            return Err(invalid(
+                "Use the SHA-256 fingerprints shown in the hash-page review",
+            ));
+        }
+        if !actual.eq_ignore_ascii_case(self.candidate_sha256) {
+            return Err(invalid(
+                "The candidate listing changed. Review the hash page again before importing.",
+            ));
+        }
+        Ok(())
+    }
+
+    fn check_previous(self, saved: Option<&str>, candidate: &str) -> Result<()> {
+        let is_reviewed_previous = match (saved, self.previous_sha256) {
+            (Some(saved), Some(previous)) => saved.eq_ignore_ascii_case(previous),
+            (None, None) => true,
+            _ => false,
+        };
+        // An identical candidate may already have been saved by a successful attempt.
+        if is_reviewed_previous || saved == Some(candidate) {
+            return Ok(());
+        }
+        Err(invalid(
+            "The saved listing changed. Review the hash page again before importing.",
+        ))
+    }
+}
+
 impl Library {
     /// Import an operator-supplied, complete snapshot for one supported game listing.
     pub async fn import_ra_capture(&self, path: impl AsRef<Path>) -> Result<RaCaptureImport> {
@@ -172,7 +216,8 @@ impl Library {
         let capture_sha256 = hex::encode(Sha256::digest(&bytes));
         let capture =
             serde_json::from_slice(&bytes).map_err(|_| invalid("Invalid capture JSON"))?;
-        self.publish_ra_capture(capture, capture_sha256, None).await
+        self.publish_ra_capture(capture, capture_sha256, None, None)
+            .await
     }
 
     /// Import the supported rows from a saved public hash page without retaining the HTML.
@@ -182,8 +227,32 @@ impl Library {
         path: impl AsRef<Path>,
         captured_at: &str,
     ) -> Result<RaCaptureImport> {
-        let (capture, capture_sha256) = read_saved_hash_page(path.as_ref(), captured_at).await?;
-        self.publish_ra_capture(capture, capture_sha256, None).await
+        self.import_saved_hash_page(path.as_ref(), captured_at, None)
+            .await
+    }
+
+    /// Import only the reviewed candidate over the reviewed saved listing.
+    #[cfg(feature = "ra-public-html")]
+    pub async fn import_reviewed_ra_hash_page(
+        &self,
+        path: impl AsRef<Path>,
+        captured_at: &str,
+        guard: RaHashPageImportGuard<'_>,
+    ) -> Result<RaCaptureImport> {
+        self.import_saved_hash_page(path.as_ref(), captured_at, Some(guard))
+            .await
+    }
+
+    #[cfg(feature = "ra-public-html")]
+    async fn import_saved_hash_page(
+        &self,
+        path: &Path,
+        captured_at: &str,
+        guard: Option<RaHashPageImportGuard<'_>>,
+    ) -> Result<RaCaptureImport> {
+        let (capture, capture_sha256) = read_saved_hash_page(path, captured_at).await?;
+        self.publish_ra_capture(capture, capture_sha256, None, guard)
+            .await
     }
 
     async fn publish_ra_capture(
@@ -191,8 +260,12 @@ impl Library {
         mut capture: Capture,
         capture_sha256: String,
         inventory_revision: Option<i64>,
+        guard: Option<RaHashPageImportGuard<'_>>,
     ) -> Result<RaCaptureImport> {
         capture.validate()?;
+        if let Some(guard) = guard {
+            guard.check_candidate(&capture_sha256)?;
+        }
 
         let system_id = i64::from(capture.system_id);
         let page_game_id = i64::from(capture.page_game_id);
@@ -211,6 +284,12 @@ impl Library {
         )
         .fetch_optional(&mut *write)
         .await?;
+        if let Some(guard) = guard {
+            guard.check_previous(
+                existing.as_ref().map(|row| row.capture_sha256.as_str()),
+                &capture_sha256,
+            )?;
+        }
         let updated = capture_updates(
             existing
                 .as_ref()

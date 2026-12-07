@@ -365,6 +365,12 @@ enum Command {
         /// When you saved the page, including the time zone.
         #[arg(long, value_name = "TIMESTAMP")]
         captured_at: String,
+        /// Candidate SHA-256 from the hash-page review.
+        #[arg(long, requires = "reviewed_previous", value_name = "SHA256")]
+        reviewed_capture: Option<String>,
+        /// Saved SHA-256 from the review, or 'absent' for a first import.
+        #[arg(long, requires = "reviewed_capture", value_name = "SHA256_OR_ABSENT")]
+        reviewed_previous: Option<String>,
     },
     /// Review changes in a saved public Supported Game Hashes page before import.
     ReviewRaHashPage {
@@ -2390,10 +2396,29 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::ImportRaCapture { capture } => {
             ra_capture_output(library.import_ra_capture(capture).await?, args.json)
         }
-        Command::ImportRaHashPage { page, captured_at } => ra_capture_output(
-            library.import_ra_hash_page(page, &captured_at).await?,
-            args.json,
-        ),
+        Command::ImportRaHashPage {
+            page,
+            captured_at,
+            reviewed_capture,
+            reviewed_previous,
+        } => {
+            let result = match reviewed_capture
+                .as_deref()
+                .zip(reviewed_previous.as_deref())
+            {
+                Some((candidate_sha256, previous)) => {
+                    let guard = rabbitden_core::RaHashPageImportGuard {
+                        candidate_sha256,
+                        previous_sha256: (previous != "absent").then_some(previous),
+                    };
+                    library
+                        .import_reviewed_ra_hash_page(page, &captured_at, guard)
+                        .await?
+                }
+                None => library.import_ra_hash_page(page, &captured_at).await?,
+            };
+            ra_capture_output(result, args.json)
+        }
         Command::ImportRaPublicSetRoute { page, captured_at } => {
             let imported = library
                 .import_ra_public_set_route(page, &captured_at)

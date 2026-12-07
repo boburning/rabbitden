@@ -73,7 +73,7 @@ impl PreparedAndroidRaHashPage<'_> {
     pub async fn complete(self) -> Result<AndroidRaHashPageImport> {
         let imported = self
             .library
-            .publish_ra_capture(self.capture, self.digest, Some(self.revision))
+            .publish_ra_capture(self.capture, self.digest, Some(self.revision), None)
             .await?;
         Ok(AndroidRaHashPageImport::Imported {
             page_game_id: imported.page_game_id,
