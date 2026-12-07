@@ -5726,6 +5726,12 @@ export const PlayTheEarlierCartridgeSaveSelectedInLibraryHistory: Story = {
     await expect(loaded.launch).toHaveBeenLastCalledWith(
       expect.not.objectContaining({ reviewedSnapshotSha256: fingerprint }),
     );
+    row.focus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(async () => {
+      await expect(canvas.getByRole('combobox', { name: 'Start with' })).toHaveValue(inputSaveId);
+      await expect(canvas.getByRole('heading', { name: 'Orbit Runner.nes' })).toHaveFocus();
+    });
   },
 };
 
