@@ -149,7 +149,7 @@ export function PreparedCopyHistory({
   });
   const binding = location.data?.recordedOutput === missingOutput ? location.data : undefined;
   const registration = binding?.registeredCopy;
-  const extension = registration && /\.([^.]+)$/.exec(folderName(registration.path))?.[1];
+  const extension = registration?.locateExtension;
   const relink = useMutation({
     mutationKey: [...mutationKey, 'locate'],
     mutationFn: async (request: {

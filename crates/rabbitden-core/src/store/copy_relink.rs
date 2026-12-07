@@ -175,61 +175,9 @@ fn verify_location(
         Error::InvalidCopyRelink("Choose a file inside its registered Library folder.")
     })?;
     let previous = Path::new(&missing.relative_path);
-    let extension = previous
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .map(str::to_ascii_lowercase)
-        .filter(|extension| {
-            matches!(
-                extension.as_str(),
-                "nes"
-                    | "gb"
-                    | "gbc"
-                    | "gba"
-                    | "md"
-                    | "gen"
-                    | "sfc"
-                    | "smc"
-                    | "z64"
-                    | "v64"
-                    | "n64"
-                    | "sms"
-                    | "gg"
-                    | "32x"
-                    | "sg"
-                    | "a26"
-                    | "a78"
-                    | "lnx"
-                    | "jag"
-                    | "j64"
-                    | "ngp"
-                    | "ngc"
-                    | "ngpc"
-                    | "ws"
-                    | "wsc"
-                    | "vb"
-                    | "vboy"
-                    | "min"
-                    | "nds"
-                    | "dsi"
-                    | "ids"
-                    | "pce"
-                    | "duck"
-                    | "neo"
-                    | "col"
-                    | "cv"
-                    | "vec"
-                    | "chf"
-                    | "sv"
-                    | "fds"
-                    | "d88"
-                    | "pbp"
-                    | "zip"
-            )
-        })
-        .ok_or(Error::InvalidCopyRelink(
-            "Choose a missing cartridge, FDS or D88 disk image, PBP file, or supported ZIP.",
-        ))?;
+    let extension = relink_extension(previous).ok_or(Error::InvalidCopyRelink(
+        "Choose a missing cartridge, FDS or D88 disk image, PBP file, or supported ZIP.",
+    ))?;
     if !requested
         .extension()
         .is_some_and(|selected| selected.eq_ignore_ascii_case(&extension))
@@ -477,6 +425,60 @@ fn matching_destination_name(
         .and_then(std::ffi::OsStr::to_str)
         .zip(bound.and_then(std::ffi::OsStr::to_str))
         .is_some_and(|(selected, bound)| selected.to_uppercase() == bound.to_uppercase())
+}
+
+pub(super) fn relink_extension(path: &Path) -> Option<String> {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase)
+        .filter(|extension| {
+            matches!(
+                extension.as_str(),
+                "nes"
+                    | "gb"
+                    | "gbc"
+                    | "gba"
+                    | "md"
+                    | "gen"
+                    | "sfc"
+                    | "smc"
+                    | "z64"
+                    | "v64"
+                    | "n64"
+                    | "sms"
+                    | "gg"
+                    | "32x"
+                    | "sg"
+                    | "a26"
+                    | "a78"
+                    | "lnx"
+                    | "jag"
+                    | "j64"
+                    | "ngp"
+                    | "ngc"
+                    | "ngpc"
+                    | "ws"
+                    | "wsc"
+                    | "vb"
+                    | "vboy"
+                    | "min"
+                    | "nds"
+                    | "dsi"
+                    | "ids"
+                    | "pce"
+                    | "duck"
+                    | "neo"
+                    | "col"
+                    | "cv"
+                    | "vec"
+                    | "chf"
+                    | "sv"
+                    | "fds"
+                    | "d88"
+                    | "pbp"
+                    | "zip"
+            )
+        })
 }
 
 fn require_absent(path: &Path) -> Result<()> {

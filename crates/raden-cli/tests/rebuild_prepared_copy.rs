@@ -663,6 +663,7 @@ async fn rebuilds_the_recorded_unpatched_version_at_its_verified_location() {
             "path": output_text,
             "lastRecordedAvailability": "missing",
             "storedFingerprintMatchesReceipt": true,
+            "locateExtension": "nes",
         })
     );
     assert!(status(reserved.to_str().unwrap())["registeredCopy"].is_null());

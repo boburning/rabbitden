@@ -534,7 +534,7 @@ Open **Prepared copies** in the original file’s details to see the preparation
 
 If the file is missing, return the exact bytes to the recorded location and open the preparation again. After verification, Library marks the same copy present and keeps its saved snapshots.
 
-If you moved a registered output within its Library folder, choose **Open prepared copy** in the original file’s history. When the app reports the output missing, choose **Locate prepared copy** and select the matching file. Do this before scanning the new location. RAbbitDen checks the saved path, exact bytes and registered folder before keeping the new location under the same copy ID. The receipt and save history stay with the copy. Choose **Open prepared copy** again to verify and select it.
+If you moved a registered output within its Library folder, choose **Open prepared copy** in the original file’s history. If **Locate prepared copy** appears, select the matching file before scanning the new location. RAbbitDen checks the saved path, exact bytes and registered folder before keeping the new location under the same copy ID. The receipt and save history stay with the copy. Choose **Open prepared copy** again to verify and select it.
 
 If Library saved the missing copy without a patch, choose **Rebuild copy** in **Prepared copies**. RAbbitDen reads the original file again and verifies the recorded output before writing it to the same location. Choose **Open prepared copy** to return to the same copy and its saved snapshots. If the original file changed, restore the original version first.
 

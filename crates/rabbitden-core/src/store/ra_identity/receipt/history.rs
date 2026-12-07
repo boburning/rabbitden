@@ -58,6 +58,7 @@ pub struct RaSavedPreparedCopyRegistration {
     pub path: String,
     pub last_recorded_availability: Availability,
     pub stored_fingerprint_matches_receipt: bool,
+    pub locate_extension: Option<String>,
 }
 
 struct HistoryRow {
@@ -197,6 +198,9 @@ impl LibraryLocation {
                 };
                 Ok(RaSavedPreparedCopyRegistration {
                     copy_id: row.id,
+                    locate_extension: crate::store::copy_relink::relink_extension(Path::new(
+                        &row.path,
+                    )),
                     path: row.path,
                     last_recorded_availability,
                     stored_fingerprint_matches_receipt: row.sha256 == output_sha256,

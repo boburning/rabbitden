@@ -2288,11 +2288,22 @@ export type RaSavedGameSetProgress_Serialize = {
 
 export type RaSavedGameSource = { kind: "game_index"; captureKind: RaCatalogSourceKind; publishedAchievements: number } | { kind: "saved_library_page" };
 
-export type RaSavedPreparedCopyRegistration = {
+export type RaSavedPreparedCopyRegistration = RaSavedPreparedCopyRegistration_Serialize | RaSavedPreparedCopyRegistration_Deserialize;
+
+export type RaSavedPreparedCopyRegistration_Deserialize = {
 	copyId: string,
 	path: string,
 	lastRecordedAvailability: Availability,
 	storedFingerprintMatchesReceipt: boolean,
+	locateExtension?: string | null,
+};
+
+export type RaSavedPreparedCopyRegistration_Serialize = {
+	copyId: string,
+	path: string,
+	lastRecordedAvailability: Availability,
+	storedFingerprintMatchesReceipt: boolean,
+	locateExtension: string | null,
 };
 
 /**  Stored evidence for locating the output of one saved preparation. */
@@ -2302,14 +2313,14 @@ export type RaSavedPreparedCopyStatus = RaSavedPreparedCopyStatus_Serialize | Ra
 export type RaSavedPreparedCopyStatus_Deserialize = {
 	recordedOutput: string,
 	outputSha256: string,
-	registeredCopy?: RaSavedPreparedCopyRegistration | null,
+	registeredCopy?: RaSavedPreparedCopyRegistration_Deserialize | null,
 };
 
 /**  Stored evidence for locating the output of one saved preparation. */
 export type RaSavedPreparedCopyStatus_Serialize = {
 	recordedOutput: string,
 	outputSha256: string,
-	registeredCopy: RaSavedPreparedCopyRegistration | null,
+	registeredCopy: RaSavedPreparedCopyRegistration_Serialize | null,
 };
 
 export type RaSavedSetProgress = RaSavedSetProgress_Serialize | RaSavedSetProgress_Deserialize;

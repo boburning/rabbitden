@@ -6532,6 +6532,7 @@ export const LocatesTheRegisteredPreparedCopyFromHistory: Story = {
             path: preparedCopyPath,
             lastRecordedAvailability: 'present',
             storedFingerprintMatchesReceipt: true,
+            locateExtension: 'nes',
           },
         }),
       );
