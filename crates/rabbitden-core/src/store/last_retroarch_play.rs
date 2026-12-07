@@ -3,8 +3,10 @@ use crate::{Error, Library, Result, RetroArchSystem};
 use serde::Serialize;
 use sqlx::SqliteConnection;
 
+mod report_draft;
 mod support_context;
 
+pub use report_draft::{RetroArchFrontendReport, RetroArchFrontendReportInput};
 pub use support_context::{RetroArchSupportContext, RetroArchSupportListing};
 
 #[cfg(any(windows, test, all(target_os = "linux", target_arch = "x86_64")))]

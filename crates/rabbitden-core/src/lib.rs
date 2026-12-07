@@ -174,8 +174,8 @@ pub use store::{
     NotificationScopeKind, NotificationSize, NotificationText, notification_presets,
 };
 pub use store::{
-    LastRetroArchPlay, RetroArchPlayTarget, RetroArchPlayTargetSystem, RetroArchSupportContext,
-    RetroArchSupportListing,
+    LastRetroArchPlay, RetroArchFrontendReport, RetroArchFrontendReportInput, RetroArchPlayTarget,
+    RetroArchPlayTargetSystem, RetroArchSupportContext, RetroArchSupportListing,
 };
 #[cfg(feature = "ra-public-html")]
 pub use store::{PreparedAndroidRaHashPage, RaRawCopyMatch, RaRawCopyMatchPage};

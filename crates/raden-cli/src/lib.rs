@@ -51,6 +51,7 @@ mod ra_smart_library_shelf;
 mod ra_working_on;
 #[cfg(any(target_os = "linux", windows))]
 mod retroarch;
+mod retroarch_frontend_report;
 mod saves;
 mod studio_projects;
 mod watch;
@@ -956,6 +957,8 @@ enum Command {
         /// Library copy ID whose current saved fingerprint to compare.
         copy_id: String,
     },
+    /// Draft an issue you isolated to the RetroArch frontend.
+    RetroarchFrontendReportDraft(retroarch_frontend_report::Request),
     /// Show the last verified RetroArch play for a copy's saved fingerprint.
     LastRetroarchPlay {
         /// ID of the library copy whose play record to read.
@@ -1528,6 +1531,15 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 print_prepared_verification(&report.state);
             }
             return Ok(u8::from(!matches!(report.state, State::Verified { .. })));
+        }
+        Command::RetroarchFrontendReportDraft(request) => {
+            let location = match &args.data_dir {
+                Some(directory) => LibraryLocation::Explicit(directory.join("library.sqlite3")),
+                None => {
+                    LibraryLocation::Channel(args.channel.map_or(Channel::Stable, Channel::from))
+                }
+            };
+            return retroarch_frontend_report::run(&location, request, args.json).await;
         }
         Command::VerifyRestoredSave { receipt, save } => {
             return saves::verify_restored(receipt, save, args.json).await;
@@ -2532,6 +2544,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         Command::RetroarchSupportContext { .. } => {
             unreachable!("support context reads an existing workspace")
+        }
+        Command::RetroarchFrontendReportDraft(_) => {
+            unreachable!("frontend report drafts can run without a workspace")
         }
         Command::RaWorkingOn(_) => unreachable!("Working on uses its own workspace access"),
         Command::RaGameWrapUps(_) => unreachable!("wrap-ups use their own workspace access"),

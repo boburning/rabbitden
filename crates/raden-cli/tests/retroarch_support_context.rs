@@ -40,6 +40,42 @@ async fn preserves_local_play_evidence_when_saved_listing_context_changes() {
     let library = Library::open(&database).await.unwrap();
     library.scan(&games).await.unwrap();
     let copy = library.snapshot().await.unwrap().entries.remove(0);
+    fs::write(
+        root.join("observed.txt"),
+        "The frontend closes from its main menu.",
+    )
+    .unwrap();
+    fs::write(
+        root.join("steps.txt"),
+        "Open RetroArch.\r\nSelect the menu control.\r\n",
+    )
+    .unwrap();
+    fs::write(root.join("expected.txt"), "The settings menu opens.").unwrap();
+    let draft = |workspace: &str, attach: bool, version: &str, code| -> Value {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_raden"));
+        command.current_dir(root).args([
+            "--data-dir",
+            workspace,
+            "--json",
+            "retroarch-frontend-report-draft",
+            "--version",
+            version,
+            "--platform",
+            "Linux x86-64",
+            "--description",
+            "observed.txt",
+            "--steps",
+            "steps.txt",
+            "--expected",
+            "expected.txt",
+        ]);
+        if attach {
+            command.args(["--copy-id", &copy.id]);
+        }
+        let result = command.output().unwrap();
+        assert_eq!(result.status.code(), Some(code), "{result:?}");
+        serde_json::from_slice(&result.stdout).unwrap()
+    };
     let run = |workspace: &str, code| -> Value {
         let result = Command::new(env!("CARGO_BIN_EXE_raden"))
             .current_dir(root)
@@ -61,6 +97,30 @@ async fn preserves_local_play_evidence_when_saved_listing_context_changes() {
     );
     assert!(!root.join("absent-workspace").exists());
     assert_eq!(run("workspace", 0), json!({"state": "no_saved_play"}));
+    let standalone = draft("absent-workspace", false, "1.20.0", 0);
+    assert!(!root.join("absent-workspace").exists());
+    assert!(standalone["historicalPlay"].is_null());
+    assert_eq!(
+        standalone["bugForm"],
+        "https://github.com/libretro/RetroArch/issues/new?template=01-bug-report.yml"
+    );
+    let text = standalone["text"].as_str().unwrap();
+    assert!(text.contains("No library copy selected."));
+    assert!(text.contains("Description\n  The frontend closes from its main menu."));
+    assert!(text.contains("Expected behavior\n  The settings menu opens."));
+    assert!(
+        text.contains("Steps to reproduce the bug\n  Open RetroArch.\n  Select the menu control.")
+    );
+    assert!(text.contains("Version/Commit\n  1.20.0"));
+    assert!(text.contains("Present in the nightly version\n  I don't know"));
+    assert_eq!(
+        draft("absent-workspace", false, "1.20.0\u{202e}", 1)["error"]["code"],
+        "invalid_stored_data"
+    );
+    assert_eq!(
+        draft("workspace", true, "1.20.0", 0)["historicalPlay"]["state"],
+        "no_saved_play"
+    );
 
     let pool = SqlitePool::connect_with(SqliteConnectOptions::new().filename(&database))
         .await
@@ -90,6 +150,16 @@ async fn preserves_local_play_evidence_when_saved_listing_context_changes() {
             "currentListing": {"state": "unlisted"}
         })
     );
+    assert_eq!(library.library_overview().await.unwrap().revision, revision);
+    let attached = draft("workspace", true, "1.20.1", 0);
+    assert_eq!(attached["historicalPlay"], unlisted);
+    let text = attached["text"].as_str().unwrap();
+    assert!(text.contains("Version/Commit\n  1.20.1"));
+    assert!(text.contains("2026-01-01T00:00:00.000000000Z. This is historical context."));
+    assert!(text.contains(RA_HASH));
+    for private in [&copy.id, &"a".repeat(32), &"Private path.nes".to_owned()] {
+        assert!(!attached.to_string().contains(private));
+    }
     assert_eq!(library.library_overview().await.unwrap().revision, revision);
     let capture = import_listing(&library, root, 111, "2026-01-02T00:00:00Z", RA_HASH)
         .await

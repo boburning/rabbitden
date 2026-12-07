@@ -78,8 +78,8 @@ pub use disc_playlists::{
     DiscWbfsExtent, DiscWbfsPart, DiscWbfsReview,
 };
 pub use last_retroarch_play::{
-    LastRetroArchPlay, RetroArchPlayTarget, RetroArchPlayTargetSystem, RetroArchSupportContext,
-    RetroArchSupportListing,
+    LastRetroArchPlay, RetroArchFrontendReport, RetroArchFrontendReportInput, RetroArchPlayTarget,
+    RetroArchPlayTargetSystem, RetroArchSupportContext, RetroArchSupportListing,
 };
 pub use launch_mode::{LaunchModePreference, PlayMode};
 pub use psp_homebrew::{
