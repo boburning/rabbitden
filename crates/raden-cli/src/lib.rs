@@ -1495,6 +1495,27 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::StudioProjects {
             request: studio_projects::Request::ValidateTrigger { file },
         } => return studio_projects::validate_trigger(file, args.json).await,
+        Command::StudioProjects {
+            request: studio_projects::Request::ReviewUserTrigger(selection),
+        } => return studio_projects::review_user_trigger(selection, args.json).await,
+        Command::StudioProjects {
+            request:
+                studio_projects::Request::ExportUserTrigger {
+                    selection,
+                    output,
+                    source_sha256,
+                    output_sha256,
+                },
+        } => {
+            return studio_projects::export_user_trigger(
+                selection,
+                output,
+                source_sha256,
+                output_sha256,
+                args.json,
+            )
+            .await;
+        }
         Command::VerifyPreparedBatch {
             request,
             report,
