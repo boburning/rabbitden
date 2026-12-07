@@ -614,6 +614,9 @@ enum Command {
         /// Find a literal title substring or an exact RetroAchievements game ID.
         #[arg(long)]
         query: Option<String>,
+        /// Preview matches in one exact RetroAchievements system without writing the workspace.
+        #[arg(long)]
+        system_id: Option<NonZeroU32>,
     },
     /// Read or change Library membership for a RetroAchievements game.
     RaLibraryGame {
@@ -2169,6 +2172,44 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         )
         .await;
     }
+    if let Command::RaLibraryGames {
+        limit,
+        after,
+        query,
+        system_id,
+    } = &args.command
+    {
+        let after = after.map(NonZeroU32::get);
+        let page = if let Some(system_id) = system_id {
+            location
+                .preview_ra_library_games(*system_id, query.as_deref(), after, *limit)
+                .await?
+        } else {
+            location
+                .open()
+                .await?
+                .ra_library_games(*limit, after, query.as_deref())
+                .await?
+        };
+        if args.json {
+            emit_json(&page)?;
+        } else if page.games.is_empty() {
+            if system_id.is_some() || query.as_deref().is_some_and(|text| !text.trim().is_empty()) {
+                println!("No saved Library games match this search on this page.");
+            } else {
+                println!("No saved Library games on this page.");
+            }
+        } else {
+            for game in page.games {
+                println!("{} (RetroAchievements game {})", game.title, game.game_id);
+            }
+            if let Some(after) = page.next_after_game_id {
+                let scope = system_id.map_or("search", |_| "search and system filter");
+                println!("Use --after {after} with the same {scope} for the next page.");
+            }
+        }
+        return Ok(0);
+    }
     let library = location
         .open()
         .await?
@@ -2637,31 +2678,8 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::RaLibraryShelf { command } => {
             ra_library_shelf::run(&library, command, args.json).await
         }
-        Command::RaLibraryGames {
-            limit,
-            after,
-            query,
-        } => {
-            let page = library
-                .ra_library_games(limit, after.map(NonZeroU32::get), query.as_deref())
-                .await?;
-            if args.json {
-                emit_json(&page)?;
-            } else if page.games.is_empty() {
-                if query.as_deref().is_some_and(|text| !text.trim().is_empty()) {
-                    println!("No saved Library games match this search on this page.");
-                } else {
-                    println!("No saved Library games on this page.");
-                }
-            } else {
-                for game in page.games {
-                    println!("{} (RetroAchievements game {})", game.title, game.game_id);
-                }
-                if let Some(after) = page.next_after_game_id {
-                    println!("Use --after {after} with the same search for the next page.");
-                }
-            }
-            Ok(0)
+        Command::RaLibraryGames { .. } => {
+            unreachable!("Library game pages use their own workspace access")
         }
         Command::RaLibraryGame { game_id, change } => {
             use rabbitden_core::RaLibraryGameUndo;
