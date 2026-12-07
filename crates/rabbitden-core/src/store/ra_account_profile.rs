@@ -11,7 +11,7 @@ use {
     sha2::{Digest, Sha256},
 };
 
-const PROFILE_URL: &str = "https://retroachievements.org/API/API_GetUserProfile.php";
+pub(super) const PROFILE_URL: &str = "https://retroachievements.org/API/API_GetUserProfile.php";
 #[cfg(feature = "ra-web-api")]
 const MAX_PROFILE_BYTES: usize = 32 * 1024;
 
@@ -195,22 +195,13 @@ impl Library {
         endpoint: &str,
         key: &str,
     ) -> Result<RaAccountProfile> {
-        if contains_identifier_key(lookup, key) {
-            return Err(Error::InvalidRaAccountIdentifier(
-                "Choose an account name or ULID, separate from the Web API key",
-            ));
-        }
-        let started = Timestamp::now();
-        let bytes = api
-            .get(&format!("{endpoint}?u={lookup}"), key, MAX_PROFILE_BYTES)
-            .await?;
-        let profile = parse_profile(&bytes, lookup, key, started)?;
+        let (profile, started) = fetch_account_profile(lookup, api, endpoint, key).await?;
         self.publish_account_profile(&profile, started).await?;
         Ok(profile)
     }
 
     #[cfg(feature = "ra-web-api")]
-    async fn publish_account_profile(
+    pub(super) async fn publish_account_profile(
         &self,
         profile: &RaAccountProfile,
         started: Timestamp,
@@ -255,6 +246,27 @@ impl Library {
     }
 }
 
+/// Fetch and check a profile without saving it, so a caller can decide whether
+/// this account may be recorded.
+#[cfg(feature = "ra-web-api")]
+pub(super) async fn fetch_account_profile(
+    lookup: &str,
+    api: &RaWebApi,
+    endpoint: &str,
+    key: &str,
+) -> Result<(RaAccountProfile, Timestamp)> {
+    if contains_identifier_key(lookup, key) {
+        return Err(Error::InvalidRaAccountIdentifier(
+            "Choose an account name or ULID, separate from the Web API key",
+        ));
+    }
+    let started = Timestamp::now();
+    let bytes = api
+        .get(&format!("{endpoint}?u={lookup}"), key, MAX_PROFILE_BYTES)
+        .await?;
+    Ok((parse_profile(&bytes, lookup, key, started)?, started))
+}
+
 pub(super) fn normalize_ulid(value: &str) -> Option<String> {
     const BASE32: &[u8] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
     if value.len() != 26 || !matches!(value.as_bytes()[0], b'0'..=b'7') {
@@ -279,7 +291,7 @@ fn invalid_points(_: std::num::TryFromIntError) -> Error {
     Error::InvalidStoredValue("Invalid RetroAchievements profile points".into())
 }
 
-fn account_lookup(value: &str) -> Result<String> {
+pub(super) fn account_lookup(value: &str) -> Result<String> {
     normalize_ulid(value)
         .or_else(|| is_account_name(value).then(|| value.to_owned()))
         .ok_or(Error::InvalidRaAccountIdentifier(

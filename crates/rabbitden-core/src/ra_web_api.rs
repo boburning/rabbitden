@@ -114,11 +114,43 @@ impl RaWebApi {
         Self::read_response(request, max_bytes).await
     }
 
+    /// Send one form POST, such as the rcheevos `login2` request, and return
+    /// the status with the bounded body. Credential rejections arrive as 401
+    /// responses whose body the caller reads, so only rate limiting is mapped
+    /// here.
+    #[cfg(feature = "ra-web-api")]
+    pub(crate) async fn post_form(
+        &self,
+        target_url: &str,
+        content_type: &str,
+        body: Zeroizing<Vec<u8>>,
+        max_bytes: usize,
+    ) -> Result<(u16, Zeroizing<Vec<u8>>)> {
+        // The body carries the password. Transport errors can echo request
+        // details, so no underlying error is exposed.
+        let response = self
+            .client()
+            .await?
+            .post(target_url)
+            .header(reqwest::header::CONTENT_TYPE, content_type)
+            .header(reqwest::header::ACCEPT, "application/json")
+            .body(body.to_vec())
+            .send()
+            .await
+            .map_err(|_| RaWebApiFailure::Unavailable)?;
+        drop(body);
+        let status = response.status();
+        if status == StatusCode::TOO_MANY_REQUESTS {
+            return Err(RaWebApiFailure::RateLimited.into());
+        }
+        Ok((status.as_u16(), Self::read_body(response, max_bytes).await?))
+    }
+
     async fn read_response(
         request: RequestBuilder,
         max_bytes: usize,
     ) -> Result<Zeroizing<Vec<u8>>> {
-        let mut response = request
+        let response = request
             .send()
             .await
             .map_err(|_| RaWebApiFailure::Unavailable)?;
@@ -131,6 +163,13 @@ impl RaWebApi {
             StatusCode::NOT_FOUND => return Err(RaWebApiFailure::RecordUnavailable.into()),
             _ => return Err(RaWebApiFailure::Unavailable.into()),
         }
+        Self::read_body(response, max_bytes).await
+    }
+
+    async fn read_body(
+        mut response: reqwest::Response,
+        max_bytes: usize,
+    ) -> Result<Zeroizing<Vec<u8>>> {
         if response
             .content_length()
             .is_some_and(|length| length > max_bytes as u64)
@@ -355,6 +394,84 @@ where
     let fetch = request(format!("http://127.0.0.1:{port}"));
     let (result, ()) = tokio::time::timeout(Duration::from_secs(3), async {
         tokio::join!(fetch, fixture)
+    })
+    .await
+    .unwrap();
+    result
+}
+
+/// Serve one form POST and check its path, content type and exact body.
+#[cfg(all(test, feature = "ra-web-api"))]
+#[allow(
+    clippy::unwrap_used,
+    reason = "fixture setup and transport failures must fail the test"
+)]
+pub(crate) async fn loopback_post_exchange<T, F>(
+    path: &str,
+    content_type: &str,
+    expected_body: &[u8],
+    status: &str,
+    body: &str,
+    request: impl FnOnce(String) -> F,
+) -> T
+where
+    F: std::future::Future<Output = T>,
+{
+    use std::net::Ipv4Addr;
+    use tokio::{
+        io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+        net::TcpListener,
+    };
+
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let message = format!(
+        "HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    let expected_line = format!("POST {path} HTTP/1.1\r\n");
+    let content_type = content_type.to_owned();
+    let expected_body = expected_body.to_vec();
+    let fixture = async move {
+        let (mut connection, _) = listener.accept().await.unwrap();
+        let mut reader = BufReader::new(&mut connection);
+        let mut line = String::new();
+        reader.read_line(&mut line).await.unwrap();
+        assert!(line == expected_line, "Request used an unexpected target");
+        let mut length = None;
+        let mut content_type_count = 0;
+        loop {
+            line.clear();
+            let bytes = reader.read_line(&mut line).await.unwrap();
+            if bytes == 0 || line == "\r\n" {
+                break;
+            }
+            if let Some((name, value)) = line.split_once(':') {
+                let value = value.trim();
+                if name.eq_ignore_ascii_case("Content-Length") {
+                    length = Some(value.parse::<usize>().unwrap());
+                } else if name.eq_ignore_ascii_case("Content-Type") {
+                    assert_eq!(value, content_type);
+                    content_type_count += 1;
+                } else {
+                    assert!(
+                        !name.eq_ignore_ascii_case("Authorization")
+                            && !name.eq_ignore_ascii_case("Cookie")
+                            && !name.eq_ignore_ascii_case("X-API-Key"),
+                        "Request sent unexpected credentials"
+                    );
+                }
+            }
+        }
+        assert_eq!(content_type_count, 1);
+        let mut received = vec![0_u8; length.unwrap()];
+        reader.read_exact(&mut received).await.unwrap();
+        assert!(received == expected_body, "Request sent an unexpected body");
+        connection.write_all(message.as_bytes()).await.unwrap();
+    };
+    let send = request(format!("http://127.0.0.1:{port}"));
+    let (result, ()) = tokio::time::timeout(Duration::from_secs(3), async {
+        tokio::join!(send, fixture)
     })
     .await
     .unwrap();

@@ -3320,6 +3320,7 @@ name = "rabbitden-rcheevos"
 version = "0.1.0"
 dependencies = [
  "cc",
+ "zeroize",
  "zip",
 ]
 

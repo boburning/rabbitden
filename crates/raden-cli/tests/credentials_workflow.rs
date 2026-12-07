@@ -58,6 +58,23 @@ fn malformed_credential_commands_do_not_echo_pasted_arguments() {
 }
 
 #[test]
+fn tracked_setup_needs_a_selected_account_before_reading_the_password() {
+    let directory = TempDir::new().unwrap();
+    let marker = format!("synthetic-password-{}", std::process::id());
+    let output = credentials(
+        directory.path(),
+        &["set-up-tracked", "--username", "playerone", "--stdin"],
+        marker.as_bytes(),
+    )
+    .unwrap();
+    assert!(!output.status.success(), "{output:?}");
+    let error = serde_json::from_slice::<Value>(&output.stdout).unwrap();
+    assert_eq!(error["error"]["code"], "invalid_ra_account_identifier");
+    assert!(!String::from_utf8_lossy(&output.stdout).contains(&marker));
+    assert!(!String::from_utf8_lossy(&output.stderr).contains(&marker));
+}
+
+#[test]
 #[ignore = "requires an unlocked desktop OS credential store"]
 fn stores_and_removes_a_native_credential_without_opening_the_workspace() {
     let primary = TempDir::new().unwrap();

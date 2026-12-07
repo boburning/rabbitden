@@ -4662,7 +4662,7 @@ fn subset_choice_output(preference: RaSubsetPreference, json: bool) -> rabbitden
     Ok(0)
 }
 
-async fn require_selected_account(
+pub(crate) async fn require_selected_account(
     library: &rabbitden_core::Library,
 ) -> rabbitden_core::Result<String> {
     library

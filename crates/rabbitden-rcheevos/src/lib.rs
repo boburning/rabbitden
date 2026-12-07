@@ -5,6 +5,7 @@ use std::{ffi::c_int, ops::RangeInclusive};
 mod apple2_disk;
 mod arduboy;
 mod cpc_disk;
+pub mod login;
 mod nintendo_ds;
 mod pc88_disk;
 pub use apple2_disk::{apple2_disk_extension, hash_apple2_disk};
