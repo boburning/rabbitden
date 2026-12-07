@@ -4630,6 +4630,77 @@ export const ReopensThePreparedCopyFromAReceipt: Story = {
   },
 };
 
+type PreparationHistory = NonNullable<ApplicationClient['preparedCopyHistory']>;
+const listSavedPreparations = fn<PreparationHistory['list']>();
+const openSavedPreparation = fn<PreparationHistory['open']>();
+
+export const ReopensFromPreparedCopyHistory: Story = {
+  args: {
+    client: {
+      ...progressClient,
+      readCapabilities: async () => ({
+        ...(await progressClient.readCapabilities()),
+        patching: true,
+      }),
+      preparedCopyHistory: { list: listSavedPreparations, open: openSavedPreparation },
+    },
+  },
+  beforeEach: () => {
+    resetProgressScenario();
+    const cursor = { recordedAt: '2026-12-02T01:00:00Z', output: '/games/Other version.nes' };
+    const recorded = {
+      output: preparedCopyPath,
+      listingTitle: patchReview.listingTitle,
+      recordedAt: '2026-12-01T01:00:00Z',
+      sourceSha256: observation.fileSha256,
+    };
+    listSavedPreparations.mockReset();
+    listSavedPreparations.mockRejectedValueOnce(new Error('The workspace read failed.'));
+    listSavedPreparations.mockImplementation(async (_copyId, before) =>
+      before
+        ? { copies: [recorded], nextBefore: null }
+        : {
+            copies: [{ ...recorded, ...cursor, sourceSha256: '0'.repeat(64) }],
+            nextBefore: cursor,
+          },
+    );
+    openSavedPreparation.mockReset();
+    openSavedPreparation
+      .mockResolvedValueOnce({ state: 'output_changed' })
+      .mockResolvedValueOnce({ state: 'opened', entry: preparedEntry });
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    const disclosure = await canvas.findByText('Prepared copies', { selector: 'summary' });
+    await userEvent.click(disclosure);
+    await expect(await canvas.findByRole('alert')).toHaveTextContent(
+      'Could not load prepared copies.',
+    );
+    const reload = canvas.getByRole('button', { name: 'Reload prepared copies' });
+    reload.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('Prepared for an earlier source version.')).toBeVisible();
+    await expect(disclosure).toHaveFocus();
+    await userEvent.click(canvas.getByRole('button', { name: 'Older prepared copies' }));
+    const action = await canvas.findByRole('button', {
+      name: `Open prepared copy ${preparedCopyPath}`,
+    });
+    await userEvent.click(action);
+    await expect(await canvas.findByText(/^The prepared file has changed/)).toBeVisible();
+    await expect(action).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    const output = await canvas.findByRole('heading', { name: preparedEntry.fileName });
+    await expect(output).toHaveFocus();
+    await expect(openSavedPreparation).toHaveBeenLastCalledWith(
+      copyId,
+      observation.fileSha256,
+      preparedCopyPath,
+    );
+  },
+};
+
 export const ReviewThenSaveANesPatch: Story = {
   args: {
     client: {

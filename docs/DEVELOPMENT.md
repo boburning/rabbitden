@@ -496,6 +496,8 @@ After saving a verified cartridge in desktop **Library**, select **Export receip
 
 To reopen an existing prepared copy after restarting the desktop app, open the original Game Boy, NES or ZIP file in Library. Select **Open prepared copy from receipt** and choose the JSON receipt exported after desktop preparation. RAbbitDen checks that this workspace recorded the receipt during preparation. It then verifies the selected source, prepared file and saved listing. You can still use RADen to verify file bytes with a receipt from another workspace or without a saved record. If the prepared file is still at its recorded location in the source’s Library folder, Library opens it. This action leaves the source, prepared file and adjacent saves intact.
 
+Open **Prepared copies** in the original file’s details to see the preparations saved in this workspace. The list shows one page at a time, newest first. Select **Open prepared copy** beside the version you want. RAbbitDen checks the source, output and saved listing before opening the file. For an earlier preparation that only kept a fingerprint in the workspace, use **Open prepared copy from receipt** with its exported receipt.
+
 If Library marked the prepared copy missing, return the exact file to its recorded location and open the receipt. After verification, Library marks the same copy present and keeps its saved snapshots. A missing or changed file still requires recovery.
 
 Choose a different filename or folder when saving a new desktop preparation at a location with a recorded receipt. RAbbitDen keeps that location for the earlier preparation even if its file is missing.

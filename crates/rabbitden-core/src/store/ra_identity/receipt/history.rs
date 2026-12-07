@@ -1,0 +1,289 @@
+use super::{ParsedPreparationReceipt, invalid};
+use crate::{Library, RaPreparedCopyOpen, Result};
+use serde::{Deserialize, Serialize};
+
+const PAGE_SIZE: usize = 12;
+
+#[derive(Clone, Deserialize, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct RaPreparedCopyHistoryCursor {
+    recorded_at: String,
+    output: String,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct RaPreparedCopyHistoryPage {
+    pub copies: Vec<RaPreparedCopyHistoryItem>,
+    pub next_before: Option<RaPreparedCopyHistoryCursor>,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct RaPreparedCopyHistoryItem {
+    pub output: String,
+    pub listing_title: String,
+    pub recorded_at: String,
+    pub source_sha256: String,
+}
+
+struct HistoryRow {
+    output_path: String,
+    recorded_at: String,
+    receipt_sha256: String,
+    receipt_json: Vec<u8>,
+}
+
+impl HistoryRow {
+    fn verify(&self, source_copy_id: &str) -> Result<ParsedPreparationReceipt> {
+        let receipt = ParsedPreparationReceipt::parse(&self.receipt_json)?;
+        if receipt.copy.recorded.copy_id != source_copy_id
+            || receipt.copy.output.to_str() != Some(self.output_path.as_str())
+            || receipt.fingerprint != self.receipt_sha256
+        {
+            return Err(invalid(
+                "The saved preparation receipt differs from its workspace record",
+            ));
+        }
+        Ok(receipt)
+    }
+}
+
+impl Library {
+    /// Read one page of preparation records for the chosen original copy.
+    pub async fn prepared_copy_history(
+        &self,
+        source_copy_id: &str,
+        before: Option<RaPreparedCopyHistoryCursor>,
+    ) -> Result<RaPreparedCopyHistoryPage> {
+        let limit = (PAGE_SIZE + 1) as i64;
+        let rows = if let Some(before) = before {
+            sqlx::query_as!(
+                HistoryRow,
+                r#"SELECT output_path, recorded_at, receipt_sha256, receipt_json AS "receipt_json!"
+                   FROM prepared_copy_receipts
+                   WHERE source_copy_id = ? AND receipt_json IS NOT NULL
+                     AND (recorded_at, output_path) < (?, ?)
+                   ORDER BY recorded_at DESC, output_path DESC LIMIT ?"#,
+                source_copy_id,
+                before.recorded_at,
+                before.output,
+                limit,
+            )
+            .fetch_all(&self.pool)
+            .await?
+        } else {
+            sqlx::query_as!(
+                HistoryRow,
+                r#"SELECT output_path, recorded_at, receipt_sha256, receipt_json AS "receipt_json!"
+                   FROM prepared_copy_receipts
+                   WHERE source_copy_id = ? AND receipt_json IS NOT NULL
+                   ORDER BY recorded_at DESC, output_path DESC LIMIT ?"#,
+                source_copy_id,
+                limit,
+            )
+            .fetch_all(&self.pool)
+            .await?
+        };
+        let source_copy_id = source_copy_id.to_owned();
+        tokio::task::spawn_blocking(move || {
+            let next_before = rows.get(PAGE_SIZE).map(|_| RaPreparedCopyHistoryCursor {
+                recorded_at: rows[PAGE_SIZE - 1].recorded_at.clone(),
+                output: rows[PAGE_SIZE - 1].output_path.clone(),
+            });
+            let copies = rows
+                .into_iter()
+                .take(PAGE_SIZE)
+                .map(|row| {
+                    let receipt = row.verify(&source_copy_id)?;
+                    Ok(RaPreparedCopyHistoryItem {
+                        output: row.output_path,
+                        listing_title: receipt.copy.listing.title,
+                        recorded_at: row.recorded_at,
+                        source_sha256: receipt.copy.source_sha256,
+                    })
+                })
+                .collect::<Result<_>>()?;
+            Ok(RaPreparedCopyHistoryPage {
+                copies,
+                next_before,
+            })
+        })
+        .await?
+    }
+
+    /// Verify and open the existing file for one saved preparation.
+    pub async fn open_saved_prepared_copy(
+        &self,
+        source_copy_id: &str,
+        source_sha256: &str,
+        output: &str,
+    ) -> Result<RaPreparedCopyOpen> {
+        let Some(row) = sqlx::query_as!(
+            HistoryRow,
+            r#"SELECT output_path, recorded_at, receipt_sha256, receipt_json AS "receipt_json!"
+               FROM prepared_copy_receipts
+               WHERE source_copy_id = ? AND output_path = ? AND receipt_json IS NOT NULL"#,
+            source_copy_id,
+            output,
+        )
+        .fetch_optional(&self.pool)
+        .await?
+        else {
+            return Ok(RaPreparedCopyOpen::ReceiptNotRecorded);
+        };
+        let copy_id = source_copy_id.to_owned();
+        let receipt = tokio::task::spawn_blocking(move || row.verify(&copy_id)).await??;
+        self.open_parsed_preparation_receipt(receipt, source_copy_id, source_sha256)
+            .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::RaPreparation;
+    use std::{fs, path::Path};
+
+    #[tokio::test]
+    async fn pages_saved_receipts_and_reopens_only_the_selected_verified_output() {
+        let temp = tempfile::tempdir().unwrap();
+        let database = temp.path().join("library.sqlite3");
+        let games = temp.path().join("games");
+        fs::create_dir(&games).unwrap();
+        let original = games.join("original.nes");
+        let mut image = vec![0_u8; 16 + 16_384];
+        image[..5].copy_from_slice(b"NES\x1a\x01");
+        fs::write(&original, &image).unwrap();
+        let save = games.join("original.srm");
+        fs::write(&save, b"original save").unwrap();
+        let library = Library::open(&database).await.unwrap();
+        library.scan(&games).await.unwrap();
+        let source = library
+            .snapshot()
+            .await
+            .unwrap()
+            .entries
+            .into_iter()
+            .find(|entry| entry.file_name == "original.nes")
+            .unwrap();
+        let capture_path = temp.path().join("listing.json");
+        fs::write(
+            &capture_path,
+            serde_json::json!({
+                "formatVersion": 1, "systemId": 7, "pageGameId": 99, "listedHashCount": 1,
+                "capturedAt": "2026-01-01T00:00:00Z", "title": "Synthetic NES cartridge",
+                "sourceUrl": "https://retroachievements.org/game/99/hashes",
+                "hashes": [{"md5": rabbitden_rcheevos::hash_ines(&image).unwrap(), "labels": []}]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let capture = library.import_ra_capture(&capture_path).await.unwrap();
+        let before = library.library_overview().await.unwrap().revision;
+        let mut outputs = Vec::new();
+        for index in 0..=PAGE_SIZE {
+            let output = games.join(format!("prepared-{index:02}.nes"));
+            let RaPreparation::Prepared { copy } = library
+                .prepare_reviewed_nes_copy(
+                    &source.id,
+                    source.sha256.clone(),
+                    99,
+                    capture.capture_sha256.clone(),
+                    &output,
+                )
+                .await
+                .unwrap()
+            else {
+                panic!("expected a saved preparation");
+            };
+            outputs.push(copy.output.to_str().unwrap().to_owned());
+        }
+        assert_ne!(library.library_overview().await.unwrap().revision, before);
+        drop(library);
+
+        let library = Library::open(&database).await.unwrap();
+        let first = library
+            .prepared_copy_history(&source.id, None)
+            .await
+            .unwrap();
+        assert_eq!(first.copies.len(), PAGE_SIZE);
+        let next = first.next_before.expect("an older page");
+        let second = library
+            .prepared_copy_history(&source.id, Some(next))
+            .await
+            .unwrap();
+        assert_eq!(second.copies.len(), 1);
+        assert!(second.next_before.is_none());
+        let item = &second.copies[0];
+        assert!(!first.copies.iter().any(|entry| entry.output == item.output));
+        assert_eq!(item.source_sha256, source.sha256);
+        assert!(outputs.contains(&item.output));
+        assert!(
+            library
+                .prepared_copy_history("another-source", None)
+                .await
+                .unwrap()
+                .copies
+                .is_empty()
+        );
+
+        let output_path = Path::new(&item.output);
+        let revision = library.library_overview().await.unwrap().revision;
+        let mut changed = image.clone();
+        changed[120] = 41;
+        fs::write(output_path, &changed).unwrap();
+        let open = || library.open_saved_prepared_copy(&source.id, &source.sha256, &item.output);
+        assert!(matches!(
+            open().await.unwrap(),
+            RaPreparedCopyOpen::OutputChanged
+        ));
+        assert_eq!(library.library_overview().await.unwrap().revision, revision);
+        assert_eq!(fs::read(output_path).unwrap(), changed);
+        fs::write(output_path, &image).unwrap();
+        let RaPreparedCopyOpen::Opened { entry } = open().await.unwrap() else {
+            panic!("expected the exact version to open from the saved preparation");
+        };
+        assert_eq!(entry.path, item.output);
+        assert_ne!(entry.id, source.id);
+
+        let legacy_receipt: Vec<u8> = sqlx::query_scalar(
+            "SELECT receipt_json FROM prepared_copy_receipts
+             WHERE source_copy_id = ? AND output_path = ?",
+        )
+        .bind(&source.id)
+        .bind(&item.output)
+        .fetch_one(&library.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE prepared_copy_receipts SET receipt_json = NULL, recorded_at = ''
+             WHERE source_copy_id = ? AND output_path = ?",
+        )
+        .bind(&source.id)
+        .bind(&item.output)
+        .execute(&library.pool)
+        .await
+        .unwrap();
+        assert!(matches!(
+            open().await.unwrap(),
+            RaPreparedCopyOpen::ReceiptNotRecorded
+        ));
+        let exported = temp.path().join("legacy-receipt.json");
+        fs::write(&exported, legacy_receipt).unwrap();
+        let RaPreparedCopyOpen::Opened { entry: reopened } = library
+            .open_prepared_copy_receipt(&exported, &source.id, &source.sha256)
+            .await
+            .unwrap()
+        else {
+            panic!("expected an older exported receipt to open its copy");
+        };
+        assert_eq!(reopened.id, entry.id);
+
+        assert_eq!(fs::read(original).unwrap(), image);
+        assert_eq!(fs::read(save).unwrap(), b"original save");
+    }
+}

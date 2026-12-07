@@ -99,6 +99,7 @@ import {
   verifiedNintendoDsiCopy,
   exportPreparedCopyReceipt,
   openPreparedCopyReceipt,
+  preparedCopyHistory,
   verifyPreparedCopyReceipt,
   verifiedFamicomDiskCopy,
   verifiedPc8800DiskCopy,
@@ -192,6 +193,7 @@ export interface ApplicationClient {
   readonly verifiedNintendoDsiCopy: typeof verifiedNintendoDsiCopy | null;
   readonly exportPreparedCopyReceipt?: typeof exportPreparedCopyReceipt;
   readonly openPreparedCopyReceipt?: typeof openPreparedCopyReceipt;
+  readonly preparedCopyHistory?: typeof preparedCopyHistory;
   readonly verifyPreparedCopyReceipt?: typeof verifyPreparedCopyReceipt;
   readonly verifiedFamicomDiskCopy: typeof verifiedFamicomDiskCopy | null;
   readonly verifiedElektorTvcCopy: typeof verifiedElektorTvcCopy | null;
@@ -292,6 +294,7 @@ const nativeClient: ApplicationClient = {
   verifiedNintendoDsiCopy,
   exportPreparedCopyReceipt,
   openPreparedCopyReceipt,
+  preparedCopyHistory,
   verifyPreparedCopyReceipt,
   verifiedFamicomDiskCopy,
   verifiedPc8800DiskCopy,

@@ -1,8 +1,8 @@
 use rabbitden_core::{
     ErrorCode, RaCatalogPatchReview, RaCatalogPatchReviewResult, RaNesPatchResult,
-    RaNesPatchReview, RaPreparation, RaPreparedCopyOpen, RaPreparedCopyOpenRequest,
-    RaPreparedReceiptExport, RaPreparedVerificationState, capabilities,
-    verify_prepared_copy_with_limit_overrides,
+    RaNesPatchReview, RaPreparation, RaPreparedCopyHistoryCursor, RaPreparedCopyHistoryPage,
+    RaPreparedCopyOpen, RaPreparedCopyOpenRequest, RaPreparedReceiptExport,
+    RaPreparedVerificationState, capabilities, verify_prepared_copy_with_limit_overrides,
 };
 use std::path::Path;
 use tauri::State;
@@ -484,6 +484,45 @@ pub(crate) async fn open_prepared_copy_receipt(
         .library()
         .await?
         .open_prepared_copy_receipt(Path::new(&receipt), &source_copy_id, &source_sha256)
+        .await
+        .map(Some)
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn get_prepared_copy_history(
+    state: State<'_, AppState>,
+    source_copy_id: String,
+    before: Option<RaPreparedCopyHistoryCursor>,
+) -> Result<Option<RaPreparedCopyHistoryPage>, CommandError> {
+    if !supported() {
+        return Ok(None);
+    }
+    state
+        .library()
+        .await?
+        .prepared_copy_history(&source_copy_id, before)
+        .await
+        .map(Some)
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn open_saved_prepared_copy(
+    state: State<'_, AppState>,
+    source_copy_id: String,
+    source_sha256: String,
+    output: String,
+) -> Result<Option<RaPreparedCopyOpen>, CommandError> {
+    if !supported() {
+        return Ok(None);
+    }
+    state
+        .library()
+        .await?
+        .open_saved_prepared_copy(&source_copy_id, &source_sha256, &output)
         .await
         .map(Some)
         .map_err(CommandError::inventory)

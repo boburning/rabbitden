@@ -18,6 +18,7 @@ import { displayPath, folderName, formatDate } from '../lib/format';
 import {
   type CatalogPatchPreparationClient,
   type ExportPreparedCopyReceiptClient,
+  refreshPreparedCopyHistory,
   usePreparedCopyOpening,
   usePreparedCopyReceiptExport,
 } from '../lib/library-queries';
@@ -176,6 +177,7 @@ export function CatalogPatchPreparation({
       service.save(review, outputExtensions),
     onSettled: (result, error) => {
       if (result || error) cache.setQueryData<SaveOutcome>(outcomeKey, { result, error });
+      if (result?.state === 'prepared') void refreshPreparedCopyHistory(cache, clientId, copyId);
     },
     networkMode: 'always',
     retry: false,

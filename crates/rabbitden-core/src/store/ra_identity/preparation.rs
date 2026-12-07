@@ -17,6 +17,7 @@ use crate::{
     Error, Library, RaListingMatch, Result,
     backup::{StagedOutput, available_destination, file_error},
     fingerprint::{fingerprint_copy, fingerprint_reader},
+    inventory,
     paths::try_claim_scan,
     scanner::{ScanRoot, observe_verified_copy, open_current_copy_root},
 };
@@ -1346,6 +1347,7 @@ impl Library {
         };
         if record_receipt {
             record_prepared_receipt(&mut guard, &prepared).await?;
+            inventory::advance_revision(&mut guard).await?;
         }
         let publication = tokio::task::spawn_blocking(move || {
             staged.publish_with_check(&output, || {

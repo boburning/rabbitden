@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT output_path, recorded_at, receipt_sha256, receipt_json AS \"receipt_json!\"\n               FROM prepared_copy_receipts\n               WHERE source_copy_id = ? AND output_path = ? AND receipt_json IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "output_path",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "prepared_copy_receipts",
+            "name": "output_path"
+          }
+        }
+      },
+      {
+        "name": "recorded_at",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "prepared_copy_receipts",
+            "name": "recorded_at"
+          }
+        }
+      },
+      {
+        "name": "receipt_sha256",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "prepared_copy_receipts",
+            "name": "receipt_sha256"
+          }
+        }
+      },
+      {
+        "name": "receipt_json!",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "prepared_copy_receipts",
+            "name": "receipt_json"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "2e6bd16df0c8511d886d1f135133971b300a0d799b3733650278449dc74cec09"
+}

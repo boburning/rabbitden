@@ -36,6 +36,8 @@ export const applicationKeys = {
   pages: (clientId: string) => [...applicationKeys.library(clientId), 'page'] as const,
   manualSaveSnapshots: (clientId: string, copyId: string) =>
     [...applicationKeys.library(clientId), 'manual-save-snapshots', copyId] as const,
+  preparedCopyHistory: (clientId: string, copyId: string) =>
+    [...applicationKeys.library(clientId), 'prepared-copy-history', copyId] as const,
   page: (clientId: string, request: LibraryPageRequest, revision: string) =>
     [...applicationKeys.pages(clientId), request, revision] as const,
   savedLibraryGames: (clientId: string) =>
@@ -640,6 +642,7 @@ export function usePreparedCopyOpening<Copy>(
 export type OpenPreparationReceiptClient = NonNullable<
   ApplicationClient['openPreparedCopyReceipt']
 >;
+export type PreparedCopyHistoryClient = NonNullable<ApplicationClient['preparedCopyHistory']>;
 
 export type VerifyPreparationReceiptClient = NonNullable<
   ApplicationClient['verifyPreparedCopyReceipt']
@@ -956,6 +959,22 @@ export function refreshCopyEvidence(queryClient: QueryClient, clientId: string) 
       queryClient.cancelQueries({ queryKey: applicationKeys.raCopyChecks(clientId) }),
     ]).then(() => queryClient.invalidateQueries({ queryKey: applicationKeys.raChecks(clientId) })),
   ]);
+}
+
+export function refreshPreparedCopyHistory(
+  queryClient: QueryClient,
+  clientId: string,
+  copyId: string,
+) {
+  const history = { queryKey: applicationKeys.preparedCopyHistory(clientId, copyId) };
+  const overview = { queryKey: applicationKeys.overview(clientId), exact: true };
+  // A first read may still hold the snapshot from before publication.
+  return Promise.all([
+    queryClient.cancelQueries(history),
+    queryClient.cancelQueries(overview),
+  ]).then(() =>
+    Promise.all([queryClient.invalidateQueries(history), queryClient.invalidateQueries(overview)]),
+  );
 }
 
 async function refreshScanEvidence(queryClient: QueryClient, client: ApplicationClient) {

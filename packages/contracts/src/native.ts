@@ -98,6 +98,8 @@ export const commands = {
 	identifyRaCopy: (copyId: string, systemId: number, options?: InvokeOptions) => typedError<RaIdentification_Serialize, CommandError_Serialize>(__TAURI_INVOKE("identify_ra_copy", { copyId, systemId }, options)),
 	verifyPreparedCopyReceipt: (receipt: string, candidate: string, options?: InvokeOptions) => typedError<RaPreparedVerificationState_Serialize, CommandError_Serialize>(__TAURI_INVOKE("verify_prepared_copy_receipt", { receipt, candidate }, options)),
 	openPreparedCopyReceipt: (receipt: string, sourceCopyId: string, sourceSha256: string, options?: InvokeOptions) => typedError<RaPreparedCopyOpen_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("open_prepared_copy_receipt", { receipt, sourceCopyId, sourceSha256 }, options)),
+	getPreparedCopyHistory: (sourceCopyId: string, before: RaPreparedCopyHistoryCursor | null, options?: InvokeOptions) => typedError<RaPreparedCopyHistoryPage_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_prepared_copy_history", { sourceCopyId, before }, options)),
+	openSavedPreparedCopy: (sourceCopyId: string, sourceSha256: string, output: string, options?: InvokeOptions) => typedError<RaPreparedCopyOpen_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("open_saved_prepared_copy", { sourceCopyId, sourceSha256, output }, options)),
 	reviewCatalogPatch: (copyId: string, sourceSha256: string, systemId: number, pageGameId: number, targetRaHash: string | null, options?: InvokeOptions) => typedError<RaCatalogPatchReviewResult_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_catalog_patch", { copyId, sourceSha256, systemId, pageGameId, targetRaHash }, options)),
 	saveReviewedCatalogPatch: (review: RaCatalogPatchReview, destination: string, options?: InvokeOptions) => typedError<RaPreparation_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("save_reviewed_catalog_patch", { review, destination }, options)),
 	openPreparedCatalogCopy: (request: RaPreparedCopyOpenRequest, options?: InvokeOptions) => typedError<RaPreparedCopyOpen_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("open_prepared_catalog_copy", { request }, options)),
@@ -1619,6 +1621,30 @@ export type RaPreparation_Deserialize = { state: "copy_rejected"; reason: RaHash
 export type RaPreparation_Serialize = { state: "copy_rejected"; reason: RaHashStatus_Serialize } | { state: "patch_rejected"; reason: string } | { state: "patch_not_listed" } | { state: "patch_selection_required"; targetRaHashes: string[] } | { state: "patch_listings_unverified"; targetRaHashes: string[] } | { state: "patch_reference_changed" } | { state: "patch_download_failed"; reason: RaPatchTransferFailure } | { state: "patch_target_mismatch"; expected: string; actual: string } | { state: "listing_unverified"; raHash: string } | { state: "invalid_output_extension"; expected: string } | { state: "invalid_output_extensions"; allowed: string[] } | { state: "output_exists"; output: string } | { state: "destination_recorded"; output: string } | { state: "prepared"; copy: RaPreparedCopy_Serialize };
 
 export type RaPreparedCopy = RaPreparedCopy_Serialize | RaPreparedCopy_Deserialize;
+
+export type RaPreparedCopyHistoryCursor = {
+	recordedAt: string,
+	output: string,
+};
+
+export type RaPreparedCopyHistoryItem = {
+	output: string,
+	listingTitle: string,
+	recordedAt: string,
+	sourceSha256: string,
+};
+
+export type RaPreparedCopyHistoryPage = RaPreparedCopyHistoryPage_Serialize | RaPreparedCopyHistoryPage_Deserialize;
+
+export type RaPreparedCopyHistoryPage_Deserialize = {
+	copies: RaPreparedCopyHistoryItem[],
+	nextBefore?: RaPreparedCopyHistoryCursor | null,
+};
+
+export type RaPreparedCopyHistoryPage_Serialize = {
+	copies: RaPreparedCopyHistoryItem[],
+	nextBefore: RaPreparedCopyHistoryCursor | null,
+};
 
 export type RaPreparedCopyOpen = RaPreparedCopyOpen_Serialize | RaPreparedCopyOpen_Deserialize;
 
