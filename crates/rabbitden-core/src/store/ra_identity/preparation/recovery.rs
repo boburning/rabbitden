@@ -1,6 +1,6 @@
 use super::{
     Library, ListingSelection, NES_SYSTEM_ID, PatchInput, PreparationSource, ProbeSource,
-    RaPreparation, RaPreparedCopyOpenRequest, RaPreparedPatch, Result, valid_ips_source_sha256,
+    RaPreparation, RaPreparedCopyOpenRequest, RaPreparedPatch, Result,
 };
 use crate::{
     Error,
@@ -8,7 +8,10 @@ use crate::{
     inventory,
     paths::open_no_follow,
     store::copy_relink::{FileLocation, location_is_occupied},
-    store::ra_identity::{batch::RaPreparationBatchRequest, receipt::known_prepared_receipt},
+    store::ra_identity::{
+        batch::RaPreparationBatchRequest,
+        receipt::{known_prepared_receipt, local_ips_source_sha256},
+    },
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -201,9 +204,7 @@ impl Library {
             .receipt
             .patch
             .as_ref()
-            .filter(|patch| patch["format"] == "ips")
-            .and_then(|patch| patch["inputSha256"].as_str())
-            .filter(|sha256| valid_ips_source_sha256(sha256))
+            .and_then(local_ips_source_sha256)
             .ok_or_else(|| {
                 Error::InvalidStoredValue(
                     "Choose a receipt for a reviewed local NES IPS patch".into(),

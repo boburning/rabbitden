@@ -1,5 +1,11 @@
 import type { LibraryEntry } from '@rabbitden/contracts';
-import { keepPreviousData, useIsMutating, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -11,6 +17,47 @@ import {
   type PreparedCopyHistoryClient,
   usePreparedCopyOpening,
 } from '../lib/library-queries';
+
+type RebuildResult = Awaited<ReturnType<PreparedCopyHistoryClient['rebuildNesIps']>>;
+
+function needsOutputCheck(result: RebuildResult | undefined) {
+  return (
+    result?.state === 'prepared' ||
+    result?.state === 'output_exists' ||
+    result?.state === 'destination_recorded'
+  );
+}
+
+function rebuildMessage(result: RebuildResult | undefined) {
+  if (result === undefined) return null;
+  switch (result?.state) {
+    case 'picker_canceled':
+      return 'Patch selection canceled.';
+    case 'prepared':
+      return result.copy.directorySyncError
+        ? 'Copy rebuilt. The app could not finish syncing the destination folder.'
+        : 'Copy rebuilt. Open it to check it in Library.';
+    case 'patch_rejected':
+      return result.reason;
+    case 'output_exists':
+    case 'destination_recorded':
+      return 'A file is already at this location. Check it before rebuilding.';
+    case 'copy_rejected':
+      return 'The app could not read the original cartridge. Check it in Library.';
+    case 'listing_unverified':
+      return 'The saved listing no longer verifies this version.';
+    case 'invalid_output_extension':
+    case 'invalid_output_extensions':
+    case 'patch_download_failed':
+    case 'patch_listings_unverified':
+    case 'patch_not_listed':
+    case 'patch_reference_changed':
+    case 'patch_selection_required':
+    case 'patch_target_mismatch':
+    case undefined:
+      return 'The app could not rebuild this prepared copy.';
+  }
+}
 
 export function PreparedCopyHistory({
   clientId,
@@ -25,6 +72,8 @@ export function PreparedCopyHistory({
 }) {
   const disclosure = useRef<HTMLDetailsElement>(null);
   const summary = useRef<HTMLElement>(null);
+  const openAction = useRef<HTMLButtonElement>(null);
+  const rebuildAction = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   type Cursor = Parameters<PreparedCopyHistoryClient['list']>[1];
   const [before, setBefore] = useState<Cursor>(null);
@@ -49,11 +98,27 @@ export function PreparedCopyHistory({
       if (disclosure.current?.open) onOpened(copy);
     },
   );
+  const rebuild = useMutation({
+    mutationKey: [...mutationKey, 'rebuild'],
+    mutationFn: (output: string) => service.rebuildNesIps(entry.id, entry.sha256, output),
+    onSuccess: (result) => {
+      if (needsOutputCheck(result) && document.activeElement === rebuildAction.current) {
+        openAction.current?.focus({ preventScroll: true });
+      }
+    },
+    networkMode: 'always',
+    retry: false,
+  });
+  const missingOutput = opening.data?.state === 'output_missing' ? opening.variables : undefined;
+  const rebuildFeedback = rebuild.error
+    ? errorMessage(rebuild.error)
+    : rebuildMessage(rebuild.data);
   const page = history.data;
   const next = page?.nextBefore;
   const navigating = history.isFetching;
   const changePage = (cursor: Cursor) => {
     opening.reset();
+    rebuild.reset();
     setBefore(cursor);
   };
 
@@ -92,35 +157,65 @@ export function PreparedCopyHistory({
           )}
           {!!page?.copies.length && (
             <ul className="detail-history-list" aria-label="Prepared copies">
-              {page.copies.map((copy) => (
-                <li key={copy.output}>
-                  <strong className="path-text">{folderName(copy.output)}</strong>
-                  <p>
-                    {copy.listingTitle} · {formatDate(copy.recordedAt)}
-                  </p>
-                  <p className="path-text">{displayPath(copy.output)}</p>
-                  {copy.sourceSha256 === entry.sha256 ? (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      aria-label={`Open prepared copy ${displayPath(copy.output)}`}
-                      disabled={busy || history.isPlaceholderData}
-                      focusableWhenDisabled
-                      onClick={() => {
-                        if (!cache.isMutating({ mutationKey })) opening.mutate(copy.output);
-                      }}
-                    >
-                      Open prepared copy
-                    </Button>
-                  ) : (
-                    <p>Prepared for an earlier source version.</p>
-                  )}
-                  <div role="status">
-                    {opening.variables === copy.output &&
-                      (opening.isPending ? 'Checking prepared copy…' : opening.status)}
-                  </div>
-                </li>
-              ))}
+              {page.copies.map((copy) => {
+                const recovery = copy.canRebuildNesIps && copy.output === missingOutput;
+                const needsCheck =
+                  rebuild.variables === copy.output && needsOutputCheck(rebuild.data);
+                return (
+                  <li key={copy.output}>
+                    <strong className="path-text">{folderName(copy.output)}</strong>
+                    <p>
+                      {copy.listingTitle} · {formatDate(copy.recordedAt)}
+                    </p>
+                    <p className="path-text">{displayPath(copy.output)}</p>
+                    {copy.sourceSha256 === entry.sha256 ? (
+                      <Button
+                        ref={recovery ? openAction : undefined}
+                        type="button"
+                        variant="secondary"
+                        aria-label={`Open prepared copy ${displayPath(copy.output)}`}
+                        disabled={busy || history.isPlaceholderData}
+                        focusableWhenDisabled
+                        onClick={() => {
+                          if (cache.isMutating({ mutationKey })) return;
+                          rebuild.reset();
+                          opening.mutate(copy.output);
+                        }}
+                      >
+                        Open prepared copy
+                      </Button>
+                    ) : (
+                      <p>Prepared for an earlier source version.</p>
+                    )}
+                    <div role="status">
+                      {!needsCheck &&
+                        opening.variables === copy.output &&
+                        (opening.isPending ? 'Checking prepared copy…' : opening.status)}
+                    </div>
+                    {recovery && !needsCheck && (
+                      <>
+                        <p>Choose the original IPS patch to rebuild this version.</p>
+                        <Button
+                          ref={rebuildAction}
+                          type="button"
+                          variant="secondary"
+                          disabled={busy || history.isPlaceholderData}
+                          focusableWhenDisabled
+                          onClick={() => {
+                            if (!cache.isMutating({ mutationKey })) rebuild.mutate(copy.output);
+                          }}
+                        >
+                          Rebuild copy
+                        </Button>
+                      </>
+                    )}
+                    <div role="status">
+                      {rebuild.variables === copy.output &&
+                        (rebuild.isPending ? 'Preparing to rebuild this copy…' : rebuildFeedback)}
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           )}
           {(before || next) && (

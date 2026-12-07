@@ -16,6 +16,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
+    io::ErrorKind,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -45,6 +46,7 @@ pub enum RaPreparedCopyOpen {
     ReceiptVersionChanged,
     ReceiptNotRecorded,
     SourceChanged,
+    OutputMissing,
     OutputChanged,
     ListingChanged,
     LocationOccupied,
@@ -254,12 +256,23 @@ impl Library {
             availability: "present".into(),
         };
         let ra_hash = request.ra_hash.clone();
-        let Some(verified) = tokio::task::spawn_blocking(move || {
+        let verified = tokio::task::spawn_blocking(move || {
+            if let Some(refusal) = output_path_refusal(&output) {
+                return Ok(Err(refusal));
+            }
             verify_output(output, target, cartridge, limits, &ra_hash, format)
+                .map(|verified| verified.ok_or(Outcome::OutputChanged))
         })
-        .await??
-        else {
-            return Ok(Outcome::OutputChanged);
+        .await??;
+        let current_id = existing.as_ref().map_or("", |entry| entry.id.as_str());
+        let verified = match verified {
+            Ok(verified) => verified,
+            Err(Outcome::OutputMissing) => {
+                return self
+                    .check_missing_prepared_output(&request, root, current_id)
+                    .await;
+            }
+            Err(refusal) => return Ok(refusal),
         };
         if matches!(cartridge, CartridgeSystem::Apple2)
             && apple2_desktop_extension(Path::new(&source.relative_path))
@@ -274,7 +287,6 @@ impl Library {
         {
             return Ok(Outcome::OutputChanged);
         }
-        let current_id = existing.as_ref().map_or("", |entry| entry.id.as_str());
         let occupied = {
             let mut read = self.pool.acquire().await?;
             location_is_occupied(&mut read, &verified.location, current_id).await?
@@ -348,6 +360,34 @@ impl Library {
             entry: Box::new(entry),
         })
     }
+
+    async fn check_missing_prepared_output(
+        &self,
+        request: &RaPreparedCopyOpenRequest,
+        root: &Path,
+        current_id: &str,
+    ) -> Result<RaPreparedCopyOpen> {
+        let output = request.output.clone();
+        let root = root.to_owned();
+        let location =
+            tokio::task::spawn_blocking(move || FileLocation::capture_destination(&output, &root))
+                .await??;
+        let mut read = self.pool.acquire().await?;
+        if location_is_occupied(&mut read, &Arc::new(location), current_id).await? {
+            return Ok(RaPreparedCopyOpen::LocationOccupied);
+        }
+        let listing = selected_listing(
+            &mut read,
+            request.system_id,
+            request.page_game_id,
+            &request.ra_hash,
+        )
+        .await?;
+        if listing.is_none_or(|listing| listing.capture_sha256 != request.listing_capture_sha256) {
+            return Ok(RaPreparedCopyOpen::ListingChanged);
+        }
+        Ok(RaPreparedCopyOpen::OutputMissing)
+    }
 }
 
 struct VerifiedOutput {
@@ -361,6 +401,22 @@ fn output_has_receipt_path(path: &Path) -> bool {
     // Scanner publication keys use the spelling seen in directory entries.
     // On Windows an obsolete spelling may still open after a case-only rename.
     fs::canonicalize(path).is_ok_and(|resolved| resolved == path)
+}
+
+fn output_path_refusal(path: &Path) -> Option<RaPreparedCopyOpen> {
+    match fs::canonicalize(path) {
+        Ok(resolved) if resolved == path => None,
+        // A dangling symlink or unavailable parent is not an unused recorded filename.
+        Err(error)
+            if error.kind() == ErrorKind::NotFound
+                && fs::symlink_metadata(path)
+                    .is_err_and(|error| error.kind() == ErrorKind::NotFound)
+                && path.parent().is_some_and(output_has_receipt_path) =>
+        {
+            Some(RaPreparedCopyOpen::OutputMissing)
+        }
+        _ => Some(RaPreparedCopyOpen::OutputChanged),
+    }
 }
 
 fn requires_identical_raw_source(cartridge: CartridgeSystem, desktop: bool) -> bool {
@@ -400,9 +456,6 @@ fn verify_output(
     expected_ra_hash: &str,
     format: PreparationSourceFormat,
 ) -> Result<Option<VerifiedOutput>> {
-    if !output_has_receipt_path(&output) {
-        return Ok(None);
-    }
     let (extension, ra_hash, raw_input) = if let (Some(dsi), Some(extension)) = (
         cartridge.nintendo_ds_mode(),
         desktop_nintendo_ds_extension(cartridge),
@@ -573,14 +626,22 @@ mod tests {
         let uppercase = output.with_file_name("PREPARED.NES");
         fs::rename(&output, &moved).unwrap();
         fs::rename(&moved, &uppercase).unwrap();
+        let outcome = library
+            .open_desktop_prepared_ra_copy(request(listing.capture_sha256.clone()))
+            .await
+            .unwrap();
         assert!(matches!(
-            library
-                .open_desktop_prepared_ra_copy(request(listing.capture_sha256.clone()))
-                .await
-                .unwrap(),
-            RaPreparedCopyOpen::OutputChanged
+            (output.exists(), outcome),
+            (true, RaPreparedCopyOpen::OutputChanged) | (false, RaPreparedCopyOpen::OutputMissing)
         ));
         fs::rename(&uppercase, &moved).unwrap();
+        assert!(matches!(
+            library
+                .open_desktop_prepared_ra_copy(request("0".repeat(64)))
+                .await
+                .unwrap(),
+            RaPreparedCopyOpen::ListingChanged
+        ));
         fs::rename(&moved, &output).unwrap();
         let limited = library
             .clone()

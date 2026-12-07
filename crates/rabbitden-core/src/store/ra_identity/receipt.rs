@@ -142,6 +142,24 @@ impl ParsedPreparationReceipt {
             fingerprint,
         })
     }
+
+    fn can_rebuild_nes_ips(&self) -> bool {
+        matches!(self.cartridge, CartridgeSystem::Nes)
+            && self
+                .contents
+                .pointer("/copy/patch")
+                .and_then(local_ips_source_sha256)
+                .is_some()
+    }
+}
+
+pub(super) fn local_ips_source_sha256(patch: &Value) -> Option<&str> {
+    if patch["format"] != "ips" {
+        return None;
+    }
+    patch["inputSha256"]
+        .as_str()
+        .filter(|digest| super::preparation::valid_ips_source_sha256(digest))
 }
 
 async fn parse_exported_preparation_receipt(receipt: &Path) -> Result<ParsedPreparationReceipt> {
@@ -260,17 +278,26 @@ impl Library {
         receipt: &Path,
         patch: &Path,
     ) -> Result<RaPreparation> {
+        let parsed = parse_exported_preparation_receipt(receipt).await?;
+        self.rebuild_parsed_nes_ips(parsed, patch).await
+    }
+
+    async fn rebuild_parsed_nes_ips(
+        &self,
+        parsed: ParsedPreparationReceipt,
+        patch: &Path,
+    ) -> Result<RaPreparation> {
+        if !parsed.can_rebuild_nes_ips() {
+            return Err(invalid(
+                "Choose a receipt for a reviewed local NES IPS patch",
+            ));
+        }
         let ParsedPreparationReceipt {
             copy,
             cartridge,
             contents,
             fingerprint,
-        } = parse_exported_preparation_receipt(receipt).await?;
-        if !matches!(cartridge, CartridgeSystem::Nes) {
-            return Err(invalid(
-                "Choose a receipt for a reviewed local NES IPS patch",
-            ));
-        }
+        } = parsed;
         if changed_version(&copy.recorded, cartridge).is_some() {
             return Err(invalid(
                 "The receipt uses a different cartridge check version",
@@ -898,7 +925,7 @@ mod tests {
         assert!(!output.exists());
         assert!(matches!(
             reopen().await.unwrap(),
-            RaPreparedCopyOpen::OutputChanged
+            RaPreparedCopyOpen::OutputMissing
         ));
         fs::write(&output, &changed).unwrap();
         assert!(matches!(

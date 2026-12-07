@@ -601,6 +601,8 @@ function openPreparedCopyMessage(result: PreparedCopyResult) {
       return 'This receipt uses an earlier cartridge check. Check the prepared file in Library.';
     case 'source_changed':
       return 'The source file changed or is unavailable. Rescan its folder and check it again.';
+    case 'output_missing':
+      return 'The prepared file is missing from its recorded location.';
     case 'output_changed':
       return 'The prepared file has changed. Check its location or prepare a new copy.';
     case 'listing_changed':

@@ -2,6 +2,12 @@
 
 Original bootstrap recorded 2026-12-02. Product: **RAbbitDen**. CLI: **RADen**, invoked as **`raden`**. The earlier `rden` name is superseded; no old alias ships. F0 is the original preparatory baseline. Later slices are summarized below and in their linked issues. The original F1 production-foundation milestone requires its own integrated acceptance evidence.
 
+## Rebuild a missing NES IPS copy from Library — 2026-12-06
+
+**Prepared copies** offers **Rebuild copy** after Library finds that a recorded NES IPS output is missing. Select the exact original patch in the system picker. Core checks the saved receipt and restores the verified bytes to the recorded location. **Open prepared copy** then checks and selects that version.
+
+The production desktop and RADen ran on Ubuntu 26.04 x64 under WSL2 with GTK and WebKitGTK 2.52.6. After the app restarted with a missing copy, canceling the file picker and providing the wrong IPS patch left that path empty. Returning the exact patch rebuilt the 16,400-byte output. The keyboard action opened the same copy ID, and RADen exported all 8,192 bytes of its earlier save snapshot. The original cartridge, adjacent save and other prepared version kept their bytes. [Delivery scope](https://github.com/boburning/rabbitden/issues/14#issuecomment-7467945566)
+
 ## Reopen a prepared copy from Library history — 2026-12-06
 
 The original file's **Prepared copies** section lists results saved in this workspace, newest first. **Open prepared copy** checks the selected version against the recorded source, output and public listing before it selects the file in Library. Preparations recorded before this history was added can still use their exported receipts.

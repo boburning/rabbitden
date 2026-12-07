@@ -4704,6 +4704,7 @@ export const ReopensThePreparedCopyFromAReceipt: Story = {
 type PreparationHistory = NonNullable<ApplicationClient['preparedCopyHistory']>;
 const listSavedPreparations = fn<PreparationHistory['list']>();
 const openSavedPreparation = fn<PreparationHistory['open']>();
+const rebuildSavedPreparation = fn<PreparationHistory['rebuildNesIps']>();
 
 export const ReopensFromPreparedCopyHistory: Story = {
   args: {
@@ -4713,7 +4714,11 @@ export const ReopensFromPreparedCopyHistory: Story = {
         ...(await progressClient.readCapabilities()),
         patching: true,
       }),
-      preparedCopyHistory: { list: listSavedPreparations, open: openSavedPreparation },
+      preparedCopyHistory: {
+        list: listSavedPreparations,
+        open: openSavedPreparation,
+        rebuildNesIps: rebuildSavedPreparation,
+      },
     },
   },
   beforeEach: () => {
@@ -4724,6 +4729,7 @@ export const ReopensFromPreparedCopyHistory: Story = {
       listingTitle: patchReview.listingTitle,
       recordedAt: '2026-12-01T01:00:00Z',
       sourceSha256: observation.fileSha256,
+      canRebuildNesIps: true,
     };
     listSavedPreparations.mockReset();
     listSavedPreparations.mockRejectedValueOnce(new Error('The workspace read failed.'));
@@ -4738,7 +4744,18 @@ export const ReopensFromPreparedCopyHistory: Story = {
     openSavedPreparation.mockReset();
     openSavedPreparation
       .mockResolvedValueOnce({ state: 'output_changed' })
+      .mockResolvedValueOnce({ state: 'output_missing' })
+      .mockResolvedValueOnce({ state: 'output_missing' })
       .mockResolvedValueOnce({ state: 'opened', entry: preparedEntry });
+    rebuildSavedPreparation.mockReset();
+    rebuildSavedPreparation
+      .mockResolvedValueOnce({ state: 'output_exists', output: preparedCopyPath })
+      .mockResolvedValueOnce({ state: 'picker_canceled' })
+      .mockResolvedValueOnce({
+        state: 'patch_rejected',
+        reason: 'The patch differs from the recorded patch.',
+      })
+      .mockResolvedValueOnce({ state: 'prepared', copy: savedNesCopy.copy });
   },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(
@@ -4761,6 +4778,32 @@ export const ReopensFromPreparedCopyHistory: Story = {
     await userEvent.click(action);
     await expect(await canvas.findByText(/^The prepared file has changed/)).toBeVisible();
     await expect(action).toHaveFocus();
+    await expect(canvas.queryByRole('button', { name: 'Rebuild copy' })).not.toBeInTheDocument();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText(/^The prepared file is missing/)).toBeVisible();
+    await userEvent.click(await canvas.findByRole('button', { name: 'Rebuild copy' }));
+    await expect(await canvas.findByText(/^A file is already at this location/)).toBeVisible();
+    await expect(action).toHaveFocus();
+    await expect(canvas.queryByRole('button', { name: 'Rebuild copy' })).not.toBeInTheDocument();
+    await userEvent.keyboard('{Enter}');
+    const rebuild = await canvas.findByRole('button', { name: 'Rebuild copy' });
+    await userEvent.click(rebuild);
+    await expect(await canvas.findByText('Patch selection canceled.')).toBeVisible();
+    await expect(rebuild).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await canvas.findByText('The patch differs from the recorded patch.'),
+    ).toBeVisible();
+    await expect(rebuild).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText(/^Copy rebuilt\./)).toBeVisible();
+    await expect(action).toHaveFocus();
+    await expect(canvas.queryByRole('button', { name: 'Rebuild copy' })).not.toBeInTheDocument();
+    await expect(rebuildSavedPreparation).toHaveBeenLastCalledWith(
+      copyId,
+      observation.fileSha256,
+      preparedCopyPath,
+    );
     await userEvent.keyboard('{Enter}');
     const output = await canvas.findByRole('heading', { name: preparedEntry.fileName });
     await expect(output).toHaveFocus();
