@@ -92,13 +92,13 @@ rcheevos v12.5.0 provides `rc_api_init_login_request`:
 
    The token-bearing configuration has these lifecycle rules:
    - **Recovery.** The existing Windows recovery reclaims it from an abandoned session before any other work. This covers a RAbbitDen crash or kill as well as a job-object kill or a normal exit.
-   - **Early deletion.** The session deletes the configuration once RetroArch logs `Attempting to log in`. In the spike, sign-in, game load and a 200-second session continued without the file. With `config_save_on_exit` off, RetroArch did not recreate it.
+   - **Early deletion.** The session deletes the configuration once RetroArch logs `Attempting to log in`. In the spike, sign-in, game load and a 200-second session continued without the file. With `config_save_on_exit` off, the file was still absent after exit.
    - **Exports.** Session workspaces stay out of backups and diagnostic exports.
    - **Memory.** RAbbitDen clears token buffers in its own memory after use. A crash dump of RetroArch or RAbbitDen can still contain the token, and this ADR accepts that risk.
 
 4. **Transport qualification.** RetroArch sends the token through its own TLS stack in every tracked session. The qualified build's SSL backend therefore decides whether the token is protected in transit.
    - **Validating backend required.** A build qualifies by itself only when the spike shows that its backend validates server certificates, recorded against the build's binary hash. The official Windows 1.22.2 build does not, so it can qualify only through the owner acceptance in the next bullet.
-   - **Non-validating backend.** If the qualified official build uses the non-validating mbedTLS backend, tracked play stays unavailable. The exception is an explicit owner acceptance that the token travels without server authentication. The spike confirmed that the official Windows 1.22.2 build does not authenticate the server, which matches the non-validating mbedTLS backend. This owner decision is therefore required. The password never travels through RetroArch.
+   - **Non-validating backend.** If the qualified build's backend does not validate server certificates, as with mbedTLS, tracked play stays unavailable. The exception is an explicit owner acceptance that the token travels without server authentication. The spike confirmed that the official Windows 1.22.2 build does not authenticate the server, which matches the non-validating mbedTLS backend. This owner decision is therefore required. The password never travels through RetroArch.
    - **Host line.** The `Using host: https://retroachievements.org` line is confirming evidence after the fact, not a gate. The rule applies only when an `Attempting to log in` line is present, which shows the token was sent. If the host line is then missing or not `https`, RAbbitDen drops the stored pair and requires setup again. Dropping the pair locally does not revoke a token already sent over plain HTTP.
 
 5. **Submission by the emulator.** In a tracked session, RetroArch's own `rc_client` does the following:
@@ -171,7 +171,7 @@ The spike ran on the owner's Windows x64 host with the owner's account, under th
 
 The spike harness differed from a RAbbitDen session in three ways:
 
-- RetroArch ran in place in the dedicated extraction, not in a per-session staged copy. Each session still had a private configuration and redirected profile folders. RetroArch wrote playlists, `core_info.cache` and the core options file into the installation folder, which a per-session staged copy keeps out of the shared installation.
+- RetroArch ran in place in the dedicated extraction, not in a per-session staged copy. Each session still had a private configuration and redirected profile folders. RetroArch wrote into the installation folder, including playlists, `core_info.cache`, the core options file and a badge folder, which a per-session staged copy keeps out of the shared installation.
 - The harness deleted the configuration when the `Attempting to log in` line arrived. RetroArch had already started the sign-in request by then. The result shows that the session continued without the file. It does not show whether sign-in itself would read the file again.
 - The forced termination used `Process.Kill`, not a job-object kill. Both end the process without a normal exit.
 
@@ -180,8 +180,8 @@ Results by spike item:
 1. **Login response.** A successful `login2` response has these fields: `Success`, `User`, `AvatarUrl`, `AvatarUpdatedAt`, `Token`, `Score`, `SoftcoreScore`, `Messages`, `Permissions` and `AccountType`. No field carries a stable account ID, so the binding through the profile lookup in point 2 is required. A failed response has `Success`, `Status`, `Code` and `Error`.
 2. **Client acceptance.** The server accepted `login2` from the User-Agent `RAbbitDen-spike/0.1 rcheevos/12.5.0`. This shows technical acceptance only. It does not show that RetroAchievements policy permits a non-emulator client. Implementation confirms the policy before release; see the open items below.
 3. **Wrong password.** HTTP 401 with `Code` `invalid_credentials` and `Error` "Invalid user/password combination. Please try again." Nothing was stored.
-4. **Token rotation.** A second password login returned the same token, and the earlier token was still accepted. A token login returned the token it was given. On 2026-12-07, a password login therefore did not rotate the token, so setup did not sign other emulators out. The token had 16 characters.
-5. **TLS backend.** The binary contains an mbedTLS certificate-verification message and no BearSSL names. To test validation, RetroArch was pointed at a local test server with a self-signed certificate for a different host name, using made-up credentials. RetroArch completed the TLS 1.2 handshake and posted `r`, `u` and `t`. The build therefore does not authenticate the server. In a manual check outside the saved results, the harness's own request function refused the same server with a trust failure.
+4. **Token rotation.** A second password login returned the same token, and the earlier token was still accepted. A token login returned the token it was given. On 2026-12-07, a password login therefore did not rotate the token, so on that date a setup login would not have signed other emulators out. The token had 16 characters.
+5. **TLS backend.** The binary contains an mbedTLS certificate-verification message and no BearSSL names. To test validation, RetroArch was pointed at a local test server with a self-signed certificate for a different host name, using made-up credentials. RetroArch completed the TLS 1.2 handshake and posted `r`, `u` and `t`. The build therefore does not authenticate the server. In a separate manual check, recorded afterwards, PowerShell `Invoke-WebRequest`, the harness's request command, refused the same server with a trust failure.
 6. **Configuration re-read.** After deletion, the session signed in, identified the game, loaded it and ran for 200 seconds without the file. With `config_save_on_exit` off, the file was still absent after exit.
 7. **Recognized game.** The Casual session logged:
    - `Using host: https://retroachievements.org`;
@@ -199,17 +199,19 @@ Results by spike item:
 10. **Log volume.** The 200-second session wrote about 6.8 KB of log. The other sessions wrote under 6 KB. No periodic lines appeared, and presence pings were not logged. The 128 KiB capture limit holds for these sessions. Unlock lines and longer sessions are not yet measured.
 11. **Leftover secrets.** The scan covered files changed since the spike started under `%TEMP%` (including the dedicated installation and stage), `%APPDATA%` and `%LOCALAPPDATA%\CrashDumps`, in UTF-8 and UTF-16LE. Each scan could not read 17 to 20 files and 18 directories. The results below cover the readable files.
     - After a normal exit with early deletion, no token or password was found in the readable files. No username or display name was found in any file that RetroArch or the harness wrote.
-    - After a forced termination without early deletion, the token was found only in that session's configuration, together with the username and display name. Recovery must reclaim it.
+    - After a forced termination without early deletion, the token was found only in that session's configuration, together with the display name, which matched the username for this account. Recovery must reclaim it.
     - After the harness removed the session folders, no token or password was found in the readable files.
     - The username and display name also matched files that unrelated applications changed during the spike. Neither RetroArch nor the harness wrote those files.
     - A RAbbitDen kill followed by a restart was not exercised, because no RAbbitDen implementation exists yet. Implementation acceptance covers it.
-12. **Cleanup.** The harness removed the session folders. After the scan, the dedicated installation, content copies and harness folder were deleted by hand. RAbbitDen stored no pair. The spike did not change the account's token: later logins returned the same token.
+12. **Cleanup.** The harness removed the session folders. After the scan, the dedicated spike folder, with its installation, content copies and harness, was deleted. RAbbitDen stored no pair. The spike did not change the account's token: the second password login, both token logins and both successful RetroArch sign-ins used the same token.
 
 These items remain open after the spike:
 
+- the owner decision on token transport without server authentication (point 4);
 - whether RetroAchievements policy permits a non-emulator client to call `login2`;
+- the log lines and profile lookup for an account whose display name differs from the typed username;
 - the expiry wording, until a real expiry is observed;
-- the leftover-secret scan after a RAbbitDen kill and restart, which implementation acceptance covers;
+- the leftover-secret scan after a RAbbitDen kill and restart, and of files the spike scan could not read, which implementation acceptance covers;
 - log volume with unlocks and in longer sessions.
 
 ## Alternatives considered
