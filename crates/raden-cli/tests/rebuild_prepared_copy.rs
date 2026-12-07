@@ -65,6 +65,13 @@ async fn rebuilds_only_the_recorded_ips_version_and_keeps_its_copy_and_save() {
         panic!("Expected a recorded desktop preparation");
     };
     let output = copy.output.clone();
+    let saved_history = library
+        .prepared_copy_history(&original.id, None)
+        .await
+        .unwrap();
+    assert_eq!(saved_history.copies.len(), 1);
+    assert_eq!(saved_history.copies[0].output, output.to_str().unwrap());
+    assert!(saved_history.copies[0].can_rebuild_nes_ips);
     let receipt_bytes = serde_json::to_vec(&RaPreparation::Prepared { copy }).unwrap();
     let receipt = root.join("prepared.json");
     fs::write(&receipt, &receipt_bytes).unwrap();
@@ -142,6 +149,46 @@ async fn rebuilds_only_the_recorded_ips_version_and_keeps_its_copy_and_save() {
         .unwrap();
     assert_eq!(saved_after.snapshots[0].id, saved.id);
 
+    fs::remove_file(&output).unwrap();
+    library.scan(&games).await.unwrap();
+    let missing = library.library_overview().await.unwrap().revision;
+    let output_path = output.to_str().unwrap();
+    let open_saved =
+        || library.open_saved_prepared_copy(&original.id, &original.sha256, output_path);
+    assert!(matches!(
+        open_saved().await.unwrap(),
+        RaPreparedCopyOpen::OutputMissing
+    ));
+    let rebuild_saved =
+        |patch| library.rebuild_saved_nes_ips(&original.id, &original.sha256, output_path, patch);
+    let wrong_patch_path = root.join("wrong.ips");
+    assert!(matches!(
+        rebuild_saved(&wrong_patch_path).await.unwrap(),
+        RaPreparation::PatchRejected { .. }
+    ));
+    assert!(!output.exists());
+    assert_eq!(library.library_overview().await.unwrap().revision, missing);
+    assert!(matches!(
+        rebuild_saved(&patch_path).await.unwrap(),
+        RaPreparation::Prepared { .. }
+    ));
+    assert_eq!(fs::read(&output).unwrap(), prepared_bytes);
+    assert_eq!(library.library_overview().await.unwrap().revision, missing);
+    let RaPreparedCopyOpen::Opened { entry: recovered } = open_saved().await.unwrap() else {
+        panic!("Expected the stored history to reopen the exact rebuilt copy");
+    };
+    assert_eq!(recovered.id, entry.id);
+    assert_eq!(recovered.sha256, entry.sha256);
+    assert_eq!(
+        library
+            .manual_save_snapshots(&recovered.id, None)
+            .await
+            .unwrap()
+            .snapshots[0]
+            .id,
+        saved.id
+    );
+
     fs::write(&output, &changed_bytes).unwrap();
     library.scan(&games).await.unwrap();
     fs::remove_file(&output).unwrap();
@@ -172,6 +219,10 @@ async fn rebuilds_only_the_recorded_ips_version_and_keeps_its_copy_and_save() {
     library.scan(&games).await.unwrap();
     library.scan(&prepared_folder).await.unwrap();
     let overlapping = library.library_overview().await.unwrap().revision;
+    assert!(matches!(
+        open_saved().await.unwrap(),
+        RaPreparedCopyOpen::LocationOccupied
+    ));
     let refusal = run("workspace", "prepared.json", "local.ips", 1);
     assert_eq!(refusal["error"]["code"], "invalid_stored_data");
     assert!(!output.exists());

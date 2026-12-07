@@ -1,6 +1,7 @@
 use super::{ParsedPreparationReceipt, invalid};
-use crate::{Library, RaPreparedCopyOpen, Result};
+use crate::{Library, RaPreparation, RaPreparedCopyOpen, Result};
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 
 const PAGE_SIZE: usize = 12;
 
@@ -28,6 +29,7 @@ pub struct RaPreparedCopyHistoryItem {
     pub listing_title: String,
     pub recorded_at: String,
     pub source_sha256: String,
+    pub can_rebuild_nes_ips: bool,
 }
 
 struct HistoryRow {
@@ -99,11 +101,13 @@ impl Library {
                 .take(PAGE_SIZE)
                 .map(|row| {
                     let receipt = row.verify(&source_copy_id)?;
+                    let can_rebuild_nes_ips = receipt.can_rebuild_nes_ips();
                     Ok(RaPreparedCopyHistoryItem {
                         output: row.output_path,
                         listing_title: receipt.copy.listing.title,
                         recorded_at: row.recorded_at,
                         source_sha256: receipt.copy.source_sha256,
+                        can_rebuild_nes_ips,
                     })
                 })
                 .collect::<Result<_>>()?;
@@ -122,6 +126,39 @@ impl Library {
         source_sha256: &str,
         output: &str,
     ) -> Result<RaPreparedCopyOpen> {
+        let Some(receipt) = self
+            .saved_preparation_receipt(source_copy_id, output)
+            .await?
+        else {
+            return Ok(RaPreparedCopyOpen::ReceiptNotRecorded);
+        };
+        self.open_parsed_preparation_receipt(receipt, source_copy_id, source_sha256)
+            .await
+    }
+
+    /// Rebuild a missing recorded NES IPS copy from the exact local patch.
+    pub async fn rebuild_saved_nes_ips(
+        &self,
+        source_copy_id: &str,
+        source_sha256: &str,
+        output: &str,
+        patch: &Path,
+    ) -> Result<RaPreparation> {
+        let receipt = self
+            .saved_preparation_receipt(source_copy_id, output)
+            .await?
+            .ok_or_else(|| invalid("This preparation is no longer recorded in this workspace"))?;
+        if receipt.copy.source_sha256 != source_sha256 {
+            return Err(invalid("The selected source has changed"));
+        }
+        self.rebuild_parsed_nes_ips(receipt, patch).await
+    }
+
+    async fn saved_preparation_receipt(
+        &self,
+        source_copy_id: &str,
+        output: &str,
+    ) -> Result<Option<ParsedPreparationReceipt>> {
         let Some(row) = sqlx::query_as!(
             HistoryRow,
             r#"SELECT output_path, recorded_at, receipt_sha256, receipt_json AS "receipt_json!"
@@ -133,12 +170,10 @@ impl Library {
         .fetch_optional(&self.pool)
         .await?
         else {
-            return Ok(RaPreparedCopyOpen::ReceiptNotRecorded);
+            return Ok(None);
         };
         let copy_id = source_copy_id.to_owned();
-        let receipt = tokio::task::spawn_blocking(move || row.verify(&copy_id)).await??;
-        self.open_parsed_preparation_receipt(receipt, source_copy_id, source_sha256)
-            .await
+        tokio::task::spawn_blocking(move || row.verify(&copy_id).map(Some)).await?
     }
 }
 
@@ -146,7 +181,7 @@ impl Library {
 mod tests {
     use super::*;
     use crate::RaPreparation;
-    use std::{fs, path::Path};
+    use std::fs;
 
     #[tokio::test]
     async fn pages_saved_receipts_and_reopens_only_the_selected_verified_output() {
@@ -221,6 +256,7 @@ mod tests {
         let item = &second.copies[0];
         assert!(!first.copies.iter().any(|entry| entry.output == item.output));
         assert_eq!(item.source_sha256, source.sha256);
+        assert!(!item.can_rebuild_nes_ips);
         assert!(outputs.contains(&item.output));
         assert!(
             library

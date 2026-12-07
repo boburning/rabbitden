@@ -617,6 +617,11 @@ export const preparedCopyHistory = {
     unwrapCommand(await commands.getPreparedCopyHistory(copyId, before)),
   open: async (copyId: string, sourceSha256: string, output: string) =>
     unwrapCommand(await commands.openSavedPreparedCopy(copyId, sourceSha256, output)),
+  rebuildNesIps: async (copyId: string, sourceSha256: string, output: string) => {
+    const patch = await nesPatchPreparation.choosePatch('ips');
+    if (!patch) return { state: 'picker_canceled' } as const;
+    return unwrapCommand(await commands.rebuildSavedNesIps(copyId, sourceSha256, output, patch));
+  },
 };
 
 export async function verifyPreparedCopyReceipt() {

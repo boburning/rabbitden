@@ -101,6 +101,7 @@ export const commands = {
 	openPreparedCopyReceipt: (receipt: string, sourceCopyId: string, sourceSha256: string, options?: InvokeOptions) => typedError<RaPreparedCopyOpen_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("open_prepared_copy_receipt", { receipt, sourceCopyId, sourceSha256 }, options)),
 	getPreparedCopyHistory: (sourceCopyId: string, before: RaPreparedCopyHistoryCursor | null, options?: InvokeOptions) => typedError<RaPreparedCopyHistoryPage_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_prepared_copy_history", { sourceCopyId, before }, options)),
 	openSavedPreparedCopy: (sourceCopyId: string, sourceSha256: string, output: string, options?: InvokeOptions) => typedError<RaPreparedCopyOpen_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("open_saved_prepared_copy", { sourceCopyId, sourceSha256, output }, options)),
+	rebuildSavedNesIps: (sourceCopyId: string, sourceSha256: string, output: string, patch: string, options?: InvokeOptions) => typedError<RaPreparation_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("rebuild_saved_nes_ips", { sourceCopyId, sourceSha256, output, patch }, options)),
 	reviewCatalogPatch: (copyId: string, sourceSha256: string, systemId: number, pageGameId: number, targetRaHash: string | null, options?: InvokeOptions) => typedError<RaCatalogPatchReviewResult_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_catalog_patch", { copyId, sourceSha256, systemId, pageGameId, targetRaHash }, options)),
 	saveReviewedCatalogPatch: (review: RaCatalogPatchReview, destination: string, options?: InvokeOptions) => typedError<RaPreparation_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("save_reviewed_catalog_patch", { review, destination }, options)),
 	openPreparedCatalogCopy: (request: RaPreparedCopyOpenRequest, options?: InvokeOptions) => typedError<RaPreparedCopyOpen_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("open_prepared_catalog_copy", { request }, options)),
@@ -1633,6 +1634,7 @@ export type RaPreparedCopyHistoryItem = {
 	listingTitle: string,
 	recordedAt: string,
 	sourceSha256: string,
+	canRebuildNesIps: boolean,
 };
 
 export type RaPreparedCopyHistoryPage = RaPreparedCopyHistoryPage_Serialize | RaPreparedCopyHistoryPage_Deserialize;
@@ -1661,9 +1663,9 @@ export type RaPreparedCopyOpenRequest = {
 	listingCaptureSha256: string,
 };
 
-export type RaPreparedCopyOpen_Deserialize = { state: "opened"; entry: LibraryEntry_Deserialize } | { state: "outside_library_folder" } | { state: "receipt_for_another_source" } | { state: "receipt_version_changed" } | { state: "receipt_not_recorded" } | { state: "source_changed" } | { state: "output_changed" } | { state: "listing_changed" } | { state: "location_occupied" } | { state: "read_limit_exceeded" };
+export type RaPreparedCopyOpen_Deserialize = { state: "opened"; entry: LibraryEntry_Deserialize } | { state: "outside_library_folder" } | { state: "receipt_for_another_source" } | { state: "receipt_version_changed" } | { state: "receipt_not_recorded" } | { state: "source_changed" } | { state: "output_missing" } | { state: "output_changed" } | { state: "listing_changed" } | { state: "location_occupied" } | { state: "read_limit_exceeded" };
 
-export type RaPreparedCopyOpen_Serialize = { state: "opened"; entry: LibraryEntry_Serialize } | { state: "outside_library_folder" } | { state: "receipt_for_another_source" } | { state: "receipt_version_changed" } | { state: "receipt_not_recorded" } | { state: "source_changed" } | { state: "output_changed" } | { state: "listing_changed" } | { state: "location_occupied" } | { state: "read_limit_exceeded" };
+export type RaPreparedCopyOpen_Serialize = { state: "opened"; entry: LibraryEntry_Serialize } | { state: "outside_library_folder" } | { state: "receipt_for_another_source" } | { state: "receipt_version_changed" } | { state: "receipt_not_recorded" } | { state: "source_changed" } | { state: "output_missing" } | { state: "output_changed" } | { state: "listing_changed" } | { state: "location_occupied" } | { state: "read_limit_exceeded" };
 
 export type RaPreparedCopy_Deserialize = {
 	copyId: string,

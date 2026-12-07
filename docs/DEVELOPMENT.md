@@ -500,7 +500,9 @@ To reopen an existing prepared copy after restarting the desktop app, open the o
 
 Open **Prepared copies** in the original file’s details to see the preparations saved in this workspace. The list shows one page at a time, newest first. Select **Open prepared copy** beside the version you want. RAbbitDen checks the source, output and saved listing before opening the file. For an earlier preparation that only kept a fingerprint in the workspace, use **Open prepared copy from receipt** with its exported receipt.
 
-If Library marked the prepared copy missing, return the exact file to its recorded location and open the receipt. After verification, Library marks the same copy present and keeps its saved snapshots. A missing or changed file still requires recovery.
+If the file is missing, return the exact bytes to the recorded location and open the preparation again. After verification, Library marks the same copy present and keeps its saved snapshots.
+
+For a missing NES copy prepared with a local IPS patch, choose **Rebuild copy** after Library reports that the prepared file is missing. Select the exact patch or patch archive used in the preparation. RAbbitDen checks the recorded source, patch, listing and output. It writes only to the recorded location. If Library tracks a different copy there, or a file returns while you choose the patch, check that location before rebuilding. After it rebuilds the copy, choose **Open prepared copy** to verify and select that version. Library retains the previous copy ID and saved snapshots.
 
 Choose a different filename or folder when saving a new desktop preparation at a location with a recorded receipt. RAbbitDen keeps that location for the earlier preparation even if its file is missing.
 

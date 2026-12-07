@@ -530,6 +530,27 @@ pub(crate) async fn open_saved_prepared_copy(
 
 #[tauri::command]
 #[specta::specta]
+pub(crate) async fn rebuild_saved_nes_ips(
+    state: State<'_, AppState>,
+    source_copy_id: String,
+    source_sha256: String,
+    output: String,
+    patch: String,
+) -> Result<Option<RaPreparation>, CommandError> {
+    if !supported() {
+        return Ok(None);
+    }
+    state
+        .library()
+        .await?
+        .rebuild_saved_nes_ips(&source_copy_id, &source_sha256, &output, Path::new(&patch))
+        .await
+        .map(Some)
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
 pub(crate) async fn verify_prepared_copy_receipt(
     receipt: String,
     candidate: String,
