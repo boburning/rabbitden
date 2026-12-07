@@ -19,6 +19,7 @@ import {
   type MemoryImageEdit,
   type MemorySummary,
 } from '../lib/library-queries';
+import { MemoryImageViewer } from './MemoryImageViewer';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 
@@ -73,6 +74,7 @@ export function GameMemories({ clientId, gameId, service, blindMode }: Props) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [viewing, setViewing] = useState(false);
   const [exported, setExported] = useState<string | null>(null);
   const [exportError, setExportError] = useState<unknown>(null);
   const draftHeading = useRef<HTMLHeadingElement>(null);
@@ -191,8 +193,12 @@ export function GameMemories({ clientId, gameId, service, blindMode }: Props) {
     if (blind) {
       setReveal(false);
       if (openId !== null && memory?.spoiler !== false) {
-        // Read before the section unmounts: only focus inside it needs a new place.
-        setClosedByBlind(detailSection.current?.contains(document.activeElement) ?? false);
+        // Read before the section unmounts: only focus inside it, or in its image viewer, needs a
+        // new place.
+        setClosedByBlind(
+          viewing || (detailSection.current?.contains(document.activeElement) ?? false),
+        );
+        setViewing(false);
         setOpenId(null);
       }
     }
@@ -213,9 +219,13 @@ export function GameMemories({ clientId, gameId, service, blindMode }: Props) {
       void queryClient.invalidateQueries({ queryKey: ['memories', clientId] });
     }
   }, [blindKnown, listBlind, blind, queryClient, clientId]);
+  // A memory that lost its image elsewhere has nothing to view, and must not reopen the viewer
+  // if an image is added again later.
+  if (viewing && memory && !memory.imageType) setViewing(false);
   const memories = list.data?.pages.flatMap((page) => page.memories) ?? [];
 
   function resetMessages() {
+    setViewing(false);
     write.reset();
     remove.reset();
     setConfirmRemove(false);
@@ -406,12 +416,21 @@ export function GameMemories({ clientId, gameId, service, blindMode }: Props) {
                 </p>
               )}
               {memory.imageType && (
-                <img
-                  className="memory-image"
-                  src={service.imageUrl(memory.memoryId, memory.updatedAt)}
-                  alt=""
-                  decoding="async"
-                />
+                <>
+                  <img
+                    className="memory-image"
+                    src={service.imageUrl(memory.memoryId, memory.updatedAt)}
+                    alt=""
+                    decoding="async"
+                  />
+                  <MemoryImageViewer
+                    key={memory.memoryId}
+                    title={memory.title}
+                    src={service.imageUrl(memory.memoryId, memory.updatedAt)}
+                    open={viewing}
+                    onOpenChange={setViewing}
+                  />
+                </>
               )}
               {memory.note && <p className="memory-note">{memory.note}</p>}
               <div className="ra-setup-actions">
@@ -424,6 +443,11 @@ export function GameMemories({ clientId, gameId, service, blindMode }: Props) {
                 >
                   Edit memory
                 </Button>
+                {memory.imageType && (
+                  <Button type="button" variant="secondary" onClick={() => setViewing(true)}>
+                    View image
+                  </Button>
+                )}
                 {memory.imageType && (
                   <Button
                     type="button"

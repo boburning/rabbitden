@@ -864,6 +864,44 @@ button {
   border-radius: 6px;
   object-fit: contain;
 }
+.memory-viewer.ui-sheet {
+  width: min(64rem, 100vw);
+  gap: 12px;
+}
+.memory-viewer h2 {
+  margin-inline-end: 2.25rem;
+}
+.memory-viewer-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.memory-viewer-frame {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  /* Flex with auto margins centers a small image without clipping a large one. */
+  display: flex;
+
+  & img {
+    flex: none;
+    max-width: none;
+    margin: auto;
+  }
+  &[data-fit] img {
+    flex: initial;
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+  }
+  &:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+}
 .memory-note {
   margin: 0;
   white-space: pre-wrap;
