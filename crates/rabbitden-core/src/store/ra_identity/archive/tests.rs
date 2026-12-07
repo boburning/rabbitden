@@ -217,6 +217,44 @@ async fn reviewed_game_boy_copy_accepts_raw_and_zip_within_the_decoded_budget() 
         assert_eq!(copy.output_sha256, expected);
         assert_eq!(fs::read(output).unwrap(), cartridge);
     }
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    {
+        let source = entry("wrapped.zip");
+        let output = temp.path().join("cartridge.gb");
+        let RaPreparation::Prepared { copy } = library
+            .prepare_ra_copy(&source.id, 4, 99, &output)
+            .await
+            .unwrap()
+        else {
+            panic!("Expected an exact Game Boy copy from a standard archive");
+        };
+        assert_ne!(alternate_suffix.len(), copy.output_bytes);
+        let archive_path = games.join("wrapped.zip");
+        let modified = fs::metadata(&archive_path).unwrap().modified().unwrap();
+        let mut changed = alternate_suffix.clone();
+        *changed.last_mut().unwrap() ^= 1;
+        fs::write(&archive_path, changed).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&archive_path)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+
+        let mut guard = library.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        assert!(matches!(
+            Library::observe_current_retroarch_play(&mut guard, &copy, false).await,
+            Err(crate::Error::LibraryChanged)
+        ));
+        fs::write(&archive_path, &alternate_suffix).unwrap();
+        let restored = Library::observe_current_retroarch_play(&mut guard, &copy, false)
+            .await
+            .unwrap();
+        restored.recheck_for_launch().unwrap();
+        drop(restored);
+        guard.rollback().await.unwrap();
+        assert_eq!(fs::read(output).unwrap(), cartridge);
+    }
     assert_eq!(fs::read(games.join("wrapped.gb")).unwrap(), archive);
     assert_eq!(
         fs::read(games.join("wrapped.zip")).unwrap(),
@@ -355,7 +393,7 @@ async fn reviewed_game_boy_color_copy_reopens_as_its_own_library_entry() {
         assert_eq!(copy.source_sha256, copy.output_sha256);
         assert_eq!(fs::read(&launch_path).unwrap(), color);
         let mut guard = library.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-        Library::observe_current_raw_retroarch_play(&mut guard, &copy)
+        Library::observe_current_retroarch_play(&mut guard, &copy, true)
             .await
             .unwrap();
         guard.rollback().await.unwrap();
@@ -366,7 +404,7 @@ async fn reviewed_game_boy_color_copy_reopens_as_its_own_library_entry() {
         fs::write(&original, changed).unwrap();
         let mut guard = library.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
         assert!(matches!(
-            Library::observe_current_raw_retroarch_play(&mut guard, &copy).await,
+            Library::observe_current_retroarch_play(&mut guard, &copy, true).await,
             Err(crate::Error::LibraryChanged)
         ));
         guard.rollback().await.unwrap();
@@ -377,7 +415,7 @@ async fn reviewed_game_boy_color_copy_reopens_as_its_own_library_entry() {
         library.import_ra_capture(&capture).await.unwrap();
         let mut guard = library.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
         assert!(matches!(
-            Library::observe_current_raw_retroarch_play(&mut guard, &copy).await,
+            Library::observe_current_retroarch_play(&mut guard, &copy, true).await,
             Err(crate::Error::LibraryChanged)
         ));
     }
@@ -3698,7 +3736,7 @@ async fn reviewed_super_nintendo_copy_preserves_the_copier_header_and_opens_sepa
         assert_eq!(fs::read(&launch_path).unwrap(), cartridge);
         {
             let mut current = library.pool.acquire().await.unwrap();
-            Library::observe_current_raw_retroarch_play(&mut current, &copy)
+            Library::observe_current_retroarch_play(&mut current, &copy, true)
                 .await
                 .unwrap();
         }
@@ -3710,7 +3748,7 @@ async fn reviewed_super_nintendo_copy_preserves_the_copier_header_and_opens_sepa
         library.import_ra_capture(&capture).await.unwrap();
         let mut current = library.pool.acquire().await.unwrap();
         assert!(matches!(
-            Library::observe_current_raw_retroarch_play(&mut current, &copy).await,
+            Library::observe_current_retroarch_play(&mut current, &copy, true).await,
             Err(crate::Error::LibraryChanged)
         ));
     }

@@ -650,15 +650,19 @@ pub(super) async fn run_retroarch_content(
     let directory =
         fs::canonicalize(workspace.path()).map_err(|error| file_error(workspace.path(), error))?;
     let save_checkpoint = matches!(session, RetroArchSession::RecordCheckpoint);
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    let check_launch_source =
+        patch.is_none() && !matches!(session, RetroArchSession::HeadlessProbe);
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let linux_preparation_order = if matches!(
+    let stage_linux_installation = matches!(
         session,
         RetroArchSession::RecordLocalSave | RetroArchSession::RecordCheckpoint
     ) || (active.is_some()
         && matches!(session, RetroArchSession::TemporaryPlay))
         || linux_pinned_play
-        || raw_cartridge
-    {
+        || raw_cartridge;
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let linux_preparation_order = if stage_linux_installation || check_launch_source {
         Some(library.reserve_retroarch_play_order().await?)
     } else {
         None
@@ -838,7 +842,7 @@ pub(super) async fn run_retroarch_content(
     .map_err(|error| file_error(&config, error))?;
 
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let mut raw_source = None;
+    let mut launch_source = None;
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     let linux_play = if let Some(preparation_order) = linux_preparation_order {
         let save_file = match session {
@@ -871,7 +875,11 @@ pub(super) async fn run_retroarch_content(
             )),
             _ => None,
         };
-        let staged = linux::installation::stage(&directory, &executable, &core, profile).await?;
+        let staged = if stage_linux_installation {
+            Some(linux::installation::stage(&directory, &executable, &core, profile).await?)
+        } else {
+            None
+        };
         let mut staged_checkpoint = None;
         let save = if let Some((format, file_name, expected_bytes)) = save_file {
             let context = build_save_context(
@@ -927,19 +935,22 @@ pub(super) async fn run_retroarch_content(
                 expected_owner,
             )
             .await?;
-        if raw_cartridge {
-            raw_source =
-                Some(Library::observe_current_raw_retroarch_play(&mut guard, &copy).await?);
+        if check_launch_source {
+            launch_source = Some(
+                Library::observe_current_retroarch_play(&mut guard, &copy, raw_cartridge).await?,
+            );
         }
         Some((staged, save, scope, order, guard))
     } else {
         None
     };
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let (launch_executable, launch_core) = linux_play.as_ref().map_or(
-        (Path::new(&executable), Path::new(&core)),
-        |(staged, _, _, _, _)| (staged.executable.as_path(), staged.core.as_path()),
-    );
+    let (launch_executable, launch_core) = linux_play
+        .as_ref()
+        .and_then(|(staged, _, _, _, _)| staged.as_ref())
+        .map_or((Path::new(&executable), Path::new(&core)), |staged| {
+            (staged.executable.as_path(), staged.core.as_path())
+        });
     #[cfg(all(target_os = "linux", not(target_arch = "x86_64")))]
     let (launch_executable, launch_core) = (Path::new(&executable), Path::new(&core));
     #[cfg(target_os = "linux")]
@@ -951,8 +962,8 @@ pub(super) async fn run_retroarch_content(
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     let started_at = jiff::Timestamp::now();
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    if let Some(source) = &raw_source {
-        source.recheck().map_err(|_| Error::LibraryChanged)?;
+    if let Some(source) = &launch_source {
+        source.recheck_for_launch()?;
     }
     #[cfg(target_os = "linux")]
     let (mut child, stderr) = start_linux_session(
@@ -966,10 +977,10 @@ pub(super) async fn run_retroarch_content(
     )
     .map_err(|error| file_error(Path::new(&executable), error))?;
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let linux_play = linux_play.map(|(_, save, scope, order, guard)| {
-        drop(raw_source);
+    let linux_play = linux_play.and_then(|(staged, save, scope, order, guard)| {
+        drop(launch_source);
         drop(guard);
-        (save, scope, order)
+        staged.map(|_| (save, scope, order))
     });
     #[cfg(all(windows, target_arch = "x86_64"))]
     let mut save_context = None;
@@ -1046,7 +1057,8 @@ pub(super) async fn run_retroarch_content(
             }
         };
         #[cfg(target_arch = "x86_64")]
-        let guard_launch = save_context.is_some() || expected_owner.is_some() || raw_cartridge;
+        let guard_launch =
+            save_context.is_some() || expected_owner.is_some() || check_launch_source;
         #[cfg(target_arch = "x86_64")]
         let mut launch_guard = if guard_launch {
             let order = match play_order {
@@ -1077,9 +1089,9 @@ pub(super) async fn run_retroarch_content(
             None
         };
         #[cfg(target_arch = "x86_64")]
-        let raw_source = match launch_guard.as_mut() {
-            Some(guard) if raw_cartridge => {
-                Some(Library::observe_current_raw_retroarch_play(guard, &copy).await?)
+        let launch_source = match launch_guard.as_mut() {
+            Some(guard) if check_launch_source => {
+                Some(Library::observe_current_retroarch_play(guard, &copy, raw_cartridge).await?)
             }
             _ => None,
         };
@@ -1090,8 +1102,8 @@ pub(super) async fn run_retroarch_content(
         }
         let started_at = jiff::Timestamp::now();
         #[cfg(target_arch = "x86_64")]
-        if let Some(source) = &raw_source {
-            source.recheck().map_err(|_| Error::LibraryChanged)?;
+        if let Some(source) = &launch_source {
+            source.recheck_for_launch()?;
         }
         let (child, stderr) = windows::start_session(
             &directory,
@@ -1104,7 +1116,7 @@ pub(super) async fn run_retroarch_content(
         .await
         .map_err(|error| file_error(Path::new(&executable), error))?;
         #[cfg(target_arch = "x86_64")]
-        drop((raw_source, launch_guard));
+        drop((launch_source, launch_guard));
         #[cfg(target_arch = "x86_64")]
         if let Some(active) = active {
             active.attach_window(child.window());
