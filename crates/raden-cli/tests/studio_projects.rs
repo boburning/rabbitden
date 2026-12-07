@@ -104,6 +104,81 @@ fn edits_active_drafts_without_replacing_their_identity_or_unselected_fields() {
     );
 }
 
+#[test]
+fn reads_studio_attention_from_the_saved_project_and_plan() {
+    let temp = TempDir::new().unwrap();
+    let run = |args: &[&str], expected: i32| {
+        output(
+            &temp,
+            "workspace",
+            &[&["studio-projects"][..], args].concat(),
+            expected,
+        )
+    };
+    assert_eq!(
+        run(&["attention", &"a".repeat(32)], 1)["error"]["code"],
+        "filesystem_error"
+    );
+    assert!(!temp.path().join("workspace").exists());
+    let project = run(&["create", "Harbor project"], 0);
+    let project_id = project["projectId"].as_str().unwrap();
+    let attention = || run(&["attention", project_id], 0);
+    assert_eq!(
+        attention(),
+        json!({
+            "projectId": project_id,
+            "title": "Harbor project",
+            "archived": false,
+            "items": [
+                "system_reference_missing", "game_reference_missing", "coverage_not_recorded"
+            ]
+        })
+    );
+    assert_eq!(run(&["show", project_id], 0), project);
+    assert_eq!(run(&["plan", project_id], 0)["updatedAt"], Value::Null);
+
+    let with_refs = run(
+        &["edit", project_id, "--system-id", "7", "--game-id", "111"],
+        0,
+    );
+    std::fs::write(temp.path().join("coverage.txt"), "Private route notes").unwrap();
+    std::fs::write(
+        temp.path().join("questions.txt"),
+        "Private timing questions",
+    )
+    .unwrap();
+    let plan = run(
+        &[
+            "plan",
+            project_id,
+            "edit",
+            "--coverage",
+            "coverage.txt",
+            "--open-questions",
+            "questions.txt",
+        ],
+        0,
+    );
+    let found = attention();
+    assert_eq!(found["items"], json!(["open_questions_recorded"]));
+    assert!(!found.to_string().contains("Private"));
+    assert_eq!(run(&["plan", project_id], 0), plan);
+    assert_eq!(run(&["show", project_id], 0), with_refs);
+
+    let archived = run(&["archive", project_id], 0);
+    let archived_attention = attention();
+    assert_eq!(archived_attention["archived"], true);
+    assert_eq!(archived_attention["items"], found["items"]);
+    assert_eq!(run(&["show", project_id], 0), archived);
+    assert_eq!(run(&["plan", project_id], 0), plan);
+
+    run(&["restore", project_id], 0);
+    run(&["plan", project_id, "edit", "--clear-open-questions"], 0);
+    assert_eq!(attention()["items"], json!([]));
+    run(&["plan", project_id, "edit", "--clear-coverage"], 0);
+    assert_eq!(attention()["items"], json!(["coverage_not_recorded"]));
+}
+
 #[tokio::test]
 async fn keeps_independent_project_identity_through_archive_and_workspace_restore() {
     use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};

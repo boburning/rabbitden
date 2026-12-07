@@ -1,9 +1,9 @@
 use crate::{emit_json, terminal_label};
 use clap::{Args, Subcommand};
 use rabbitden_core::{
-    LibraryLocation, Result, StudioPlanSectionEdit, StudioProject, StudioProjectContext,
-    StudioProjectEdit, StudioProjectReferenceEdit, StudioSetPlanEdit, read_studio_plan_section,
-    review_studio_draft_package,
+    LibraryLocation, Result, StudioAttentionItem, StudioPlanSectionEdit, StudioProject,
+    StudioProjectContext, StudioProjectEdit, StudioProjectReferenceEdit, StudioSetPlanEdit,
+    read_studio_plan_section, review_studio_draft_package,
 };
 use std::{num::NonZeroU32, path::PathBuf};
 
@@ -32,6 +32,8 @@ pub(crate) enum Request {
         #[command(flatten)]
         edit: ProjectEditArguments,
     },
+    /// Show missing project references and local plan items to review.
+    Attention { project_id: String },
     /// Read or edit the project’s private set plan.
     Plan {
         project_id: String,
@@ -170,6 +172,42 @@ pub(crate) async fn run(location: &LibraryLocation, request: Request, json: bool
             location
                 .import_studio_draft_package(&file, &reviewed_sha256)
                 .await?
+        }
+        Request::Attention { project_id } => {
+            let attention = location.studio_project_attention(&project_id).await?;
+            if json {
+                emit_json(&attention)?;
+            } else {
+                println!(
+                    "{} · {}",
+                    terminal_label(&attention.title),
+                    if attention.archived {
+                        "Archived draft"
+                    } else {
+                        "Active draft"
+                    }
+                );
+                if attention.items.is_empty() {
+                    println!(
+                        "The saved references and plan sections have no items to review here."
+                    );
+                }
+                for item in attention.items {
+                    use StudioAttentionItem as Item;
+                    let message = match item {
+                        Item::SystemReferenceMissing => "No system reference recorded.",
+                        Item::GameReferenceMissing => "No game reference recorded.",
+                        Item::CoverageNotRecorded => {
+                            "No intended coverage recorded in the set plan."
+                        }
+                        Item::OpenQuestionsRecorded => {
+                            "Review the open questions recorded in the set plan."
+                        }
+                    };
+                    println!("{message}");
+                }
+            }
+            return Ok(0);
         }
         Request::Plan { project_id, change } => {
             let plan = match change {

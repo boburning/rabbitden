@@ -227,10 +227,10 @@ pub use store::{
 };
 pub use store::{RaSystemRoster, RaSystemRosterEntry, RaSystemRosterImport};
 pub use store::{
-    StudioDraftPackage, StudioDraftPackageExport, StudioDraftPackageReview, StudioPlanSectionEdit,
-    StudioProject, StudioProjectContext, StudioProjectEdit, StudioProjectPage,
-    StudioProjectReferenceEdit, StudioSetPlan, StudioSetPlanEdit, read_studio_plan_section,
-    review_studio_draft_package,
+    StudioAttentionItem, StudioDraftPackage, StudioDraftPackageExport, StudioDraftPackageReview,
+    StudioPlanSectionEdit, StudioProject, StudioProjectAttention, StudioProjectContext,
+    StudioProjectEdit, StudioProjectPage, StudioProjectReferenceEdit, StudioSetPlan,
+    StudioSetPlanEdit, read_studio_plan_section, review_studio_draft_package,
 };
 pub use transfer::{
     PortableBinding, PortableCopy, PortableCopyPage, PortableLibrary, PortableRoot,
