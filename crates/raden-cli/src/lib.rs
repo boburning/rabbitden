@@ -364,6 +364,13 @@ enum Command {
         #[arg(long, value_name = "TIMESTAMP")]
         captured_at: String,
     },
+    /// Review changes in a saved public Supported Game Hashes page before import.
+    ReviewRaHashPage {
+        page: PathBuf,
+        /// When you saved the page, including the time zone.
+        #[arg(long, value_name = "TIMESTAMP")]
+        captured_at: String,
+    },
     /// Preview the account, headings and IDs in an official RetroAchievements checklist link.
     PreviewRaChecklist {
         /// Game or achievement checklist HTTPS link.
@@ -2107,6 +2114,15 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         return Ok(0);
     }
+    if let Command::ReviewRaHashPage { page, captured_at } = &args.command {
+        let review = location.review_ra_hash_page(page, captured_at).await?;
+        if args.json {
+            emit_json(&review)?;
+        } else {
+            print_ra_hash_page_review(&review);
+        }
+        return Ok(0);
+    }
     if let Command::RaGoal {
         game_id,
         account,
@@ -2297,6 +2313,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::RaGameSetProgress { .. } => {
             unreachable!("set progress reads an existing workspace")
         }
+        Command::ReviewRaHashPage { .. } => unreachable!("hash page review uses read-only access"),
         #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
         Command::RetroarchRecovery { .. } => {
             unreachable!("recovery files use their own workspace access")
@@ -3847,6 +3864,64 @@ fn ra_capture_output(
         );
     }
     Ok(0)
+}
+
+fn print_ra_hash_page_review(review: &rabbitden_core::RaHashPageReview) {
+    println!(
+        "{} · System {} · Game page {}",
+        terminal_label(&review.candidate.title),
+        review.system_id,
+        review.page_game_id
+    );
+    println!("{}", review.source_url);
+    println!(
+        "Candidate captured {} (SHA-256 {})",
+        review.candidate.captured_at, review.candidate.capture_sha256
+    );
+    if let Some(previous) = &review.previous {
+        println!(
+            "Saved capture {} (SHA-256 {})",
+            previous.captured_at, previous.capture_sha256
+        );
+        if previous.title != review.candidate.title {
+            println!("Saved title {}", terminal_label(&previous.title));
+        }
+    } else {
+        println!("There is no saved listing for this system and game page.");
+    }
+    if !review.would_update {
+        println!("This capture is already saved.");
+        return;
+    }
+    println!(
+        "{} added, {} removed and {} changed supported hashes.",
+        review.added.len(),
+        review.removed.len(),
+        review.changed.len()
+    );
+    for row in &review.added {
+        print_supported_hash_change("Added", row);
+    }
+    for row in &review.removed {
+        print_supported_hash_change("Removed", row);
+    }
+    for change in &review.changed {
+        print_supported_hash_change("Before", &change.before);
+        print_supported_hash_change("After", &change.after);
+    }
+}
+
+fn print_supported_hash_change(label: &str, row: &rabbitden_core::RaSupportedHash) {
+    let labels = if row.labels.is_empty() {
+        "none".to_owned()
+    } else {
+        row.labels.join(", ")
+    };
+    let patch = row.patch_url.as_deref().unwrap_or("none");
+    println!(
+        "{label} {} with labels {labels} and patch {patch}",
+        row.ra_hash
+    );
 }
 
 fn game_index_output(result: RaGameIndexImport, json: bool) -> rabbitden_core::Result<u8> {

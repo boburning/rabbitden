@@ -1,0 +1,86 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.title, c.captured_at, c.capture_sha256, h.ra_hash AS \"ra_hash?\",\n                  h.labels AS \"labels?\", h.patch_url\n           FROM ra_catalog_captures AS c\n           LEFT JOIN ra_catalog_hashes AS h USING (system_id, page_game_id)\n           WHERE c.system_id = ? AND c.page_game_id = ?\n           ORDER BY h.ra_hash\n           LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "title",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_catalog_captures",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "captured_at",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_catalog_captures",
+            "name": "captured_at"
+          }
+        }
+      },
+      {
+        "name": "capture_sha256",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_catalog_captures",
+            "name": "capture_sha256"
+          }
+        }
+      },
+      {
+        "name": "ra_hash?",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_catalog_hashes",
+            "name": "ra_hash"
+          }
+        }
+      },
+      {
+        "name": "labels?",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_catalog_hashes",
+            "name": "labels"
+          }
+        }
+      },
+      {
+        "name": "patch_url",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_catalog_hashes",
+            "name": "patch_url"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "45a670abb7972c48499b6a7f0bf0577f0d31852940b8a7c86446f035840916ca"
+}

@@ -11,10 +11,16 @@ use super::{ra_identity::supports_cartridge_system, ra_supported_files::is_rapat
 #[cfg(feature = "ra-public-html")]
 mod android;
 #[cfg(feature = "ra-public-html")]
+mod hash_page_review;
+#[cfg(feature = "ra-public-html")]
 mod public_html;
 
 #[cfg(feature = "ra-public-html")]
 pub use android::PreparedAndroidRaHashPage;
+#[cfg(feature = "ra-public-html")]
+pub use hash_page_review::{
+    RaHashPageEvidence, RaHashPageReview, RaSupportedHash, RaSupportedHashChange,
+};
 #[cfg(feature = "ra-public-html")]
 pub use public_html::game_overview::{
     RaPublicGameCredit, RaPublicGameCreditRole, RaPublicGameCredits, RaPublicGameOverview,
@@ -51,6 +57,7 @@ pub struct RaPublicSystemCatalogPage {
 }
 
 pub(super) const MAX_CAPTURE_BYTES: usize = 256 * 1024;
+const MAX_CAPTURE_HASHES: usize = 1024;
 #[cfg(any(feature = "ra-public-html", feature = "ra-web-api"))]
 pub(crate) const MEDIA_ORIGIN: &str = "https://media.retroachievements.org";
 
@@ -174,10 +181,7 @@ impl Library {
         path: impl AsRef<Path>,
         captured_at: &str,
     ) -> Result<RaCaptureImport> {
-        let time = parse_capture_time(captured_at)?;
-        let bytes =
-            read_capture_file(path.as_ref(), MAX_PUBLIC_HTML_BYTES, PUBLIC_HTML_SIZE_ERROR).await?;
-        let (capture, capture_sha256) = decode_saved_hash_page(&bytes, time)?;
+        let (capture, capture_sha256) = read_saved_hash_page(path.as_ref(), captured_at).await?;
         self.publish_ra_capture(capture, capture_sha256, None).await
     }
 
@@ -233,6 +237,13 @@ impl Library {
 }
 
 #[cfg(feature = "ra-public-html")]
+async fn read_saved_hash_page(path: &Path, captured_at: &str) -> Result<(Capture, String)> {
+    let time = parse_capture_time(captured_at)?;
+    let bytes = read_capture_file(path, MAX_PUBLIC_HTML_BYTES, PUBLIC_HTML_SIZE_ERROR).await?;
+    decode_saved_hash_page(&bytes, time)
+}
+
+#[cfg(feature = "ra-public-html")]
 fn decode_saved_hash_page(bytes: &[u8], time: Timestamp) -> Result<(Capture, String)> {
     let capture = public_html::read(bytes, format!("{time:.9}"))?;
     let capture_sha256 = hex::encode(Sha256::digest(serde_json::to_vec(&capture)?));
@@ -256,7 +267,7 @@ impl Capture {
         }
         if !valid_game_title(&self.title)
             || self.hashes.len() != self.listed_hash_count
-            || self.hashes.len() > 1024
+            || self.hashes.len() > MAX_CAPTURE_HASHES
         {
             return Err(invalid("Invalid title or hash count"));
         }
