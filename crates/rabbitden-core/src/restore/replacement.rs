@@ -76,6 +76,7 @@ const CONTENT_TABLES: &[&str] = &[
     "notification_profiles",
     "memories",
     "studio_projects",
+    "studio_project_plans",
 ];
 
 #[derive(Clone, Copy)]

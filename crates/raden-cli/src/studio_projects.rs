@@ -1,8 +1,9 @@
 use crate::{emit_json, terminal_label};
 use clap::{Args, Subcommand};
 use rabbitden_core::{
-    LibraryLocation, Result, StudioProject, StudioProjectContext, StudioProjectEdit,
-    StudioProjectReferenceEdit, review_studio_draft_package,
+    LibraryLocation, Result, StudioPlanSectionEdit, StudioProject, StudioProjectContext,
+    StudioProjectEdit, StudioProjectReferenceEdit, StudioSetPlanEdit, read_studio_plan_section,
+    review_studio_draft_package,
 };
 use std::{num::NonZeroU32, path::PathBuf};
 
@@ -31,6 +32,12 @@ pub(crate) enum Request {
         #[command(flatten)]
         edit: ProjectEditArguments,
     },
+    /// Read or edit the project’s private set plan.
+    Plan {
+        project_id: String,
+        #[command(subcommand)]
+        change: Option<PlanAction>,
+    },
     /// Export the project’s title and references to a new portable draft file.
     Export {
         project_id: String,
@@ -49,6 +56,25 @@ pub(crate) enum Request {
     Archive { project_id: String },
     /// Return an archived draft to the active inventory.
     Restore { project_id: String },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum PlanAction {
+    /// Edit either section of an active project’s set plan.
+    Edit {
+        /// Replace intended coverage from a UTF-8 text file.
+        #[arg(long, conflicts_with = "clear_coverage")]
+        coverage: Option<PathBuf>,
+        /// Clear the saved coverage.
+        #[arg(long)]
+        clear_coverage: bool,
+        /// Replace open questions from a UTF-8 text file.
+        #[arg(long, conflicts_with = "clear_open_questions")]
+        open_questions: Option<PathBuf>,
+        /// Clear the saved questions.
+        #[arg(long)]
+        clear_open_questions: bool,
+    },
 }
 
 #[derive(Args)]
@@ -145,6 +171,61 @@ pub(crate) async fn run(location: &LibraryLocation, request: Request, json: bool
                 .import_studio_draft_package(&file, &reviewed_sha256)
                 .await?
         }
+        Request::Plan { project_id, change } => {
+            let plan = match change {
+                None => location.studio_set_plan(&project_id).await?,
+                Some(PlanAction::Edit {
+                    coverage,
+                    clear_coverage,
+                    open_questions,
+                    clear_open_questions,
+                }) => {
+                    let coverage = match coverage {
+                        Some(path) => Some(read_studio_plan_section(&path).await?),
+                        None => None,
+                    };
+                    let questions = match open_questions {
+                        Some(path) => Some(read_studio_plan_section(&path).await?),
+                        None => None,
+                    };
+                    location
+                        .edit_studio_set_plan(
+                            &project_id,
+                            StudioSetPlanEdit {
+                                coverage: plan_section(coverage.as_deref(), clear_coverage),
+                                open_questions: plan_section(
+                                    questions.as_deref(),
+                                    clear_open_questions,
+                                ),
+                            },
+                        )
+                        .await?
+                }
+            };
+            if json {
+                emit_json(&plan)?;
+            } else {
+                match &plan.updated_at {
+                    Some(updated) => {
+                        println!("Set plan for {}", plan.project_id);
+                        for (heading, content) in [
+                            ("Intended coverage", plan.coverage.as_deref()),
+                            ("Open questions", plan.open_questions.as_deref()),
+                        ] {
+                            if let Some(content) = content {
+                                println!("{heading}");
+                                for line in content.lines() {
+                                    println!("{}", terminal_label(line));
+                                }
+                            }
+                        }
+                        println!("Updated {updated}");
+                    }
+                    None => println!("No set plan saved for this Studio project."),
+                }
+            }
+            return Ok(0);
+        }
         Request::ReviewPackage { file } => {
             let review = review_studio_draft_package(&file).await?;
             if json {
@@ -217,6 +298,14 @@ pub(crate) async fn run(location: &LibraryLocation, request: Request, json: bool
         print_project(&project);
     }
     Ok(0)
+}
+
+fn plan_section(text: Option<&str>, clear: bool) -> StudioPlanSectionEdit<'_> {
+    match (text, clear) {
+        (Some(text), _) => StudioPlanSectionEdit::Set(text),
+        (None, true) => StudioPlanSectionEdit::Clear,
+        (None, false) => StudioPlanSectionEdit::Keep,
+    }
 }
 
 fn print_project(project: &StudioProject) {
