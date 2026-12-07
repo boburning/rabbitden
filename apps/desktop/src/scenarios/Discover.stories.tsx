@@ -462,8 +462,49 @@ export const FailedReadCanRecover: Story = {
       'Could not read the saved catalog.',
     );
     await expect(canvas.queryByText('No All Games catalogs saved')).not.toBeInTheDocument();
+    const destinations = [
+      ['New Sets & Revisions', 'https://retroachievements.org/claims/completed'],
+      ['Most Requested Sets', 'https://retroachievements.org/games/requests'],
+      ['All Games', 'https://retroachievements.org/games'],
+    ] as const;
+    const handoff = canvas.getByText('Browse on RetroAchievements', { selector: 'summary' });
+    await userEvent.click(handoff);
+    const clipboard = handoff.ownerDocument.defaultView?.navigator ?? globalThis.navigator;
+    const previous = Object.getOwnPropertyDescriptor(clipboard, 'clipboard');
+    const write = fn<(value: string) => Promise<void>>(async () => undefined);
+    Object.defineProperty(clipboard, 'clipboard', {
+      configurable: true,
+      value: { writeText: write },
+    });
+    try {
+      for (const [title, url] of destinations) {
+        await expect(canvas.getByText(url)).toBeVisible();
+        await userEvent.click(canvas.getByRole('button', { name: `Copy link to ${title}` }));
+        await expect(write).toHaveBeenLastCalledWith(url);
+        await expect(
+          await canvas.findByRole('button', { name: `link to ${title} copied` }),
+        ).toBeVisible();
+      }
+      write.mockRejectedValueOnce(new Error('Clipboard permission refused'));
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'link to New Sets & Revisions copied' }),
+      );
+      await expect(
+        await canvas.findByText('Couldn’t copy the text. Select it and copy it manually.'),
+      ).toBeVisible();
+      await expect(
+        canvas.getByRole('button', { name: 'Copy link to New Sets & Revisions' }),
+      ).toBeVisible();
+      await expect(
+        canvas.getByText('https://retroachievements.org/claims/completed'),
+      ).toBeVisible();
+    } finally {
+      if (previous) Object.defineProperty(clipboard, 'clipboard', previous);
+      else Reflect.deleteProperty(clipboard, 'clipboard');
+    }
     await userEvent.click(canvas.getByRole('button', { name: 'Try again' }));
     await expect(await canvas.findByText('Evening Colors')).toBeVisible();
+    await expect(canvas.getByText('https://retroachievements.org/games')).toBeVisible();
     await expect(canvas.queryByRole('alert')).not.toBeInTheDocument();
   },
 };
@@ -493,7 +534,10 @@ export const EmptyCatalogRefreshCanFail: Story = {
     await expect(
       await canvas.findByRole('heading', { name: 'No All Games catalogs saved' }),
     ).toBeVisible();
+    await userEvent.click(canvas.getByText('Browse on RetroAchievements', { selector: 'summary' }));
+    await expect(canvas.getByRole('button', { name: 'Copy link to All Games' })).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Check for saved catalogs' }));
+    await expect(canvas.getByRole('button', { name: 'Copy link to All Games' })).toBeVisible();
     await expect(await canvas.findByRole('alert')).toHaveTextContent(
       'Could not read the saved catalog.',
     );

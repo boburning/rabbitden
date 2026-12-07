@@ -5,6 +5,7 @@ import { Search } from 'lucide-react';
 import { useEffect, useRef, type MouseEvent, type ReactNode, type RefObject } from 'react';
 
 import { CachedGameIcon } from '../components/CachedGameIcon';
+import { CopyText } from '../components/CopyText';
 import { DiscoverCatalogDraw } from '../components/DiscoverCatalogDraw';
 import { LibraryPageNavigation } from '../components/LibraryPageNavigation';
 import { SavedPageImport } from '../components/SavedPageImport';
@@ -24,6 +25,12 @@ type CatalogService = NonNullable<ApplicationClient['publicCatalog']>;
 type CatalogImport = NonNullable<ApplicationClient['importSavedPublicCatalog']>;
 type HashPageImport = NonNullable<ApplicationClient['importSavedPublicHashPage']>;
 
+const officialCatalogLinks = [
+  ['New Sets & Revisions', 'https://retroachievements.org/claims/completed'],
+  ['Most Requested Sets', 'https://retroachievements.org/games/requests'],
+  ['All Games', 'https://retroachievements.org/games'],
+] as const;
+
 export function DiscoverScreen() {
   const { client, data } = useApplication();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -35,6 +42,20 @@ export function DiscoverScreen() {
         </h1>
         <p>Browse the public RetroAchievements catalogs saved on this device.</p>
       </header>
+      <details className="catalog-official-links">
+        <summary>Browse on RetroAchievements</summary>
+        <ul>
+          {officialCatalogLinks.map(([title, url]) => (
+            <li key={url}>
+              <div>
+                <strong>{title}</strong>
+                <code>{url}</code>
+              </div>
+              <CopyText value={url} label={`link to ${title}`} />
+            </li>
+          ))}
+        </ul>
+      </details>
       {client.publicCatalog ? (
         <SavedCatalog
           clientId={client.id}
