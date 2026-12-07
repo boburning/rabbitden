@@ -9607,3 +9607,161 @@ export const HomeKeepsThePinnedCopyRecoveryAfterALaunchRefusal: Story = {
     await expect(canvas.getByRole('heading', { name: indexedGame.title })).toBeVisible();
   },
 };
+
+type ReadAllSetProgress = NonNullable<ApplicationClient['readSavedGameSetProgress']>;
+
+const allSetCatalog = (gameId: number) => {
+  const catalog = setCapture(gameId);
+  return {
+    ...catalog,
+    sets: [
+      ...catalog.sets,
+      {
+        setId: 72,
+        kind: 'bonus' as const,
+        title: 'Empty bonus',
+        publishedAchievements: 0,
+        updatedAt: null,
+      },
+    ],
+  };
+};
+
+const readAllSetProgress = fn<ReadAllSetProgress>(async (gameId, accountUlid) => {
+  const catalog = allSetCatalog(gameId);
+  const [base, challenge, bonus] = catalog.sets;
+  if (!base || !challenge || !bonus) throw new Error('Expected all three fixture sets.');
+  return {
+    gameId,
+    accountUlid,
+    catalog: {
+      ...catalog,
+      sets: [
+        {
+          ...base,
+          state: 'captured',
+          setEvidence: goalSetEvidence,
+          progressSource: goalProgressSource,
+          capturedPublishedTotal: 3,
+          unlockedAchievements: 2,
+          hardcoreUnlocks: 1,
+          highestAward: { kind: 'beaten_hardcore', awardedAt: observedAt },
+        },
+        {
+          ...challenge,
+          state: 'unavailable',
+          reason: 'published_membership_mismatch',
+          setEvidence: { ...goalSetEvidence, backingGameId: 45 },
+          progressSource: null,
+        },
+        {
+          ...bonus,
+          state: 'captured',
+          setEvidence: { ...goalSetEvidence, backingGameId: 46 },
+          progressSource: goalProgressSource,
+          capturedPublishedTotal: 0,
+          unlockedAchievements: 0,
+          hardcoreUnlocks: 0,
+          highestAward: null,
+        },
+      ],
+    },
+  };
+});
+
+const allSetProgressHistory = createMemoryHistory({
+  initialEntries: [`/game/${owningGameId}?set=71&achievementFilter=casual_to_hardcore`],
+});
+const selectAllSetProfile = fn<GoalProfiles['selected']>(async () => goalProfile);
+const alternateSetProfile = {
+  ...goalProfile,
+  accountUlid: '01ARZ3NDEKTSV4RRFFQ69G5FAW',
+  displayName: 'Second saved profile',
+};
+
+export const ReadsSavedAllSetProgressWithoutChangingTheViewedSet: Story = {
+  args: {
+    history: allSetProgressHistory,
+    client: {
+      ...gamePageClient,
+      retroAchievementsSets: {
+        read: async (gameId) => allSetCatalog(gameId),
+        refresh: refreshSets,
+      },
+      retroAchievementsProfiles: {
+        selected: selectAllSetProfile,
+        find: async () => goalProfile,
+        select: async () => goalProfile,
+      },
+      readSavedGameSetProgress: readAllSetProgress,
+    },
+  },
+  beforeEach: () => {
+    readSavedGame.mockReset();
+    selectAllSetProfile.mockReset();
+    readAllSetProgress.mockReset();
+    readAllSetProgress.mockRejectedValueOnce(new Error('The local capture could not be read.'));
+  },
+  play: async ({ canvas, userEvent }) => {
+    const disclosure = await canvas.findByText('Saved progress across sets');
+    const selector = await canvas.findByRole('combobox', { name: 'View set' });
+    await expect(selector).toHaveValue('71');
+    await expect(readAllSetProgress).not.toHaveBeenCalled();
+    await userEvent.click(disclosure);
+    await expect(await canvas.findByText(/The local capture could not be read/)).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Retry saved set progress' }));
+    await expect(disclosure).toHaveFocus();
+    await expect(await canvas.findByText('2 of 3 unlocked · 1 in Hardcore')).toBeVisible();
+    await expect(canvas.getByText(/Highest award Beaten \(Hardcore\)/)).toBeVisible();
+    await expect(
+      canvas.getByText(/saved account and set captures list different achievements/),
+    ).toBeVisible();
+    await expect(canvas.getByText('0 of 0 unlocked · 0 in Hardcore')).toBeVisible();
+    await expect(canvas.getByText('No award reported in this capture.')).toBeVisible();
+    await expect(readAllSetProgress).toHaveBeenLastCalledWith(owningGameId, accountUlid);
+    await expect(canvas.getByRole('combobox', { name: 'View set' })).toHaveValue('71');
+    await expect(allSetProgressHistory.location.search).toContain(
+      'achievementFilter=casual_to_hardcore',
+    );
+    await userEvent.click(disclosure);
+    await expect(canvas.queryByText('2 of 3 unlocked · 1 in Hardcore')).not.toBeInTheDocument();
+
+    await userEvent.click(disclosure);
+    await expect(await canvas.findByText('2 of 3 unlocked · 1 in Hardcore')).toBeVisible();
+    await userEvent.selectOptions(selector, '');
+    const readsBeforeRefresh = readAllSetProgress.mock.calls.length;
+    await userEvent.click(await canvas.findByRole('button', { name: 'Refresh progress' }));
+    await waitFor(() =>
+      expect(readAllSetProgress.mock.calls.length).toBeGreaterThan(readsBeforeRefresh),
+    );
+    await expect(readAllSetProgress).toHaveBeenLastCalledWith(owningGameId, accountUlid);
+
+    readAllSetProgress.mockRejectedValueOnce(
+      new ApplicationError({
+        code: 'invalid_ra_account_identifier',
+        message: 'The selected RetroAchievements profile changed.',
+      }),
+    );
+    const refresh = await canvas.findByRole('button', { name: 'Refresh progress' });
+    await waitFor(() => expect(refresh).not.toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(refresh);
+    await expect(
+      await canvas.findByText(/The selected RetroAchievements profile changed/),
+    ).toBeVisible();
+    await expect(canvas.queryByText('2 of 3 unlocked · 1 in Hardcore')).not.toBeInTheDocument();
+    selectAllSetProfile.mockResolvedValueOnce(alternateSetProfile);
+    readAllSetProgress.mockResolvedValueOnce({
+      gameId: owningGameId,
+      accountUlid: alternateSetProfile.accountUlid,
+      catalog: null,
+    });
+    await userEvent.click(canvas.getByRole('button', { name: 'Retry saved set progress' }));
+    await expect(disclosure).toHaveFocus();
+    await expect(await canvas.findByText('Saved progress for Second saved profile.')).toBeVisible();
+    await expect(canvas.getByText('No saved set catalog for this game.')).toBeVisible();
+    await expect(readAllSetProgress).toHaveBeenLastCalledWith(
+      owningGameId,
+      alternateSetProfile.accountUlid,
+    );
+  },
+};

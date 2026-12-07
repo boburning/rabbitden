@@ -1775,6 +1775,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             get_ra_saved_achievement_dates,
             refresh_ra_game_progress,
             ra_sets::get_ra_game_sets,
+            ra_sets::get_ra_saved_game_set_progress,
             ra_checklist::preview_ra_checklist_link,
             ra_checklist::check_ra_checklist_saved_routes,
             ra_checklist_adoption::adopt_ra_game_checklist,

@@ -58,6 +58,7 @@ export const commands = {
 	getRaSavedAchievementDates: (gameId: number, accountUlid: string, cursor: string | null, filter: RaAchievementProgressFilter, options?: InvokeOptions) => typedError<RaAchievementProgressPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_achievement_dates", { gameId, accountUlid, cursor, filter }, options)),
 	refreshRaGameProgress: (gameId: number, accountUlid: string, options?: InvokeOptions) => typedError<null, CommandError_Serialize>(__TAURI_INVOKE("refresh_ra_game_progress", { gameId, accountUlid }, options)),
 	getRaGameSets: (gameId: number, options?: InvokeOptions) => typedError<RaGameSets_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_game_sets", { gameId }, options)),
+	getRaSavedGameSetProgress: (gameId: number, accountUlid: string, options?: InvokeOptions) => typedError<RaSavedGameSetProgress_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_game_set_progress", { gameId, accountUlid }, options)),
 	previewRaChecklistLink: (link: string, options?: InvokeOptions) => typedError<ChecklistLinkPreview_Serialize, CommandError_Serialize>(__TAURI_INVOKE("preview_ra_checklist_link", { link }, options)),
 	checkRaChecklistSavedRoutes: (link: string, offset: number, pageSize: number, options?: InvokeOptions) => typedError<RaChecklistPageSetRoute[], CommandError_Serialize>(__TAURI_INVOKE("check_ra_checklist_saved_routes", { link, offset, pageSize }, options)),
 	adoptRaGameChecklist: (name: string, link: string, options?: InvokeOptions) => typedError<ChecklistShelfAdoption, CommandError_Serialize>(__TAURI_INVOKE("adopt_ra_game_checklist", { name, link }, options)),
@@ -2183,7 +2184,69 @@ export type RaSavedGame = {
 	source: RaSavedGameSource,
 };
 
+export type RaSavedGameSetProgress = RaSavedGameSetProgress_Serialize | RaSavedGameSetProgress_Deserialize;
+
+export type RaSavedGameSetProgressCatalog = RaSavedGameSetProgressCatalog_Serialize | RaSavedGameSetProgressCatalog_Deserialize;
+
+export type RaSavedGameSetProgressCatalog_Deserialize = {
+	sourceUrl: string,
+	capturedAt: string,
+	captureSha256: string,
+	sourceKind: RaCatalogSourceKind,
+	sets: RaSavedSetProgress_Deserialize[],
+};
+
+export type RaSavedGameSetProgressCatalog_Serialize = {
+	sourceUrl: string,
+	capturedAt: string,
+	captureSha256: string,
+	sourceKind: RaCatalogSourceKind,
+	sets: RaSavedSetProgress_Serialize[],
+};
+
+export type RaSavedGameSetProgress_Deserialize = {
+	gameId: number,
+	accountUlid: string,
+	catalog?: RaSavedGameSetProgressCatalog_Deserialize | null,
+};
+
+export type RaSavedGameSetProgress_Serialize = {
+	gameId: number,
+	accountUlid: string,
+	catalog: RaSavedGameSetProgressCatalog_Serialize | null,
+};
+
 export type RaSavedGameSource = { kind: "game_index"; captureKind: RaCatalogSourceKind; publishedAchievements: number } | { kind: "saved_library_page" };
+
+export type RaSavedSetProgress = RaSavedSetProgress_Serialize | RaSavedSetProgress_Deserialize;
+
+export type RaSavedSetProgressEvidence = RaSavedSetProgressEvidence_Serialize | RaSavedSetProgressEvidence_Deserialize;
+
+export type RaSavedSetProgressEvidence_Deserialize = {
+	backingGameId?: number | null,
+	sourceUrl: string,
+	capturedAt: string,
+	pageSha256: string,
+};
+
+export type RaSavedSetProgressEvidence_Serialize = {
+	backingGameId: number | null,
+	sourceUrl: string,
+	capturedAt: string,
+	pageSha256: string,
+};
+
+export type RaSavedSetProgressGap = "published_membership_unavailable" | "backing_game_unavailable" | "progress_details_unavailable" | "published_membership_mismatch" | "published_catalog_mismatch" | "unlock_counts_mismatch";
+
+export type RaSavedSetProgressState = RaSavedSetProgressState_Serialize | RaSavedSetProgressState_Deserialize;
+
+export type RaSavedSetProgressState_Deserialize = { state: "unavailable"; reason: RaSavedSetProgressGap; setEvidence?: RaSavedSetProgressEvidence_Deserialize | null; progressSource?: RaAchievementProgressSource | null } | { state: "captured"; setEvidence: RaSavedSetProgressEvidence_Deserialize; progressSource: RaAchievementProgressSource; capturedPublishedTotal: number; unlockedAchievements: number; hardcoreUnlocks: number; highestAward?: RaOfficialAward | null };
+
+export type RaSavedSetProgressState_Serialize = { state: "unavailable"; reason: RaSavedSetProgressGap; setEvidence: RaSavedSetProgressEvidence_Serialize | null; progressSource: RaAchievementProgressSource | null } | { state: "captured"; setEvidence: RaSavedSetProgressEvidence_Serialize; progressSource: RaAchievementProgressSource; capturedPublishedTotal: number; unlockedAchievements: number; hardcoreUnlocks: number; highestAward: RaOfficialAward | null };
+
+export type RaSavedSetProgress_Deserialize = RaGameSet_Deserialize & RaSavedSetProgressState_Deserialize;
+
+export type RaSavedSetProgress_Serialize = RaGameSet_Serialize & RaSavedSetProgressState_Serialize;
 
 export type RaSelectedGameProgress = RaSelectedGameProgress_Serialize | RaSelectedGameProgress_Deserialize;
 

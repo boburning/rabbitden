@@ -1,5 +1,5 @@
-import type { RaIdentity, RaSetKind } from '@rabbitden/contracts';
-import type { RaChecklistReference } from '@rabbitden/contracts/native';
+import type { RaIdentity, RaOfficialAwardKind, RaSetKind } from '@rabbitden/contracts';
+import type { RaChecklistReference, RaSavedSetProgressGap } from '@rabbitden/contracts/native';
 
 export const raSetKindLabels = {
   base: 'Base',
@@ -11,6 +11,23 @@ export const raSetKindLabels = {
   planned_challenge: 'Planned Challenge',
   planned_specialty: 'Planned Specialty',
 } satisfies Record<RaSetKind, string>;
+
+export const awardLabels = {
+  beaten_casual: 'Beaten (Casual)',
+  beaten_hardcore: 'Beaten (Hardcore)',
+  completed: 'Completed',
+  mastered: 'Mastered',
+} satisfies Record<RaOfficialAwardKind, string>;
+
+export const savedSetProgressGapLabels = {
+  published_membership_unavailable: 'The saved published achievement list is unavailable.',
+  backing_game_unavailable: 'The saved set does not verify its backing game.',
+  progress_details_unavailable:
+    'Saved achievement details are unavailable for this set and profile.',
+  published_membership_mismatch: 'The saved account and set captures list different achievements.',
+  published_catalog_mismatch: 'The catalog and saved set capture give different published totals.',
+  unlock_counts_mismatch: 'Saved unlock dates and totals disagree.',
+} satisfies Record<RaSavedSetProgressGap, string>;
 
 export const finishGoalLabels = { beat: 'Beat', complete: 'Complete', master: 'Master' };
 export const playModeLabels = { casual: 'Casual', hardcore: 'Hardcore' };

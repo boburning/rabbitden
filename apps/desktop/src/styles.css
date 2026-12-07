@@ -2048,6 +2048,34 @@ input[type='search']::-webkit-search-cancel-button {
   gap: 6px;
   margin-block: 16px;
 }
+.ra-game-all-set-progress {
+  max-inline-size: 48rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding-inline: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.ra-game-all-set-progress summary {
+  min-block-size: 2.75rem;
+  align-content: center;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ra-game-all-set-progress[open] {
+  padding-block-end: 0.75rem;
+}
+.ra-game-all-set-progress p {
+  margin-block: 0.35rem;
+}
+.ra-all-set-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ra-all-set-list li {
+  padding-block: 0.45rem;
+  border-block-start: 1px solid var(--line);
+}
 .ra-content-advisories {
   display: grid;
   gap: 0.4rem;

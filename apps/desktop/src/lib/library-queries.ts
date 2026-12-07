@@ -75,6 +75,8 @@ export const applicationKeys = {
     [...applicationKeys.raChecks(clientId), 'game-play-targets'] as const,
   raSelectedProgress: (clientId: string) =>
     [...applicationKeys.raChecks(clientId), 'selected-account-progress'] as const,
+  raSetProgress: (clientId: string, account: string | null) =>
+    [...applicationKeys.raSelectedProgress(clientId), 'all-sets', account] as const,
   raSelectedProfile: (clientId: string) =>
     [...applicationKeys.raChecks(clientId), 'selected-profile'] as const,
   raGameSets: (clientId: string, gameId: number | null) =>
@@ -348,10 +350,11 @@ export function useRefreshRetroAchievementsProgress(
     // The native Web API client reports its own connection failure. Do not queue this click.
     networkMode: 'always',
     retry: false,
-    onSuccess: async () => {
+    onSuccess: async (_, account) => {
       const assessments = { queryKey: applicationKeys.raGoalAssessments(clientId) };
-      await cache.cancelQueries(assessments);
-      await cache.invalidateQueries(assessments);
+      const sets = { queryKey: applicationKeys.raSetProgress(clientId, account) };
+      await Promise.all([cache.cancelQueries(assessments), cache.cancelQueries(sets)]);
+      await Promise.all([cache.invalidateQueries(assessments), cache.invalidateQueries(sets)]);
     },
     onSettled: async () => {
       await cache.cancelQueries({ queryKey, exact: true });
@@ -453,6 +456,7 @@ export type GameWrapUpsClient = NonNullable<ApplicationClient['raGameWrapUps']>;
 export type RaWorkingOnClient = NonNullable<ApplicationClient['raWorkingOn']>;
 export type RaWorkingOnNotesClient = NonNullable<ApplicationClient['raWorkingOnNotes']>;
 export type RaProfileClient = NonNullable<ApplicationClient['retroAchievementsProfiles']>;
+export type SavedGameSetProgressClient = NonNullable<ApplicationClient['readSavedGameSetProgress']>;
 
 export const raSelectedProfileQueryOptions = (clientId: string, service: RaProfileClient) =>
   queryOptions({

@@ -5,6 +5,7 @@ import { useId, useRef, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 
 import { GameAchievementSets } from '../components/GameAchievementSets';
+import { GameAllSetProgress } from '../components/GameAllSetProgress';
 import {
   GameAdvisoryArtwork,
   GameContentAdvisories,
@@ -204,6 +205,16 @@ export function GameAchievementsScreen() {
           <h2 id={achievementsHeading} tabIndex={-1} ref={achievements}>
             Achievements
           </h2>
+          {client.readSavedGameSetProgress && profiles && (
+            <GameAllSetProgress
+              key={game.gameId}
+              gameId={game.gameId}
+              clientId={client.id}
+              profiles={profiles}
+              read={client.readSavedGameSetProgress}
+              revision={library.overview.revision}
+            />
+          )}
           <GameAchievementSets
             key={`achievement-sets-${game.gameId}`}
             view={setView}
