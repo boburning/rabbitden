@@ -15,7 +15,7 @@ const MAX_REVIEW_BYTES: u64 = 4 * 1024;
 #[derive(Clone, Copy)]
 pub(crate) enum Kind {
     Cartridge,
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     Checkpoint,
 }
 
@@ -23,7 +23,7 @@ impl Kind {
     fn command(self) -> &'static str {
         match self {
             Self::Cartridge => "cartridge-save-handoff",
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
             Self::Checkpoint => "checkpoint-handoff",
         }
     }
@@ -108,7 +108,7 @@ pub(crate) async fn run(
                             "This platform cannot export a managed cartridge save receipt",
                         ))?
                 }
-                #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+                #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
                 Kind::Checkpoint => {
                     library
                         .export_retroarch_checkpoint_receipt(snapshot_id, &scope, &ra_hash, output)
@@ -144,7 +144,7 @@ pub(crate) async fn run(
                         .review_cartridge_save_handoff(channel, &scope, receipt, save)
                         .await?
                 }
-                #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+                #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
                 Kind::Checkpoint => {
                     library
                         .review_checkpoint_handoff(channel, &scope, receipt, save)
@@ -191,7 +191,7 @@ pub(crate) async fn run(
                         .keep_cartridge_save_handoff(channel, &scope, receipt, save, review)
                         .await?
                 }
-                #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+                #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
                 Kind::Checkpoint => {
                     library
                         .keep_checkpoint_handoff(channel, &scope, receipt, save, review)

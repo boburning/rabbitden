@@ -1043,8 +1043,8 @@ enum Command {
         #[command(subcommand)]
         command: saves::handoff::Command,
     },
-    /// Export or receive an explicitly selected checkpoint from your own Linux NES setup.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    /// Export or receive a selected checkpoint from your own qualified NES setup.
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     CheckpointHandoff {
         #[command(subcommand)]
         command: saves::handoff::Command,
@@ -2253,7 +2253,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     if let Command::RetroarchNesSetup { files } = &args.command {
         return retroarch::linux_setup(channel, files, retroarch::LinuxSetup::Nes, args.json).await;
     }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     if let Command::CheckpointHandoff { command } = &args.command {
         return Box::pin(saves::handoff::run(
             &location,
@@ -2614,7 +2614,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::CartridgeSaveHandoff { .. } => {
             unreachable!("cartridge save handoff uses its own workspace access")
         }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
         Command::CheckpointHandoff { .. } => {
             unreachable!("checkpoint handoff uses its own workspace access")
         }
