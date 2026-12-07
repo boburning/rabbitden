@@ -182,3 +182,54 @@ async fn setup_needs_a_selected_account_before_signing_in() {
 
     assert_eq!(error.code(), crate::ErrorCode::InvalidRaAccountIdentifier);
 }
+
+#[tokio::test]
+async fn other_failures_are_never_reported_as_rejected_credentials() {
+    use crate::ErrorCode;
+    let scratch = tempfile::tempdir().unwrap();
+    let library = selected_library(&scratch).await;
+    let unresolvable = ACCEPTED.replace(r#""User":"PlayerOne""#, r#""User":"A_B""#);
+    for (status, body, expected) in [
+        ("429 Too Many Requests", "", ErrorCode::RaWebApiRateLimited),
+        (
+            "503 Service Unavailable",
+            "",
+            ErrorCode::RaWebApiUnavailable,
+        ),
+        (
+            "401 Unauthorized",
+            "<html>Denied</html>",
+            ErrorCode::RaWebApiInvalidResponse,
+        ),
+        (
+            "200 OK",
+            r#"{"Success":false}"#,
+            ErrorCode::RaWebApiUnavailable,
+        ),
+        (
+            "200 OK",
+            unresolvable.as_str(),
+            ErrorCode::InvalidRaAccountIdentifier,
+        ),
+    ] {
+        let error = set_up(&library, status, body, None).await.unwrap_err();
+        assert_eq!(error.code(), expected, "{status} {body}");
+    }
+
+    // A refused connection is a transport failure, not a rejection.
+    let api = RaWebApi::loopback_fixture_client().unwrap();
+    let error = library
+        .obtain_tracked_retroarch(
+            &api,
+            Some("http://127.0.0.1:9/dorequest.php"),
+            "http://127.0.0.1:9/unused",
+            KEY,
+            "playerone",
+            Zeroizing::new(b"fixture pass&word".to_vec()),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error.code(), ErrorCode::RaWebApiUnavailable);
+    let selected = library.selected_ra_account().await.unwrap().unwrap();
+    assert_eq!(selected.fetched_at, "2026-01-01T00:00:00Z");
+}

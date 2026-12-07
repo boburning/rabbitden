@@ -123,22 +123,23 @@ impl RaWebApi {
         &self,
         target_url: &str,
         content_type: &str,
-        body: Zeroizing<Vec<u8>>,
+        mut body: Zeroizing<Vec<u8>>,
         max_bytes: usize,
     ) -> Result<(u16, Zeroizing<Vec<u8>>)> {
         // The body carries the password. Transport errors can echo request
-        // details, so no underlying error is exposed.
+        // details, so no underlying error is exposed. The buffer moves into
+        // reqwest without a further copy; ADR 0007 accepts that the HTTP stack
+        // does not clear it.
         let response = self
             .client()
             .await?
             .post(target_url)
             .header(reqwest::header::CONTENT_TYPE, content_type)
             .header(reqwest::header::ACCEPT, "application/json")
-            .body(body.to_vec())
+            .body(std::mem::take(&mut *body))
             .send()
             .await
             .map_err(|_| RaWebApiFailure::Unavailable)?;
-        drop(body);
         let status = response.status();
         if status == StatusCode::TOO_MANY_REQUESTS {
             return Err(RaWebApiFailure::RateLimited.into());

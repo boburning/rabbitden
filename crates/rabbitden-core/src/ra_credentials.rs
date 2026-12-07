@@ -6,6 +6,7 @@ const WEB_API_KEY_ACCOUNT: &str = "retroachievements-web-api-key";
 /// ADR 0007: the `login2` user and token for tracked RetroArch sessions.
 const TRACKED_RETROARCH_ACCOUNT: &str = "retroachievements-tracked-retroarch";
 pub const WEB_API_KEY_MAX_BYTES: usize = 512;
+#[cfg(feature = "ra-web-api")]
 const TRACKED_RETROARCH_MAX_BYTES: usize = 2048;
 
 /// The stored pair for tracked RetroArch sessions, bound to one account.
@@ -80,9 +81,11 @@ impl RaCredentialStore {
             user: &'a str,
             token: &'a str,
         }
-        // Reserve the limit up front so serialization does not leave copies of
-        // the token in reallocated memory.
-        let mut secret = Zeroizing::new(Vec::with_capacity(TRACKED_RETROARCH_MAX_BYTES));
+        // Reserve the worst case for JSON escaping (six bytes per input byte)
+        // up front, so serialization never leaves copies of the token in
+        // reallocated memory.
+        let fields = credential.account_ulid.len() + credential.user.len() + credential.token.len();
+        let mut secret = Zeroizing::new(Vec::with_capacity(6 * fields + 64));
         serde_json::to_writer(
             &mut *secret,
             &StoredPair {

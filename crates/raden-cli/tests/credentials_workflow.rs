@@ -16,11 +16,17 @@ fn credentials(directory: &Path, arguments: &[&str], input: &[u8]) -> io::Result
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
-    child
+    let written = child
         .stdin
         .take()
         .ok_or_else(|| io::Error::other("Child stdin was not piped"))?
-        .write_all(input)?;
+        .write_all(input);
+    // A command can fail and exit before it reads its input.
+    if let Err(error) = written
+        && error.kind() != io::ErrorKind::BrokenPipe
+    {
+        return Err(error);
+    }
     child.wait_with_output()
 }
 
@@ -58,12 +64,12 @@ fn malformed_credential_commands_do_not_echo_pasted_arguments() {
 }
 
 #[test]
-fn tracked_setup_needs_a_selected_account_before_reading_the_password() {
+fn tracked_setup_without_a_selected_account_fails_without_echoing_the_password() {
     let directory = TempDir::new().unwrap();
     let marker = format!("synthetic-password-{}", std::process::id());
     let output = credentials(
         directory.path(),
-        &["set-up-tracked", "--username", "playerone", "--stdin"],
+        &["set-up-tracked", "--username", "playerone"],
         marker.as_bytes(),
     )
     .unwrap();

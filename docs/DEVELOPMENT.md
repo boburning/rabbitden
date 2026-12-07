@@ -984,7 +984,7 @@ After you save a profile, use `raden ra-account select <account-ulid>` to choose
 
 ### Set up tracked RetroArch play in RADen
 
-[ADR 0007](architecture/decisions/0007-tracked-retroarch-sessions.md) defines tracked RetroArch sessions. Setup needs a stored Web API key and a selected account. Run `raden ra-credentials set-up-tracked --username <username>` and enter your RetroAchievements password at the hidden prompt. For automation, pipe the password to `--stdin`. The command never accepts the password as an argument or environment variable.
+[ADR 0007](architecture/decisions/0007-tracked-retroarch-sessions.md) defines tracked RetroArch sessions. Setup needs a stored Web API key and a selected account. Run `raden ra-credentials set-up-tracked --username <username>` and enter your RetroAchievements password at the hidden prompt. The command never accepts the password as an argument, an environment variable or piped input.
 
 RADen sends one `login2` request built by the pinned rcheevos code. It then looks up the returned account name and keeps the token only when the account is the selected account. Another account fails closed: nothing is stored, and that account's profile is not saved. The password is never stored. The token and the returned name are kept in the OS credential store for the current channel or workspace, next to the Web API key.
 

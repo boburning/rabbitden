@@ -95,6 +95,7 @@ impl Library {
                 return Err(match reason {
                     LoginRejection::InvalidCredentials => Error::RaLoginRejected,
                     LoginRejection::AccessDenied => RaWebApiFailure::AccessDenied.into(),
+                    LoginRejection::UnusableResponse => RaWebApiFailure::InvalidResponse.into(),
                     LoginRejection::ExpiredToken
                     | LoginRejection::NoResponse
                     | LoginRejection::Other(_) => RaWebApiFailure::Unavailable.into(),

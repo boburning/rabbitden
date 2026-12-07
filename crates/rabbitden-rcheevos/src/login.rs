@@ -22,6 +22,9 @@ const CODE_CAPACITY: usize = 128;
 const MESSAGE_CAPACITY: usize = 1024;
 
 const RC_OK: c_int = 0;
+const RC_MISSING_VALUE: c_int = -16;
+const RC_INVALID_JSON: c_int = -26;
+const RC_INSUFFICIENT_BUFFER: c_int = -36;
 const RC_NO_RESPONSE: c_int = -32;
 const RC_ACCESS_DENIED: c_int = -33;
 const RC_INVALID_CREDENTIALS: c_int = -34;
@@ -90,6 +93,9 @@ pub enum LoginRejection {
     ExpiredToken,
     AccessDenied,
     NoResponse,
+    /// The response could not be read: invalid JSON, a missing field, or a
+    /// value too long for RAbbitDen's buffers.
+    UnusableResponse,
     /// The server reported failure with another rcheevos result code.
     Other(i32),
 }
@@ -203,6 +209,9 @@ pub fn login_response(body: &[u8], http_status: u16) -> Result<LoginResponse, Lo
         RC_EXPIRED_TOKEN => LoginRejection::ExpiredToken,
         RC_ACCESS_DENIED => LoginRejection::AccessDenied,
         RC_NO_RESPONSE => LoginRejection::NoResponse,
+        RC_MISSING_VALUE | RC_INVALID_JSON | RC_INSUFFICIENT_BUFFER => {
+            LoginRejection::UnusableResponse
+        }
         other => LoginRejection::Other(other),
     };
     Ok(LoginResponse::Rejected {
@@ -319,6 +328,17 @@ mod tests {
         else {
             panic!("a response without a token cannot be accepted");
         };
-        assert_ne!(reason, LoginRejection::InvalidCredentials);
+        assert_eq!(reason, LoginRejection::UnusableResponse);
+
+        let oversized = format!(
+            r#"{{"Success":true,"User":"{}","Token":"t"}}"#,
+            "u".repeat(300)
+        );
+        let LoginResponse::Rejected { reason, .. } =
+            login_response(oversized.as_bytes(), 200).unwrap()
+        else {
+            panic!("an oversized user cannot be accepted");
+        };
+        assert_eq!(reason, LoginRejection::UnusableResponse);
     }
 }
