@@ -230,7 +230,7 @@ pub async fn play_saved_retroarch(
         let Some(_reservation) = active.reserve(scope) else {
             return Ok(RetroArchPlayResult::AlreadyRunning);
         };
-        let Some(files) = crate::read_retroarch_files(channel, system).await? else {
+        let Some(files) = crate::read_retroarch_setup(channel, system.into()).await? else {
             return Ok(RetroArchPlayResult::SetupRequired);
         };
         #[cfg(target_os = "linux")]
@@ -293,7 +293,7 @@ pub async fn play_saved_retroarch_game_boy_color(
         let Some(_reservation) = active.reserve(scope) else {
             return Ok(RetroArchPlayResult::AlreadyRunning);
         };
-        let Some(files) = crate::read_retroarch_files(channel, system).await? else {
+        let Some(files) = crate::read_retroarch_setup(channel, system.into()).await? else {
             return Ok(RetroArchPlayResult::SetupRequired);
         };
         #[cfg(target_os = "linux")]
@@ -356,7 +356,7 @@ pub async fn play_saved_raw_cartridge(
     cartridge: super::retroarch::RawCartridge,
     play: SavedRawCartridgePlay<'_>,
 ) -> Result<RetroArchPlayResult> {
-    use super::retroarch::{RawCartridge, RetroArchContent};
+    use super::retroarch::RetroArchContent;
     let SavedRawCartridgePlay {
         listing_capture_sha256,
         session,
@@ -375,11 +375,7 @@ pub async fn play_saved_raw_cartridge(
     let Some(_reservation) = active.reserve(scope) else {
         return Ok(RetroArchPlayResult::AlreadyRunning);
     };
-    let files = match cartridge {
-        RawCartridge::SuperNintendo => crate::read_super_nintendo_retroarch(channel).await?,
-        RawCartridge::GameBoyAdvance => crate::read_game_boy_advance_retroarch(channel).await?,
-    };
-    let Some(files) = files else {
+    let Some(files) = crate::read_retroarch_setup(channel, cartridge.into()).await? else {
         return Ok(RetroArchPlayResult::SetupRequired);
     };
     // Windows ends the emulator through the session job when the app closes.

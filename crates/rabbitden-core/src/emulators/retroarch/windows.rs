@@ -185,11 +185,11 @@ impl RetroArchBinaryFingerprints {
         let core_matches = self.core_sha256 == qualified_core_sha256(profile);
         if executable_matches && core_matches {
             RetroArchSetup::Qualified {
-                retroarch_version: RETROARCH_VERSION,
+                retroarch_version: RETROARCH_VERSION.to_owned(),
             }
         } else {
             RetroArchSetup::UnqualifiedBuild {
-                retroarch_version: RETROARCH_VERSION,
+                retroarch_version: RETROARCH_VERSION.to_owned(),
                 executable_matches,
                 core_matches,
             }

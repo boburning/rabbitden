@@ -122,13 +122,13 @@ pub(in crate::emulators::retroarch) async fn stage(
     .await?
 }
 
-pub(in crate::emulators::retroarch) fn check_setup(
+pub(in crate::emulators::retroarch) fn setup_mismatch(
     executable: &Path,
     core: &Path,
     cartridge: CartridgeProfile,
-) -> Result<()> {
+) -> Result<Option<&'static str>> {
     let profile = profile_for(cartridge);
-    verify_binary(
+    let executable_matches = binary_matches(
         executable,
         io::sink(),
         executable,
@@ -136,14 +136,15 @@ pub(in crate::emulators::retroarch) fn check_setup(
         EXECUTABLE_SHA256,
         profile.unqualified_message,
     )?;
-    verify_binary(
+    let core_matches = binary_matches(
         core,
         io::sink(),
         core,
         profile.size,
         profile.sha256,
         profile.unqualified_message,
-    )
+    )?;
+    Ok((!executable_matches || !core_matches).then_some(profile.unqualified_message))
 }
 
 pub(in crate::emulators::retroarch) fn stage_raw_checkpoint_info(
@@ -180,28 +181,35 @@ fn stage_binary(
         .mode(mode)
         .open(staged)
         .map_err(|error| file_error(staged, error))?;
-    verify_binary(source, output, staged, size, sha256, unqualified_message)
+    if binary_matches(source, output, staged, size, sha256, unqualified_message)? {
+        Ok(())
+    } else {
+        Err(Error::InvalidEmulatorInstallation(unqualified_message))
+    }
 }
 
-fn verify_binary(
+fn binary_matches(
     source: &Path,
     output: impl io::Write,
     copy_error_path: &Path,
     size: u64,
     sha256: &str,
     unqualified_message: &'static str,
-) -> Result<()> {
+) -> Result<bool> {
     let input = open_no_follow(source).map_err(|error| file_error(source, error))?;
     let metadata = input
         .metadata()
         .map_err(|error| file_error(source, error))?;
-    if !metadata.is_file() || metadata.len() != size {
+    if !metadata.is_file()
+        || metadata.len() == 0
+        || metadata.len() > crate::emulators::MAX_BINARY_BYTES
+    {
         return Err(Error::InvalidEmulatorInstallation(unqualified_message));
+    }
+    if metadata.len() != size {
+        return Ok(false);
     }
     let fingerprint = fingerprint_copy(input, output, size, || Ok(()))
         .map_err(|error| file_error(copy_error_path, io::Error::other(error)))?;
-    if fingerprint.sha256 != sha256 {
-        return Err(Error::InvalidEmulatorInstallation(unqualified_message));
-    }
-    Ok(())
+    Ok(fingerprint.sha256 == sha256)
 }

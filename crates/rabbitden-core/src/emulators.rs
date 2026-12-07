@@ -1,12 +1,12 @@
 #[cfg(any(target_os = "linux", windows))]
 pub(crate) mod retroarch;
-#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-use retroarch::CartridgeProfile;
 #[cfg(any(target_os = "linux", windows))]
 mod session_output;
 
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+use crate::Channel;
 use crate::{
-    Channel, Error, Result, fingerprint::fingerprint_reader, paths::open_no_follow,
+    Error, Result, fingerprint::fingerprint_reader, paths::open_no_follow,
     scanner::verify_unchanged,
 };
 use serde::Serialize;
@@ -35,6 +35,7 @@ const MAX_VERSION_BYTES: u64 = 4096;
 mod active_linux_play;
 mod active_retroarch;
 mod ppsspp;
+mod retroarch_setup;
 #[cfg(windows)]
 mod windows_workspace;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -50,6 +51,10 @@ pub(crate) mod retroarch_session;
 pub use ppsspp::{PpssppBuildProfile, inspect_ppsspp_appimage, inspect_ppsspp_portable};
 #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
 pub use ppsspp::{PpssppPlayReceipt, PpssppSessionResult, play_ppsspp_homebrew};
+pub use retroarch_setup::{
+    RetroArchFiles, RetroArchSetup, RetroArchSetupCheck, RetroArchSetupSystem, SavedRetroArchSetup,
+    check_retroarch_setup, read_retroarch_setup, save_retroarch_setup,
+};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -80,25 +85,6 @@ pub struct LibretroCoreDeclaration {
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
-#[derive(Debug, Serialize)]
-#[serde(
-    tag = "state",
-    rename_all = "snake_case",
-    rename_all_fields = "camelCase"
-)]
-pub enum RetroArchSetup {
-    UnsupportedPlatform,
-    UnqualifiedBuild {
-        retroarch_version: &'static str,
-        executable_matches: bool,
-        core_matches: bool,
-    },
-    Qualified {
-        retroarch_version: &'static str,
-    },
-}
-
-#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Clone, Copy, Debug, serde::Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RetroArchSystem {
@@ -125,94 +111,6 @@ impl RetroArchSystem {
     }
 }
 
-/// Device choices. Current qualification is checked against the selected files.
-#[cfg_attr(feature = "bindings", derive(specta::Type))]
-#[derive(Clone, serde::Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct RetroArchFiles {
-    pub executable: String,
-    pub core: String,
-}
-
-/// Read the channel's last saved file choices without creating configuration.
-pub async fn read_retroarch_files(
-    channel: Channel,
-    system: RetroArchSystem,
-) -> Result<Option<RetroArchFiles>> {
-    #[cfg(all(windows, target_arch = "x86_64"))]
-    {
-        tokio::task::spawn_blocking(move || {
-            device_preferences::read_retroarch(channel, CartridgeProfile::Standard(system))
-        })
-        .await?
-    }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    {
-        tokio::task::spawn_blocking(move || {
-            device_preferences::read_linux_retroarch(channel, CartridgeProfile::Standard(system))
-        })
-        .await?
-    }
-    #[cfg(not(all(any(target_os = "linux", windows), target_arch = "x86_64")))]
-    {
-        let _ = (channel, system);
-        Ok(None)
-    }
-}
-
-/// Replace saved file choices only after current qualification succeeds.
-pub async fn save_retroarch_files(
-    channel: Channel,
-    files: RetroArchFiles,
-    system: RetroArchSystem,
-) -> Result<RetroArchSetup> {
-    #[cfg(all(windows, target_arch = "x86_64"))]
-    {
-        save_windows_retroarch(channel, files, CartridgeProfile::Standard(system)).await
-    }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    {
-        tokio::task::spawn_blocking(move || {
-            device_preferences::save_linux_retroarch(
-                channel,
-                CartridgeProfile::Standard(system),
-                &files,
-            )
-        })
-        .await?
-    }
-    #[cfg(not(all(any(target_os = "linux", windows), target_arch = "x86_64")))]
-    {
-        let _ = (channel, files, system);
-        Ok(RetroArchSetup::UnsupportedPlatform)
-    }
-}
-
-/// Replace a saved Windows setup only after the selected files qualify.
-#[cfg(all(windows, target_arch = "x86_64"))]
-async fn save_windows_retroarch(
-    channel: Channel,
-    files: RetroArchFiles,
-    profile: CartridgeProfile,
-) -> Result<RetroArchSetup> {
-    device_preferences::validate_retroarch_paths(&files).map_err(|_| {
-        Error::InvalidEmulatorInstallation("Choose full paths to the RetroArch files")
-    })?;
-    let result = retroarch::check_setup(
-        files.executable.as_str().into(),
-        files.core.as_str().into(),
-        profile,
-    )
-    .await?;
-    if matches!(result, RetroArchSetup::Qualified { .. }) {
-        tokio::task::spawn_blocking(move || {
-            device_preferences::save_retroarch(channel, profile, &files)
-        })
-        .await??;
-    }
-    Ok(result)
-}
-
 /// Read the channel's saved Windows PPSSPP archive path without creating configuration.
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub async fn read_ppsspp_archive(channel: Channel) -> Result<Option<String>> {
@@ -229,145 +127,6 @@ pub async fn save_ppsspp_archive(channel: Channel, archive: String) -> Result<St
     .await?
 }
 
-/// Read the selected Linux x64 Game Boy paths without creating configuration.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub async fn read_linux_game_boy_retroarch(channel: Channel) -> Result<Option<RetroArchFiles>> {
-    read_retroarch_files(channel, RetroArchSystem::GameBoy).await
-}
-
-/// Remember the qualified Debian RetroArch and Gambatte pair for this channel.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub async fn save_linux_game_boy_retroarch(
-    channel: Channel,
-    files: RetroArchFiles,
-) -> Result<RetroArchFiles> {
-    tokio::task::spawn_blocking(move || {
-        device_preferences::save_linux_retroarch(
-            channel,
-            CartridgeProfile::Standard(RetroArchSystem::GameBoy),
-            &files,
-        )?;
-        Ok(files)
-    })
-    .await?
-}
-
-/// Read the channel's saved RetroArch and Snes9x paths.
-#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-pub async fn read_super_nintendo_retroarch(channel: Channel) -> Result<Option<RetroArchFiles>> {
-    tokio::task::spawn_blocking(move || {
-        #[cfg(windows)]
-        {
-            device_preferences::read_retroarch(channel, CartridgeProfile::SuperNintendo)
-        }
-        #[cfg(target_os = "linux")]
-        {
-            device_preferences::read_linux_retroarch(channel, CartridgeProfile::SuperNintendo)
-        }
-    })
-    .await?
-}
-
-/// Verify the RetroArch and Snes9x pair, then remember it for this channel.
-#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-pub async fn save_super_nintendo_retroarch(
-    channel: Channel,
-    files: RetroArchFiles,
-) -> Result<RetroArchSetup> {
-    #[cfg(windows)]
-    {
-        save_windows_retroarch(channel, files, CartridgeProfile::SuperNintendo).await
-    }
-    #[cfg(target_os = "linux")]
-    {
-        tokio::task::spawn_blocking(move || {
-            device_preferences::save_linux_retroarch(
-                channel,
-                CartridgeProfile::SuperNintendo,
-                &files,
-            )
-        })
-        .await?
-    }
-}
-
-/// Check the currently selected RetroArch and Snes9x files.
-#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-pub async fn check_super_nintendo_retroarch(
-    executable: PathBuf,
-    core: PathBuf,
-) -> Result<RetroArchSetup> {
-    #[cfg(windows)]
-    {
-        retroarch::check_setup(executable, core, CartridgeProfile::SuperNintendo).await
-    }
-    #[cfg(target_os = "linux")]
-    {
-        tokio::task::spawn_blocking(move || {
-            retroarch::check_linux_setup(&executable, &core, CartridgeProfile::SuperNintendo)
-        })
-        .await?
-    }
-}
-
-/// Read the channel's saved RetroArch and mGBA paths.
-#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-pub async fn read_game_boy_advance_retroarch(channel: Channel) -> Result<Option<RetroArchFiles>> {
-    tokio::task::spawn_blocking(move || {
-        #[cfg(windows)]
-        {
-            device_preferences::read_retroarch(channel, CartridgeProfile::GameBoyAdvance)
-        }
-        #[cfg(target_os = "linux")]
-        {
-            device_preferences::read_linux_retroarch(channel, CartridgeProfile::GameBoyAdvance)
-        }
-    })
-    .await?
-}
-
-/// Verify the RetroArch and mGBA pair, then remember it for this channel.
-#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-pub async fn save_game_boy_advance_retroarch(
-    channel: Channel,
-    files: RetroArchFiles,
-) -> Result<RetroArchSetup> {
-    #[cfg(windows)]
-    {
-        save_windows_retroarch(channel, files, CartridgeProfile::GameBoyAdvance).await
-    }
-    #[cfg(target_os = "linux")]
-    {
-        tokio::task::spawn_blocking(move || {
-            device_preferences::save_linux_retroarch(
-                channel,
-                CartridgeProfile::GameBoyAdvance,
-                &files,
-            )
-        })
-        .await?
-    }
-}
-
-/// Check the currently selected RetroArch and mGBA files.
-#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-pub async fn check_game_boy_advance_retroarch(
-    executable: PathBuf,
-    core: PathBuf,
-) -> Result<RetroArchSetup> {
-    #[cfg(windows)]
-    {
-        retroarch::check_setup(executable, core, CartridgeProfile::GameBoyAdvance).await
-    }
-    #[cfg(target_os = "linux")]
-    {
-        tokio::task::spawn_blocking(move || {
-            retroarch::check_linux_setup(&executable, &core, CartridgeProfile::GameBoyAdvance)
-        })
-        .await?
-    }
-}
-
 /// Read the channel's saved Linux PPSSPP AppImage path without creating configuration.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub async fn read_ppsspp_appimage(channel: Channel) -> Result<Option<String>> {
@@ -379,31 +138,6 @@ pub async fn read_ppsspp_appimage(channel: Channel) -> Result<Option<String>> {
 pub async fn save_ppsspp_appimage(channel: Channel, appimage: PathBuf) -> Result<String> {
     tokio::task::spawn_blocking(move || device_preferences::save_ppsspp_appimage(channel, appimage))
         .await?
-}
-
-/// Compare the selected files with the qualified setup for this system.
-/// This check only reads the two files.
-pub async fn check_retroarch_setup(
-    executable: PathBuf,
-    core: PathBuf,
-    system: RetroArchSystem,
-) -> Result<RetroArchSetup> {
-    #[cfg(all(windows, target_arch = "x86_64"))]
-    {
-        retroarch::check_setup(executable, core, CartridgeProfile::Standard(system)).await
-    }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    {
-        tokio::task::spawn_blocking(move || {
-            retroarch::check_linux_setup(&executable, &core, CartridgeProfile::Standard(system))
-        })
-        .await?
-    }
-    #[cfg(not(all(any(target_os = "linux", windows), target_arch = "x86_64")))]
-    {
-        let _ = (executable, core, system);
-        Ok(RetroArchSetup::UnsupportedPlatform)
-    }
 }
 
 /// Inspect explicitly selected files from a trusted RetroArch installation.

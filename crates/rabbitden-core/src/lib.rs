@@ -71,23 +71,14 @@ pub use emulators::{ActiveLinuxPlay, play_managed_ppsspp_homebrew};
 pub use emulators::{ActiveRetroArchPlay, RetroArchPlayScope, RetroArchWindowReturn};
 pub use emulators::{
     LibretroCoreDeclaration, RetroArchBuild, RetroArchFiles, RetroArchInstallation, RetroArchSetup,
-    RetroArchSystem, check_retroarch_setup, inspect_retroarch, read_retroarch_files,
-    save_retroarch_files,
+    RetroArchSetupCheck, RetroArchSetupSystem, RetroArchSystem, SavedRetroArchSetup,
+    check_retroarch_setup, inspect_retroarch, read_retroarch_setup, save_retroarch_setup,
 };
 pub use emulators::{PpssppBuildProfile, inspect_ppsspp_appimage, inspect_ppsspp_portable};
 #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
 pub use emulators::{PpssppPlayReceipt, PpssppSessionResult, play_ppsspp_homebrew};
-#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-pub use emulators::{
-    check_game_boy_advance_retroarch, check_super_nintendo_retroarch,
-    read_game_boy_advance_retroarch, read_super_nintendo_retroarch,
-    save_game_boy_advance_retroarch, save_super_nintendo_retroarch,
-};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub use emulators::{
-    read_linux_game_boy_retroarch, read_ppsspp_appimage, save_linux_game_boy_retroarch,
-    save_ppsspp_appimage,
-};
+pub use emulators::{read_ppsspp_appimage, save_ppsspp_appimage};
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub use emulators::{read_ppsspp_archive, save_ppsspp_archive};
 pub use error::{Error, ErrorCode, RaWebApiFailure, Result};

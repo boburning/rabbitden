@@ -10,14 +10,15 @@ use rabbitden_core::{
     PortableLibrary, RaAchievementProgressFilter, RaAchievementProgressPage, RaGameOwnership,
     RaIdentification, RaSavedGame, RaSelectedGameProgress, ReconciliationReport, RetroArchFiles,
     RetroArchPlayResult, RetroArchPlayScope, RetroArchPlayTarget, RetroArchRecoveryFiles,
-    RetroArchRecoveryKind, RetroArchSession, RetroArchSetup, RetroArchSystem,
-    RetroArchWindowReturn, RootRebindReview, SaveComparison, SaveFileExport, SaveRestore,
-    SaveSnapshotPage, ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage,
-    ScanJobPageRequest, ScanReport, ScanUpdate, WorkspaceBackup, WorkspaceReplacementReceipt,
-    WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreTarget,
-    backup_restore_destination, capabilities, inspect_portable_copies, inspect_portable_library,
-    preview_workspace_replacement, preview_workspace_replacement_undo, preview_workspace_restore,
-    replace_workspace, restore_workspace_backup, undo_workspace_replacement,
+    RetroArchRecoveryKind, RetroArchSession, RetroArchSetupCheck, RetroArchSetupSystem,
+    RetroArchSystem, RetroArchWindowReturn, RootRebindReview, SaveComparison, SaveFileExport,
+    SaveRestore, SaveSnapshotPage, SavedRetroArchSetup, ScanActivity, ScanIssuePage,
+    ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest, ScanReport, ScanUpdate,
+    WorkspaceBackup, WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
+    WorkspaceRestoreTarget, backup_restore_destination, capabilities, inspect_portable_copies,
+    inspect_portable_library, preview_workspace_replacement, preview_workspace_replacement_undo,
+    preview_workspace_restore, replace_workspace, restore_workspace_backup,
+    undo_workspace_replacement,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -1178,61 +1179,16 @@ async fn bind_portable_folder(
         .map_err(CommandError::inventory)
 }
 
-#[derive(Clone, Copy, Deserialize, Type)]
-#[serde(rename_all = "snake_case")]
-enum RetroArchSetupSystem {
-    NesFamicom,
-    GameBoy,
-    SuperNintendo,
-    GameBoyAdvance,
-}
-
-impl RetroArchSetupSystem {
-    fn standard(self) -> Option<RetroArchSystem> {
-        match self {
-            Self::NesFamicom => Some(RetroArchSystem::NesFamicom),
-            Self::GameBoy => Some(RetroArchSystem::GameBoy),
-            Self::SuperNintendo | Self::GameBoyAdvance => None,
-        }
-    }
-    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-    fn raw(self) -> Option<rabbitden_core::RawCartridge> {
-        match self {
-            Self::SuperNintendo => Some(rabbitden_core::RawCartridge::SuperNintendo),
-            Self::GameBoyAdvance => Some(rabbitden_core::RawCartridge::GameBoyAdvance),
-            _ => None,
-        }
-    }
-}
-
 #[tauri::command]
 #[specta::specta]
 async fn check_retroarch_setup(
     executable: String,
     core: String,
     system: RetroArchSetupSystem,
-) -> Result<RetroArchSetup, CommandError> {
-    if let Some(system) = system.standard() {
-        return rabbitden_core::check_retroarch_setup(executable.into(), core.into(), system)
-            .await
-            .map_err(CommandError::inventory);
-    }
-    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-    {
-        match system {
-            RetroArchSetupSystem::GameBoyAdvance => {
-                rabbitden_core::check_game_boy_advance_retroarch(executable.into(), core.into())
-                    .await
-            }
-            RetroArchSetupSystem::SuperNintendo => {
-                rabbitden_core::check_super_nintendo_retroarch(executable.into(), core.into()).await
-            }
-            _ => Ok(RetroArchSetup::UnsupportedPlatform),
-        }
+) -> Result<RetroArchSetupCheck, CommandError> {
+    rabbitden_core::check_retroarch_setup(executable.into(), core.into(), system)
+        .await
         .map_err(CommandError::inventory)
-    }
-    #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
-    Ok(RetroArchSetup::UnsupportedPlatform)
 }
 
 #[tauri::command]
@@ -1307,30 +1263,13 @@ async fn get_game_retroarch_play_targets(
 async fn get_retroarch_files(
     state: State<'_, AppState>,
     system: RetroArchSetupSystem,
-) -> Result<Option<RetroArchFiles>, CommandError> {
+) -> Result<Option<SavedRetroArchSetup>, CommandError> {
     let LibraryLocation::Channel(channel) = state.location else {
         return Ok(None);
     };
-    if let Some(system) = system.standard() {
-        return rabbitden_core::read_retroarch_files(channel, system)
-            .await
-            .map_err(CommandError::inventory);
-    }
-    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-    {
-        match system {
-            RetroArchSetupSystem::GameBoyAdvance => {
-                rabbitden_core::read_game_boy_advance_retroarch(channel).await
-            }
-            RetroArchSetupSystem::SuperNintendo => {
-                rabbitden_core::read_super_nintendo_retroarch(channel).await
-            }
-            _ => Ok(None),
-        }
+    rabbitden_core::read_retroarch_setup(channel, system)
+        .await
         .map_err(CommandError::inventory)
-    }
-    #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
-    Ok(None)
 }
 
 #[tauri::command]
@@ -1339,30 +1278,13 @@ async fn save_retroarch_files(
     state: State<'_, AppState>,
     files: RetroArchFiles,
     system: RetroArchSetupSystem,
-) -> Result<RetroArchSetup, CommandError> {
+) -> Result<RetroArchSetupCheck, CommandError> {
     let LibraryLocation::Channel(channel) = state.location else {
-        return Ok(RetroArchSetup::UnsupportedPlatform);
+        return Ok(RetroArchSetupCheck::unsupported());
     };
-    if let Some(system) = system.standard() {
-        return rabbitden_core::save_retroarch_files(channel, files, system)
-            .await
-            .map_err(CommandError::inventory);
-    }
-    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-    {
-        match system {
-            RetroArchSetupSystem::GameBoyAdvance => {
-                rabbitden_core::save_game_boy_advance_retroarch(channel, files).await
-            }
-            RetroArchSetupSystem::SuperNintendo => {
-                rabbitden_core::save_super_nintendo_retroarch(channel, files).await
-            }
-            _ => Ok(RetroArchSetup::UnsupportedPlatform),
-        }
+    rabbitden_core::save_retroarch_setup(channel, files, system)
+        .await
         .map_err(CommandError::inventory)
-    }
-    #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
-    Ok(RetroArchSetup::UnsupportedPlatform)
 }
 
 #[tauri::command]
