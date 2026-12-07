@@ -293,7 +293,7 @@ export function GameAchievementsScreen() {
               service={client.launchModePreference}
             />
           )}
-          {result.isSuccess && capabilities.data?.localInventory && client.notificationProfiles && (
+          {capabilities.data?.localInventory && client.notificationProfiles && (
             <NotificationProfiles
               key={`notifications-${client.id}-${game.gameId}`}
               clientId={client.id}

@@ -267,10 +267,10 @@ export function NotificationProfiles({
           open({ gameId, device: device === '' ? null : device });
         }}
       >
-        <h3 id={`${id}-scope-heading`}>Profile</h3>
+        <h3 id={`${id}-scope-heading`}>Notification profile</h3>
         <p id={`${id}-scope-help`}>
           {gameScope
-            ? 'Leave the device name empty for this game on every device. Each choice comes from the most specific saved profile: this game on the device, then this game, then the device, then Everywhere.'
+            ? 'For this game on every device, leave the device name empty. Each choice comes from the most specific saved profile: this game on the device, then this game, then the device, then Everywhere.'
             : 'Leave both fields empty for Everywhere. Each choice comes from the most specific saved profile: game on device, then game, then device, then Everywhere.'}
         </p>
         <div className={gameScope ? undefined : 'notification-scope'}>

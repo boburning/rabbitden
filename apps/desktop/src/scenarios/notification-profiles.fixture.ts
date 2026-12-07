@@ -17,6 +17,17 @@ export const notificationDefaults = {
   measuredProgress: true,
   leaderboardNotices: false,
 } as const;
+/** Every choice inherits. */
+export const noNotificationChoices = {
+  placement: null,
+  size: null,
+  badge: null,
+  text: null,
+  sound: null,
+  challengeIndicators: null,
+  measuredProgress: null,
+  leaderboardNotices: null,
+} as const;
 const savedNotifications = new Map<string, { choices: SavedChoices; updatedAt: string }>();
 let notificationClock = 0;
 
@@ -25,6 +36,7 @@ export function resetNotificationProfiles() {
   savedNotifications.clear();
   notificationClock = 0;
   saveNotification.mockClear();
+  listNotifications.mockClear();
 }
 const notificationKey = (gameId: number | null, device: string | null) =>
   `${gameId ?? 0}/${device ?? ''}`;
@@ -79,6 +91,14 @@ export const saveNotification = fn<Notifications['replace']>(
     };
   },
 );
+export const listNotifications = fn<Notifications['list']>(async () => ({
+  profiles: [...savedNotifications.keys()].sort().flatMap((key) => {
+    const [game, device] = key.split('/');
+    const profile = notificationProfile(Number(game) || null, device || null);
+    return profile ? [profile] : [];
+  }),
+  nextAfter: null,
+}));
 export const notifications: Notifications = {
   view: async (gameId, device) => {
     // Narrowest first, as Core orders the matching scopes.
@@ -113,14 +133,7 @@ export const notifications: Notifications = {
       },
     };
   },
-  list: async () => ({
-    profiles: [...savedNotifications.keys()].sort().flatMap((key) => {
-      const [game, device] = key.split('/');
-      const profile = notificationProfile(Number(game) || null, device || null);
-      return profile ? [profile] : [];
-    }),
-    nextAfter: null,
-  }),
+  list: listNotifications,
   presets: async () => [
     {
       preset: 'quiet_story',

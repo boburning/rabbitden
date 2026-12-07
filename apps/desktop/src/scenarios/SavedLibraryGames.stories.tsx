@@ -8,12 +8,13 @@ import { emptyLibrary } from '../lib/library-state';
 import { ApplicationScenario } from './ApplicationScenario';
 import { createPagedLibraryScenario, unavailableAchievementDates } from './library-scenarios';
 import {
-  notificationDefaults,
+  listNotifications,
+  noNotificationChoices,
   notifications,
   resetNotificationProfiles,
   saveNotification,
   storeNotification,
-} from './notification-profiles-fixture';
+} from './notification-profiles.fixture';
 
 type SavedGames = NonNullable<ApplicationClient['savedLibraryGames']>;
 type SavedGame = Awaited<ReturnType<SavedGames['page']>>['games'][number];
@@ -210,10 +211,7 @@ export const SetNotificationChoicesForTheSavedGame: Story = {
   beforeEach: () => {
     resetNotificationProfiles();
     // A broader profile that this game inherits from.
-    storeNotification(null, null, {
-      ...Object.fromEntries(Object.keys(notificationDefaults).map((name) => [name, null])),
-      placement: 'top_left',
-    } as Parameters<typeof storeNotification>[2]);
+    storeNotification(null, null, { ...noNotificationChoices, placement: 'top_left' });
   },
   play: async ({ canvas, userEvent }) => {
     await expect(await canvas.findByRole('heading', { name: first.title })).toBeVisible();
@@ -229,6 +227,7 @@ export const SetNotificationChoicesForTheSavedGame: Story = {
     await expect(
       section.queryByRole('heading', { name: 'Saved profiles' }),
     ).not.toBeInTheDocument();
+    await expect(listNotifications).not.toHaveBeenCalled();
 
     await userEvent.click(section.getByRole('button', { name: 'Create profile' }));
     await expect(section.getByRole('heading', { name: 'Draft for this game' })).toHaveFocus();
@@ -245,6 +244,10 @@ export const SetNotificationChoicesForTheSavedGame: Story = {
     ).toBeVisible();
     await expect(effective('Size')).toHaveTextContent('Large · Game profile');
     await expect(section.getByRole('button', { name: 'Create profile' })).toBeVisible();
+    // An empty device name returns to the game on every device.
+    await userEvent.clear(section.getByRole('textbox', { name: 'Device name' }));
+    await userEvent.click(section.getByRole('button', { name: 'Open profile' }));
+    await expect(await section.findByRole('heading', { name: 'This game' })).toBeVisible();
     await expect(saveNotification.mock.calls.map((call) => [call[0], call[1]])).toEqual([
       [first.gameId, null],
     ]);

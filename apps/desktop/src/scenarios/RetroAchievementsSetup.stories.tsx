@@ -11,7 +11,7 @@ import {
   resetNotificationProfiles,
   saveNotification,
   storeNotification,
-} from './notification-profiles-fixture';
+} from './notification-profiles.fixture';
 
 const meta = {
   component: ApplicationScenario,
