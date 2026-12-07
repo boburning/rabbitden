@@ -10,6 +10,7 @@ import { useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
 
+import { SaveHandoff } from '../components/SaveHandoff';
 import { ScanHistory } from '../components/ScanHistory';
 import type { ApplicationClient } from '../lib/application-client';
 import { useApplication } from '../lib/application-context';
@@ -17,7 +18,6 @@ import { errorMessage } from '../lib/errors';
 import { displayPath, formatDate, plural } from '../lib/format';
 import { refreshWorkspaceEvidence } from '../lib/library-queries';
 import { PortableFolderTransfer } from './PortableFolderTransfer';
-import { SaveHandoff } from './SaveHandoff';
 import { WorkspaceDiagnostics } from './WorkspaceDiagnostics';
 
 type RecoveryClient = NonNullable<ApplicationClient['recovery']>;

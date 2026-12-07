@@ -5735,6 +5735,136 @@ export const PlayTheEarlierCartridgeSaveSelectedInLibraryHistory: Story = {
   },
 };
 
+export const ReceivesAReviewedCartridgeSaveForTheSelectedCopy: Story = {
+  loaders: [
+    async () => {
+      const scope = {
+        copyId,
+        sourceSha256: observation.fileSha256,
+        pageGameId: compatible.listing.pageGameId,
+      };
+      const review = {
+        copyId: scope.copyId,
+        pageGameId: scope.pageGameId,
+        owningGameId: indexedGame.gameId,
+        copySha256: scope.sourceSha256,
+        sourceSnapshotId: 'a'.repeat(32),
+        receiptSha256: 'b'.repeat(64),
+        saveSha256: 'c'.repeat(64),
+        sizeBytes: 8192,
+        retroarchVersion: '1.22.2',
+      };
+      const { ownerGameId: _owner, ...context } = checkpoint.context;
+      const received = {
+        ...cartridgeSave,
+        id: 'received-cartridge-save',
+        sha256: review.saveSha256,
+        context: {
+          ...context,
+          format: 'srm',
+          handoff: {
+            sourceSnapshotId: review.sourceSnapshotId,
+            receiptSha256: review.receiptSha256,
+            owningGameId: review.owningGameId,
+          },
+        },
+      };
+      const receiptPath = '/transfer/old-save.receipt.json';
+      const savePath = '/transfer/old-save.srm';
+      let kept = false;
+      const keep = fn<NonNullable<ApplicationClient['cartridgeSaveHandoff']>['keep']>(async () => {
+        kept = true;
+        return received;
+      }).mockRejectedValueOnce(
+        new ApplicationError({
+          code: 'invalid_save_snapshot',
+          message: 'The save or receipt changed. Review the transfer again',
+        }),
+      );
+      const verify = fn<NonNullable<ApplicationClient['cartridgeSaveHandoff']>['review']>(
+        async () => review,
+      );
+      const client: ApplicationClient = {
+        ...temporaryPlayClient,
+        id: 'received-managed-cartridge-save',
+        retroAchievements: {
+          ...temporaryPlayClient.retroAchievements,
+          read: async () => ({
+            identity: compatible,
+            ownership: { state: 'matched', game: indexedGame },
+          }),
+        },
+        retroArchSetup: {
+          ...temporaryPlayClient.retroArchSetup,
+          readHistory: async () => ({
+            snapshots: kept ? [received, recoveredCartridgeSave] : [recoveredCartridgeSave],
+            nextBefore: null,
+          }),
+        },
+        cartridgeSaveHandoff: {
+          selectReceipt: async () => receiptPath,
+          selectSave: async () => savePath,
+          review: verify,
+          keep,
+        },
+      };
+      return {
+        client,
+        scope,
+        receiptPath,
+        savePath,
+        verify,
+        keep,
+        review,
+        receivedId: received.id,
+      };
+    },
+  ],
+  render: (args, { loaded }) => (
+    <ApplicationScenario {...args} client={loaded.client as ApplicationClient} />
+  ),
+  play: async ({ canvas, userEvent, loaded }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    await userEvent.click(await canvas.findByText('Cartridge saves', { selector: 'summary' }));
+    await userEvent.click(
+      await canvas.findByText('Receive a cartridge save', { selector: 'summary' }),
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Choose save receipt' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Choose received save' }));
+    const verify = canvas.getByRole('button', { name: 'Review save for this copy' });
+    const keep = canvas.getByRole('button', { name: 'Keep in Save history' });
+    await expect(keep).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(verify);
+    const review = await canvas.findByText(/This 8 KiB save matches/);
+    await expect(review).toHaveFocus();
+    await expect(loaded.verify).toHaveBeenCalledWith(
+      loaded.scope,
+      loaded.receiptPath,
+      loaded.savePath,
+    );
+    await userEvent.click(keep);
+    await expect(await canvas.findByText(/The save or receipt changed/)).toBeVisible();
+    await expect(keep).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(verify);
+    await expect(await canvas.findByText(/This 8 KiB save matches/)).toBeVisible();
+    await userEvent.click(keep);
+    await expect(await canvas.findByText(/Kept the received save in Save history/)).toHaveFocus();
+    await expect(loaded.keep).toHaveBeenLastCalledWith(
+      loaded.scope,
+      loaded.receiptPath,
+      loaded.savePath,
+      loaded.review,
+    );
+    const choice = canvas.getByRole('combobox', { name: 'Cartridge save' });
+    await expect(choice).toHaveValue('');
+    await expect(canvas.getByRole('option', { name: /Received save/ })).toHaveValue(
+      loaded.receivedId as string,
+    );
+  },
+};
+
 export const RestoreAnEarlierCartridgeSave: Story = {
   args: {
     client: {

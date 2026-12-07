@@ -202,6 +202,8 @@ export const commands = {
 	compareRetroarchSave: (copyId: string, sourceSha256: string, pageGameId: number, raHash: string, snapshotId: string, path: string, options?: InvokeOptions) => typedError<SaveComparison | null, CommandError_Serialize>(__TAURI_INVOKE("compare_retroarch_save", { copyId, sourceSha256, pageGameId, raHash, snapshotId, path }, options)),
 	exportRetroarchSave: (copyId: string, sourceSha256: string, pageGameId: number, raHash: string, snapshotId: string, destination: string, options?: InvokeOptions) => typedError<SaveRestore_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("export_retroarch_save", { copyId, sourceSha256, pageGameId, raHash, snapshotId, destination }, options)),
 	exportRetroarchSaveReceipt: (copyId: string, sourceSha256: string, pageGameId: number, raHash: string, snapshotId: string, destination: string, options?: InvokeOptions) => typedError<SaveFileExport_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("export_retroarch_save_receipt", { copyId, sourceSha256, pageGameId, raHash, snapshotId, destination }, options)),
+	reviewCartridgeSaveHandoff: (scope: RetroArchPlayScope, receipt: string, save: string, options?: InvokeOptions) => typedError<CartridgeSaveHandoffReview | null, CommandError_Serialize>(__TAURI_INVOKE("review_cartridge_save_handoff", { scope, receipt, save }, options)),
+	keepCartridgeSaveHandoff: (scope: RetroArchPlayScope, receipt: string, save: string, reviewed: CartridgeSaveHandoffReview, options?: InvokeOptions) => typedError<SaveSnapshot_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("keep_cartridge_save_handoff", { scope, receipt, save, reviewed }, options)),
 	playRetroarch: (request: RetroArchPlayRequest_Deserialize, options?: InvokeOptions) => typedError<RetroArchPlayResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("play_retroarch", { request }, options)),
 	getRetroarchCheckpoint: (request: RetroArchCheckpointRequest_Deserialize, options?: InvokeOptions) => typedError<SaveSnapshot_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_checkpoint", { request }, options)),
 	getRetroarchActivity: (options?: InvokeOptions) => typedError<RetroArchActivity_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_activity", undefined, options)),
@@ -390,6 +392,18 @@ export type Capabilities_Serialize = {
 	verifiedFamicomDiskCopy: boolean,
 	creatorStudio: boolean,
 	offlineProxy: boolean,
+};
+
+export type CartridgeSaveHandoffReview = {
+	sourceSnapshotId: string,
+	receiptSha256: string,
+	saveSha256: string,
+	sizeBytes: number,
+	copyId: string,
+	copySha256: string,
+	pageGameId: number,
+	owningGameId: number,
+	retroarchVersion: string,
 };
 
 export type ChdHeaderDetails = ChdHeaderDetails_Serialize | ChdHeaderDetails_Deserialize;
@@ -2813,6 +2827,7 @@ export type RetroArchSaveContext_Deserialize = {
 	accountObserved?: string | null,
 	modeObserved?: PlayMode | null,
 	inputSnapshotId?: string | null,
+	handoff?: SaveHandoffOrigin | null,
 };
 
 export type RetroArchSaveContext_Serialize = {
@@ -2829,6 +2844,7 @@ export type RetroArchSaveContext_Serialize = {
 	accountObserved: string | null,
 	modeObserved: PlayMode | null,
 	inputSnapshotId?: string,
+	handoff?: SaveHandoffOrigin,
 };
 
 export type RetroArchSession = "headless_probe" | "temporary_play" | "record_local_save" | "record_checkpoint";
@@ -2979,6 +2995,12 @@ export type SaveFileExport_Serialize = {
 	sizeBytes: number,
 	sha256: string,
 	directorySyncError: string | null,
+};
+
+export type SaveHandoffOrigin = {
+	sourceSnapshotId: string,
+	receiptSha256: string,
+	owningGameId: number,
 };
 
 export type SaveHistoryCopyState = "current" | "missing" | "earlier_version" | "unavailable";

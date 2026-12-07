@@ -18,6 +18,7 @@ import type {
 import {
   commands,
   events,
+  type CartridgeSaveHandoffReview,
   type CommandError,
   type DiagnosticSelection,
   type DiscPlaylistCopy,
@@ -37,6 +38,7 @@ import {
   type RaSavedPreparedRelink,
   type RaWorkingOnMoveDirection,
   type RestoreDestination,
+  type RetroArchPlayScope,
   type SaveComparison,
   type MemoryFields_Deserialize,
   type MemoryImageEdit,
@@ -1324,6 +1326,19 @@ export const saveHandoff = {
       ? unwrapCommand(await commands.keepSaveHandoffCopy(receipt, source, reviewed, destination))
       : null;
   },
+};
+
+export const cartridgeSaveHandoff = {
+  selectReceipt: saveHandoff.selectReceipt,
+  selectSave: saveHandoff.selectSave,
+  review: async (scope: RetroArchPlayScope, receipt: string, save: string) =>
+    unwrapCommand(await commands.reviewCartridgeSaveHandoff(scope, receipt, save)),
+  keep: async (
+    scope: RetroArchPlayScope,
+    receipt: string,
+    save: string,
+    reviewed: CartridgeSaveHandoffReview,
+  ) => unwrapCommand(await commands.keepCartridgeSaveHandoff(scope, receipt, save, reviewed)),
 };
 
 export const workspaceDiagnostics = {

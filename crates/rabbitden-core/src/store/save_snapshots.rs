@@ -9,12 +9,17 @@ use serde::{Deserialize, Serialize};
 use sqlx::{SqliteConnection, types::Json};
 use std::{
     fs,
-    io::{Read, Seek},
+    io::Seek,
     path::{Path, PathBuf},
 };
 
 pub(crate) const MAX_SAVE_BYTES: u64 = 8 * 1024 * 1024;
-const MAX_SAVE_RECEIPT_BYTES: u64 = 64 * 1024;
+mod handoff;
+
+pub use handoff::{
+    CartridgeSaveHandoffReview, copy_restored_save, copy_reviewed_restored_save,
+    verify_restored_save,
+};
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -59,6 +64,17 @@ pub struct RetroArchSaveContext {
     pub mode_observed: Option<PlayMode>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub input_snapshot_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub handoff: Option<SaveHandoffOrigin>,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SaveHandoffOrigin {
+    pub source_snapshot_id: String,
+    pub receipt_sha256: String,
+    pub owning_game_id: u32,
 }
 
 #[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
@@ -210,28 +226,6 @@ impl StoredSaveSnapshot {
         Ok(fingerprint)
     }
 
-    #[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
-    fn publish_handoff_receipt(self, output: &Path) -> Result<SaveFileExport> {
-        let verified = self.verify()?;
-        let receipt = SaveHandoffReceipt {
-            format: SaveHandoffFormat::VersionOne,
-            snapshot_id: self.summary.id,
-            size_bytes: verified.size_bytes,
-            sha256: verified.sha256,
-        }
-        .validated()?;
-        let bytes = serde_json::to_vec_pretty(&receipt)
-            .map_err(|_| invalid("Could not format the save handoff receipt"))?;
-        let fingerprint = fingerprint_reader(bytes.as_slice(), None, || Ok(()))
-            .map_err(|error| fingerprint_error(output, error))?;
-        publish_save_file(
-            output,
-            &bytes,
-            fingerprint.size_bytes as i64,
-            &fingerprint.sha256,
-        )
-    }
-
     async fn compare(self, observed: LocalFingerprint) -> Result<SaveComparison> {
         tokio::task::spawn_blocking(move || {
             let verified = self.verify()?;
@@ -268,156 +262,6 @@ pub struct SaveFileExport {
     pub size_bytes: u64,
     pub sha256: String,
     pub directory_sync_error: Option<String>,
-}
-
-#[derive(Clone, Copy, Deserialize, Serialize)]
-enum SaveHandoffFormat {
-    #[serde(rename = "rabbitden-save-handoff-v1")]
-    VersionOne,
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct SaveHandoffReceipt {
-    format: SaveHandoffFormat,
-    snapshot_id: String,
-    size_bytes: u64,
-    sha256: String,
-}
-
-impl SaveHandoffReceipt {
-    fn validated(self) -> Result<Self> {
-        if self.snapshot_id.len() != 32
-            || !self
-                .snapshot_id
-                .bytes()
-                .all(|byte| byte.is_ascii_hexdigit())
-            || self.size_bytes > MAX_SAVE_BYTES
-            || self.sha256.len() != 64
-            || !self.sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
-        {
-            return Err(invalid("The save restore receipt has invalid fields"));
-        }
-        Ok(self)
-    }
-
-    fn matches_fingerprint(&self, observed: &LocalFingerprint) -> bool {
-        observed.size_bytes == self.size_bytes && observed.sha256.eq_ignore_ascii_case(&self.sha256)
-    }
-}
-
-/// Compare the selected save bytes with a saved restore receipt without opening a workspace.
-pub async fn verify_restored_save(receipt: &Path, save: &Path) -> Result<SaveComparison> {
-    let receipt = receipt.to_owned();
-    let save = save.to_owned();
-    tokio::task::spawn_blocking(move || {
-        let receipt = read_restore_receipt(&receipt)?;
-        let observed = capture_file(&save, &[])?.fingerprint;
-        Ok(SaveComparison {
-            bytes_match: receipt.matches_fingerprint(&observed),
-            snapshot_id: receipt.snapshot_id,
-            size_bytes: observed.size_bytes,
-            sha256: observed.sha256,
-        })
-    })
-    .await?
-}
-
-/// Verify a received save against its restore receipt and publish it to a new path.
-pub async fn copy_restored_save(receipt: &Path, save: &Path, output: &Path) -> Result<SaveRestore> {
-    publish_restored_save(receipt, save, output, None).await
-}
-
-/// Keep a separate received save only if it still matches the reviewed receipt and bytes.
-pub async fn copy_reviewed_restored_save(
-    receipt: &Path,
-    save: &Path,
-    output: &Path,
-    reviewed: SaveComparison,
-) -> Result<SaveRestore> {
-    publish_restored_save(receipt, save, output, Some(reviewed)).await
-}
-
-async fn publish_restored_save(
-    receipt: &Path,
-    save: &Path,
-    output: &Path,
-    reviewed: Option<SaveComparison>,
-) -> Result<SaveRestore> {
-    let receipt = receipt.to_owned();
-    let save = save.to_owned();
-    let output = output.to_owned();
-    tokio::task::spawn_blocking(move || {
-        let receipt = read_restore_receipt(&receipt)?;
-        let received = capture_file(&save, &[])?;
-        let matches = receipt.matches_fingerprint(&received.fingerprint);
-        if reviewed.is_some_and(|review| {
-            !review.bytes_match
-                || !matches
-                || review.snapshot_id != receipt.snapshot_id
-                || review.size_bytes != received.fingerprint.size_bytes
-                || review.sha256 != received.fingerprint.sha256
-        }) {
-            return Err(invalid(
-                "The received save or receipt changed. Verify them again",
-            ));
-        }
-        if !matches {
-            return Err(invalid(
-                "The received save does not match the restore receipt",
-            ));
-        }
-        publish_snapshot_file(
-            receipt.snapshot_id,
-            &output,
-            &received.content,
-            receipt.size_bytes as i64,
-            &received.fingerprint.sha256,
-        )
-    })
-    .await?
-}
-
-fn read_restore_receipt(path: &Path) -> Result<SaveHandoffReceipt> {
-    let input = open_no_follow(path).map_err(|error| file_error(path, error))?;
-    let metadata = input.metadata().map_err(|error| file_error(path, error))?;
-    if !metadata.is_file() || metadata.len() > MAX_SAVE_RECEIPT_BYTES {
-        return Err(invalid(
-            "Choose a regular save restore receipt of 64 KiB or less",
-        ));
-    }
-    let mut bytes = Vec::new();
-    input
-        .take(MAX_SAVE_RECEIPT_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|error| file_error(path, error))?;
-    if bytes.len() as u64 > MAX_SAVE_RECEIPT_BYTES {
-        return Err(invalid(
-            "Choose a regular save restore receipt of 64 KiB or less",
-        ));
-    }
-    if bytes.iter().find(|byte| !byte.is_ascii_whitespace()) != Some(&b'{') {
-        return Err(invalid(
-            "Choose a RAbbitDen save handoff or restore receipt",
-        ));
-    }
-    let invalid_receipt = || invalid("Choose a RAbbitDen save handoff or restore receipt");
-    let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| invalid_receipt())?;
-    let receipt = if value.get("format").is_some() {
-        serde_json::from_slice(&bytes).map_err(|_| invalid_receipt())?
-    } else {
-        let legacy: SaveRestore = serde_json::from_slice(&bytes).map_err(|_| invalid_receipt())?;
-        if legacy.output.is_empty() {
-            return Err(invalid("The save restore receipt has invalid fields"));
-        }
-        SaveHandoffReceipt {
-            format: SaveHandoffFormat::VersionOne,
-            snapshot_id: legacy.snapshot_id,
-            size_bytes: legacy.size_bytes,
-            sha256: legacy.sha256,
-        }
-    };
-    receipt.validated()
 }
 
 impl LibraryLocation {
@@ -507,14 +351,19 @@ impl Library {
         copy_sha256: &str,
         expected: &RetroArchSaveContext,
         destination: &Path,
+        owning_game_id: Option<u32>,
     ) -> Result<SaveSnapshot> {
         let saved = self.retroarch_snapshot(id, copy_id, copy_sha256).await?;
-        if !saved
-            .summary
-            .context
-            .as_ref()
-            .is_some_and(|context| context.0.matches_session_save(expected))
+        let context = saved.summary.retroarch_context();
+        if context
+            .and_then(|context| context.handoff.as_ref())
+            .is_some_and(|handoff| Some(handoff.owning_game_id) != owning_game_id)
         {
+            return Err(invalid(
+                "The received save belongs to a different RetroAchievements game",
+            ));
+        }
+        if !context.is_some_and(|context| context.matches_session_save(expected)) {
             return Err(invalid(
                 "Choose a saved snapshot for this copy and RetroArch setup",
             ));
@@ -586,6 +435,18 @@ impl Library {
         let saved = self
             .retroarch_cartridge_snapshot(id, scope, ra_hash)
             .await?;
+        let context = saved.summary.retroarch_context().ok_or_else(|| {
+            invalid("Choose a managed cartridge save before exporting its receipt")
+        })?;
+        let observed_owner = self
+            .current_retroarch_owner(scope, ra_hash, context.system_id)
+            .await?
+            .filter(|owner| {
+                context
+                    .handoff
+                    .as_ref()
+                    .is_none_or(|origin| origin.owning_game_id == *owner)
+            });
         let requested = requested.to_owned();
         let reserved = workspace_files(&self.database_path);
         tokio::task::spawn_blocking(move || {
@@ -599,7 +460,7 @@ impl Library {
             if reserved.contains(&output) {
                 return Err(Error::BackupDestinationInUse(output));
             }
-            saved.publish_handoff_receipt(&output)
+            saved.publish_handoff_receipt(&output, observed_owner)
         })
         .await?
     }
@@ -935,6 +796,21 @@ impl Library {
     ) -> Result<SaveSnapshot> {
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         require_private_save_workspace(&self.database_path)?;
+        let snapshot =
+            Self::insert_save_snapshot(&mut write, copy_id, copy_sha256, file_name, save, capture)
+                .await?;
+        write.commit().await?;
+        Ok(snapshot)
+    }
+
+    async fn insert_save_snapshot(
+        write: &mut SqliteConnection,
+        copy_id: &str,
+        copy_sha256: Option<&str>,
+        file_name: &str,
+        save: &SaveBytes,
+        capture: Option<RetroArchSnapshotCapture<'_>>,
+    ) -> Result<SaveSnapshot> {
         let recovery_id = capture
             .as_ref()
             .and_then(|capture| capture.recovery_id.as_deref());
@@ -967,7 +843,7 @@ impl Library {
             ));
         }
         if let Some(id) = recovery_id
-            && let Some(existing) = read_snapshot_summary(&mut write, id).await?
+            && let Some(existing) = read_snapshot_summary(write, id).await?
         {
             if existing.copy_id == copy_id
                 && Some(existing.copy_sha256.as_str()) == copy_sha256
@@ -990,14 +866,13 @@ impl Library {
                 .fetch_one(&mut *write)
                 .await?
             {
-                write.commit().await?;
                 return Ok(existing);
             }
             return Err(invalid(
                 "The workspace contains a different save for this recovery record",
             ));
         }
-        let snapshot = sqlx::query_as!(
+        sqlx::query_as!(
             SaveSnapshot,
             r#"INSERT INTO save_snapshots
                 (id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256, content, context)
@@ -1028,9 +903,7 @@ impl Library {
             } else {
                 invalid("Choose a desktop copy from the library")
             }
-        })?;
-        write.commit().await?;
-        Ok(snapshot)
+        })
     }
 
     /// Read workspace save history without reading or modifying the saved file contents.
@@ -1881,6 +1754,7 @@ mod tests {
             account_observed: None,
             mode_observed: None,
             input_snapshot_id: None,
+            handoff: None,
         };
         let order = library.reserve_retroarch_play_order().await.unwrap();
         let id = "a".repeat(32);
@@ -1984,6 +1858,7 @@ mod tests {
             account_observed: None,
             mode_observed: None,
             input_snapshot_id: None,
+            handoff: None,
         };
         #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
         {
@@ -2097,7 +1972,14 @@ mod tests {
         expected.input_snapshot_id = Some(snapshot.id.clone());
         let output = temp.path().join("cartridge.srm");
         let stage = |revision| {
-            library.stage_retroarch_snapshot(&snapshot.id, &copy.id, revision, &expected, &output)
+            library.stage_retroarch_snapshot(
+                &snapshot.id,
+                &copy.id,
+                revision,
+                &expected,
+                &output,
+                None,
+            )
         };
         assert!(matches!(
             stage("different revision").await,
@@ -2160,6 +2042,49 @@ mod tests {
             Err(Error::InvalidSaveSnapshot(_))
         ));
         assert!(!output.exists());
+
+        let received_context = RetroArchSaveContext {
+            handoff: Some(SaveHandoffOrigin {
+                source_snapshot_id: "a".repeat(32),
+                receipt_sha256: "b".repeat(64),
+                owning_game_id: 13,
+            }),
+            ..context()
+        };
+        let received = library
+            .publish_save_snapshot(
+                &copy.id,
+                Some(&copy.sha256),
+                "received.srm",
+                &save,
+                Some(RetroArchSnapshotCapture {
+                    context: &received_context,
+                    launch_order: None,
+                    recovery_id: None,
+                    captured_at: None,
+                }),
+            )
+            .await
+            .unwrap();
+        let stage_received = |owner| {
+            library.stage_retroarch_snapshot(
+                &received.id,
+                &copy.id,
+                &copy.sha256,
+                &expected,
+                &output,
+                owner,
+            )
+        };
+        assert!(matches!(
+            stage_received(Some(15)).await,
+            Err(Error::InvalidSaveSnapshot(
+                "The received save belongs to a different RetroAchievements game"
+            ))
+        ));
+        assert!(!output.exists());
+        assert_eq!(stage_received(Some(13)).await.unwrap().id, received.id);
+        assert_eq!(tokio::fs::read(&output).await.unwrap(), save.content);
 
         assert!(
             library
@@ -2579,7 +2504,7 @@ mod tests {
             let mut connection = library.pool.acquire().await.unwrap();
             let damaged = stored_snapshot(&mut connection, &malformed).await.unwrap();
             assert!(matches!(
-                damaged.publish_handoff_receipt(&output),
+                damaged.publish_handoff_receipt(&output, None),
                 Err(Error::InvalidSaveSnapshot(_))
             ));
             assert!(!output.exists());

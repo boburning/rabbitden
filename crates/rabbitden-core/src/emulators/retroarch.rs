@@ -211,7 +211,100 @@ fn build_save_context(
         account_observed: None,
         mode_observed: None,
         input_snapshot_id: input_snapshot_id.map(str::to_owned),
+        handoff: None,
     }
+}
+
+/// Prepare and check the exact receiving cartridge with the existing launch reader.
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+pub(crate) async fn verify_cartridge_handoff_target(
+    library: &Library,
+    channel: Channel,
+    scope: &RetroArchPlayScope,
+    context: &crate::RetroArchSaveContext,
+    save_size: u64,
+) -> Result<crate::RaPreparedCopy> {
+    let system = match context.system_id {
+        crate::store::GAME_BOY_COLOR_SYSTEM_ID => RetroArchSystem::GameBoy,
+        id => RetroArchSystem::from_system_id(i64::from(id)).map_err(|_| {
+            Error::InvalidSaveSnapshot("This cartridge system cannot receive a managed save")
+        })?,
+    };
+    if !known_save_context(context, scope.page_game_id, &context.ra_hash) {
+        return Err(Error::InvalidSaveSnapshot(
+            "This save requires a different game or RetroArch build and core",
+        ));
+    }
+    let system_setup = RetroArchSetupSystem::from(system);
+    let setup = super::retroarch_setup::read_retroarch_setup(channel, system_setup)
+        .await?
+        .ok_or(Error::InvalidEmulatorInstallation(
+            "Choose a saved RetroArch setup before receiving a cartridge save",
+        ))?;
+    let check = super::retroarch_setup::check_retroarch_setup(
+        setup.executable.into(),
+        setup.core.into(),
+        system_setup,
+    )
+    .await?;
+    if !matches!(check.result, super::RetroArchSetup::Qualified { retroarch_version }
+        if retroarch_version == context.retroarch_version)
+    {
+        return Err(Error::InvalidEmulatorInstallation(
+            "The saved RetroArch files no longer match the save",
+        ));
+    }
+    let workspace = temporary_session(library, Some(channel))?;
+    let raw_color = context.system_id == crate::store::GAME_BOY_COLOR_SYSTEM_ID;
+    let cartridge_path = workspace.path().join(if raw_color {
+        "cartridge.gbc"
+    } else {
+        CartridgeProfile::Standard(system).as_cartridge().1
+    });
+    let preparation = if raw_color {
+        library
+            .prepare_raw_retroarch_play(
+                &scope.copy_id,
+                context.system_id,
+                scope.page_game_id,
+                None,
+                &cartridge_path,
+            )
+            .await?
+    } else {
+        library
+            .prepare_ra_copy(
+                &scope.copy_id,
+                context.system_id,
+                scope.page_game_id,
+                &cartridge_path,
+            )
+            .await?
+    };
+    let RaPreparation::Prepared { copy } = preparation else {
+        return Err(Error::LibraryChanged);
+    };
+    if copy.source_sha256 != scope.source_sha256
+        || copy.output_sha256 != context.content_sha256
+        || copy.ra_hash != context.ra_hash
+    {
+        return Err(Error::LibraryChanged);
+    }
+    let expected = match system {
+        RetroArchSystem::GameBoy => Some(game_boy_save_size(&cartridge_path).await?),
+        #[cfg(target_os = "linux")]
+        RetroArchSystem::NesFamicom => {
+            Some(linux::battery_save::nes_save_size(&cartridge_path).await?)
+        }
+        #[cfg(windows)]
+        RetroArchSystem::NesFamicom => None,
+    };
+    if expected.is_some_and(|expected| expected != save_size) {
+        return Err(Error::InvalidSaveSnapshot(
+            "The save size does not match this cartridge",
+        ));
+    }
+    Ok(*copy)
 }
 
 pub struct RetroArchProbe<'a> {
@@ -906,6 +999,7 @@ pub(super) async fn run_retroarch_content(
                         &copy.source_sha256,
                         &context,
                         &path,
+                        launch_owner,
                     )
                     .await?;
                 if reviewed_snapshot_sha256.is_some() || save_checkpoint && active.is_some() {
@@ -1043,6 +1137,7 @@ pub(super) async fn run_retroarch_content(
                         &copy.source_sha256,
                         &context,
                         &path,
+                        launch_owner,
                     )
                     .await?;
                 if reviewed_snapshot_sha256.is_some() || save_checkpoint && active.is_some() {

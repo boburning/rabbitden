@@ -127,6 +127,7 @@ import {
   watchScanUpdates,
   workspaceDiagnostics,
   workspaceRecovery,
+  cartridgeSaveHandoff,
   saveHandoff,
   saveHistory,
   manualSaves,
@@ -156,6 +157,7 @@ export interface ApplicationClient {
   readonly savedPublicHashPage: typeof savedPublicHashPage | null;
   readonly recovery: typeof workspaceRecovery | null;
   readonly diagnostics?: typeof workspaceDiagnostics;
+  readonly cartridgeSaveHandoff?: typeof cartridgeSaveHandoff;
   readonly saveHandoff: typeof saveHandoff | null;
   readonly saveHistory?: Omit<typeof saveHistory, 'compare'> &
     Partial<Pick<typeof saveHistory, 'compare'>>;
@@ -274,6 +276,7 @@ const nativeClient: ApplicationClient = {
   savedPublicHashPage,
   recovery: workspaceRecovery,
   diagnostics: workspaceDiagnostics,
+  cartridgeSaveHandoff,
   saveHandoff,
   saveHistory,
   manualSaves,

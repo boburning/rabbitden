@@ -2,7 +2,7 @@ use super::{RetroArchFiles, RetroArchSetupSystem};
 #[cfg(all(windows, target_arch = "x86_64"))]
 use crate::Error;
 use crate::{Result, RetroArchSession};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use {
@@ -16,8 +16,8 @@ use {
 };
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
-#[derive(Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RetroArchPlayScope {
     pub copy_id: String,
     pub source_sha256: String,
