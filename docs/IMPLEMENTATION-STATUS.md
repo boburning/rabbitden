@@ -28,6 +28,8 @@ Production Ubuntu 26.04 x64 under WSL2 with GTK and WebKitGTK 2.52.6 paged 52 is
 
 On Linux x64 X11, pinned RetroArch 1.20.0 and FCEUmm loaded the selected 21,952-byte checkpoint in a separate Preview workspace with tracking off. Both workspaces' existing snapshots, game files and adjacent saves kept their bytes. The receiver refused a changed receipt, a same-size changed checkpoint, a cartridge-save receipt format and a mismatched core. This evidence covers the RADen Linux NES route. [Delivery scope](https://github.com/boburning/rabbitden/issues/16#issuecomment-7491240031)
 
+Windows x64 uses the same receipt and RADen commands for two workspaces with the qualified RetroArch 1.22.2 and FCEUmm build. Review uses the saved NES setup and matches the Windows binaries, selected copy, listing and game owner. Automatic continuation still uses a checkpoint from a local session. [Windows delivery scope](https://github.com/boburning/rabbitden/issues/16#issuecomment-7492063667)
+
 ## Follow a verified move of a prepared copy — 2026-12-06
 
 Opening a prepared copy through its verified result or receipt records the selected Library copy ID. When you later use **Locate file** or RADen to verify its new location, **Prepared copies** follows that ID. The exported receipt retains its original path. Library can reopen the exact version at its current location. Library and RADen can rebuild it there.

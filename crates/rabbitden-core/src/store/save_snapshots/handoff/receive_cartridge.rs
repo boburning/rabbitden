@@ -1,12 +1,10 @@
 use super::{
     CartridgeSaveHandoffReview, SaveHandoffFormat, capture_file, invalid, read_restore_receipt,
 };
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use crate::emulators::retroarch::verify_checkpoint_handoff_target;
 use crate::{
     Channel, Error, Library, RaPreparedCopy, Result, RetroArchPlayScope, RetroArchSaveContext,
     SaveHandoffOrigin, SaveSnapshot,
-    emulators::retroarch::verify_cartridge_handoff_target,
+    emulators::retroarch::{verify_cartridge_handoff_target, verify_checkpoint_handoff_target},
     fingerprint::fingerprint_reader,
     paths::{require_private_save_workspace, workspace_files},
     store::{GAME_BOY_COLOR_SYSTEM_ID, LaunchOwner},
@@ -57,7 +55,6 @@ impl Library {
     }
 
     /// Check a received NES checkpoint without adding it to Save history.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     pub async fn review_checkpoint_handoff(
         &self,
         channel: Channel,
@@ -77,7 +74,6 @@ impl Library {
     }
 
     /// Keep a reviewed NES checkpoint as a separate entry for explicit selection.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     pub async fn keep_checkpoint_handoff(
         &self,
         channel: Channel,
@@ -204,7 +200,7 @@ impl Library {
         .await??;
         let incompatible_receipt = || {
             if format == SaveHandoffFormat::Checkpoint {
-                invalid("Choose a Linux NES checkpoint receipt")
+                invalid("Choose a NES checkpoint receipt")
             } else {
                 invalid("Choose a managed cartridge save receipt with game and emulator details")
             }
@@ -219,7 +215,6 @@ impl Library {
             ));
         }
         let mut context = cartridge.context;
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
         let copy = if format == SaveHandoffFormat::Checkpoint {
             verify_checkpoint_handoff_target(self, channel, scope, &context).await?
         } else {
@@ -232,15 +227,6 @@ impl Library {
             )
             .await?
         };
-        #[cfg(windows)]
-        let copy = verify_cartridge_handoff_target(
-            self,
-            channel,
-            scope,
-            &context,
-            save.fingerprint.size_bytes,
-        )
-        .await?;
         if self
             .current_retroarch_owner(scope, &copy.ra_hash, copy.system_id)
             .await?

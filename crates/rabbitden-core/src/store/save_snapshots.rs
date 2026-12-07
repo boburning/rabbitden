@@ -456,8 +456,8 @@ impl Library {
             .await
     }
 
-    /// Export a receipt for an exact, locally identified Linux NES checkpoint.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    /// Export a receipt for an exact, locally identified NES checkpoint.
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     pub async fn export_retroarch_checkpoint_receipt(
         &self,
         id: &str,
@@ -479,7 +479,9 @@ impl Library {
                     crate::RetroArchSystem::NesFamicom,
                 )
             })
-            .ok_or_else(|| invalid("Choose an untracked Linux NES checkpoint for this copy"))?;
+            .ok_or_else(|| {
+                invalid("Choose an untracked NES checkpoint for this copy and RetroArch setup")
+            })?;
         let owner = self
             .current_retroarch_owner(scope, ra_hash, context.system_id)
             .await?

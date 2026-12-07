@@ -256,7 +256,7 @@ pub(crate) async fn verify_cartridge_handoff_target(
     Ok(copy)
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub(crate) async fn verify_checkpoint_handoff_target(
     library: &Library,
     channel: Channel,
@@ -266,7 +266,7 @@ pub(crate) async fn verify_checkpoint_handoff_target(
     let system = RetroArchSystem::NesFamicom;
     if !known_checkpoint_context(context, scope.page_game_id, &context.ra_hash, system) {
         return Err(Error::InvalidSaveSnapshot(
-            "This checkpoint requires the matching Linux NES RetroArch build and core",
+            "This checkpoint requires the matching NES RetroArch build and FCEUmm core",
         ));
     }
     let (copy, _, _) = prepare_handoff_target(library, channel, scope, context, system).await?;
@@ -560,7 +560,9 @@ pub(super) async fn run_retroarch_session_tracked(
     managed: Option<ManagedRetroArchPlay<'_>>,
     probe: Option<RetroArchProbe<'_>>,
 ) -> Result<RetroArchSessionResult> {
-    run_retroarch_content(
+    // The staged launch future holds several workspace reads. Keep it off
+    // the Windows RADen caller's stack when those reads are polled.
+    Box::pin(run_retroarch_content(
         library,
         channel,
         selection,
@@ -568,7 +570,7 @@ pub(super) async fn run_retroarch_session_tracked(
         cancelled,
         managed,
         RetroArchContent::Standard(probe),
-    )
+    ))
     .await
 }
 
