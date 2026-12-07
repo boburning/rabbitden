@@ -1,7 +1,9 @@
-use super::{ParsedPreparationReceipt, RaLocalNesPatchFormat, RecordedLocalNesPatch, invalid};
+use super::{
+    ParsedPreparationReceipt, RaPreparedPatchRecovery, RaPreparedPatchRecoveryInput, RecordedPatch,
+    invalid,
+};
 use crate::{Library, RaPreparation, RaPreparedCopyOpen, Result};
 use serde::{Deserialize, Serialize};
-use std::path::Path;
 
 const PAGE_SIZE: usize = 12;
 
@@ -29,7 +31,7 @@ pub struct RaPreparedCopyHistoryItem {
     pub listing_title: String,
     pub recorded_at: String,
     pub source_sha256: String,
-    pub rebuild_patch_format: Option<RaLocalNesPatchFormat>,
+    pub patch_recovery: Option<RaPreparedPatchRecovery>,
 }
 
 struct HistoryRow {
@@ -101,16 +103,14 @@ impl Library {
                 .take(PAGE_SIZE)
                 .map(|row| {
                     let receipt = row.verify(&source_copy_id)?;
-                    let rebuild_patch_format = receipt
-                        .local_nes_patch()
-                        .as_ref()
-                        .map(RecordedLocalNesPatch::format);
+                    let patch_recovery =
+                        receipt.recorded_patch().as_ref().map(RecordedPatch::route);
                     Ok(RaPreparedCopyHistoryItem {
                         output: row.output_path,
                         listing_title: receipt.copy.listing.title,
                         recorded_at: row.recorded_at,
                         source_sha256: receipt.copy.source_sha256,
-                        rebuild_patch_format,
+                        patch_recovery,
                     })
                 })
                 .collect::<Result<_>>()?;
@@ -139,14 +139,13 @@ impl Library {
             .await
     }
 
-    /// Rebuild a missing recorded NES copy from the exact local patch.
-    pub async fn rebuild_saved_nes_patch(
+    /// Rebuild a missing copy from its saved receipt and exact patch route.
+    pub async fn rebuild_saved_prepared_copy(
         &self,
         source_copy_id: &str,
         source_sha256: &str,
         output: &str,
-        format: RaLocalNesPatchFormat,
-        patch: &Path,
+        input: RaPreparedPatchRecoveryInput,
     ) -> Result<RaPreparation> {
         let receipt = self
             .saved_preparation_receipt(source_copy_id, output)
@@ -155,7 +154,7 @@ impl Library {
         if receipt.copy.source_sha256 != source_sha256 {
             return Err(invalid("The selected source has changed"));
         }
-        self.rebuild_parsed_nes_patch(receipt, format, patch).await
+        self.rebuild_parsed_prepared_copy(receipt, input).await
     }
 
     async fn saved_preparation_receipt(
@@ -185,7 +184,7 @@ impl Library {
 mod tests {
     use super::*;
     use crate::RaPreparation;
-    use std::fs;
+    use std::{fs, path::Path};
 
     #[tokio::test]
     async fn pages_saved_receipts_and_reopens_only_the_selected_verified_output() {
@@ -260,7 +259,7 @@ mod tests {
         let item = &second.copies[0];
         assert!(!first.copies.iter().any(|entry| entry.output == item.output));
         assert_eq!(item.source_sha256, source.sha256);
-        assert_eq!(item.rebuild_patch_format, None);
+        assert_eq!(item.patch_recovery, None);
         assert!(outputs.contains(&item.output));
         assert!(
             library

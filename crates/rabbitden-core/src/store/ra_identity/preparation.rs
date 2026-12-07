@@ -42,7 +42,7 @@ pub(super) fn valid_ips_source_sha256(digest: &str) -> bool {
 }
 
 pub use open_prepared_copy::{RaPreparedCopyOpen, RaPreparedCopyOpenRequest};
-pub(super) use recovery::PreparationRecovery;
+pub(super) use recovery::{PreparationRecovery, RecordedRebuildPatch};
 pub use reviewed_catalog_patch::{RaCatalogPatchReview, RaCatalogPatchReviewResult};
 pub use reviewed_nes_patch::{RaNesPatchResult, RaNesPatchReview};
 
@@ -974,6 +974,11 @@ impl Library {
                 ra_hash: reference.target_ra_hash,
             });
         }
+        if let Some(recovery) = &recovery {
+            recovery
+                .check_workspace(&mut read, copy_id, &source)
+                .await?;
+        }
         drop(read);
         let requested = output.to_owned();
         let output =
@@ -1072,19 +1077,6 @@ impl Library {
         patch: Option<PatchInput>,
         selection: PreparationSource,
     ) -> Result<RaPreparation> {
-        // Keep staged rebuild files outside concurrent inventory observations.
-        let _inventory = if let PreparationSource::Recovery(recovery) = &selection
-            && recovery.is_workspace_rebuild()
-        {
-            let database = self.database_path.clone();
-            Some(
-                tokio::task::spawn_blocking(move || try_claim_scan(&database))
-                    .await??
-                    .ok_or(Error::ScanInProgress)?,
-            )
-        } else {
-            None
-        };
         let mut read = self.pool.acquire().await?;
         let Some(source) = probe_source(&mut read, &copy_id).await? else {
             return Ok(rejected(RaHashStatus::CopyUnavailable));
@@ -1265,6 +1257,21 @@ impl Library {
             return Ok(RaPreparation::ListingUnverified { ra_hash });
         }
         drop(read);
+
+        // Keep staged rebuild files outside concurrent inventory observations.
+        let _inventory = if recovery
+            .as_ref()
+            .is_some_and(PreparationRecovery::is_workspace_rebuild)
+        {
+            let database = self.database_path.clone();
+            Some(
+                tokio::task::spawn_blocking(move || try_claim_scan(&database))
+                    .await??
+                    .ok_or(Error::ScanInProgress)?,
+            )
+        } else {
+            None
+        };
 
         let selected = source.clone();
         let (staged, recovery) = tokio::task::spawn_blocking(move || {
@@ -2528,6 +2535,190 @@ mod tests {
 
     #[cfg(feature = "ra-web-api")]
     #[tokio::test]
+    async fn recorded_catalog_copy_preserves_inventory_during_scans_and_route_changes() {
+        use crate::{RaLocalNesPatchFormat, RaPreparedPatchRecovery, RaPreparedPatchRecoveryInput};
+
+        let work = tempfile::tempdir().unwrap();
+        let games = work.path().join("games");
+        fs::create_dir(&games).unwrap();
+        let mut input = vec![0_u8; 16 + 16_384];
+        input[..5].copy_from_slice(b"NES\x1a\x01");
+        let source = games.join("original.nes");
+        fs::write(&source, &input).unwrap();
+        let adjacent_save = games.join("original.srm");
+        fs::write(&adjacent_save, b"original save").unwrap();
+
+        let mut target = input.clone();
+        target[16] = 42;
+        let target_hash = rabbitden_rcheevos::hash_ines(&target).unwrap();
+        let mut archive = zip::ZipWriter::new_stream(Vec::new());
+        archive
+            .start_file("checked.bps", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        archive.write_all(&literal_bps(&input, &target)).unwrap();
+        let archive = archive.finish().unwrap().into_inner();
+
+        let library = Library::open(work.path().join("workspace/library.sqlite3"))
+            .await
+            .unwrap();
+        library.scan(&games).await.unwrap();
+        let entry = library
+            .snapshot()
+            .await
+            .unwrap()
+            .entries
+            .into_iter()
+            .find(|entry| entry.file_name == "original.nes")
+            .unwrap();
+        let listing = work.path().join("listing.json");
+        let mut capture = serde_json::json!({
+            "formatVersion": 2, "systemId": 7, "pageGameId": 99,
+            "sourceUrl": "https://retroachievements.org/game/99/hashes",
+            "title": "Synthetic cartridge", "capturedAt": "2026-01-01T00:00:00Z",
+            "listedHashCount": 1,
+            "hashes": [{"md5": target_hash, "labels": [], "patchUrl":
+                "https://raw.githubusercontent.com/RetroAchievements/RAPatches/main/NES/recorded.zip"}]
+        });
+        fs::write(&listing, serde_json::to_vec(&capture).unwrap()).unwrap();
+        let saved = library.import_ra_capture(&listing).await.unwrap();
+        let reference = library
+            .preparation_patch_reference(7, 99, &target_hash)
+            .await
+            .unwrap()
+            .unwrap();
+        let output = games.join("prepared.nes");
+        let result = library
+            .prepare_resolved_catalog_patch(
+                CatalogPreparation {
+                    copy_id: &entry.id,
+                    source_sha256: Some(&entry.sha256),
+                    cartridge: CartridgeSystem::Nes,
+                    listing: ListingSelection {
+                        capture_sha256: Some(saved.capture_sha256.clone()),
+                        retain_receipt: true,
+                        ..ListingSelection::current(7, 99)
+                    },
+                    recovery: None,
+                },
+                reference,
+                &output,
+                |_| async { Ok(Zeroizing::new(archive.clone())) },
+            )
+            .await
+            .unwrap();
+        let RaPreparation::Prepared { copy } = &result else {
+            panic!("Expected a recorded catalog preparation");
+        };
+        assert_eq!(fs::read(&copy.output).unwrap(), target);
+        let history = library
+            .prepared_copy_history(&entry.id, None)
+            .await
+            .unwrap();
+        assert_eq!(
+            history.copies[0].patch_recovery,
+            Some(RaPreparedPatchRecovery::CatalogBps)
+        );
+
+        let exported = work.path().join("prepared.json");
+        fs::write(&exported, serde_json::to_vec(&result).unwrap()).unwrap();
+        fs::remove_file(&copy.output).unwrap();
+        let output = copy.output.to_str().unwrap();
+        assert!(matches!(
+            library
+                .open_saved_prepared_copy(&entry.id, &entry.sha256, output)
+                .await
+                .unwrap(),
+            RaPreparedCopyOpen::OutputMissing
+        ));
+        assert!(matches!(
+            library
+                .rebuild_prepared_copy(
+                    &exported,
+                    RaPreparedPatchRecoveryInput::LocalNes {
+                        format: RaLocalNesPatchFormat::Bps,
+                        patch: work.path().join("not-the-catalog.bps"),
+                    }
+                )
+                .await,
+            Err(Error::InvalidStoredValue(_))
+        ));
+
+        let revision = library.library_overview().await.unwrap().revision;
+        let fingerprint: String = sqlx::query_scalar(
+            "SELECT receipt_sha256 FROM prepared_copy_receipts WHERE source_copy_id = ?",
+        )
+        .bind(&entry.id)
+        .fetch_one(&library.pool)
+        .await
+        .unwrap();
+        let recovery = PreparationRecovery::from_receipt(
+            &serde_json::to_value(&result).unwrap(),
+            &copy.output,
+            Some(fingerprint),
+        )
+        .unwrap();
+        let reference = library
+            .preparation_patch_reference(7, 99, &target_hash)
+            .await
+            .unwrap()
+            .unwrap();
+        let scan = try_claim_scan(&library.database_path).unwrap().unwrap();
+        let rebuild = library
+            .prepare_resolved_catalog_patch(
+                CatalogPreparation {
+                    copy_id: &entry.id,
+                    source_sha256: None,
+                    cartridge: CartridgeSystem::Nes,
+                    listing: ListingSelection {
+                        capture_sha256: Some(saved.capture_sha256),
+                        ..ListingSelection::current(7, 99)
+                    },
+                    recovery: Some(recovery),
+                },
+                reference,
+                &copy.output,
+                |_| async { Ok(Zeroizing::new(archive)) },
+            )
+            .await;
+        drop(scan);
+        assert!(matches!(rebuild, Err(Error::ScanInProgress)), "{rebuild:?}");
+        assert!(!copy.output.exists());
+        assert_eq!(fs::read_dir(&games).unwrap().count(), 2);
+        assert_eq!(library.library_overview().await.unwrap().revision, revision);
+
+        capture["capturedAt"] = "2026-01-02T00:00:00Z".into();
+        capture["hashes"][0]["patchUrl"] =
+            "https://raw.githubusercontent.com/RetroAchievements/RAPatches/main/NES/replacement.zip".into();
+        fs::write(&listing, serde_json::to_vec(&capture).unwrap()).unwrap();
+        library.import_ra_capture(&listing).await.unwrap();
+        let revision = library.library_overview().await.unwrap().revision;
+        assert!(matches!(
+            library
+                .rebuild_saved_prepared_copy(
+                    &entry.id,
+                    &entry.sha256,
+                    output,
+                    RaPreparedPatchRecoveryInput::CatalogBps,
+                )
+                .await
+                .unwrap(),
+            RaPreparation::PatchReferenceChanged
+        ));
+        assert!(matches!(
+            library
+                .rebuild_prepared_copy(&exported, RaPreparedPatchRecoveryInput::CatalogBps)
+                .await
+                .unwrap(),
+            RaPreparation::PatchReferenceChanged
+        ));
+        assert!(!copy.output.exists());
+        assert_eq!(library.library_overview().await.unwrap().revision, revision);
+        assert_eq!(fs::read(source).unwrap(), input);
+        assert_eq!(fs::read(adjacent_save).unwrap(), b"original save");
+    }
+
+    #[cfg(feature = "ra-web-api")]
+    #[tokio::test]
     async fn catalog_patch_requires_the_selected_hash_even_when_another_hash_matches_the_game() {
         use crate::ra_web_api::{RaPublicClient, loopback_archive_exchange};
 
@@ -2629,6 +2820,7 @@ mod tests {
             PreparationRecovery::from_receipt(
                 &recovery_receipt,
                 Path::new(recovery_receipt["copy"]["output"].as_str().unwrap()),
+                None,
             )
             .unwrap()
         };

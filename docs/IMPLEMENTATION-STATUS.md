@@ -2,6 +2,12 @@
 
 Original bootstrap recorded 2026-12-02. Product: **RAbbitDen**. CLI: **RADen**, invoked as **`raden`**. The earlier `rden` name is superseded; no old alias ships. F0 is the original preparatory baseline. Later slices are summarized below and in their linked issues. The original F1 production-foundation milestone requires its own integrated acceptance evidence.
 
+## Rebuild a missing catalog-patched copy — 2026-12-06
+
+**Prepared copies** can rebuild a missing output from its recorded RAPatches archive. The app checks the saved listing and patch route before it downloads. It verifies the archive, cartridge and output against the receipt. RADen can use the exported receipt with `rebuild-prepared-copy <receipt.json> --catalog-patch`.
+
+On Ubuntu 26.04 x64 under WSL2 with GTK and WebKitGTK 2.52.6, Library restored the 524,288-byte English DINOPREHÍS! Game Boy copy from its recorded public patch after an offline attempt left the path empty. RADen restored it again from the exported receipt. Both open actions returned to the earlier copy ID and its 8,192-byte save snapshot. A controlled changed patch link was refused by Library and RADen. The publisher's cartridge and adjacent save kept their bytes. [Delivery scope](https://github.com/boburning/rabbitden/issues/14#issuecomment-7469311723) · [Public listing](https://retroachievements.org/game/30164/hashes)
+
 ## Rebuild a missing NES BPS copy — 2026-12-06
 
 In **Prepared copies**, choose **Rebuild copy** after Library finds a missing result from a local NES BPS patch. Select the original patch file or archive. The app verifies the recorded recipe and writes to the recorded location. Choose **Open prepared copy** to verify and select that version. For an exported receipt, RADen also accepts the original BPS patch with `--bps-patch`.

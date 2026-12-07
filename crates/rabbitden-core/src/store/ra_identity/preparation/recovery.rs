@@ -1,6 +1,6 @@
 use super::{
-    Library, ListingSelection, NES_SYSTEM_ID, PatchInput, PreparationSource, ProbeSource,
-    RaPreparation, RaPreparedCopyOpenRequest, RaPreparedPatch, Result,
+    Library, ListingSelection, PatchInput, PreparationSource, ProbeSource, RaPreparation,
+    RaPreparedCopyOpenRequest, RaPreparedPatch, Result,
 };
 use crate::{
     Error,
@@ -47,6 +47,7 @@ impl PreparationRecovery {
     pub(in crate::store::ra_identity) fn from_receipt(
         receipt: &Value,
         destination: &Path,
+        workspace_fingerprint: Option<String>,
     ) -> Result<Self> {
         let receipt = RecoveryReceipt::deserialize(&receipt["copy"]).map_err(|error| {
             Error::InvalidStoredValue(format!("Invalid preparation recovery evidence. {error}"))
@@ -58,7 +59,7 @@ impl PreparationRecovery {
         Ok(Self {
             receipt,
             parent,
-            workspace_fingerprint: None,
+            workspace_fingerprint,
         })
     }
 
@@ -184,31 +185,105 @@ fn destination_parent(output: &Path) -> Result<same_file::Handle> {
     same_file::Handle::from_file(file).map_err(|error| file_error(parent, error))
 }
 
+pub(in crate::store::ra_identity) enum RecordedRebuildPatch {
+    Local(PatchInput),
+    CatalogBps,
+}
+
 impl Library {
-    pub(in crate::store::ra_identity) async fn prepare_recorded_nes_patch(
+    pub(in crate::store::ra_identity) async fn prepare_recorded_patch(
         &self,
         request: RaPreparedCopyOpenRequest,
-        patch: PatchInput,
+        patch: RecordedRebuildPatch,
         receipt: Value,
         fingerprint: String,
     ) -> Result<RaPreparation> {
         let output = request.output.clone();
-        let mut recovery = tokio::task::spawn_blocking(move || {
-            PreparationRecovery::from_receipt(&receipt, &output)
+        let recovery = tokio::task::spawn_blocking(move || {
+            PreparationRecovery::from_receipt(&receipt, &output, Some(fingerprint))
         })
         .await??;
-        recovery.workspace_fingerprint = Some(fingerprint);
-        self.start_cartridge_preparation(
-            &request.source_copy_id,
-            ListingSelection {
-                system_id: NES_SYSTEM_ID,
-                page_game_id: request.page_game_id,
-                capture_sha256: Some(request.listing_capture_sha256),
-                retain_receipt: false,
+        let listing = ListingSelection {
+            system_id: request.system_id,
+            page_game_id: request.page_game_id,
+            capture_sha256: Some(request.listing_capture_sha256),
+            retain_receipt: false,
+        };
+        match patch {
+            RecordedRebuildPatch::Local(patch) => {
+                self.start_cartridge_preparation(
+                    &request.source_copy_id,
+                    listing,
+                    &request.output,
+                    Some(patch),
+                    PreparationSource::Recovery(Box::new(recovery)),
+                )
+                .await
+            }
+            #[cfg(feature = "ra-web-api")]
+            RecordedRebuildPatch::CatalogBps => {
+                self.prepare_recovered_catalog_patch(
+                    &request.source_copy_id,
+                    listing,
+                    &request.output,
+                    recovery,
+                )
+                .await
+            }
+            #[cfg(not(feature = "ra-web-api"))]
+            RecordedRebuildPatch::CatalogBps => Err(Error::InvalidStoredValue(
+                "Catalog patch recovery is unavailable in this build".into(),
+            )),
+        }
+    }
+
+    #[cfg(feature = "ra-web-api")]
+    async fn prepare_recovered_catalog_patch(
+        &self,
+        copy_id: &str,
+        listing: ListingSelection,
+        output: &Path,
+        recovery: PreparationRecovery,
+    ) -> Result<RaPreparation> {
+        let Some(cartridge) = CartridgeSystem::for_system(listing.system_id) else {
+            return Ok(rejected(RaHashStatus::UnsupportedSystem));
+        };
+        if let Some(refusal) = invalid_requested_output(output, cartridge) {
+            return Ok(refusal);
+        }
+        let Some(reference) = self
+            .preparation_patch_reference(
+                listing.system_id,
+                listing.page_game_id,
+                recovery.ra_hash(),
+            )
+            .await?
+        else {
+            return Ok(RaPreparation::PatchNotListed);
+        };
+        let recorded_catalog = recovery
+            .receipt
+            .patch
+            .as_ref()
+            .and_then(|patch| patch.get("catalog"));
+        if !recorded_catalog.is_some_and(|catalog| {
+            catalog["downloadUrl"].as_str() == Some(reference.download_url.as_str())
+                && catalog["source"]["captureSha256"].as_str()
+                    == Some(reference.source.capture_sha256.as_str())
+        }) {
+            return Ok(RaPreparation::PatchReferenceChanged);
+        }
+        self.prepare_resolved_catalog_patch(
+            CatalogPreparation {
+                copy_id,
+                source_sha256: None,
+                cartridge,
+                listing,
+                recovery: Some(recovery),
             },
-            &request.output,
-            Some(patch),
-            PreparationSource::Recovery(Box::new(recovery)),
+            reference,
+            output,
+            |url| self.fetch_patch_archive(url),
         )
         .await
     }
@@ -233,38 +308,12 @@ impl Library {
                         "The catalog target differs from the saved preparation receipt".into(),
                     ));
                 }
-                let Some(cartridge) = CartridgeSystem::for_system(system) else {
-                    return Ok(rejected(RaHashStatus::UnsupportedSystem));
-                };
-                if let Some(refusal) = invalid_requested_output(output, cartridge) {
-                    return Ok(refusal);
-                }
-                let Some(reference) = self
-                    .preparation_patch_reference(system, page, recovery.ra_hash())
-                    .await?
-                else {
-                    return Ok(RaPreparation::PatchNotListed);
-                };
-                let recorded_url = recovery
-                    .receipt
-                    .patch
-                    .as_ref()
-                    .and_then(|patch| patch["catalog"]["downloadUrl"].as_str());
-                if recorded_url != Some(reference.download_url.as_str()) {
-                    return Ok(RaPreparation::PatchReferenceChanged);
-                }
                 return self
-                    .prepare_resolved_catalog_patch(
-                        CatalogPreparation {
-                            copy_id: &request.copy_id,
-                            source_sha256: None,
-                            cartridge,
-                            listing: ListingSelection::current(system, page),
-                            recovery: Some(recovery),
-                        },
-                        reference,
+                    .prepare_recovered_catalog_patch(
+                        &request.copy_id,
+                        ListingSelection::current(system, page),
                         output,
-                        |url| self.fetch_patch_archive(url),
+                        recovery,
                     )
                     .await;
             }
