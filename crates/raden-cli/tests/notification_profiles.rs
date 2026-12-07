@@ -1,4 +1,5 @@
 use serde_json::{Value, json};
+use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 use std::process::{Command, Output};
 use tempfile::TempDir;
 
@@ -28,8 +29,8 @@ fn sources(effective: &Value) -> Value {
     )
 }
 
-#[test]
-fn resolves_each_choice_from_the_narrowest_saved_scope() {
+#[tokio::test]
+async fn resolves_each_choice_from_the_narrowest_saved_scope() {
     let temp = TempDir::new().unwrap();
     let profiles = |workspace: &str, args: &[&str], expected| {
         let args = [&["notification-profiles"][..], args].concat();
@@ -44,18 +45,58 @@ fn resolves_each_choice_from_the_narrowest_saved_scope() {
         &["set", "--device", " \t ", "--size", "small"],
         &["set", "--device", "Hand\u{7}held", "--size", "small"],
         &["set", "--device", &"x".repeat(65), "--size", "small"],
+        &["set", "--device", "A\u{202e}B", "--size", "small"],
+        &["set", "--device", "Hand\u{200b}", "--size", "small"],
     ] {
         assert_eq!(
             run(refused, 1)["error"]["code"],
             "invalid_notification_profile"
         );
     }
+    assert_eq!(
+        run(&["remove", "--device", "Handheld"], 1)["error"]["code"],
+        "filesystem_error"
+    );
     assert!(!temp.path().join("workspace").exists());
 
     run(
         &["set", "--preset", "quiet-story", "--placement", "top-left"],
         0,
     );
+
+    // The schema refuses device names that RAbbitDen could not read back, so a
+    // hand-edited database or replacement backup cannot hide a profile from the list.
+    let database = temp.path().join("workspace/library.sqlite3");
+    let mut connection =
+        SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&database))
+            .await
+            .unwrap();
+    for label in [
+        "\tX".to_owned(),
+        "\u{a0}X".to_owned(),
+        "Y".repeat(65),
+        "Z\u{7}".to_owned(),
+        "A\u{202e}B".to_owned(),
+        "N\0".to_owned(),
+    ] {
+        let error = sqlx::query(
+            "INSERT INTO notification_profiles (game_id, device_label, size, updated_at)
+             VALUES (0, ?, 'small', '2026-12-07T00:00:00Z')",
+        )
+        .bind(&label)
+        .execute(&mut connection)
+        .await
+        .unwrap_err();
+        assert_eq!(
+            error
+                .as_database_error()
+                .and_then(|error| error.code())
+                .as_deref(),
+            Some("275"),
+            "{label:?}"
+        );
+    }
+    connection.close().await.unwrap();
     let device = run(
         &[
             "set",
@@ -125,7 +166,7 @@ fn resolves_each_choice_from_the_narrowest_saved_scope() {
             "leaderboardNotices": [true, "game"],
         })
     );
-    let kinds: Vec<_> = both["appliedScopes"]
+    let kinds: Vec<_> = both["matchingScopes"]
         .as_array()
         .unwrap()
         .iter()
@@ -223,6 +264,7 @@ fn resolves_each_choice_from_the_narrowest_saved_scope() {
             fingerprint,
         ],
     );
+    assert_eq!(profiles("restored", &["list"], 0), everything);
     workspace("restored", &["backup-workspace", "preserved.sqlite3"]);
     run(&["remove", "--device", "Living room/TV"], 0);
     let changed = run(&["list"], 0);

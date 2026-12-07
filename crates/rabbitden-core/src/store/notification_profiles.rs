@@ -61,8 +61,7 @@ pub enum NotificationText {
 }
 
 /// A starting point that fills the content choices when a profile is saved.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotificationPreset {
     QuietStory,
     AchievementHunt,
@@ -314,7 +313,8 @@ pub struct EffectiveNotificationChoice<T> {
 #[serde(rename_all = "camelCase")]
 pub struct EffectiveNotificationProfile {
     pub scope: NotificationScope,
-    pub applied_scopes: Vec<NotificationScope>,
+    /// Saved scopes that match the request, narrowest first. Each choice names its own source.
+    pub matching_scopes: Vec<NotificationScope>,
     pub placement: EffectiveNotificationChoice<NotificationPlacement>,
     pub size: EffectiveNotificationChoice<NotificationSize>,
     pub badge: EffectiveNotificationChoice<bool>,
@@ -482,7 +482,7 @@ impl LibraryLocation {
             leaderboard_notices: resolve(&layers, DEFAULTS.leaderboard_notices, |c| {
                 c.leaderboard_notices
             }),
-            applied_scopes: layers.into_iter().map(|layer| layer.scope).collect(),
+            matching_scopes: layers.into_iter().map(|layer| layer.scope).collect(),
             scope: requested,
             applied_to_emulator: false,
         })
@@ -571,6 +571,10 @@ impl LibraryLocation {
 
     /// Remove one scope's profile so it inherits every choice. Returns whether one existed.
     pub async fn remove_notification_profile(&self, scope: &NotificationScope) -> Result<bool> {
+        // Check read-only first so removing from a missing workspace does not create one.
+        if self.notification_profile(scope).await?.is_none() {
+            return Ok(false);
+        }
         let library = self.open().await?;
         let game = scope.stored_game();
         let device = scope.stored_device();
@@ -628,12 +632,29 @@ fn normalize_device_label(label: &str) -> Result<String> {
             "Keep the device name within 64 characters",
         ));
     }
-    if label.chars().any(char::is_control) {
+    if label.chars().any(is_hidden_character) {
         return Err(Error::InvalidNotificationProfile(
-            "Remove control characters from the device name",
+            "Use only visible characters in the device name",
         ));
     }
     Ok(label.to_owned())
+}
+
+/// Control, bidirectional and invisible format characters would make device names
+/// look alike or print differently. Keep this set in step with migration 0072.
+fn is_hidden_character(character: char) -> bool {
+    character.is_control()
+        || matches!(
+            character,
+            '\u{ad}'
+                | '\u{61c}'
+                | '\u{180e}'
+                | '\u{200b}'..='\u{200f}'
+                | '\u{202a}'..='\u{202e}'
+                | '\u{2060}'..='\u{206f}'
+                | '\u{feff}'
+                | '\u{fff9}'..='\u{fffb}'
+        )
 }
 
 /// Page tokens are `<game ID or 0>/<device label>`. Labels can contain `/`.
