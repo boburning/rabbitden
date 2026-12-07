@@ -253,12 +253,18 @@ fn decode_saved_hash_page(bytes: &[u8], time: Timestamp) -> Result<(Capture, Str
 
 impl Capture {
     fn validate(&mut self) -> Result<()> {
-        if !matches!(self.format_version, 1 | 2)
-            || !supports_cartridge_system(self.system_id)
-            || self.page_game_id == 0
-        {
+        if !supports_cartridge_system(self.system_id) {
             return Err(invalid(
                 "Expected format 1 or 2, a supported system, and a positive game ID",
+            ));
+        }
+        self.validate_listing()
+    }
+
+    fn validate_listing(&mut self) -> Result<()> {
+        if !matches!(self.format_version, 1 | 2) || self.system_id == 0 || self.page_game_id == 0 {
+            return Err(invalid(
+                "Expected format 1 or 2 and positive system and game IDs",
             ));
         }
         if self.source_url != source_url(i64::from(self.page_game_id)) {

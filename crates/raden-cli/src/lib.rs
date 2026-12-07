@@ -3903,7 +3903,7 @@ fn print_ra_hash_page_review(review: &rabbitden_core::RaHashPageReview) {
     } else {
         println!("There is no saved listing for this system and game page.");
     }
-    if !review.would_update {
+    if !review.would_update && !matches!(&review.raw_copy_matches, RawMatches::SystemUnavailable) {
         println!("This capture is already saved.");
         return;
     }
@@ -3920,7 +3920,7 @@ fn print_ra_hash_page_review(review: &rabbitden_core::RaHashPageReview) {
             None
         }
         RawMatches::SystemUnavailable => {
-            println!("Saved raw-copy comparison is unavailable for this system.");
+            println!("Import and saved raw-copy comparison are unavailable for this system.");
             None
         }
     };

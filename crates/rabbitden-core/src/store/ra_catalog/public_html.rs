@@ -481,6 +481,22 @@ mod tests {
         let applied = library.import_ra_hash_page(&file, LATER).await.unwrap();
         assert_eq!(applied.capture_sha256, review.candidate.capture_sha256);
 
+        let before = library.library_overview().await.unwrap().revision;
+        let unsupported = local_page.replace(r#""system":{"id":7}"#, r#""system":{"id":41}"#);
+        std::fs::write(&file, unsupported).unwrap();
+        let preview = location.review_ra_hash_page(&file, LATER).await.unwrap();
+        assert!(!preview.would_update);
+        assert_eq!(preview.added[0].ra_hash, RAW_HASH);
+        assert!(matches!(
+            preview.raw_copy_matches,
+            RaHashPageRawCopyMatches::SystemUnavailable
+        ));
+        assert!(matches!(
+            library.import_ra_hash_page(&file, LATER).await,
+            Err(Error::InvalidRaCapture(_))
+        ));
+        assert_eq!(library.library_overview().await.unwrap().revision, before);
+
         let begin = PAGE.find("\"hashes\":").unwrap() + "\"hashes\":".len();
         let end = PAGE.find(",\n\"untestedHashes\"").unwrap();
         let empty = format!("{}[]{}", &PAGE[..begin], &PAGE[end..])

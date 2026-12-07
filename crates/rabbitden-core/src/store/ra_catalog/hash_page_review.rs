@@ -86,7 +86,7 @@ impl LibraryLocation {
         captured_at: &str,
     ) -> Result<RaHashPageReview> {
         let (mut candidate, capture_sha256) = read_saved_hash_page(path, captured_at).await?;
-        candidate.validate()?;
+        candidate.validate_listing()?;
         let capture_time = parse_capture_time(&candidate.captured_at)?;
         let opened = async {
             let workspace = route_database_path(self)?;
@@ -153,16 +153,19 @@ async fn review_listing(
     if !would_update && (!added.is_empty() || !removed.is_empty() || !changed.is_empty()) {
         return Err(invalid_saved_listing());
     }
-    let raw_copy_matches = match read {
-        Some(read) => {
+    let system = CartridgeSystem::for_system(candidate.system_id);
+    let raw_copy_matches = match (system, read) {
+        (None, _) => RaHashPageRawCopyMatches::SystemUnavailable,
+        (Some(system), Some(read)) => {
             let hashes = added
                 .iter()
                 .chain(&removed)
                 .chain(changed.iter().map(|change| &change.after))
                 .map(|row| row.ra_hash.clone());
-            read_raw_copy_matches(read, candidate.system_id, hashes).await?
+            read_raw_copy_matches(read, candidate.system_id, system.reader_version(), hashes)
+                .await?
         }
-        None => RaHashPageRawCopyMatches::WorkspaceUnavailable,
+        (Some(_), None) => RaHashPageRawCopyMatches::WorkspaceUnavailable,
     };
     Ok(RaHashPageReview {
         system_id: candidate.system_id,
@@ -175,7 +178,7 @@ async fn review_listing(
             hash_count: candidate.listed_hash_count,
         },
         previous,
-        would_update,
+        would_update: would_update && system.is_some(),
         added,
         removed,
         changed,
@@ -186,18 +189,15 @@ async fn review_listing(
 async fn read_raw_copy_matches(
     read: &mut SqliteConnection,
     system_id: u32,
+    reader_version: &'static str,
     hashes: impl Iterator<Item = String>,
 ) -> Result<RaHashPageRawCopyMatches> {
-    let Some(system) = CartridgeSystem::for_system(system_id) else {
-        return Ok(RaHashPageRawCopyMatches::SystemUnavailable);
-    };
     let mut counts_by_hash: BTreeMap<_, _> = hashes.map(|hash| (hash, 0)).collect();
     if counts_by_hash.is_empty() {
         return Ok(RaHashPageRawCopyMatches::Available { counts_by_hash });
     }
     let hashes = serde_json::to_string(&counts_by_hash.keys().collect::<Vec<_>>())?;
     let system_id = i64::from(system_id);
-    let reader_version = system.reader_version();
     let rows = sqlx::query!(
         r#"SELECT o.ra_hash, COUNT(*) AS "copy_count!: i64"
            FROM json_each(?) AS changed
