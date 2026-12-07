@@ -104,7 +104,7 @@ export const commands = {
 	openPreparedCopyReceipt: (receipt: string, sourceCopyId: string, sourceSha256: string, options?: InvokeOptions) => typedError<RaPreparedCopyOpen_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("open_prepared_copy_receipt", { receipt, sourceCopyId, sourceSha256 }, options)),
 	getPreparedCopyHistory: (sourceCopyId: string, before: RaPreparedCopyHistoryCursor | null, options?: InvokeOptions) => typedError<RaPreparedCopyHistoryPage_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_prepared_copy_history", { sourceCopyId, before }, options)),
 	openSavedPreparedCopy: (sourceCopyId: string, sourceSha256: string, output: string, options?: InvokeOptions) => typedError<RaPreparedCopyOpen_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("open_saved_prepared_copy", { sourceCopyId, sourceSha256, output }, options)),
-	rebuildSavedNesPatch: (sourceCopyId: string, sourceSha256: string, output: string, format: RaLocalNesPatchFormat, patch: string, options?: InvokeOptions) => typedError<RaPreparation_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("rebuild_saved_nes_patch", { sourceCopyId, sourceSha256, output, format, patch }, options)),
+	rebuildSavedPreparedCopy: (sourceCopyId: string, sourceSha256: string, output: string, input: RaPreparedPatchRecoveryInput, options?: InvokeOptions) => typedError<RaPreparation_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("rebuild_saved_prepared_copy", { sourceCopyId, sourceSha256, output, input }, options)),
 	reviewCatalogPatch: (copyId: string, sourceSha256: string, systemId: number, pageGameId: number, targetRaHash: string | null, options?: InvokeOptions) => typedError<RaCatalogPatchReviewResult_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_catalog_patch", { copyId, sourceSha256, systemId, pageGameId, targetRaHash }, options)),
 	saveReviewedCatalogPatch: (review: RaCatalogPatchReview, destination: string, options?: InvokeOptions) => typedError<RaPreparation_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("save_reviewed_catalog_patch", { review, destination }, options)),
 	openPreparedCatalogCopy: (request: RaPreparedCopyOpenRequest, options?: InvokeOptions) => typedError<RaPreparedCopyOpen_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("open_prepared_catalog_copy", { request }, options)),
@@ -1676,7 +1676,7 @@ export type RaPreparedCopyHistoryItem_Deserialize = {
 	listingTitle: string,
 	recordedAt: string,
 	sourceSha256: string,
-	rebuildPatchFormat?: RaLocalNesPatchFormat | null,
+	patchRecovery?: RaPreparedPatchRecovery | null,
 };
 
 export type RaPreparedCopyHistoryItem_Serialize = {
@@ -1684,7 +1684,7 @@ export type RaPreparedCopyHistoryItem_Serialize = {
 	listingTitle: string,
 	recordedAt: string,
 	sourceSha256: string,
-	rebuildPatchFormat: RaLocalNesPatchFormat | null,
+	patchRecovery: RaPreparedPatchRecovery | null,
 };
 
 export type RaPreparedCopyHistoryPage = RaPreparedCopyHistoryPage_Serialize | RaPreparedCopyHistoryPage_Deserialize;
@@ -1756,6 +1756,11 @@ export type RaPreparedPatchCatalog = {
 	targetRaHash: string,
 	downloadUrl: string,
 };
+
+/**  The recorded patch route that can rebuild a missing copy. */
+export type RaPreparedPatchRecovery = { kind: "local_nes"; format: RaLocalNesPatchFormat } | { kind: "catalog_bps" };
+
+export type RaPreparedPatchRecoveryInput = { kind: "local_nes"; format: RaLocalNesPatchFormat; patch: string } | { kind: "catalog_bps" };
 
 export type RaPreparedPatch_Deserialize = {
 	format: string,

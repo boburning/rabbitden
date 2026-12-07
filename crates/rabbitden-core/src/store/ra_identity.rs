@@ -30,8 +30,9 @@ pub use preparation::{
 };
 pub use receipt::{
     RaLocalNesPatchFormat, RaPreparedCopyHistoryCursor, RaPreparedCopyHistoryItem,
-    RaPreparedCopyHistoryPage, RaPreparedReceiptExport, RaPreparedVerification,
-    RaPreparedVerificationState, verify_prepared_copy_with_limit_overrides,
+    RaPreparedCopyHistoryPage, RaPreparedPatchRecovery, RaPreparedPatchRecoveryInput,
+    RaPreparedReceiptExport, RaPreparedVerification, RaPreparedVerificationState,
+    verify_prepared_copy_with_limit_overrides,
 };
 pub(super) const MAX_BPS_PATCH_BYTES: usize = 16 * 1024 * 1024;
 

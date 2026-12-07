@@ -5121,13 +5121,13 @@ function preparedOpenRefreshFixture({
               listingTitle: patchReview.listingTitle,
               recordedAt: observedAt,
               sourceSha256: observation.fileSha256,
-              rebuildPatchFormat: 'ips',
+              patchRecovery: { kind: 'local_nes', format: 'ips' },
             },
           ],
           nextBefore: null,
         }),
         open,
-        rebuildNesPatch: async () => null,
+        rebuild: async () => null,
       },
     } satisfies ApplicationClient,
   };
@@ -5230,7 +5230,7 @@ export const PreparedOpenRefreshKeepsTheSelectionOnReturningToLibrary: Story = {
 
 const listSavedPreparations = fn<PreparationHistory['list']>();
 const openSavedPreparation = fn<PreparationHistory['open']>();
-const rebuildSavedPreparation = fn<PreparationHistory['rebuildNesPatch']>();
+const rebuildSavedPreparation = fn<PreparationHistory['rebuild']>();
 
 export const ReopensFromPreparedCopyHistory: Story = {
   args: {
@@ -5243,7 +5243,7 @@ export const ReopensFromPreparedCopyHistory: Story = {
       preparedCopyHistory: {
         list: listSavedPreparations,
         open: openSavedPreparation,
-        rebuildNesPatch: rebuildSavedPreparation,
+        rebuild: rebuildSavedPreparation,
       },
     },
   },
@@ -5255,7 +5255,7 @@ export const ReopensFromPreparedCopyHistory: Story = {
       listingTitle: patchReview.listingTitle,
       recordedAt: '2026-12-01T01:00:00Z',
       sourceSha256: observation.fileSha256,
-      rebuildPatchFormat: 'bps' as const,
+      patchRecovery: { kind: 'local_nes', format: 'bps' } as const,
     };
     listSavedPreparations.mockReset();
     listSavedPreparations.mockRejectedValueOnce(new Error('The workspace read failed.'));
@@ -5330,7 +5330,7 @@ export const ReopensFromPreparedCopyHistory: Story = {
       copyId,
       observation.fileSha256,
       preparedCopyPath,
-      'bps',
+      { kind: 'local_nes', format: 'bps' },
     );
     await userEvent.keyboard('{Enter}');
     const output = await canvas.findByRole('heading', { name: preparedEntry.fileName });
@@ -5340,6 +5340,88 @@ export const ReopensFromPreparedCopyHistory: Story = {
       observation.fileSha256,
       preparedCopyPath,
     );
+  },
+};
+
+export const RetriesARecordedCatalogPatch: Story = {
+  args: {
+    client: {
+      ...progressClient,
+      readCapabilities: async () => ({
+        ...(await progressClient.readCapabilities()),
+        patching: true,
+      }),
+      preparedCopyHistory: {
+        list: async () => ({
+          copies: [
+            {
+              output: preparedCopyPath,
+              listingTitle: patchReview.listingTitle,
+              recordedAt: observedAt,
+              sourceSha256: observation.fileSha256,
+              patchRecovery: { kind: 'catalog_bps' },
+            },
+          ],
+          nextBefore: null,
+        }),
+        open: openSavedPreparation,
+        rebuild: rebuildSavedPreparation,
+      },
+    },
+  },
+  beforeEach: () => {
+    resetProgressScenario();
+    openSavedPreparation.mockReset();
+    openSavedPreparation
+      .mockResolvedValueOnce({ state: 'output_missing' })
+      .mockResolvedValueOnce({ state: 'opened', entry: preparedEntry });
+    rebuildSavedPreparation.mockReset();
+    rebuildSavedPreparation
+      .mockResolvedValueOnce({ state: 'patch_download_failed', reason: 'unavailable' })
+      .mockResolvedValueOnce({
+        state: 'patch_target_mismatch',
+        expected: savedNesCopy.copy.raHash,
+        actual: '0'.repeat(32),
+      })
+      .mockResolvedValueOnce({ state: 'prepared', copy: savedNesCopy.copy });
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    await userEvent.click(await canvas.findByText('Prepared copies', { selector: 'summary' }));
+    const open = await canvas.findByRole('button', {
+      name: 'Open prepared copy ' + preparedCopyPath,
+    });
+    await userEvent.click(open);
+    const rebuild = await canvas.findByRole('button', { name: 'Rebuild copy' });
+    await expect(
+      await canvas.findByText('The app will download the recorded patch from RAPatches.'),
+    ).toBeVisible();
+    await userEvent.click(rebuild);
+    await expect(
+      await canvas.findByText(/Could not download the recorded patch from RAPatches/),
+    ).toBeVisible();
+    await expect(rebuild).toHaveFocus();
+    await expect(openSavedPreparation).toHaveBeenCalledTimes(1);
+    await expect(rebuildSavedPreparation).toHaveBeenCalledWith(
+      copyId,
+      observation.fileSha256,
+      preparedCopyPath,
+      { kind: 'catalog_bps' },
+    );
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await canvas.findByText('The downloaded patch did not produce the recorded version.'),
+    ).toBeVisible();
+    await expect(rebuild).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText(/^Copy rebuilt\./)).toBeVisible();
+    await expect(open).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await canvas.findByRole('heading', { name: preparedEntry.fileName }),
+    ).toHaveFocus();
   },
 };
 

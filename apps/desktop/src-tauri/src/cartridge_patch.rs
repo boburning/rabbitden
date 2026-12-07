@@ -1,7 +1,7 @@
 use rabbitden_core::{
-    ErrorCode, RaCatalogPatchReview, RaCatalogPatchReviewResult, RaLocalNesPatchFormat,
-    RaNesPatchResult, RaNesPatchReview, RaPreparation, RaPreparedCopyHistoryCursor,
-    RaPreparedCopyHistoryPage, RaPreparedCopyOpen, RaPreparedCopyOpenRequest,
+    ErrorCode, RaCatalogPatchReview, RaCatalogPatchReviewResult, RaNesPatchResult,
+    RaNesPatchReview, RaPreparation, RaPreparedCopyHistoryCursor, RaPreparedCopyHistoryPage,
+    RaPreparedCopyOpen, RaPreparedCopyOpenRequest, RaPreparedPatchRecoveryInput,
     RaPreparedReceiptExport, RaPreparedVerificationState, capabilities,
     verify_prepared_copy_with_limit_overrides,
 };
@@ -531,13 +531,12 @@ pub(crate) async fn open_saved_prepared_copy(
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn rebuild_saved_nes_patch(
+pub(crate) async fn rebuild_saved_prepared_copy(
     state: State<'_, AppState>,
     source_copy_id: String,
     source_sha256: String,
     output: String,
-    format: RaLocalNesPatchFormat,
-    patch: String,
+    input: RaPreparedPatchRecoveryInput,
 ) -> Result<Option<RaPreparation>, CommandError> {
     if !supported() {
         return Ok(None);
@@ -545,13 +544,7 @@ pub(crate) async fn rebuild_saved_nes_patch(
     state
         .library()
         .await?
-        .rebuild_saved_nes_patch(
-            &source_copy_id,
-            &source_sha256,
-            &output,
-            format,
-            Path::new(&patch),
-        )
+        .rebuild_saved_prepared_copy(&source_copy_id, &source_sha256, &output, input)
         .await
         .map(Some)
         .map_err(CommandError::inventory)

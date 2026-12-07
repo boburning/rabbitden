@@ -18,7 +18,7 @@ use rabbitden_core::{
 };
 use rabbitden_core::{
     DiscMemberVerification, DiscPlaylistTrackReview, DiscReference, RaPatchDownload, RaPreparation,
-    inspect_retroarch,
+    RaPreparedPatchRecoveryInput, inspect_retroarch,
 };
 use rabbitden_core::{RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault, RaSubsetPreference};
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
@@ -720,8 +720,8 @@ enum Command {
         /// Path to the prepared file to check.
         output: PathBuf,
     },
-    /// Rebuild a missing NES copy from its recorded desktop preparation.
-    #[command(group(clap::ArgGroup::new("patch").required(true).args(["ips_patch", "bps_patch"])))]
+    /// Rebuild a missing copy from its recorded desktop preparation.
+    #[command(group(clap::ArgGroup::new("patch").required(true).args(["ips_patch", "bps_patch", "catalog_patch"])))]
     RebuildPreparedCopy {
         /// The exported desktop preparation receipt from this workspace.
         receipt: PathBuf,
@@ -731,6 +731,9 @@ enum Command {
         /// The exact local BPS patch or patch archive used for preparation.
         #[arg(long, value_name = "FILE")]
         bps_patch: Option<PathBuf>,
+        /// Download the original patch from the recorded RAPatches route.
+        #[arg(long)]
+        catalog_patch: bool,
     },
     /// Check that a listed cartridge runs in a local RetroArch installation.
     #[cfg(any(target_os = "linux", windows))]
@@ -3004,15 +3007,21 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             receipt,
             ips_patch,
             bps_patch,
+            catalog_patch,
         } => {
-            let (format, patch) = match (ips_patch, bps_patch) {
-                (Some(patch), None) => (RaLocalNesPatchFormat::Ips, patch),
-                (None, Some(patch)) => (RaLocalNesPatchFormat::Bps, patch),
-                _ => return Err(Error::InvalidStoredValue("Choose one local patch".into())),
+            let input = match (ips_patch, bps_patch, catalog_patch) {
+                (Some(patch), None, false) => RaPreparedPatchRecoveryInput::LocalNes {
+                    format: RaLocalNesPatchFormat::Ips,
+                    patch,
+                },
+                (None, Some(patch), false) => RaPreparedPatchRecoveryInput::LocalNes {
+                    format: RaLocalNesPatchFormat::Bps,
+                    patch,
+                },
+                (None, None, true) => RaPreparedPatchRecoveryInput::CatalogBps,
+                _ => return Err(Error::InvalidStoredValue("Choose one patch route".into())),
             };
-            let preparation = library
-                .rebuild_prepared_nes_patch(&receipt, format, &patch)
-                .await?;
+            let preparation = library.rebuild_prepared_copy(&receipt, input).await?;
             report_ra_preparation(&preparation, args.json)
         }
         Command::PrepareRaBatch {

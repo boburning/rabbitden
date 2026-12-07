@@ -18,8 +18,8 @@ import {
   usePreparedCopyOpening,
 } from '../lib/library-queries';
 
-type RebuildFormat = Parameters<PreparedCopyHistoryClient['rebuildNesPatch']>[3];
-type RebuildResult = Awaited<ReturnType<PreparedCopyHistoryClient['rebuildNesPatch']>>;
+type Recovery = Parameters<PreparedCopyHistoryClient['rebuild']>[3];
+type RebuildResult = Awaited<ReturnType<PreparedCopyHistoryClient['rebuild']>>;
 
 function needsOutputCheck(result: RebuildResult | undefined) {
   return (
@@ -47,14 +47,20 @@ function rebuildMessage(result: RebuildResult | undefined) {
       return 'The app could not read the original cartridge. Check it in Library.';
     case 'listing_unverified':
       return 'The saved listing no longer verifies this version.';
+    case 'patch_download_failed':
+      return result.reason === 'too_large'
+        ? 'The RAPatches archive exceeds the download size limit.'
+        : 'Could not download the recorded patch from RAPatches. Try again when it is available.';
+    case 'patch_not_listed':
+      return 'The recorded patch is no longer listed.';
+    case 'patch_target_mismatch':
+      return 'The downloaded patch did not produce the recorded version.';
+    case 'patch_reference_changed':
+      return 'The saved patch listing changed. This version needs its original patch.';
     case 'invalid_output_extension':
     case 'invalid_output_extensions':
-    case 'patch_download_failed':
     case 'patch_listings_unverified':
-    case 'patch_not_listed':
-    case 'patch_reference_changed':
     case 'patch_selection_required':
-    case 'patch_target_mismatch':
     case undefined:
       return 'The app could not rebuild this prepared copy.';
   }
@@ -101,8 +107,8 @@ export function PreparedCopyHistory({
   );
   const rebuild = useMutation({
     mutationKey: [...mutationKey, 'rebuild'],
-    mutationFn: ({ output, format }: { output: string; format: RebuildFormat }) =>
-      service.rebuildNesPatch(entry.id, entry.sha256, output, format),
+    mutationFn: ({ output, recovery }: { output: string; recovery: Recovery }) =>
+      service.rebuild(entry.id, entry.sha256, output, recovery),
     onSuccess: (result) => {
       if (needsOutputCheck(result) && document.activeElement === rebuildAction.current) {
         openAction.current?.focus({ preventScroll: true });
@@ -160,7 +166,7 @@ export function PreparedCopyHistory({
           {!!page?.copies.length && (
             <ul className="detail-history-list" aria-label="Prepared copies">
               {page.copies.map((copy) => {
-                const recovery = copy.output === missingOutput ? copy.rebuildPatchFormat : null;
+                const recovery = copy.output === missingOutput ? copy.patchRecovery : null;
                 const needsCheck =
                   rebuild.variables?.output === copy.output && needsOutputCheck(rebuild.data);
                 return (
@@ -197,8 +203,11 @@ export function PreparedCopyHistory({
                     {recovery && !needsCheck && (
                       <>
                         <p>
-                          Choose the original {recovery.toUpperCase()} patch to rebuild this
-                          version.
+                          {recovery.kind === 'catalog_bps'
+                            ? 'The app will download the recorded patch from RAPatches.'
+                            : 'Choose the original ' +
+                              recovery.format.toUpperCase() +
+                              ' patch to rebuild this version.'}
                         </p>
                         <Button
                           ref={rebuildAction}
@@ -208,7 +217,7 @@ export function PreparedCopyHistory({
                           focusableWhenDisabled
                           onClick={() => {
                             if (!cache.isMutating({ mutationKey })) {
-                              rebuild.mutate({ output: copy.output, format: recovery });
+                              rebuild.mutate({ output: copy.output, recovery });
                             }
                           }}
                         >

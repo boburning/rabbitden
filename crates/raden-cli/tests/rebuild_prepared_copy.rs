@@ -1,6 +1,6 @@
 use rabbitden_core::{
     Availability, Library, RaLocalNesPatchFormat, RaNesPatchResult, RaPreparation,
-    RaPreparedCopyOpen,
+    RaPreparedCopyOpen, RaPreparedPatchRecovery, RaPreparedPatchRecoveryInput,
 };
 use serde_json::{Value, json};
 use std::{fs, process::Command};
@@ -82,8 +82,10 @@ async fn rebuilds_only_the_recorded_ips_version_and_keeps_its_copy_and_save() {
     assert_eq!(saved_history.copies.len(), 1);
     assert_eq!(saved_history.copies[0].output, output.to_str().unwrap());
     assert_eq!(
-        saved_history.copies[0].rebuild_patch_format,
-        Some(RaLocalNesPatchFormat::Ips)
+        saved_history.copies[0].patch_recovery,
+        Some(RaPreparedPatchRecovery::LocalNes {
+            format: RaLocalNesPatchFormat::Ips
+        })
     );
     let receipt_bytes = serde_json::to_vec(&RaPreparation::Prepared { copy }).unwrap();
     let receipt = root.join("prepared.json");
@@ -172,13 +174,15 @@ async fn rebuilds_only_the_recorded_ips_version_and_keeps_its_copy_and_save() {
         open_saved().await.unwrap(),
         RaPreparedCopyOpen::OutputMissing
     ));
-    let rebuild_saved = |patch| {
-        library.rebuild_saved_nes_patch(
+    let rebuild_saved = |patch: &std::path::Path| {
+        library.rebuild_saved_prepared_copy(
             &original.id,
             &original.sha256,
             output_path,
-            RaLocalNesPatchFormat::Ips,
-            patch,
+            RaPreparedPatchRecoveryInput::LocalNes {
+                format: RaLocalNesPatchFormat::Ips,
+                patch: patch.to_owned(),
+            },
         )
     };
     let wrong_patch_path = root.join("wrong.ips");
@@ -309,8 +313,10 @@ async fn rebuilds_the_recorded_bps_and_refuses_another_patch_with_the_same_outpu
         .await
         .unwrap();
     assert_eq!(
-        history.copies[0].rebuild_patch_format,
-        Some(RaLocalNesPatchFormat::Bps)
+        history.copies[0].patch_recovery,
+        Some(RaPreparedPatchRecovery::LocalNes {
+            format: RaLocalNesPatchFormat::Bps
+        })
     );
     let receipt = root.join("prepared.json");
     fs::write(

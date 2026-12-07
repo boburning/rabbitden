@@ -329,6 +329,7 @@ impl Library {
                     Some(PreparationRecovery::from_receipt(
                         &preparation,
                         &destination,
+                        None,
                     )?)
                 } else {
                     None

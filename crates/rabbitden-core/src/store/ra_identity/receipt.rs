@@ -1,7 +1,7 @@
 use super::{
     ArchiveReadError, ArchiveReadLimitOverrides, ArchiveReadLimits, ArchiveResource,
     CartridgeSystem, RaHashStatus, hash_decoded_cartridge, hash_seekable_cartridge,
-    preparation::{PatchInput, valid_ips_source_sha256},
+    preparation::{PatchInput, RecordedRebuildPatch, valid_ips_source_sha256},
 };
 use crate::{
     Error, Library, RaListingMatch, RaPreparation, RaPreparedCopy, RaPreparedCopyOpen,
@@ -132,26 +132,57 @@ pub enum RaLocalNesPatchFormat {
     Ips,
 }
 
-enum RecordedLocalNesPatch<'a> {
-    Bps,
-    Ips(&'a str),
+/// The recorded patch route that can rebuild a missing copy.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RaPreparedPatchRecovery {
+    LocalNes { format: RaLocalNesPatchFormat },
+    CatalogBps,
 }
 
-impl RecordedLocalNesPatch<'_> {
-    fn format(&self) -> RaLocalNesPatchFormat {
+#[derive(Deserialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RaPreparedPatchRecoveryInput {
+    LocalNes {
+        format: RaLocalNesPatchFormat,
+        patch: PathBuf,
+    },
+    CatalogBps,
+}
+
+enum RecordedPatch<'a> {
+    LocalBps,
+    LocalIps(&'a str),
+    CatalogBps,
+}
+
+impl RecordedPatch<'_> {
+    fn route(&self) -> RaPreparedPatchRecovery {
+        use RaLocalNesPatchFormat::{Bps, Ips};
         match self {
-            Self::Bps => RaLocalNesPatchFormat::Bps,
-            Self::Ips(_) => RaLocalNesPatchFormat::Ips,
+            Self::LocalBps => RaPreparedPatchRecovery::LocalNes { format: Bps },
+            Self::LocalIps(_) => RaPreparedPatchRecovery::LocalNes { format: Ips },
+            Self::CatalogBps => RaPreparedPatchRecovery::CatalogBps,
         }
     }
 
-    fn input(self, path: &Path) -> PatchInput {
-        match self {
-            Self::Bps => PatchInput::LocalBps(path.to_owned()),
-            Self::Ips(source_sha256) => PatchInput::LocalIps {
-                path: path.to_owned(),
-                source_sha256: source_sha256.to_owned(),
-            },
+    fn input(self, input: RaPreparedPatchRecoveryInput) -> Option<RecordedRebuildPatch> {
+        use RaLocalNesPatchFormat::{Bps, Ips};
+        use RaPreparedPatchRecoveryInput::{CatalogBps, LocalNes};
+        match (self, input) {
+            (Self::LocalBps, LocalNes { format: Bps, patch }) => {
+                Some(RecordedRebuildPatch::Local(PatchInput::LocalBps(patch)))
+            }
+            (Self::LocalIps(source_sha256), LocalNes { format: Ips, patch }) => {
+                Some(RecordedRebuildPatch::Local(PatchInput::LocalIps {
+                    path: patch,
+                    source_sha256: source_sha256.to_owned(),
+                }))
+            }
+            (Self::CatalogBps, CatalogBps) => Some(RecordedRebuildPatch::CatalogBps),
+            _ => None,
         }
     }
 }
@@ -177,21 +208,28 @@ impl ParsedPreparationReceipt {
         })
     }
 
-    fn local_nes_patch(&self) -> Option<RecordedLocalNesPatch<'_>> {
+    fn recorded_patch(&self) -> Option<RecordedPatch<'_>> {
+        let patch = self.contents.pointer("/copy/patch")?.as_object()?;
+        let format = patch.get("format")?.as_str()?;
+        if let Some(catalog) = patch.get("catalog") {
+            return (cfg!(feature = "ra-web-api")
+                && format == "bps"
+                && catalog["targetRaHash"].as_str() == Some(self.copy.recorded.ra_hash.as_str())
+                && catalog["downloadUrl"]
+                    .as_str()
+                    .is_some_and(|url| !url.is_empty()))
+            .then_some(RecordedPatch::CatalogBps);
+        }
         if !matches!(self.cartridge, CartridgeSystem::Nes) {
             return None;
         }
-        let patch = self.contents.pointer("/copy/patch")?.as_object()?;
-        if patch.contains_key("catalog") {
-            return None;
-        }
-        match patch.get("format")?.as_str()? {
-            "bps" => Some(RecordedLocalNesPatch::Bps),
+        match format {
+            "bps" => Some(RecordedPatch::LocalBps),
             "ips" => patch
                 .get("inputSha256")?
                 .as_str()
                 .filter(|digest| valid_ips_source_sha256(digest))
-                .map(RecordedLocalNesPatch::Ips),
+                .map(RecordedPatch::LocalIps),
             _ => None,
         }
     }
@@ -307,28 +345,25 @@ impl Library {
             .await
     }
 
-    /// Rebuild a missing NES output from its workspace receipt and exact local patch.
-    pub async fn rebuild_prepared_nes_patch(
+    /// Rebuild a missing output from its workspace receipt and recorded patch route.
+    pub async fn rebuild_prepared_copy(
         &self,
         receipt: &Path,
-        format: RaLocalNesPatchFormat,
-        patch: &Path,
+        input: RaPreparedPatchRecoveryInput,
     ) -> Result<RaPreparation> {
         let parsed = parse_exported_preparation_receipt(receipt).await?;
-        self.rebuild_parsed_nes_patch(parsed, format, patch).await
+        self.rebuild_parsed_prepared_copy(parsed, input).await
     }
 
-    async fn rebuild_parsed_nes_patch(
+    async fn rebuild_parsed_prepared_copy(
         &self,
         parsed: ParsedPreparationReceipt,
-        format: RaLocalNesPatchFormat,
-        patch: &Path,
+        input: RaPreparedPatchRecoveryInput,
     ) -> Result<RaPreparation> {
         let patch = parsed
-            .local_nes_patch()
-            .filter(|recorded| recorded.format() == format)
-            .ok_or_else(|| invalid("Choose the local NES patch format recorded in this receipt"))?
-            .input(patch);
+            .recorded_patch()
+            .and_then(|recorded| recorded.input(input))
+            .ok_or_else(|| invalid("Choose the patch route recorded in this receipt"))?;
         let ParsedPreparationReceipt {
             copy,
             cartridge,
@@ -357,7 +392,7 @@ impl Library {
             ));
         }
         drop(read);
-        self.prepare_recorded_nes_patch(request, patch, contents, fingerprint)
+        self.prepare_recorded_patch(request, patch, contents, fingerprint)
             .await
     }
 
