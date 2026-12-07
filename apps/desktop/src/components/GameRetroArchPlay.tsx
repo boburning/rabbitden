@@ -8,6 +8,7 @@ import { ApplicationError, errorMessage } from '../lib/errors';
 import {
   applicationKeys,
   retroArchPlayProfile,
+  sameRetroArchPlayTarget,
   useActiveRetroArchLaunch,
   useRetroArchGameMatch,
   type RetroAchievementsRequest,
@@ -48,7 +49,7 @@ export function GameRetroArchPlay(props: Props) {
     matchesGame &&
     match.listing?.pageGameId === preferred?.pageGameId &&
     (capture === undefined || match.listing?.captureSha256 === capture);
-  const launchPending = samePlayTarget(launch?.target, preferred);
+  const launchPending = sameRetroArchPlayTarget(launch?.target, preferred);
   const startedFromGame = launchPending && launch?.ownerGameId === gameId;
   const usePreferred = startedFromGame || (selectedCopy !== undefined && currentListing);
   const lookup = useQuery({
@@ -66,7 +67,7 @@ export function GameRetroArchPlay(props: Props) {
   // Keep the exact copy's recovery visible if a refreshed lookup removes it.
   const recoveryTarget =
     refused?.gameId === gameId &&
-    (!selectedCopy || samePlayTarget(selectedCopy, refused.target)) &&
+    (!selectedCopy || sameRetroArchPlayTarget(selectedCopy, refused.target)) &&
     !(
       candidate?.copyId === refused.target.copyId &&
       candidate.listingCaptureSha256 !== refused.target.listingCaptureSha256
@@ -116,7 +117,7 @@ export function GameRetroArchPlay(props: Props) {
         {...props}
         target={target}
         profile={profile}
-        allowStart={allowStart && samePlayTarget(candidate, target)}
+        allowStart={allowStart && sameRetroArchPlayTarget(candidate, target)}
         onCopyRecoveryChange={
           target.system === 'game_boy_advance' || target.system === 'super_nintendo'
             ? (target) => setRefused(target ? { gameId, target } : null)
@@ -176,22 +177,6 @@ export function GameRetroArchPlay(props: Props) {
         {multiple ? 'Choose a copy in Library' : 'Check files in Library'}
       </Link>
     </div>
-  );
-}
-
-function samePlayTarget(
-  left: RetroArchPlayTarget | undefined,
-  right: RetroArchPlayTarget | undefined,
-) {
-  return (
-    left !== undefined &&
-    right !== undefined &&
-    left.copyId === right.copyId &&
-    left.sourceSha256 === right.sourceSha256 &&
-    left.pageGameId === right.pageGameId &&
-    left.raHash === right.raHash &&
-    left.system === right.system &&
-    left.listingCaptureSha256 === right.listingCaptureSha256
   );
 }
 

@@ -37,7 +37,10 @@ export interface LibraryGoalReturn {
   index: number;
 }
 
-export type LibrarySelectedCopy = Pick<LibraryEntry, 'id' | 'sha256'> & { snapshotId?: string };
+export type LibrarySelectedCopy = Pick<LibraryEntry, 'id' | 'sha256'> & {
+  snapshotId?: string;
+  preparedLocation?: Pick<LibraryEntry, 'rootId' | 'relativePath'>;
+};
 
 declare module '@tanstack/react-router' {
   interface HistoryState {

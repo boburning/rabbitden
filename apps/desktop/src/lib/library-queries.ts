@@ -815,7 +815,7 @@ export function retroArchLaunchOwner(request: unknown): number | null | undefine
   return undefined;
 }
 
-function retroArchLaunchFromRequest(request: unknown):
+export function retroArchLaunchFromRequest(request: unknown):
   | {
       target: RetroArchPlayTarget;
       ownerGameId: number | null | undefined;
@@ -869,6 +869,22 @@ function retroArchLaunchFromRequest(request: unknown):
     };
   }
   return undefined;
+}
+
+export function sameRetroArchPlayTarget(
+  left: RetroArchPlayTarget | undefined,
+  right: RetroArchPlayTarget | undefined,
+) {
+  return (
+    left !== undefined &&
+    right !== undefined &&
+    left.copyId === right.copyId &&
+    left.sourceSha256 === right.sourceSha256 &&
+    left.pageGameId === right.pageGameId &&
+    left.raHash === right.raHash &&
+    left.system === right.system &&
+    left.listingCaptureSha256 === right.listingCaptureSha256
+  );
 }
 
 const recentRetroArchPlayQueryOptions = (

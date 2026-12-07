@@ -102,7 +102,9 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
     returnCopy &&
     (historyCopy?.id !== returnCopy.id ||
       historyCopy.sha256 !== returnCopy.sha256 ||
-      historyCopy.snapshotId !== returnCopy.snapshotId)
+      historyCopy.snapshotId !== returnCopy.snapshotId ||
+      historyCopy.preparedLocation?.rootId !== returnCopy.preparedLocation?.rootId ||
+      historyCopy.preparedLocation?.relativePath !== returnCopy.preparedLocation?.relativePath)
   ) {
     setReturnCopy(undefined);
   }
@@ -416,6 +418,47 @@ function InventoryResults({
     return opened;
   }
   const returningSnapshot = returnCopy?.snapshotId;
+  const returningPrepared = returnCopy?.preparedLocation;
+  const returnPrepared = useQuery({
+    queryKey: [...applicationKeys.library(client.id), 'return-prepared', returnCopy],
+    queryFn:
+      returnCopy && returningPrepared && !returningSnapshot
+        ? async ({ signal }) => {
+            const request = libraryPageRequest({
+              folder: returningPrepared.rootId,
+              q: returningPrepared.relativePath,
+            });
+            let cursor = request.cursor;
+            let revision: string | undefined;
+            do {
+              const page = await client.readLibraryPage({ ...request, cursor });
+              if (signal.aborted) return null;
+              if (revision !== undefined && page.revision !== revision) {
+                throw new ApplicationError({
+                  code: 'library_changed',
+                  message: 'Library changed while reopening the prepared copy.',
+                });
+              }
+              revision = page.revision;
+              const entry = page.entries.find(
+                ({ id, sha256 }) => id === returnCopy.id && sha256 === returnCopy.sha256,
+              );
+              if (entry) return entry;
+              const next = page.nextCursor ?? null;
+              if (next === cursor) break;
+              cursor = next;
+            } while (cursor);
+            throw new ApplicationError({
+              code: 'library_changed',
+              message: 'The prepared copy changed or is no longer available in Library.',
+            });
+          }
+        : skipToken,
+    enabled: selection === undefined,
+    networkMode: 'always',
+    retry: false,
+    gcTime: 0,
+  });
   const returnReview = useQuery({
     queryKey: [
       ...applicationKeys.saveHistory(client.id),
@@ -435,10 +478,13 @@ function InventoryResults({
   });
   if (selection === undefined && returnReview.data) {
     setSelection({ ...returnReview.data, offPage: true, focus: true });
+  } else if (selection === undefined && returnPrepared.data) {
+    setSelection({ entry: returnPrepared.data, offPage: true, focus: true });
   } else if (
     selection === undefined &&
     returnCopy &&
     !returningSnapshot &&
+    !returningPrepared &&
     entries &&
     !waiting &&
     !error
@@ -492,8 +538,8 @@ function InventoryResults({
     if (returnCopy && selection !== undefined) onReturnHandled();
   }, [onReturnHandled, returnCopy, selection]);
 
-  function updateReturnCopy(entry?: LibraryEntry, snapshotId?: string) {
-    if (!historyCopy && !snapshotId) return;
+  function updateReturnCopy(entry?: LibraryEntry, snapshotId?: string, prepared = false) {
+    if (!historyCopy && !snapshotId && !prepared) return;
     void navigate({
       search: true,
       replace: true,
@@ -506,6 +552,11 @@ function InventoryResults({
                 id: entry.id,
                 sha256: entry.sha256,
                 ...(snapshotId ? { snapshotId } : {}),
+                ...(prepared
+                  ? {
+                      preparedLocation: { rootId: entry.rootId, relativePath: entry.relativePath },
+                    }
+                  : {}),
               },
             }
           : current,
@@ -545,6 +596,16 @@ function InventoryResults({
             retained={false}
             retry={() => void returnReview.refetch()}
           />
+        )}
+        {returningPrepared && selection === undefined && returnPrepared.isError && (
+          <PageReadFailure
+            error={returnPrepared.error}
+            retained={false}
+            retry={() => void returnPrepared.refetch()}
+          />
+        )}
+        {returningPrepared && selection === undefined && returnPrepared.isFetching && (
+          <p role="status">Opening the prepared copy…</p>
         )}
         {client.saveHistory && (
           <LibrarySaveHistory
@@ -632,7 +693,7 @@ function InventoryResults({
           onPreparedOpened={(entry, focus) => {
             pendingReview.current = null;
             setSelection({ entry, offPage: true, focus });
-            updateReturnCopy();
+            updateReturnCopy(entry, undefined, true);
           }}
           onClose={() => {
             pendingReview.current = null;
