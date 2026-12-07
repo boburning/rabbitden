@@ -154,7 +154,8 @@ export interface ApplicationClient {
   readonly recovery: typeof workspaceRecovery | null;
   readonly diagnostics?: typeof workspaceDiagnostics;
   readonly saveHandoff: typeof saveHandoff | null;
-  readonly saveHistory?: typeof saveHistory;
+  readonly saveHistory?: Omit<typeof saveHistory, 'compare'> &
+    Partial<Pick<typeof saveHistory, 'compare'>>;
   readonly manualSaves: typeof manualSaves | null;
   readonly retroAchievements: typeof retroAchievements | null;
   readonly retroAchievementsCredentials: typeof retroAchievementsCredentials | null;

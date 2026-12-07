@@ -1879,6 +1879,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             manual_save::snapshot_selected_save,
             manual_save::get_save_history,
             manual_save::get_save_history_selection,
+            manual_save::compare_save_history,
             manual_save::get_manual_save_snapshots,
             manual_save::export_manual_save_snapshot,
             create_restore_destination_backup,

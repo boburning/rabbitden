@@ -163,6 +163,7 @@ export const commands = {
 	snapshotSelectedSave: (copyId: string, copySha256: string, path: string, options?: InvokeOptions) => typedError<SaveSnapshot_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("snapshot_selected_save", { copyId, copySha256, path }, options)),
 	getSaveHistory: (before: string | null, options?: InvokeOptions) => typedError<SaveHistoryPage_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_save_history", { before }, options)),
 	getSaveHistorySelection: (snapshotId: string, options?: InvokeOptions) => typedError<SaveHistorySelection_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_save_history_selection", { snapshotId }, options)),
+	compareSaveHistory: (firstId: string, secondId: string, options?: InvokeOptions) => typedError<SaveSnapshotComparison_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("compare_save_history", { firstId, secondId }, options)),
 	getManualSaveSnapshots: (copyId: string, before: string | null, options?: InvokeOptions) => typedError<SaveSnapshotPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_manual_save_snapshots", { copyId, before }, options)),
 	exportManualSaveSnapshot: (copyId: string, snapshotId: string, destination: string, options?: InvokeOptions) => typedError<SaveRestore_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("export_manual_save_snapshot", { copyId, snapshotId, destination }, options)),
 	createRestoreDestinationBackup: (destination: RestoreDestination, reviewedDatabasePath: string, output: string, options?: InvokeOptions) => typedError<WorkspaceBackup_Serialize, CommandError_Serialize>(__TAURI_INVOKE("create_restore_destination_backup", { destination, reviewedDatabasePath, output }, options)),
@@ -2642,6 +2643,22 @@ export type SaveRestore_Serialize = {
 };
 
 export type SaveSnapshot = SaveSnapshot_Serialize | SaveSnapshot_Deserialize;
+
+export type SaveSnapshotComparison = SaveSnapshotComparison_Serialize | SaveSnapshotComparison_Deserialize;
+
+export type SaveSnapshotComparison_Deserialize = {
+	first: SaveSnapshot_Deserialize,
+	second: SaveSnapshot_Deserialize,
+	bytesMatch: boolean,
+	sameCopyVersion: boolean,
+};
+
+export type SaveSnapshotComparison_Serialize = {
+	first: SaveSnapshot_Serialize,
+	second: SaveSnapshot_Serialize,
+	bytesMatch: boolean,
+	sameCopyVersion: boolean,
+};
 
 export type SaveSnapshotPage = SaveSnapshotPage_Serialize | SaveSnapshotPage_Deserialize;
 
