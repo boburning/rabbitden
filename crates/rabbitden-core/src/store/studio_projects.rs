@@ -14,6 +14,45 @@ pub struct StudioProjectContext {
     pub set_id: Option<NonZeroU32>,
 }
 
+impl StudioProjectContext {
+    fn validate(self) -> Result<()> {
+        if self.set_id.is_some() && self.game_id.is_none() {
+            return Err(Error::InvalidStudioProject(
+                "Choose a game ID when entering a set ID",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// One edit to a user-entered Studio reference.
+#[derive(Clone, Copy, Debug, Default)]
+pub enum StudioProjectReferenceEdit {
+    #[default]
+    Keep,
+    Clear,
+    Set(NonZeroU32),
+}
+
+impl StudioProjectReferenceEdit {
+    fn apply(self, saved: Option<NonZeroU32>) -> Option<NonZeroU32> {
+        match self {
+            Self::Keep => saved,
+            Self::Clear => None,
+            Self::Set(id) => Some(id),
+        }
+    }
+}
+
+/// Changes to apply to an active draft.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct StudioProjectEdit<'a> {
+    pub title: Option<&'a str>,
+    pub system_id: StudioProjectReferenceEdit,
+    pub game_id: StudioProjectReferenceEdit,
+    pub set_id: StudioProjectReferenceEdit,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StudioProject {
@@ -40,11 +79,7 @@ impl LibraryLocation {
         context: StudioProjectContext,
     ) -> Result<StudioProject> {
         let title = project_title(title)?;
-        if context.set_id.is_some() && context.game_id.is_none() {
-            return Err(Error::InvalidStudioProject(
-                "Choose a game ID when entering a set ID",
-            ));
-        }
+        context.validate()?;
         let system = context.system_id.map(|id| i64::from(id.get()));
         let game = context.game_id.map(|id| i64::from(id.get()));
         let set = context.set_id.map(|id| i64::from(id.get()));
@@ -75,6 +110,71 @@ impl LibraryLocation {
         let mut read = self.open_studio_projects().await?;
         let project = read_project(&mut read, &project_id).await?;
         read.commit().await?;
+        Ok(project)
+    }
+
+    /// Edit an active draft while preserving its identity and other saved fields.
+    pub async fn edit_studio_project(
+        &self,
+        project_id: &str,
+        edit: StudioProjectEdit<'_>,
+    ) -> Result<StudioProject> {
+        let project_id = normal_project_id(project_id)?;
+        let title = edit.title.map(project_title).transpose()?;
+        schema::require_database_file(&route_database_path(self)?)?;
+        let library = self.open().await?;
+        let mut write = library.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let current = read_project(&mut write, &project_id).await?;
+        if current.archived_at.is_some() {
+            return Err(Error::InvalidStudioProject(
+                "Restore the archived Studio project before editing it",
+            ));
+        }
+        let title = title.unwrap_or(&current.title);
+        let game_id = edit.game_id.apply(current.context.game_id);
+        if game_id != current.context.game_id
+            && current.context.set_id.is_some()
+            && matches!(edit.set_id, StudioProjectReferenceEdit::Keep)
+        {
+            return Err(Error::InvalidStudioProject(
+                "Choose or clear the set ID when changing the game ID",
+            ));
+        }
+        let context = StudioProjectContext {
+            system_id: edit.system_id.apply(current.context.system_id),
+            game_id,
+            set_id: edit.set_id.apply(current.context.set_id),
+        };
+        context.validate()?;
+        if title == current.title && context == current.context {
+            return Ok(current);
+        }
+        let previous = current
+            .updated_at
+            .parse::<Timestamp>()
+            .map_err(|_| bad_stored_project())?;
+        let now = format!("{:.9}", Timestamp::now().max(previous));
+        let system = context.system_id.map(|id| i64::from(id.get()));
+        let game = context.game_id.map(|id| i64::from(id.get()));
+        let set = context.set_id.map(|id| i64::from(id.get()));
+        let project = sqlx::query_as!(
+            StoredProject,
+            "UPDATE studio_projects
+             SET title = ?, system_id = ?, game_id = ?, set_id = ?, updated_at = ?
+             WHERE project_id = ?
+             RETURNING project_id, title, system_id, game_id, set_id,
+                       created_at, updated_at, archived_at",
+            title,
+            system,
+            game,
+            set,
+            now,
+            project_id,
+        )
+        .fetch_one(&mut *write)
+        .await?
+        .try_into()?;
+        write.commit().await?;
         Ok(project)
     }
 

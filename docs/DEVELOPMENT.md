@@ -1239,6 +1239,8 @@ Restoring a workspace also restores its snapshots. Use `restore-save-snapshot` t
 
 Run `raden studio-projects create "Harbor draft" --system-id 4 --game-id 42 --set-id 70` to begin a local draft. The references are optional. Supply a game ID with a set ID. Entered references describe the draft and carry no RetroAchievements approval or claim. Two drafts can share a title and game while keeping separate project IDs.
 
+Use `raden studio-projects edit <project-id> --title "Harbor outline"` to rename an active draft. Set references with `--system-id`, `--game-id`, or `--set-id`. Clear them with `--clear-system-id`, `--clear-game-id`, or `--clear-set-id`. When changing a game with a saved set, enter the set for the new game or clear the set in the same edit. Each draft keeps its ID and creation time. Restore an archived draft before editing it.
+
 Use `raden studio-projects list` to browse active drafts and `show <project-id>` to read one project. The list continues from the previous page with `--after <project-id>`. Use `archive <project-id>` to move a draft out of the active list, `list --archived` to browse archived drafts, and `restore <project-id>` to move a draft back. Both actions preserve its ID, title, and references. The commands work offline. A full workspace backup retains the drafts and their IDs. Workspace replacement and undo restore their saved archive state.
 
 ### Local workspace backup
