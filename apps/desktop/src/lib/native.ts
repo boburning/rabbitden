@@ -163,6 +163,12 @@ export const publicCatalog = {
     unwrapCommand(await commands.getRaPublicCatalogSystems(after)),
   page: async (request: RaPublicCatalogRequest) =>
     unwrapCommand(await commands.getRaPublicCatalogPage(request)),
+  draw: async ({
+    systemId,
+    query,
+    achievements,
+  }: Pick<RaPublicCatalogRequest, 'systemId' | 'query' | 'achievements'>) =>
+    unwrapCommand(await commands.drawRaPublicCatalogGame(systemId, query, achievements)),
 };
 
 export async function importSavedPublicCatalog(capturedAt: string) {

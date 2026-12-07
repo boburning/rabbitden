@@ -2,9 +2,10 @@ import type { RaPublicCatalogBrowsePage } from '@rabbitden/contracts';
 import { skipToken, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, Link, useRouter, useRouterState } from '@tanstack/react-router';
 import { Search } from 'lucide-react';
-import { useEffect, useRef, type MouseEvent, type RefObject } from 'react';
+import { useEffect, useRef, type MouseEvent, type ReactNode, type RefObject } from 'react';
 
 import { CachedGameIcon } from '../components/CachedGameIcon';
+import { DiscoverCatalogDraw } from '../components/DiscoverCatalogDraw';
 import { LibraryPageNavigation } from '../components/LibraryPageNavigation';
 import { SavedPageImport } from '../components/SavedPageImport';
 import { Button } from '../components/ui/button';
@@ -356,6 +357,27 @@ function SavedCatalog({
           origin={origin}
           originLink={originLink}
           onOpen={rememberOrigin}
+          randomAction={
+            request && (
+              <DiscoverCatalogDraw
+                key={JSON.stringify([
+                  request,
+                  result.catalog.captureSha256,
+                  result.catalog.capturedAt,
+                ])}
+                result={result}
+                request={request}
+                drawGame={service.draw}
+                canRead={!waitingForPage && !page.isError}
+                onRefresh={() => {
+                  heading.current?.focus({ preventScroll: true });
+                  if (search.cursor) moveTo(null, []);
+                  else void page.refetch();
+                }}
+                onOpen={rememberOrigin}
+              />
+            )
+          }
         />
       )}
       {(result || search.cursor) && !stalePage && (
@@ -402,6 +424,7 @@ function CatalogResults({
   origin,
   originLink,
   onOpen,
+  randomAction,
 }: {
   result: RaPublicCatalogBrowsePage;
   cachedGameIconUrl: ApplicationClient['cachedGameIconUrl'];
@@ -409,6 +432,7 @@ function CatalogResults({
   origin: number | undefined;
   originLink: RefObject<HTMLAnchorElement | null>;
   onOpen: (event: MouseEvent<HTMLAnchorElement>, gameId: number) => void;
+  randomAction: ReactNode;
 }) {
   const { catalog, matchingGames, games } = result;
   return (
@@ -424,6 +448,7 @@ function CatalogResults({
           Captured <time dateTime={catalog.capturedAt}>{formatDate(catalog.capturedAt)}</time>
         </p>
       </div>
+      {randomAction}
       {games.length > 0 ? (
         <ul className="catalog-game-list">
           {games.map((entry) => {

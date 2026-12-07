@@ -2152,6 +2152,16 @@ input[type='search']::-webkit-search-cancel-button {
   margin-inline-start: auto;
 }
 
+.catalog-draw {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.7rem;
+  row-gap: 0.35rem;
+  margin-block: 0.2rem 0.65rem;
+  overflow-wrap: anywhere;
+}
+
 .catalog-game-list {
   margin: 0;
   padding: 0;
