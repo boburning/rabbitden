@@ -1020,6 +1020,11 @@ enum Command {
         #[arg(long)]
         before: Option<String>,
     },
+    /// Keep local Casual practice plans and attempt notes.
+    PracticePlan {
+        #[command(subcommand)]
+        command: saves::practice::Request,
+    },
     /// Compare a local file with a saved snapshot.
     CompareSaveSnapshot { snapshot_id: String, path: PathBuf },
     /// Verify and compare two saved snapshots.
@@ -1501,6 +1506,27 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::StudioProjects {
             request: studio_projects::Request::ValidateTrigger { file },
         } => return studio_projects::validate_trigger(file, args.json).await,
+        Command::StudioProjects {
+            request: studio_projects::Request::ReviewUserTrigger(selection),
+        } => return studio_projects::review_user_trigger(selection, args.json).await,
+        Command::StudioProjects {
+            request:
+                studio_projects::Request::ExportUserTrigger {
+                    selection,
+                    output,
+                    source_sha256,
+                    output_sha256,
+                },
+        } => {
+            return studio_projects::export_user_trigger(
+                selection,
+                output,
+                source_sha256,
+                output_sha256,
+                args.json,
+            )
+            .await;
+        }
         Command::VerifyPreparedBatch {
             request,
             report,
@@ -2207,6 +2233,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         ))
         .await;
     }
+    if let Command::PracticePlan { command } = &args.command {
+        return Box::pin(saves::practice::run(&location, command, args.json)).await;
+    }
     if let Command::RetroarchSupportContext { copy_id } = &args.command {
         let context = location.retroarch_support_context(copy_id).await?;
         if args.json {
@@ -2553,6 +2582,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
         Command::CartridgeSaveHandoff { .. } => {
             unreachable!("cartridge save handoff uses its own workspace access")
+        }
+        Command::PracticePlan { .. } => {
+            unreachable!("practice plans use their own workspace access")
         }
         Command::RetroarchSupportContext { .. } => {
             unreachable!("support context reads an existing workspace")

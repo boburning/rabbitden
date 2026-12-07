@@ -32,6 +32,8 @@ const CONTENT_TABLES: &[&str] = &[
     "last_retroarch_play",
     "prepared_copy_receipts",
     "save_snapshots",
+    "practice_plans",
+    "practice_attempts",
     "scan_history",
     "scan_jobs",
     "scan_staged_files",

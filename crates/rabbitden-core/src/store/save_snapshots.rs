@@ -15,6 +15,11 @@ use std::{
 
 pub(crate) const MAX_SAVE_BYTES: u64 = 8 * 1024 * 1024;
 mod handoff;
+mod practice;
+
+pub use practice::{
+    PracticeAttempt, PracticeAttemptPage, PracticePlan, PracticePlanPage, PracticePlanSummary,
+};
 
 pub use handoff::{
     CartridgeSaveHandoffReview, copy_restored_save, copy_reviewed_restored_save,
