@@ -529,6 +529,60 @@ export const CloseOpenSpoilersWhenBlindTurnsOnInRaden: Story = {
   },
 };
 
+export const ZoomAMemoryImageAndCloseItWithBlind: Story = {
+  args: {
+    client: { ...savedGameClient, memories, blindMode },
+    initialEntry: `/game/${first.gameId}`,
+  },
+  beforeEach: () => {
+    resetMemories();
+    seedMemory(
+      memoryFields('2026-12-01', 'The narrator was the final boss', { spoiler: true }),
+      '/synthetic/sunset.png',
+    );
+  },
+  play: async ({ canvas, userEvent }) => {
+    const section = within(await canvas.findByRole('region', { name: 'Memories' }));
+    await userEvent.click(
+      await section.findByRole('button', { name: 'Spoiler hidden · 2026-12-01' }),
+    );
+    const view = await section.findByRole('button', { name: 'View image' });
+    await userEvent.click(view);
+    const page = within(document.body);
+    const viewer = within(
+      await page.findByRole('dialog', { name: 'The narrator was the final boss' }),
+    );
+    const zoom = viewer.getByRole('status');
+    await expect(zoom).toHaveTextContent('Fitted to the window');
+    await expect(
+      viewer.getByRole('img', { name: 'Saved with “The narrator was the final boss”' }),
+    ).toBeVisible();
+    await userEvent.click(viewer.getByRole('button', { name: 'Actual size' }));
+    await expect(zoom).toHaveTextContent('Zoom 100%');
+    await userEvent.click(viewer.getByRole('button', { name: 'Zoom in' }));
+    await expect(zoom).toHaveTextContent('Zoom 150%');
+    await userEvent.keyboard('+');
+    await expect(zoom).toHaveTextContent('Zoom 200%');
+    await expect(viewer.getByRole('img').getBoundingClientRect().width).toBeCloseTo(320, 0);
+    await userEvent.keyboard('0');
+    await expect(zoom).toHaveTextContent('Fitted to the window');
+    // Escape closes the viewer and returns to the button that opened it.
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(page.queryByRole('dialog')).not.toBeInTheDocument());
+    await expect(view).toHaveFocus();
+
+    // Blind turned on in RADen closes the opened spoiler and its viewer together.
+    await userEvent.click(view);
+    await page.findByRole('dialog', { name: 'The narrator was the final boss' });
+    setBlindElsewhere(true);
+    focusManager.setFocused(false);
+    focusManager.setFocused(undefined);
+    await waitFor(() => expect(page.queryByRole('dialog')).not.toBeInTheDocument());
+    await expect(section.queryByText('The narrator was the final boss')).not.toBeInTheDocument();
+    await waitFor(() => expect(section.getByRole('button', { name: 'Add memory' })).toHaveFocus());
+  },
+};
+
 export const OpenCanonicalSavedGameWithoutFiles: Story = {
   args: { client: savedGameClient },
   beforeEach: () => {

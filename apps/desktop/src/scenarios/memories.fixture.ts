@@ -11,7 +11,7 @@ type BlindMode = NonNullable<ApplicationClient['blindMode']>;
 /** Synthetic images drawn here, so no real screenshot or game art is used. */
 const images: Record<string, { type: string; url: string }> = {};
 function synthetic(name: string, color: string) {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 120"><rect width="160" height="120" fill="${color}"/><circle cx="120" cy="34" r="16" fill="#fff8"/></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120" viewBox="0 0 160 120"><rect width="160" height="120" fill="${color}"/><circle cx="120" cy="34" r="16" fill="#fff8"/></svg>`;
   images[name] = { type: 'image/png', url: `data:image/svg+xml,${encodeURIComponent(svg)}` };
 }
 synthetic('/synthetic/sunset.png', '#b85c38');
