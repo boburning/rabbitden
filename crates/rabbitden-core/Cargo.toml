@@ -17,7 +17,6 @@ native-credentials = [
   "dep:keyring-core",
   "dep:windows-native-keyring-store",
   "dep:dbus-secret-service-keyring-store",
-  "dep:zeroize",
 ]
 
 ra-web-api = ["native-credentials", "dep:png", "dep:reqwest"]
@@ -51,7 +50,7 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "process", "time"] }
 specta = { workspace = true, optional = true }
 url = "=2.5.9"
-zeroize = { workspace = true, optional = true }
+zeroize.workspace = true
 xps-rs = { version = "=0.1.0", default-features = false }
 zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 

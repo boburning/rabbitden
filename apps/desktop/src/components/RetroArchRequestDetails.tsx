@@ -16,6 +16,8 @@ function saveChoice(session: PlayCommand['session'] | undefined, inputSnapshotId
         : 'Start fresh and keep a cartridge save';
     case 'temporary_play':
       return 'Start fresh with temporary saves';
+    case 'tracked_casual':
+      return 'Tracked Casual play without saves';
     case 'headless_probe':
     case undefined:
       return 'Unavailable';

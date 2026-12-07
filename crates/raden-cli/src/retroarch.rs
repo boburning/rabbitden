@@ -178,6 +178,13 @@ pub(super) async fn run(
     }
     // Keep the emulator futures out of the CLI dispatcher's Windows stack.
     let result = match (session, probe) {
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        (RetroArchSession::TrackedCasual, Some(_)) => {
+            Box::pin(rabbitden_core::play_retroarch_game_boy_tracked(
+                library, channel, selection, cancelled,
+            ))
+            .await
+        }
         #[cfg(any(target_os = "linux", all(windows, target_arch = "x86_64")))]
         (
             RetroArchSession::TemporaryPlay
@@ -322,6 +329,9 @@ fn print_play_notice(session: RetroArchSession, input_snapshot_id: Option<&str>)
     match session {
         RetroArchSession::HeadlessProbe => {}
         RetroArchSession::TemporaryPlay => eprintln!("{TEMPORARY_PLAY_NOTICE}"),
+        RetroArchSession::TrackedCasual => eprintln!(
+            "Tracked Casual play: RetroArch signs in and submits unlocks. Nothing is saved. Close the RetroArch window to end the session."
+        ),
         RetroArchSession::RecordLocalSave if input_snapshot_id.is_none() => {
             eprintln!("Starts a fresh game. Close RetroArch normally to keep the save it writes.")
         }
@@ -345,17 +355,84 @@ fn exit_code(result: &RetroArchSessionResult, session: RetroArchSession) -> u8 {
         result,
         RetroArchSessionResult::ProcessExited { receipt, .. }
             if receipt.play_record_warning.is_some()
-                || matches!(session, RetroArchSession::TemporaryPlay)
-                    && receipt.cleanup_warning.is_some()
+                || matches!(
+                    session,
+                    RetroArchSession::TemporaryPlay | RetroArchSession::TrackedCasual
+                ) && receipt.cleanup_warning.is_some()
     );
+    let untracked = matches!(session, RetroArchSession::TrackedCasual)
+        && !matches!(
+            result,
+            RetroArchSessionResult::ProcessExited { receipt, .. }
+                if receipt.tracking().is_some_and(|tracking| tracking.tracked)
+        );
     u8::from(
         !result.completed()
+            || untracked
             || finalization_failed
             || matches!(
                 session,
                 RetroArchSession::RecordLocalSave | RetroArchSession::RecordCheckpoint
             ) && !saved,
     )
+}
+
+fn print_tracking(tracking: &rabbitden_core::TrackedObservation, removed: bool) {
+    use rabbitden_core::{TrackedGameState, TrackedSignInState};
+    match tracking.sign_in {
+        TrackedSignInState::NotAttempted => eprintln!("RetroArch did not try to sign in."),
+        TrackedSignInState::Started => {
+            eprintln!("RetroArch started signing in but logged no result.")
+        }
+        TrackedSignInState::Succeeded if tracking.display_name_matches == Some(true) => {
+            println!("RetroArch signed in as the stored account.")
+        }
+        TrackedSignInState::Succeeded => {
+            eprintln!("RetroArch signed in with a different display name than the stored one.")
+        }
+        TrackedSignInState::Rejected => eprintln!("RetroAchievements rejected the stored sign-in."),
+        TrackedSignInState::Failed => {
+            eprintln!("Sign-in failed; the cause is not established.");
+            eprintln!(
+                "If this repeats, set up tracked play again with raden ra-credentials set-up-tracked."
+            );
+        }
+    }
+    match &tracking.game {
+        TrackedGameState::Identified { game_id, ra_hash } => {
+            println!("RetroArch identified game {game_id} from hash {ra_hash}.")
+        }
+        TrackedGameState::NotRecognized => {
+            eprintln!("RetroAchievements did not recognize this file.")
+        }
+        TrackedGameState::Unknown => {}
+    }
+    if matches!(tracking.game, TrackedGameState::Identified { .. })
+        && tracking.game_matches_copy == Some(false)
+    {
+        eprintln!("The game RetroArch reported does not match the prepared copy.");
+    }
+    if tracking.log_truncated {
+        eprintln!("The RetroArch log was cut off, so late observations may be missing.");
+    }
+    if tracking.sign_in != TrackedSignInState::NotAttempted && !tracking.configuration_deleted_early
+    {
+        eprintln!(
+            "RADen could not delete the session configuration when sign-in started. It is removed with the session folder unless a cleanup warning follows."
+        );
+    }
+    if tracking.tracked {
+        println!("The session was tracked in Casual. Loaded sets are not reported.");
+    } else {
+        eprintln!("RADen could not confirm a tracked Casual session.");
+    }
+    if removed {
+        eprintln!(
+            "RADen deleted the stored sign-in. Set up tracked play again with raden ra-credentials set-up-tracked."
+        );
+    } else if tracking.set_up_again {
+        eprintln!("Set up tracked play again with raden ra-credentials set-up-tracked.");
+    }
 }
 
 fn print(result: &RetroArchSessionResult) {
@@ -386,6 +463,9 @@ fn print(result: &RetroArchSessionResult) {
                 println!("RetroArch reported loading and running the verified cartridge.");
             } else {
                 eprintln!("RADen could not confirm that RetroArch ran the cartridge.");
+            }
+            if let Some(tracking) = receipt.tracking() {
+                print_tracking(tracking, receipt.tracked_sign_in_removed);
             }
             match &receipt.save_capture {
                 Some(RetroArchSaveCapture::Stored { snapshot }) => {

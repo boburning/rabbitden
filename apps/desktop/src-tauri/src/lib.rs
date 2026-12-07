@@ -1643,7 +1643,7 @@ async fn play_retroarch(
         let supported_session = match session {
             RetroArchSession::TemporaryPlay => input_snapshot_id.is_none(),
             RetroArchSession::RecordLocalSave | RetroArchSession::RecordCheckpoint => true,
-            RetroArchSession::HeadlessProbe => false,
+            RetroArchSession::HeadlessProbe | RetroArchSession::TrackedCasual => false,
         };
         if !capabilities().retroarch_game_boy_color_temporary_play
             || !matches!(system, RetroArchSystem::GameBoy)

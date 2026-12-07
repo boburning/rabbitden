@@ -881,6 +881,11 @@ enum Command {
         )]
         #[cfg_attr(target_os = "linux", arg(conflicts_with = "keep_local_save"))]
         use_checkpoint: Option<String>,
+        /// Play in Casual with the stored tracked sign-in (ADR 0007). RetroArch's
+        /// own client signs in and submits unlocks; nothing is saved.
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        #[arg(long, conflicts_with_all = ["catalog_patch", "keep_checkpoint"])]
+        tracked: bool,
     },
     /// Play a verified raw Game Boy Color cartridge on Linux x64 X11 or Windows x64.
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
@@ -3548,6 +3553,8 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             keep_checkpoint,
             #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
             use_checkpoint,
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            tracked,
         } => {
             use rabbitden_core::{
                 RetroArchProbe, RetroArchProbePatch, RetroArchSelection, RetroArchSession,
@@ -3564,6 +3571,12 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     (RetroArchSession::RecordLocalSave, use_snapshot.as_deref())
                 }
                 false => (RetroArchSession::TemporaryPlay, None),
+            };
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            let session = if tracked {
+                RetroArchSession::TrackedCasual
+            } else {
+                session
             };
             #[cfg(all(target_os = "linux", not(target_arch = "x86_64")))]
             let (session, input_snapshot_id) = (RetroArchSession::TemporaryPlay, None);

@@ -103,6 +103,12 @@ struct SessionLease {
 }
 
 impl SessionWorkspace {
+    /// Whether a crash or kill leaves this stage recoverable by the next
+    /// session. Without a lease, an abandoned stage is never reclaimed.
+    pub(super) fn has_recovery_lease(&self) -> bool {
+        self.lease.is_some()
+    }
+
     pub(super) fn new(cache: WindowsChannelDirectory, kind: WorkspaceKind) -> io::Result<Self> {
         let directory = cache.path.join(kind.root());
         fs::create_dir_all(&directory)?;

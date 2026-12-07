@@ -2,6 +2,21 @@
 
 Original bootstrap recorded 2026-12-02. Product: **RAbbitDen**. CLI: **RADen**, invoked as **`raden`**. The earlier `rden` name is superseded; no old alias ships. F0 is the original preparatory baseline. Later slices are summarized below and in their linked issues. The original F1 production-foundation milestone requires its own integrated acceptance evidence.
 
+## Play a tracked Casual Game Boy session in RADen — 2026-12-07
+
+`raden play-retroarch-game-boy --tracked` runs the tracked Casual session in [ADR 0007](architecture/decisions/0007-tracked-retroarch-sessions.md) for [#24](https://github.com/boburning/rabbitden/issues/24). It runs only on Windows x64, with the verified RetroArch 1.22.2 and Gambatte builds, an unpatched Game Boy copy and a recoverable session folder. The stored sign-in must belong to the selected account. RADen writes the stored name and token into the session configuration only after verifying the staged builds. It deletes that configuration once RetroArch logs that sign-in has started.
+
+The receipt reports the host, sign-in, display-name match, the identified game and its match with the prepared copy, loaded mode, spectator mode, log truncation and early deletion. A tracked result needs the complete log. A recorded rejection, or a sign-in without the official HTTPS host, deletes the stored sign-in if it is unchanged.
+
+Unit tests use lines from the spike's redacted logs. A runner test checks that only a tracked session with the stored sign-in passes the session gates. Clippy and the tracked and RetroArch unit tests pass on the Windows x64 host. A native tracked session with a real account has not run, so the config deletion, the observations and the leftover-secret scan through this path remain unverified. These are not implemented:
+
+- the post-session profile lookup for a changed display name;
+- WF-05 latching of a wrong-game or unrecognized result until a matching session;
+- set loading evidence;
+- the desktop flow.
+
+Log volume with unlocks and in long sessions is not measured against the 128 KiB limit. A truncated log is never reported as tracked.
+
 ## Set up a tracked RetroArch sign-in in RADen — 2026-12-07
 
 `raden ra-credentials set-up-tracked` implements the setup in [ADR 0007](architecture/decisions/0007-tracked-retroarch-sessions.md) point 2 for [#24](https://github.com/boburning/rabbitden/issues/24). It sends one rcheevos-built `login2` request with the password from a hidden prompt. It keeps the returned token only when the profile lookup resolves the returned account to the selected account. The returned name, the token and the bound ULID are stored in the OS credential store, and the password is never stored. `tracked-status` and `remove-tracked` report and delete the stored sign-in.
