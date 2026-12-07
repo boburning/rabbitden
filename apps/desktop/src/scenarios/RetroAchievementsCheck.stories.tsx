@@ -1,4 +1,4 @@
-import type { LibraryEntry, RaGameOwner, RaIdentity } from '@rabbitden/contracts';
+import type { LibraryEntry, LibrarySnapshot, RaGameOwner, RaIdentity } from '@rabbitden/contracts';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { focusManager } from '@tanstack/react-query';
 import { createMemoryHistory } from '@tanstack/react-router';
@@ -6,6 +6,7 @@ import { expect, fireEvent, fn, waitFor, within } from 'storybook/test';
 
 import { createFixtureClient, type ApplicationClient } from '../lib/application-client';
 import { ApplicationError } from '../lib/errors';
+import { fixtureLibraryReads } from '../lib/fixture-library';
 import {
   GAME_BOY_ADVANCE_SYSTEM_ID,
   GAME_BOY_COLOR_SYSTEM_ID,
@@ -17,6 +18,7 @@ import { ApplicationScenario } from './ApplicationScenario';
 import {
   createLibraryScenario,
   createScanActivityScenario,
+  fixtureScanReport,
   unavailableAchievementDates,
 } from './library-scenarios';
 
@@ -4925,6 +4927,174 @@ export const ReopensThePreparedCopyFromAReceipt: Story = {
 };
 
 type PreparationHistory = NonNullable<ApplicationClient['preparedCopyHistory']>;
+
+function preparedOpenRefreshFixture({
+  holdOpen = false,
+  holdPage = false,
+  remountLibrary = false,
+} = {}) {
+  const snapshot: LibrarySnapshot = sampleLibrary();
+  let finishOpen: (() => void) | undefined;
+  let finishPage: (() => void) | undefined;
+  let holdNextPage = false;
+  let scanCount = 0;
+  const publishScan = (jobId: string) => {
+    const completedAt = `2026-12-06T00:00:0${++scanCount}Z`;
+    snapshot.lastScan = { ...fixtureScanReport(snapshot), jobId, completedAt };
+    snapshot.roots = snapshot.roots.map((root) =>
+      root.id === preparedEntry.rootId ? { ...root, lastScannedAt: completedAt } : root,
+    );
+  };
+  const open = fn<PreparationHistory['open']>(async () => {
+    if (holdOpen) {
+      await new Promise<void>((resolve) => {
+        finishOpen = resolve;
+      });
+    }
+    snapshot.entries.push(preparedEntry);
+    publishScan('earlier-external-scan');
+    holdNextPage = holdPage;
+    return { state: 'opened', entry: preparedEntry };
+  });
+  const reads = fixtureLibraryReads(snapshot, []);
+  return {
+    open,
+    remountLibrary,
+    publishScan,
+    releaseOpen: () => finishOpen?.(),
+    isPageHeld: () => finishPage !== undefined,
+    releasePage: () => finishPage?.(),
+    client: {
+      ...progressClient,
+      ...reads,
+      readLibraryPage: async (request) => {
+        if (holdNextPage) {
+          holdNextPage = false;
+          await new Promise<void>((resolve) => {
+            finishPage = resolve;
+          });
+        }
+        return reads.readLibraryPage(request);
+      },
+      readCapabilities: async () => ({
+        ...(await progressClient.readCapabilities()),
+        patching: true,
+      }),
+      preparedCopyHistory: {
+        list: async () => ({
+          copies: [
+            {
+              output: preparedCopyPath,
+              listingTitle: patchReview.listingTitle,
+              recordedAt: observedAt,
+              sourceSha256: observation.fileSha256,
+              canRebuildNesIps: true,
+            },
+          ],
+          nextBefore: null,
+        }),
+        open,
+        rebuildNesIps: async () => null,
+      },
+    } satisfies ApplicationClient,
+  };
+}
+
+export const PreparedCopyStaysSelectedWhenInventoryRefreshes: Story = {
+  loaders: [async () => ({ fixture: preparedOpenRefreshFixture({ holdPage: true }) })],
+  render: (args, { loaded }) => {
+    const fixture = loaded.fixture as ReturnType<typeof preparedOpenRefreshFixture>;
+    return <ApplicationScenario {...args} client={fixture.client} />;
+  },
+  beforeEach: resetProgressScenario,
+  play: async ({ canvas, loaded, userEvent }) => {
+    const { open, publishScan, isPageHeld, releasePage } = loaded.fixture as ReturnType<
+      typeof preparedOpenRefreshFixture
+    >;
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    await userEvent.click(await canvas.findByText('Prepared copies', { selector: 'summary' }));
+    const action = await canvas.findByRole('button', {
+      name: `Open prepared copy ${preparedCopyPath}`,
+    });
+    action.focus();
+    await userEvent.keyboard('{Enter}');
+    try {
+      const row = await canvas.findByRole('row', { name: /prepared\.nes/ });
+      await expect(within(row).getByRole('button', { name: /^prepared\.nes/ })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      await expect(canvas.getByRole('heading', { name: preparedEntry.fileName })).toHaveFocus();
+      await expect(open).toHaveBeenCalledTimes(1);
+      await expect(open).toHaveBeenCalledWith(copyId, observation.fileSha256, preparedCopyPath);
+      await expect(isPageHeld()).toBe(true);
+      publishScan('later-external-scan');
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await waitFor(() =>
+        expect(
+          canvas.queryByRole('complementary', { name: 'Selected file details' }),
+        ).not.toBeInTheDocument(),
+      );
+    } finally {
+      releasePage();
+      focusManager.setFocused(undefined);
+    }
+  },
+};
+
+export const PreparedOpenRefreshKeepsTheNewerSelection: Story = {
+  ...PreparedCopyStaysSelectedWhenInventoryRefreshes,
+  loaders: [async () => ({ fixture: preparedOpenRefreshFixture({ holdOpen: true }) })],
+  play: async ({ canvas, loaded, userEvent }) => {
+    const { open, releaseOpen, remountLibrary } = loaded.fixture as ReturnType<
+      typeof preparedOpenRefreshFixture
+    >;
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    await userEvent.click(await canvas.findByText('Prepared copies', { selector: 'summary' }));
+    await userEvent.click(
+      await canvas.findByRole('button', { name: `Open prepared copy ${preparedCopyPath}` }),
+    );
+    try {
+      await expect(open).toHaveBeenCalledTimes(1);
+      if (remountLibrary) {
+        await userEvent.click(canvas.getByRole('link', { name: 'Discover' }));
+        await waitFor(() =>
+          expect(
+            canvas.queryByRole('button', { name: /^Lantern Valley\.sfc/ }),
+          ).not.toBeInTheDocument(),
+        );
+        await userEvent.click(canvas.getByRole('link', { name: /^Library/ }));
+      }
+      await userEvent.click(await canvas.findByRole('button', { name: /^Lantern Valley\.sfc/ }));
+      await expect(
+        await canvas.findByRole('heading', { name: 'Lantern Valley.sfc' }),
+      ).toBeVisible();
+    } finally {
+      releaseOpen();
+    }
+    const row = await canvas.findByRole('row', { name: /prepared\.nes/ });
+    await expect(within(row).getByRole('button', { name: /^prepared\.nes/ })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    await expect(canvas.getByRole('heading', { name: 'Lantern Valley.sfc' })).toBeVisible();
+  },
+};
+
+export const PreparedOpenRefreshKeepsTheSelectionOnReturningToLibrary: Story = {
+  ...PreparedOpenRefreshKeepsTheNewerSelection,
+  loaders: [
+    async () => ({
+      fixture: preparedOpenRefreshFixture({ holdOpen: true, remountLibrary: true }),
+    }),
+  ],
+};
+
 const listSavedPreparations = fn<PreparationHistory['list']>();
 const openSavedPreparation = fn<PreparationHistory['open']>();
 const rebuildSavedPreparation = fn<PreparationHistory['rebuildNesIps']>();

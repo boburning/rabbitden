@@ -1,6 +1,7 @@
 import type {
   Capabilities,
   LibraryEntry,
+  LibraryOverview,
   LibraryPageRequest,
   LibraryRoot,
   RaGameOwnership,
@@ -33,6 +34,8 @@ export const applicationKeys = {
   recentRetroArchPlay: (clientId: string) =>
     [...applicationKeys.all(clientId), 'recent-retroarch-play'] as const,
   overview: (clientId: string) => [...applicationKeys.library(clientId), 'overview'] as const,
+  preparedOpenOverview: (clientId: string) =>
+    [...applicationKeys.all(clientId), 'prepared-open-overview'] as const,
   pages: (clientId: string) => [...applicationKeys.library(clientId), 'page'] as const,
   manualSaveSnapshots: (clientId: string, copyId: string) =>
     [...applicationKeys.library(clientId), 'manual-save-snapshots', copyId] as const,
@@ -636,6 +639,60 @@ function openPreparedCopyMessage(result: PreparedCopyResult) {
   }
 }
 
+type PreparedOpenOverview = {
+  token: symbol;
+  previousScan: string;
+  refreshedScan: string | null;
+};
+
+export function libraryScanKey(overview: LibraryOverview | undefined) {
+  return JSON.stringify([
+    overview?.lastScan ?? null,
+    overview?.roots.map(({ root }) => root.lastScannedAt) ?? [],
+  ]);
+}
+
+export function usePreparedOpenOverview(clientId: string) {
+  return useQuery<PreparedOpenOverview>({
+    queryKey: applicationKeys.preparedOpenOverview(clientId),
+    queryFn: skipToken,
+  }).data;
+}
+
+function refreshPreparedOpenOverview(cache: QueryClient, clientId: string) {
+  const overviewKey = applicationKeys.overview(clientId);
+  const noticeKey = applicationKeys.preparedOpenOverview(clientId);
+  const queryCache = cache.getQueryCache();
+  const overviewQuery = queryCache.find({ queryKey: overviewKey, exact: true });
+  const token = Symbol();
+  const previousScan = libraryScanKey(cache.getQueryData(overviewKey));
+  cache.setQueryData<PreparedOpenOverview>(noticeKey, { token, previousScan, refreshedScan: null });
+
+  function finish(refreshedScan: string) {
+    cache.setQueryData<PreparedOpenOverview>(noticeKey, (current) =>
+      current?.token === token && current.refreshedScan === null
+        ? { ...current, refreshedScan }
+        : current,
+    );
+  }
+
+  // Capture the actual overview publication before another read can replace it.
+  const stop = queryCache.subscribe((event) => {
+    if (
+      event.query === overviewQuery &&
+      event.type === 'updated' &&
+      event.action.type === 'success' &&
+      !event.action.manual
+    ) {
+      finish(libraryScanKey(cache.getQueryData(overviewKey)));
+    }
+  });
+  return cache.invalidateQueries({ queryKey: overviewKey, exact: true }).finally(() => {
+    stop();
+    finish(previousScan);
+  });
+}
+
 export function usePreparedCopyOpening<Copy>(
   clientId: string,
   mutationKey: readonly unknown[],
@@ -649,7 +706,7 @@ export function usePreparedCopyOpening<Copy>(
     onSuccess: async (result) => {
       if (result?.state !== 'opened') return;
       onOpened(result.entry);
-      await refreshCopyEvidence(cache, clientId);
+      await refreshCopyEvidence(cache, clientId, refreshPreparedOpenOverview(cache, clientId));
     },
     networkMode: 'always',
     retry: false,
@@ -972,9 +1029,22 @@ const relatedScanEvidenceKeys = (clientId: string) => [
   applicationKeys.scanHistory(clientId),
 ];
 
-export function refreshCopyEvidence(queryClient: QueryClient, clientId: string) {
+export function refreshCopyEvidence(
+  queryClient: QueryClient,
+  clientId: string,
+  overviewRefresh?: Promise<void>,
+) {
+  const overview = overviewRefresh
+    ? queryClient
+        .getQueryCache()
+        .find({ queryKey: applicationKeys.overview(clientId), exact: true })
+    : undefined;
   return Promise.all([
-    queryClient.invalidateQueries({ queryKey: applicationKeys.library(clientId) }),
+    overviewRefresh,
+    queryClient.invalidateQueries({
+      queryKey: applicationKeys.library(clientId),
+      predicate: (query) => query !== overview,
+    }),
     refreshRecentRetroArchPlay(queryClient, clientId),
     // Pending first reads may still be using the previous inventory snapshot.
     Promise.all([
@@ -1015,6 +1085,7 @@ export async function refreshWorkspaceEvidence(
 ) {
   const keys = [
     applicationKeys.library(client.id),
+    applicationKeys.preparedOpenOverview(client.id),
     applicationKeys.recentRetroArchPlay(client.id),
     applicationKeys.raChecks(client.id),
     ...relatedScanEvidenceKeys(client.id),
