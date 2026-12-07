@@ -206,19 +206,30 @@ export function GameAchievementsScreen() {
           <h2 id={achievementsHeading} tabIndex={-1} ref={achievements}>
             Achievements
           </h2>
-          {client.readSavedGameSetProgress && profiles && (
-            <GameAllSetProgress
-              key={game.gameId}
-              gameId={game.gameId}
-              clientId={client.id}
-              profiles={profiles}
-              read={client.readSavedGameSetProgress}
-              revision={library.overview.revision}
-            />
-          )}
           <GameAchievementSets
             key={`achievement-sets-${game.gameId}`}
             view={setView}
+            progress={
+              client.readSavedGameSetProgress &&
+              profiles && (
+                <GameAllSetProgress
+                  gameId={game.gameId}
+                  clientId={client.id}
+                  profiles={profiles}
+                  read={client.readSavedGameSetProgress}
+                  revision={library.overview.revision}
+                  viewedSet={
+                    setView.additionalSet && setView.catalog
+                      ? {
+                          setId: setView.additionalSet.setId,
+                          captureSha256: setView.catalog.captureSha256,
+                          reloadCatalog: setView.result.refetch,
+                        }
+                      : undefined
+                  }
+                />
+              )
+            }
             advisories={
               advisoryService && (
                 <GameContentAdvisories

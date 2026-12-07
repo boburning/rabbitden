@@ -2806,7 +2806,7 @@ export const BrowseTheSavedSetWithoutBorrowingBaseAchievements: Story = {
     await expect(selector).toHaveValue('71');
     await expect(canvas.getByText('Challenge · 1 published achievement')).toBeVisible();
     await expect(
-      canvas.getByText('Saved achievements for this set are unavailable.'),
+      canvas.getByText('The saved achievement list for this set is unavailable.'),
     ).toBeVisible();
     await expect(readGamePageProgress).not.toHaveBeenCalled();
     await expect(canvas.getByRole('option', { name: 'Set 71 · Synthetic time trial' })).toHaveValue(
@@ -10679,7 +10679,7 @@ const allSetCatalog = (gameId: number) => {
   };
 };
 
-const readAllSetProgress = fn<ReadAllSetProgress>(async (gameId, accountUlid) => {
+function allSetProgressCapture(gameId: number, accountUlid: string) {
   const catalog = allSetCatalog(gameId);
   const [base, challenge, bonus] = catalog.sets;
   if (!base || !challenge || !bonus) throw new Error('Expected all three fixture sets.');
@@ -10718,8 +10718,12 @@ const readAllSetProgress = fn<ReadAllSetProgress>(async (gameId, accountUlid) =>
         },
       ],
     },
-  };
-});
+  } satisfies Awaited<ReturnType<ReadAllSetProgress>>;
+}
+
+const readAllSetProgress = fn<ReadAllSetProgress>(async (gameId, accountUlid) =>
+  allSetProgressCapture(gameId, accountUlid),
+);
 
 const allSetProgressHistory = createMemoryHistory({
   initialEntries: [`/game/${owningGameId}?set=71&achievementFilter=casual_to_hardcore`],
@@ -10757,8 +10761,8 @@ export const ReadsSavedAllSetProgressWithoutChangingTheViewedSet: Story = {
   play: async ({ canvas, userEvent }) => {
     const disclosure = await canvas.findByText('Saved progress across sets');
     const selector = await canvas.findByRole('combobox', { name: 'View set' });
-    await expect(selector).toHaveValue('71');
-    await expect(readAllSetProgress).not.toHaveBeenCalled();
+    await waitFor(() => expect(selector).toHaveValue('71'));
+    await expect(await canvas.findByText(/The local capture could not be read/)).toBeVisible();
     await userEvent.click(disclosure);
     await expect(await canvas.findByText(/The local capture could not be read/)).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Retry saved set progress' }));
@@ -10814,6 +10818,56 @@ export const ReadsSavedAllSetProgressWithoutChangingTheViewedSet: Story = {
     await expect(readAllSetProgress).toHaveBeenLastCalledWith(
       owningGameId,
       alternateSetProfile.accountUlid,
+    );
+  },
+};
+
+const viewedSetProgressHistory = createMemoryHistory({
+  initialEntries: [`/game/${owningGameId}?set=72&achievementFilter=casual_to_hardcore`],
+});
+
+export const ReadsProgressForTheViewedAdditionalSet: Story = {
+  args: {
+    ...ReadsSavedAllSetProgressWithoutChangingTheViewedSet.args,
+    history: viewedSetProgressHistory,
+  },
+  beforeEach: () => {
+    readSavedGame.mockReset();
+    selectAllSetProfile.mockReset();
+    readAllSetProgress.mockReset();
+    const capture = allSetProgressCapture(owningGameId, accountUlid);
+    readAllSetProgress
+      .mockResolvedValueOnce({
+        ...capture,
+        catalog: { ...capture.catalog, captureSha256: 'c'.repeat(64) },
+      })
+      .mockResolvedValueOnce({ ...capture, catalog: null });
+  },
+  play: async ({ canvas, userEvent }) => {
+    const selector = await canvas.findByRole('combobox', { name: 'View set' });
+    await waitFor(() => expect(selector).toHaveValue('72'));
+    const reload = await canvas.findByRole('button', { name: 'Reload sets and progress' });
+    await expect(canvas.queryByText('0 of 0 unlocked · 0 in Hardcore')).not.toBeInTheDocument();
+    reload.focus();
+    await userEvent.keyboard('{Enter}');
+    const disclosure = canvas.getByText('Saved progress across sets');
+    await expect(disclosure).toHaveFocus();
+    await expect(await canvas.findByText('The saved set catalog is unavailable.')).toBeVisible();
+    await expect(canvas.queryByText('0 of 0 unlocked · 0 in Hardcore')).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole('button', { name: 'Reload sets and progress' }));
+    await expect(disclosure).toHaveFocus();
+    await expect(await canvas.findByText('0 of 0 unlocked · 0 in Hardcore')).toBeVisible();
+    await expect(canvas.getByText('No award reported in this capture.')).toBeVisible();
+    await expect(canvas.queryByText('2 of 3 unlocked · 1 in Hardcore')).not.toBeInTheDocument();
+
+    await userEvent.selectOptions(selector, '71');
+    await expect(
+      await canvas.findByText(/saved account and set captures list different achievements/),
+    ).toBeVisible();
+    await expect(canvas.queryByText('0 of 0 unlocked · 0 in Hardcore')).not.toBeInTheDocument();
+    await expect(canvas.queryByText('2 of 3 unlocked · 1 in Hardcore')).not.toBeInTheDocument();
+    await expect(viewedSetProgressHistory.location.search).toContain(
+      'achievementFilter=casual_to_hardcore',
     );
   },
 };

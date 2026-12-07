@@ -13,12 +13,14 @@ export function GameAchievementSets({
   onViewSet,
   renderWorkingOn,
   advisories,
+  progress,
   children,
 }: {
   view: ReturnType<typeof useGameAchievementSets>;
   onViewSet: (setId: number | undefined) => void;
   renderWorkingOn?: (setId: number) => ReactNode;
   advisories: ReactNode;
+  progress: ReactNode;
   children: ReactNode;
 }) {
   const { result, catalog, sets, additionalSet, viewedSet, openingSet, fallback, canReadSets } =
@@ -85,7 +87,7 @@ export function GameAchievementSets({
         <p role="status">This set is unavailable in the saved catalog. Showing Base.</p>
       ) : null}
       {advisories}
-      {additionalSet && catalog ? (
+      {additionalSet && catalog && (
         <div key={additionalSet.setId} className="ra-game-set-summary">
           <h3>{additionalSet.title ?? raSetKindLabels[additionalSet.kind]}</h3>
           <p>
@@ -96,13 +98,15 @@ export function GameAchievementSets({
             {catalog.sourceKind === 'web_api' ? 'Fetched' : 'Imported capture'}{' '}
             <time dateTime={catalog.capturedAt}>{formatDate(catalog.capturedAt)}</time>
           </p>
-          <p>Saved achievements for this set are unavailable.</p>
+          <p>The saved achievement list for this set is unavailable.</p>
         </div>
-      ) : !openingSet ? (
+      )}
+      {progress}
+      {!additionalSet && !openingSet && (
         <div key="base" ref={setBaseView}>
           {children}
         </div>
-      ) : null}
+      )}
       {!openingSet && viewedSet && renderWorkingOn?.(viewedSet.setId)}
     </>
   );

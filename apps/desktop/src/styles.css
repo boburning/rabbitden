@@ -2173,6 +2173,12 @@ input[type='search']::-webkit-search-cancel-button {
   gap: 6px;
   margin-block: 16px;
 }
+.ra-viewed-set-progress {
+  display: grid;
+  gap: 0.35rem;
+  margin-block-end: 0.75rem;
+  overflow-wrap: anywhere;
+}
 .ra-game-all-set-progress {
   max-inline-size: 48rem;
   border: 1px solid var(--line);
