@@ -154,8 +154,9 @@ impl LibraryLocation {
         expected_account: &str,
         after: Option<NonZeroU32>,
         limit: u16,
+        query: Option<&str>,
     ) -> Result<RaPlayerGoalPage> {
-        self.read_player_goal_page(None, Some(expected_account), after, limit, None)
+        self.read_player_goal_page(None, Some(expected_account), after, limit, query)
             .await
     }
 

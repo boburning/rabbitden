@@ -1034,8 +1034,8 @@ export const raContentAdvisories = {
 };
 
 export const savedRaGoals = {
-  page: async (accountUlid: string, afterGameId: number | null) =>
-    unwrapCommand(await commands.getRaPlayerGoalPage(accountUlid, afterGameId, 20)),
+  page: async (accountUlid: string, afterGameId: number | null, query: string | null) =>
+    unwrapCommand(await commands.getRaPlayerGoalPage(accountUlid, afterGameId, 20, query)),
 };
 
 export const raPlayerGoal = {

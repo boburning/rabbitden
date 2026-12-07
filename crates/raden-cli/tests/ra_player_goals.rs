@@ -219,7 +219,7 @@ async fn retains_exact_goals_and_unavailable_targets_across_workspace_recovery()
     );
     let location = LibraryLocation::Explicit(temp.path().join("workspace/library.sqlite3"));
     let selected_page = location
-        .ra_selected_player_goal_page(PLAYER, None, 1)
+        .ra_selected_player_goal_page(PLAYER, None, 1, None)
         .await
         .unwrap();
     assert_eq!(
@@ -227,9 +227,20 @@ async fn retains_exact_goals_and_unavailable_targets_across_workspace_recovery()
         run(&["ra-goals", "--limit", "1"], 0)
     );
     assert!(matches!(
-        location.ra_selected_player_goal_page(OTHER, None, 1).await,
+        location
+            .ra_selected_player_goal_page(OTHER, None, 1, Some("known"))
+            .await,
         Err(Error::InvalidRaAccountIdentifier(_))
     ));
+
+    let selected_matches = location
+        .ra_selected_player_goal_page(PLAYER, None, 10, Some("known"))
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(selected_matches).unwrap(),
+        run(&["ra-goals", "--query", "known"], 0)
+    );
 
     let mut db = SqliteConnection::connect_with(
         &SqliteConnectOptions::new().filename(temp.path().join("workspace/library.sqlite3")),

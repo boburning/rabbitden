@@ -29,6 +29,7 @@ interface LibraryPageHistory {
 
 export interface LibraryGoalReturn {
   accountUlid: string;
+  query?: string;
   gameId: number;
   cursors: readonly (number | null)[];
   index: number;
