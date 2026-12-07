@@ -1,4 +1,4 @@
-use super::{GoalProgressEntry, read_goal_progress_snapshot};
+use super::{GoalProgressEntry, RaOfficialAward, read_game_progress, read_goal_progress_snapshot};
 use crate::{
     Error, LibraryLocation, RaAchievementProgressSource, RaCatalogSourceKind, RaGameSet, Result,
     schema,
@@ -58,6 +58,7 @@ pub enum RaSavedSetProgressState {
         captured_published_total: u32,
         unlocked_achievements: u32,
         hardcore_unlocks: u32,
+        highest_award: Option<RaOfficialAward>,
     },
 }
 
@@ -88,7 +89,7 @@ impl LibraryLocation {
                         .await?;
                 sets.push(RaSavedSetProgress {
                     set,
-                    progress: evidence.into(),
+                    progress: saved_set_progress(&mut read, &account_ulid, evidence).await?,
                 });
             }
             Some(RaSavedGameSetProgressCatalog {
@@ -147,32 +148,46 @@ pub(in crate::store) enum QualifiedSetProgress {
     },
 }
 
-impl From<QualifiedSetProgress> for RaSavedSetProgressState {
-    fn from(evidence: QualifiedSetProgress) -> Self {
-        match evidence {
-            QualifiedSetProgress::Unavailable {
-                reason,
-                set_evidence,
-                progress_source,
-            } => Self::Unavailable {
-                reason,
-                set_evidence,
-                progress_source,
-            },
-            QualifiedSetProgress::Matched {
-                set_evidence,
-                progress_source,
-                published_total,
-                unlocked_achievements,
-                hardcore_unlocks,
-                ..
-            } => Self::Captured {
+async fn saved_set_progress(
+    read: &mut SqliteConnection,
+    account: &str,
+    evidence: QualifiedSetProgress,
+) -> Result<RaSavedSetProgressState> {
+    match evidence {
+        QualifiedSetProgress::Unavailable {
+            reason,
+            set_evidence,
+            progress_source,
+        } => Ok(RaSavedSetProgressState::Unavailable {
+            reason,
+            set_evidence,
+            progress_source,
+        }),
+        QualifiedSetProgress::Matched {
+            set_evidence,
+            progress_source,
+            published_total,
+            unlocked_achievements,
+            hardcore_unlocks,
+            ..
+        } => {
+            // Qualification already read this account/game snapshot in the same transaction.
+            let backing_game_id = set_evidence.backing_game_id.ok_or_else(|| {
+                Error::InvalidStoredValue("Missing qualified RetroAchievements backing game".into())
+            })?;
+            let saved = read_game_progress(read, account.to_owned(), backing_game_id.get())
+                .await?
+                .ok_or_else(|| {
+                    Error::InvalidStoredValue("Missing qualified RetroAchievements progress".into())
+                })?;
+            Ok(RaSavedSetProgressState::Captured {
                 set_evidence,
                 progress_source,
                 captured_published_total: published_total,
                 unlocked_achievements,
                 hardcore_unlocks,
-            },
+                highest_award: saved.highest_award,
+            })
         }
     }
 }

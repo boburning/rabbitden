@@ -594,11 +594,18 @@ async fn assesses_remaining_against_exact_set_and_profile_progress() {
         sqlx::query(
             "INSERT INTO ra_account_game_progress
              (account_ulid, game_id, system_id, title, published_achievements, unlocked_achievements,
-              hardcore_unlocks, source_url, fetched_at, response_sha256, has_achievement_details)
-             VALUES (?, ?, 4, 'Synthetic game', 4, 3, 1, ?, ?, ?, 1)",
+              hardcore_unlocks, award_kind, awarded_at, source_url, fetched_at, response_sha256,
+              has_achievement_details)
+             VALUES (?, ?, 4, 'Synthetic game', 4, 3, 1, ?, ?, ?, ?, ?, 1)",
         )
         .bind(PLAYER)
         .bind(game_id)
+        .bind(if game_id == 42 {
+            "beaten-hardcore"
+        } else {
+            "beaten-softcore"
+        })
+        .bind(STAMP)
         .bind(format!(
             "https://retroachievements.org/API/API_GetGameInfoAndUserProgress.php?g={game_id}&u={PLAYER}&a=1"
         ))
@@ -681,9 +688,14 @@ async fn assesses_remaining_against_exact_set_and_profile_progress() {
     assert_eq!(sets[0]["hardcoreUnlocks"], 1);
     assert_eq!(sets[0]["capturedPublishedTotal"], 4);
     assert_eq!(sets[0]["setEvidence"]["backingGameId"], 42);
+    assert_eq!(
+        sets[0]["highestAward"],
+        json!({"kind": "beaten_hardcore", "awardedAt": STAMP})
+    );
     assert_eq!(sets[1]["setId"], 101);
     assert_eq!(sets[1]["reason"], "published_membership_mismatch");
     assert!(sets[1].get("unlockedAchievements").is_none());
+    assert!(sets[1].get("highestAward").is_none());
     assert_eq!(sets[1]["setEvidence"]["backingGameId"], 43);
     assert_eq!(sets[2]["setId"], 102);
     assert_eq!(sets[2]["reason"], "published_membership_unavailable");
@@ -696,6 +708,7 @@ async fn assesses_remaining_against_exact_set_and_profile_progress() {
     assert_eq!(sets[3]["hardcoreUnlocks"], 0);
     assert_eq!(sets[3]["setEvidence"]["backingGameId"], 44);
     assert_eq!(sets[3]["progressSource"]["responseSha256"], "0".repeat(64));
+    assert_eq!(sets[3].get("highestAward"), Some(&Value::Null));
     sqlx::query("UPDATE ra_account_achievement_progress SET achievement_id = 4 WHERE game_id = 43 AND achievement_id = 5")
         .execute(&mut db).await.unwrap();
 
@@ -712,6 +725,10 @@ async fn assesses_remaining_against_exact_set_and_profile_progress() {
     assert_eq!(linked["state"], "captured");
     assert_eq!(linked["unlockedAchievements"], 3);
     assert_eq!(linked["hardcoreUnlocks"], 1);
+    assert_eq!(
+        linked["highestAward"],
+        json!({"kind": "beaten_casual", "awardedAt": STAMP})
+    );
     assert_eq!(linked["setEvidence"], result["setEvidence"]);
     assert_eq!(linked["progressSource"], result["progressSource"]);
     let other = run(&["ra-game-set-progress", "42", "--account", OTHER], 0);
@@ -724,6 +741,54 @@ async fn assesses_remaining_against_exact_set_and_profile_progress() {
         other["catalog"]["sets"][1]["reason"],
         "progress_details_unavailable"
     );
+    assert!(other["catalog"]["sets"][1].get("highestAward").is_none());
+    sqlx::query(
+        "INSERT INTO ra_account_game_progress
+         (account_ulid, game_id, system_id, title, published_achievements, unlocked_achievements,
+          hardcore_unlocks, source_url, fetched_at, response_sha256, has_achievement_details)
+         SELECT ?, game_id, system_id, title, published_achievements, unlocked_achievements,
+                hardcore_unlocks, ?, fetched_at, ?, has_achievement_details
+         FROM ra_account_game_progress WHERE account_ulid = ? AND game_id = 43",
+    )
+    .bind(OTHER)
+    .bind(format!(
+        "https://retroachievements.org/API/API_GetGameInfoAndUserProgress.php?g=43&u={OTHER}&a=1"
+    ))
+    .bind("1".repeat(64))
+    .bind(PLAYER)
+    .execute(&mut db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ra_account_achievement_progress
+         (account_ulid, game_id, achievement_id, earned_at, hardcore_earned_at, source_title,
+          source_type)
+         SELECT ?, game_id, achievement_id, earned_at, hardcore_earned_at, source_title, source_type
+         FROM ra_account_achievement_progress WHERE account_ulid = ? AND game_id = 43",
+    )
+    .bind(OTHER)
+    .bind(PLAYER)
+    .execute(&mut db)
+    .await
+    .unwrap();
+    let other = run(&["ra-game-set-progress", "42", "--account", OTHER], 0);
+    let other_set = &other["catalog"]["sets"][1];
+    assert_eq!(other_set["state"], "captured");
+    assert_eq!(other_set.get("highestAward"), Some(&Value::Null));
+    assert_eq!(
+        other_set["progressSource"]["responseSha256"],
+        "1".repeat(64)
+    );
+    let text = Command::new(env!("CARGO_BIN_EXE_raden"))
+        .current_dir(temp.path())
+        .args(["--data-dir", "workspace", "ra-game-set-progress", "42"])
+        .output()
+        .unwrap();
+    assert!(text.status.success());
+    let text = String::from_utf8(text.stdout).unwrap();
+    assert!(text.contains("Beaten (Hardcore) as the highest award"));
+    assert!(text.contains("Beaten (Casual) as the highest award"));
+    assert!(text.contains("No award reported in this saved capture."));
     assert!(
         result["progressSource"]["sourceUrl"]
             .as_str()
