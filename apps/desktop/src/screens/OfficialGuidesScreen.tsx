@@ -32,6 +32,7 @@ export function OfficialGuidesScreen() {
   const guideLinks = useRef(new Map<string, HTMLAnchorElement>());
   const guide = officialGuides.find(({ id }) => id === requested);
   const reviewAddress = guide?.review && reviewedGuideAddress(guide.review.path);
+  const followUp = officialGuides.filter(({ id }) => guide?.followUp?.includes(id));
   const query = q?.trim().toLowerCase() ?? '';
   const filters = guideSearchFilters(q, topic);
   const matches = officialGuides.filter(
@@ -115,6 +116,20 @@ export function OfficialGuidesScreen() {
               <p>Choose another guide from the index.</p>
             )}
           </section>
+          {followUp.length > 0 && (
+            <section className="guide-start" aria-labelledby="guide-follow-up">
+              <h2 id="guide-follow-up">Continue with official guidance</h2>
+              <ul>
+                {followUp.map(({ id, title }) => (
+                  <li key={id}>
+                    <Link className="text-button" to="/guides" search={{ ...filters, guide: id }}>
+                      {title}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           <Link className="text-button" to="/guides" search={filters}>
             Return to guide search
           </Link>

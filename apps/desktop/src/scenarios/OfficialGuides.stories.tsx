@@ -275,3 +275,56 @@ export const IgnoresAnUnrecognizedTopicInAReaderAddress: Story = {
     await expect(history.location.search).not.toContain('q=');
   },
 };
+
+export const FollowsReviewedCreatorGuidanceAndKeepsFilters: Story = {
+  loaders: [
+    async () => ({
+      history: createMemoryHistory({
+        initialEntries: ['/guides?guide=achievement-development&topic=creating&q=signal'],
+      }),
+    }),
+  ],
+  render: (args, { loaded }) => (
+    <ApplicationScenario
+      {...args}
+      history={loaded.history as ReturnType<typeof createMemoryHistory>}
+    />
+  ),
+  play: async ({ canvas, userEvent, loaded }) => {
+    const history = loaded.history as ReturnType<typeof createMemoryHistory>;
+    const related = within(
+      await canvas.findByRole('region', { name: 'Continue with official guidance' }),
+    );
+    await userEvent.click(related.getByRole('link', { name: 'Junior Developer Program' }));
+    const junior = await canvas.findByRole('heading', { name: 'Junior Developer Program' });
+    await expect(junior).toHaveFocus();
+    await expect(history.location.search).toContain('q=signal');
+    await expect(history.location.search).toContain('topic=creating');
+    const checkedRevision =
+      'https://github.com/RetroAchievements/docs/blob/6baeb57192906fcb18e84c7fae398dbfca0ff86d/docs';
+    await userEvent.click(canvas.getByText('Review & source notes'));
+    await expect(
+      canvas.getByText(`${checkedRevision}/developer-docs/jr-dev-rules.md`),
+    ).toBeVisible();
+
+    history.back();
+    const start = await canvas.findByRole('heading', {
+      name: 'Getting started as an achievement developer',
+    });
+    await expect(start).toHaveFocus();
+    await userEvent.click(canvas.getByRole('link', { name: 'Development Claims' }));
+    await expect(await canvas.findByRole('heading', { name: 'Development Claims' })).toHaveFocus();
+    await userEvent.click(canvas.getByText('Review & source notes'));
+    await expect(
+      canvas.getByText(`${checkedRevision}/guidelines/developers/claims-system.md`),
+    ).toBeVisible();
+    await userEvent.click(canvas.getByRole('link', { name: 'Return to guide search' }));
+    const search = await canvas.findByRole('searchbox', { name: 'Find a guide' });
+    await expect(search).toHaveValue('signal');
+    await expect(search).toHaveFocus();
+    await expect(canvas.getByRole('combobox', { name: 'Topic' })).toHaveValue('creating');
+    await userEvent.clear(search);
+    await userEvent.type(search, 'junior');
+    await expect(canvas.getByRole('link', { name: 'Junior Developer Program' })).toBeVisible();
+  },
+};
