@@ -343,7 +343,7 @@ fn supported_count(description: &str, title: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::super::matches;
-    use crate::{Error, Library};
+    use crate::{Error, Library, LibraryLocation};
 
     const SUPPORTED: &str = "00112233445566778899aabbccddeeff";
     const OTHER: &str = "11112222333344445555666677778888";
@@ -366,6 +366,108 @@ mod tests {
 "patchUrl":"https://raw.githubusercontent.com/RetroAchievements/RAPatches/main/NES/demo.zip"}],
 "untestedHashes":[{"md5":"11112222333344445555666677778888","labels":[]}]}}
 </script></body></html>"#;
+
+    #[tokio::test]
+    async fn reviews_supported_rows_without_publishing_the_candidate() {
+        const ADDED: &str = "00000000000000000000000000000001";
+        const REMOVED: &str = "ffffffffffffffffffffffffffffffff";
+        let scratch = tempfile::tempdir().unwrap();
+        let database = scratch.path().join("library.sqlite3");
+        let location = LibraryLocation::Explicit(database.clone());
+        let file = scratch.path().join("hashes.html");
+        let with_second = |page: &str, hash: &str| {
+            page.replace("1 supported game hash", "2 supported game hashes")
+                .replace(
+                    "],\n\"untestedHashes\"",
+                    &format!(",{{\"md5\":\"{hash}\",\"labels\":[]}}],\n\"untestedHashes\""),
+                )
+        };
+
+        std::fs::write(&file, with_second(PAGE, REMOVED)).unwrap();
+        let new = location.review_ra_hash_page(&file, CAPTURED).await.unwrap();
+        assert!(!database.exists());
+        assert!(new.previous.is_none() && new.would_update);
+        assert_eq!(new.added.len(), 2);
+
+        let library = Library::open(&database).await.unwrap();
+        let imported = library.import_ra_hash_page(&file, CAPTURED).await.unwrap();
+        let before = library.library_overview().await.unwrap().revision;
+        let duplicate = location.review_ra_hash_page(&file, CAPTURED).await.unwrap();
+        assert!(!duplicate.would_update && duplicate.added.is_empty());
+        assert_eq!(duplicate.candidate.capture_sha256, imported.capture_sha256);
+
+        let revised = with_second(PAGE, ADDED)
+            .replace("\"label\":\"official\"", "\"label\":\"translated\"")
+            .replace("/NES/demo.zip", "/NES/revised.zip");
+        std::fs::write(&file, revised).unwrap();
+        assert!(matches!(
+            location.review_ra_hash_page(&file, CAPTURED).await,
+            Err(Error::InvalidRaCapture(_))
+        ));
+        let review = location.review_ra_hash_page(&file, LATER).await.unwrap();
+        assert_eq!((review.system_id, review.page_game_id), (7, 73));
+        assert_eq!(review.source_url, URL);
+        assert_eq!(
+            review.previous.unwrap().capture_sha256,
+            imported.capture_sha256
+        );
+        assert_eq!(review.candidate.hash_count, 2);
+        assert!(review.would_update);
+        assert_eq!(review.added[0].ra_hash, ADDED);
+        assert_eq!(review.removed[0].ra_hash, REMOVED);
+        assert_eq!(review.changed.len(), 1);
+        let changed = &review.changed[0];
+        assert_eq!(changed.before.ra_hash, SUPPORTED);
+        assert_eq!(changed.after.ra_hash, SUPPORTED);
+        assert_eq!(changed.before.labels, ["official"]);
+        assert_eq!(changed.after.labels, ["translated"]);
+        assert!(
+            changed
+                .before
+                .patch_url
+                .as_deref()
+                .unwrap()
+                .ends_with("/demo.zip")
+        );
+        assert!(
+            changed
+                .after
+                .patch_url
+                .as_deref()
+                .unwrap()
+                .ends_with("/revised.zip")
+        );
+        assert_eq!(library.library_overview().await.unwrap().revision, before);
+        let mut read = library.pool.acquire().await.unwrap();
+        assert!(matches(&mut read, 7, ADDED).await.unwrap().is_empty());
+        assert!(!matches(&mut read, 7, REMOVED).await.unwrap().is_empty());
+        drop(read);
+        let applied = library.import_ra_hash_page(&file, LATER).await.unwrap();
+        assert_eq!(applied.capture_sha256, review.candidate.capture_sha256);
+
+        let begin = PAGE.find("\"hashes\":").unwrap() + "\"hashes\":".len();
+        let end = PAGE.find(",\n\"untestedHashes\"").unwrap();
+        let empty = format!("{}[]{}", &PAGE[..begin], &PAGE[end..])
+            .replace("1 supported game hash", "0 supported game hashes");
+        std::fs::write(&file, empty).unwrap();
+        let empty_time = "2026-01-03T00:00:00Z";
+        let withdrawal = location
+            .review_ra_hash_page(&file, empty_time)
+            .await
+            .unwrap();
+        assert_eq!(withdrawal.removed.len(), 2);
+        assert_eq!(withdrawal.candidate.hash_count, 0);
+        library
+            .import_ra_hash_page(&file, empty_time)
+            .await
+            .unwrap();
+        let saved_empty = location
+            .review_ra_hash_page(&file, empty_time)
+            .await
+            .unwrap();
+        assert_eq!(saved_empty.previous.unwrap().hash_count, 0);
+        assert!(!saved_empty.would_update);
+    }
 
     #[tokio::test]
     async fn imports_only_complete_supported_rows_and_keeps_the_last_usable_capture() {
