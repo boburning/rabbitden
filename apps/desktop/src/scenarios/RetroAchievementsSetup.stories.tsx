@@ -652,18 +652,13 @@ export const TrackedSignInClearsPasswordAndAllowsRetry: Story = {
     opener.focus();
     await userEvent.keyboard('{Enter}');
     let dialog = within(await page.findByRole('dialog', { name: 'Set up tracked sign-in' }));
-    await expect(dialog.getByLabelText('RetroAchievements username')).toHaveFocus();
+    await waitFor(() => expect(dialog.getByLabelText('RetroAchievements username')).toHaveFocus());
     await userEvent.tab();
     const cancelled = dialog.getByLabelText('RetroAchievements password');
     await expect(cancelled).toHaveFocus();
     await userEvent.paste(setupPassword);
     await userEvent.keyboard('{Escape}');
-    await waitFor(() =>
-      expect(
-        page.queryByRole('dialog', { name: 'Set up tracked sign-in' }),
-      ).not.toBeInTheDocument(),
-    );
-    await expect(opener).toHaveFocus();
+    await waitFor(() => expect(opener).toHaveFocus());
     await expect(trackedSetup).not.toHaveBeenCalled();
 
     await userEvent.keyboard('{Enter}');
@@ -715,10 +710,13 @@ export const TrackedSignInClearsPasswordAndAllowsRetry: Story = {
   },
 };
 
-let trackedRecoveryProfile: RaAccountProfile | null;
+let trackedProfileRefresh: Promise<RaAccountProfile | null> | null;
+let finishTrackedProfileRefresh: (() => void) | undefined;
 let trackedStatusReads: number;
 const trackedSetupAfterProfileChange = fn<TrackedSignIn['setUp']>(async () => {
-  trackedRecoveryProfile = null;
+  trackedProfileRefresh = new Promise((resolve) => {
+    finishTrackedProfileRefresh = () => resolve(null);
+  });
   throw new ApplicationError({
     code: 'ra_login_profile_changed',
     message:
@@ -732,7 +730,7 @@ export const RecheckTrackedSignInAndRecoverFromProfileChange: Story = {
       ...client,
       id: 'tracked-retroarch-sign-in-recovery',
       retroAchievementsProfiles: {
-        selected: async () => trackedRecoveryProfile,
+        selected: async () => trackedProfileRefresh ?? profile,
         find: async () => profile,
         select: async () => profile,
       },
@@ -747,7 +745,8 @@ export const RecheckTrackedSignInAndRecoverFromProfileChange: Story = {
     },
   },
   beforeEach: () => {
-    trackedRecoveryProfile = profile;
+    trackedProfileRefresh = null;
+    finishTrackedProfileRefresh = undefined;
     trackedStatusReads = 0;
     trackedSetupAfterProfileChange.mockClear();
   },
@@ -766,17 +765,23 @@ export const RecheckTrackedSignInAndRecoverFromProfileChange: Story = {
     password.focus();
     await userEvent.paste(crypto.randomUUID());
     const submit = dialog.getByRole('button', { name: 'Save sign-in' });
-    await userEvent.click(submit);
-    await expect(
-      await dialog.findByText(/The selected RetroAchievements profile changed/),
-    ).toBeVisible();
+    await userEvent.keyboard('{Enter}');
+    const dismiss = await dialog.findByRole('button', { name: 'Close' });
+    await waitFor(() => expect(dismiss).toHaveFocus());
     await expect(password).toHaveValue('');
     await expect(submit).toHaveAttribute('aria-disabled', 'true');
-    const dismiss = dialog.getByRole('button', { name: 'Close' });
-    await expect(dismiss).toHaveFocus();
     await userEvent.keyboard('{Enter}');
-    await expect(await canvas.findByText('Choose a Library progress profile above.')).toBeVisible();
     await waitFor(() => expect(opener).toHaveFocus());
+    await expect(opener).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(page.queryByRole('dialog', { name: 'Set up tracked sign-in' })).toBeNull(),
+    );
+    finishTrackedProfileRefresh?.();
+    await expect(
+      await canvas.findByText(/The selected RetroAchievements profile changed/),
+    ).toBeVisible();
+    await expect(canvas.getByText('Choose a Library progress profile above.')).toBeVisible();
     await expect(opener).toHaveAttribute('aria-disabled', 'true');
     await expect(canvas.getByText('A sign-in is stored on this device.')).toBeVisible();
     await expect(trackedSetupAfterProfileChange).toHaveBeenCalledTimes(1);

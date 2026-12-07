@@ -27,11 +27,10 @@ type SetupProfile = Pick<
   'accountUlid' | 'displayName'
 >;
 
-function setupPrerequisiteChanged(error: unknown) {
-  return (
-    error instanceof ApplicationError &&
-    (error.code === 'ra_login_profile_changed' || error.code === 'ra_web_api_key_missing')
-  );
+function changedSetupPrerequisite(error: unknown) {
+  if (!(error instanceof ApplicationError)) return;
+  if (error.code === 'ra_login_profile_changed') return 'profile';
+  if (error.code === 'ra_web_api_key_missing') return 'key';
 }
 
 export function TrackedRetroArchSignIn({
@@ -89,17 +88,22 @@ export function TrackedRetroArchSignIn({
         await queryClient.invalidateQueries({ queryKey: profileOptions.queryKey, exact: true });
       }
     },
-    onError: (failure, action) => {
+    onError: async (failure, action) => {
       if (action !== 'setup') return;
-      if (failure instanceof ApplicationError) {
-        if (failure.code === 'ra_login_profile_changed') {
-          void queryClient.invalidateQueries({ queryKey: profileOptions.queryKey, exact: true });
-        } else if (failure.code === 'ra_web_api_key_missing') {
-          void queryClient.invalidateQueries({ queryKey: keyOptions.queryKey, exact: true });
+      const active = document.activeElement;
+      const changed = changedSetupPrerequisite(failure);
+      if (changed) {
+        if (
+          active === submit.current ||
+          active === username.current ||
+          active === password.current
+        ) {
+          close.current?.focus();
         }
-      }
-      if (document.activeElement === submit.current) {
-        (setupPrerequisiteChanged(failure) ? close : password).current?.focus();
+        const queryKey = changed === 'profile' ? profileOptions.queryKey : keyOptions.queryKey;
+        await queryClient.invalidateQueries({ queryKey, exact: true });
+      } else if (active === submit.current) {
+        password.current?.focus();
       }
     },
   });
@@ -108,7 +112,7 @@ export function TrackedRetroArchSignIn({
     !selected.isError && !key.isError && key.data === 'stored' ? selected.data : null;
   const status = saved.isError ? undefined : saved.data;
   const setupFailed = write.variables === 'setup' && write.isError;
-  const needsNewSetup = setupFailed && setupPrerequisiteChanged(write.error);
+  const needsNewSetup = setupFailed && changedSetupPrerequisite(write.error) !== undefined;
   const rejected =
     setupFailed &&
     write.error instanceof ApplicationError &&
