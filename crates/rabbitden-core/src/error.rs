@@ -30,6 +30,8 @@ pub enum ErrorCode {
     InvalidStudioProject,
     InvalidNotificationProfile,
     NotificationProfileChanged,
+    InvalidMemory,
+    MemoryChanged,
     InvalidCopyRelink,
     InvalidScanJobPage,
     InvalidScanIssuePage,
@@ -85,6 +87,8 @@ impl std::fmt::Display for ErrorCode {
             Self::InvalidStudioProject => "invalid_studio_project",
             Self::InvalidNotificationProfile => "invalid_notification_profile",
             Self::NotificationProfileChanged => "notification_profile_changed",
+            Self::InvalidMemory => "invalid_memory",
+            Self::MemoryChanged => "memory_changed",
             Self::InvalidCopyRelink => "invalid_copy_relink",
             Self::InvalidScanJobPage => "invalid_scan_job_page",
             Self::InvalidScanIssuePage => "invalid_scan_issue_page",
@@ -216,6 +220,10 @@ pub enum Error {
     )]
     NotificationProfileChanged,
     #[error("{0}")]
+    InvalidMemory(&'static str),
+    #[error("This memory changed after you read it. Read it again before changing it.")]
+    MemoryChanged,
+    #[error("{0}")]
     InvalidCopyRelink(&'static str),
     #[error("Cannot read this scan history page: {0}")]
     InvalidScanJobPage(&'static str),
@@ -312,6 +320,8 @@ impl Error {
             Self::InvalidStudioProject(_) => ErrorCode::InvalidStudioProject,
             Self::InvalidNotificationProfile(_) => ErrorCode::InvalidNotificationProfile,
             Self::NotificationProfileChanged => ErrorCode::NotificationProfileChanged,
+            Self::InvalidMemory(_) => ErrorCode::InvalidMemory,
+            Self::MemoryChanged => ErrorCode::MemoryChanged,
             Self::InvalidCopyRelink(_) => ErrorCode::InvalidCopyRelink,
             Self::InvalidScanJobPage(_) => ErrorCode::InvalidScanJobPage,
             Self::InvalidScanIssuePage(_) => ErrorCode::InvalidScanIssuePage,

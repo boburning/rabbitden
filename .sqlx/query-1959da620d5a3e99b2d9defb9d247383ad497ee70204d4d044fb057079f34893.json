@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE memories\n             SET day = ?, game_id = ?, title = ?, note = ?, favorite = ?, spoiler = ?,\n                 image_type = CASE WHEN ? THEN ? ELSE image_type END,\n                 image = CASE WHEN ? THEN ? ELSE image END,\n                 updated_at = ?\n             WHERE memory_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 12
+    },
+    "nullable": []
+  },
+  "hash": "1959da620d5a3e99b2d9defb9d247383ad497ee70204d4d044fb057079f34893"
+}

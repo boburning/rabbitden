@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO memories\n                   (memory_id, day, game_id, title, note, favorite, spoiler,\n                    image_type, image, created_at, updated_at)\n               VALUES (lower(hex(randomblob(16))), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\n               RETURNING memory_id AS \"memory_id!: String\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "memory_id!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "memories",
+            "name": "memory_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 10
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c5383585cc1a14e24391e1a358c7ccf025f846820b863fb6d0b90eafed5702f5"
+}

@@ -74,6 +74,7 @@ const CONTENT_TABLES: &[&str] = &[
     "workspace_launch_mode",
     "game_launch_modes",
     "notification_profiles",
+    "memories",
     "studio_projects",
 ];
 
