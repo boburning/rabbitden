@@ -120,6 +120,7 @@ pub use ra_identity::{
     RaPreparationBatch, RaPreparationBatchItem, RaPreparationBatchItemVerification,
     RaPreparationBatchOutcome, RaPreparationBatchRequest, RaPreparationBatchResume,
     RaPreparationBatchVerification, RaPreparationBatchVerificationOutcome, RaPreparedCopy,
+    RaPreparedCopyHistoryCursor, RaPreparedCopyHistoryItem, RaPreparedCopyHistoryPage,
     RaPreparedCopyOpen, RaPreparedCopyOpenRequest, RaPreparedPatch, RaPreparedReceiptExport,
     RaPreparedVerification, RaPreparedVerificationState, verify_prepared_copy_with_limit_overrides,
     verify_ra_preparation_batch, verify_ra_preparation_batch_from,

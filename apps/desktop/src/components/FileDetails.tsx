@@ -1,5 +1,5 @@
 import type { LibraryEntry, RaListingMatch } from '@rabbitden/contracts';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { File, Info, X } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
@@ -58,6 +58,7 @@ import { CopyText } from './CopyText';
 import { DiscManifestDetails, UsbExtremeDetails } from './DiscManifestDetails';
 import { ManualSaveSnapshots } from './ManualSaveSnapshots';
 import { PpssppPlay } from './PpssppPlay';
+import { PreparedCopyHistory } from './PreparedCopyHistory';
 import { RetroAchievementsCheck } from './RetroAchievementsCheck';
 
 const zipCartridgeSystems = [
@@ -416,6 +417,19 @@ export function FileDetails({
           )}
         </section>
       )}
+      {client.preparedCopyHistory &&
+        capabilities.data?.patching &&
+        canUseDesktopActions &&
+        entry.availability === 'present' &&
+        (cartridgeSystem !== undefined || desktopFileCheck || systemOptions) && (
+          <PreparedCopyHistory
+            key={['preparation-history', entry.id, entry.sha256].join(':')}
+            clientId={client.id}
+            entry={entry}
+            service={client.preparedCopyHistory}
+            onOpened={openPrepared}
+          />
+        )}
       {client.openPreparedCopyReceipt &&
         capabilities.data?.patching &&
         canUseDesktopActions &&
@@ -484,6 +498,7 @@ function OpenPreparedReceipt({
   const action = useRef<HTMLButtonElement>(null);
   const cache = useQueryClient();
   const mutationKey = ['open-preparation-receipt', clientId, entry.id, entry.sha256];
+  const busy = useIsMutating({ mutationKey }) > 0;
   const opening = usePreparedCopyOpening(
     clientId,
     mutationKey,
@@ -503,7 +518,7 @@ function OpenPreparedReceipt({
         ref={action}
         type="button"
         variant="secondary"
-        disabled={opening.isPending}
+        disabled={busy}
         focusableWhenDisabled
         onClick={() => {
           if (!cache.isMutating({ mutationKey })) opening.mutate();

@@ -17,6 +17,7 @@ import { displayPath, folderName } from '../lib/format';
 import {
   type ExportPreparedCopyReceiptClient,
   type NesPatchPreparationClient,
+  refreshPreparedCopyHistory,
   usePreparedCopyOpening,
   usePreparedCopyReceiptExport,
 } from '../lib/library-queries';
@@ -129,6 +130,7 @@ export function NesPatchPreparation({
     // The publication can finish after the selected file's details close.
     onSettled: (result, error) => {
       if (result || error) queryClient.setQueryData<SaveOutcome>(outcomeKey, { result, error });
+      if (result?.state === 'saved') void refreshPreparedCopyHistory(queryClient, clientId, copyId);
     },
     retry: false,
   });

@@ -138,14 +138,15 @@ pub use store::{
     RaOfficialAwardKind, RaOwnerState, RaPatchListing, RaPatchReference, RaPlayerGoal,
     RaPlayerGoalClear, RaPlayerGoalKind, RaPlayerGoalPage, RaPlayerGoalPageEntry, RaPlayerGoalSave,
     RaPreparation, RaPreparationBatch, RaPreparationBatchItem, RaPreparationBatchOutcome,
-    RaPreparationBatchRequest, RaPreparedCopy, RaPreparedCopyOpen, RaPreparedCopyOpenRequest,
-    RaPreparedPatch, RaPreparedReceiptExport, RaPreparedVerification, RaPreparedVerificationState,
-    RaRankTracking, RaSavedGame, RaSavedGameSource, RaSelectedGameProgress, RaSetKind,
-    RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault, RaSubsetPreference, RaSupportedFile,
-    RaSupportedFileImport, RaSupportedFileSource, RaSupportedFiles, RetroArchSaveContext,
-    SaveComparison, SaveFileExport, SaveRestore, SaveSnapshot, SaveSnapshotComparison,
-    SaveSnapshotPage, copy_restored_save, copy_reviewed_restored_save,
-    verify_prepared_copy_with_limit_overrides, verify_restored_save,
+    RaPreparationBatchRequest, RaPreparedCopy, RaPreparedCopyHistoryCursor,
+    RaPreparedCopyHistoryItem, RaPreparedCopyHistoryPage, RaPreparedCopyOpen,
+    RaPreparedCopyOpenRequest, RaPreparedPatch, RaPreparedReceiptExport, RaPreparedVerification,
+    RaPreparedVerificationState, RaRankTracking, RaSavedGame, RaSavedGameSource,
+    RaSelectedGameProgress, RaSetKind, RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault,
+    RaSubsetPreference, RaSupportedFile, RaSupportedFileImport, RaSupportedFileSource,
+    RaSupportedFiles, RetroArchSaveContext, SaveComparison, SaveFileExport, SaveRestore,
+    SaveSnapshot, SaveSnapshotComparison, SaveSnapshotPage, copy_restored_save,
+    copy_reviewed_restored_save, verify_prepared_copy_with_limit_overrides, verify_restored_save,
 };
 pub use store::{AndroidNesCheck, AndroidRaHashPageImport, PreparedAndroidNesCheck};
 pub use store::{AndroidPspHomebrewCheck, PreparedAndroidPspHomebrewCheck};

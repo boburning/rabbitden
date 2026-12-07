@@ -106,7 +106,7 @@ export function ManualSaveSnapshots({
           )}
           {history.isSuccess && snapshots.length === 0 && <p>No manual save snapshots yet.</p>}
           {snapshots.length > 0 && (
-            <ul className="manual-save-list" aria-label="Manual save snapshots">
+            <ul className="detail-history-list" aria-label="Manual save snapshots">
               {snapshots.map((snapshot) => (
                 <li key={snapshot.id}>
                   <strong className="path-text">{snapshot.fileName}</strong>

@@ -22,6 +22,7 @@ import {
   capabilitiesQueryOptions,
   libraryOverviewQueryOptions,
   libraryPageQueryOptions,
+  refreshPreparedCopyHistory,
   retroAchievementsCheckMutationOptions,
   scanIssueQueryOptions,
   scanMutationOptions,
@@ -89,6 +90,30 @@ describe('query recovery policy', () => {
 });
 
 describe('bounded inventory reads', () => {
+  it('refreshes the first open history page when a preparation finishes during its read', async () => {
+    const cache = new QueryClient();
+    let finishOldPage: (() => void) | undefined;
+    const oldPage = new Promise<string[]>((resolve) => {
+      finishOldPage = () => resolve([]);
+    });
+    const list = vi.fn(async () => ['prepared-version']).mockReturnValueOnce(oldPage);
+    const history = new QueryObserver(cache, {
+      queryKey: [...applicationKeys.preparedCopyHistory('native', 'original'), null],
+      queryFn: list,
+    });
+    const stop = history.subscribe(() => undefined);
+    try {
+      expect(list).toHaveBeenCalledOnce();
+      const refresh = refreshPreparedCopyHistory(cache, 'native', 'original');
+      finishOldPage?.();
+      await refresh;
+      expect(history.getCurrentResult().data).toEqual(['prepared-version']);
+    } finally {
+      stop();
+      cache.clear();
+    }
+  });
+
   it('rejects a page from another revision and recovers with a matching overview', async () => {
     const client = createPagedLibraryScenario();
     const cache = new QueryClient();

@@ -15,6 +15,7 @@ import { displayPath } from '../lib/format';
 import {
   type ExportPreparedCopyReceiptClient,
   type VerifiedCartridgeCopyClient,
+  refreshPreparedCopyHistory,
   usePreparedCopyOpening,
   usePreparedCopyReceiptExport,
 } from '../lib/library-queries';
@@ -265,6 +266,7 @@ export function VerifiedCartridgeCopy({
     retry: false,
     onSettled: (result, error) => {
       if (result || error) cache.setQueryData<SaveOutcome>(outcomeKey, { result, error });
+      if (result?.state === 'prepared') void refreshPreparedCopyHistory(cache, clientId, copyId);
     },
   });
   const opening = usePreparedCopyOpening(clientId, selectionKey, service.open, (entry) => {

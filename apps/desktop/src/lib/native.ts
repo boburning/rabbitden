@@ -25,6 +25,7 @@ import {
   type RaNesPatchReview,
   type RaPlayerGoalKind,
   type RaPreparedCopy,
+  type RaPreparedCopyHistoryCursor,
   type RaPreparedCopyOpenRequest,
   type RaWorkingOnMoveDirection,
   type RestoreDestination,
@@ -605,6 +606,13 @@ export async function openPreparedCopyReceipt(copyId: string, sourceSha256: stri
     ? unwrapCommand(await commands.openPreparedCopyReceipt(receipt, copyId, sourceSha256))
     : null;
 }
+
+export const preparedCopyHistory = {
+  list: async (copyId: string, before: RaPreparedCopyHistoryCursor | null) =>
+    unwrapCommand(await commands.getPreparedCopyHistory(copyId, before)),
+  open: async (copyId: string, sourceSha256: string, output: string) =>
+    unwrapCommand(await commands.openSavedPreparedCopy(copyId, sourceSha256, output)),
+};
 
 export async function verifyPreparedCopyReceipt() {
   const receipt = await choosePreparationReceipt();

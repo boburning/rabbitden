@@ -29,6 +29,7 @@ pub use preparation::{
     RaPreparation, RaPreparedCopy, RaPreparedCopyOpen, RaPreparedCopyOpenRequest, RaPreparedPatch,
 };
 pub use receipt::{
+    RaPreparedCopyHistoryCursor, RaPreparedCopyHistoryItem, RaPreparedCopyHistoryPage,
     RaPreparedReceiptExport, RaPreparedVerification, RaPreparedVerificationState,
     verify_prepared_copy_with_limit_overrides,
 };

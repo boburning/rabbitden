@@ -6,6 +6,7 @@ use crate::{
     Error, Library, RaListingMatch, RaPreparation, RaPreparedCopy, RaPreparedCopyOpen,
     RaPreparedCopyOpenRequest, Result,
     backup::{StagedOutput, available_destination, file_error},
+    jobs,
     paths::{open_no_follow, workspace_files},
     scanner::{VerifiedCopyInput, read_verified_copy, snapshot_verified_copy},
 };
@@ -22,6 +23,11 @@ use std::{
 };
 
 const MAX_RECEIPT_BYTES: usize = 64 * 1024;
+
+mod history;
+pub use history::{
+    RaPreparedCopyHistoryCursor, RaPreparedCopyHistoryItem, RaPreparedCopyHistoryPage,
+};
 
 #[derive(Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
@@ -123,20 +129,25 @@ struct ParsedPreparationReceipt {
     fingerprint: String,
 }
 
-async fn parse_exported_preparation_receipt(receipt: &Path) -> Result<ParsedPreparationReceipt> {
-    let receipt = receipt.to_owned();
-    tokio::task::spawn_blocking(move || {
-        let bytes = read_receipt_bytes(&receipt)?;
-        let ExportableReceipt::Prepared { copy } = ExportableReceipt::parse(&bytes)?;
+impl ParsedPreparationReceipt {
+    fn parse(bytes: &[u8]) -> Result<Self> {
+        let ExportableReceipt::Prepared { copy } = ExportableReceipt::parse(bytes)?;
         let cartridge = copy.validate()?;
-        let mut contents: Value = serde_json::from_slice(&bytes)?;
+        let mut contents: Value = serde_json::from_slice(bytes)?;
         let fingerprint = receipt_fingerprint(&mut contents)?;
-        Ok(ParsedPreparationReceipt {
+        Ok(Self {
             copy,
             cartridge,
             contents,
             fingerprint,
         })
+    }
+}
+
+async fn parse_exported_preparation_receipt(receipt: &Path) -> Result<ParsedPreparationReceipt> {
+    let receipt = receipt.to_owned();
+    tokio::task::spawn_blocking(move || {
+        ParsedPreparationReceipt::parse(&read_receipt_bytes(&receipt)?)
     })
     .await?
 }
@@ -209,12 +220,23 @@ impl Library {
         source_copy_id: &str,
         source_sha256: &str,
     ) -> Result<RaPreparedCopyOpen> {
+        let parsed = parse_exported_preparation_receipt(receipt).await?;
+        self.open_parsed_preparation_receipt(parsed, source_copy_id, source_sha256)
+            .await
+    }
+
+    async fn open_parsed_preparation_receipt(
+        &self,
+        parsed: ParsedPreparationReceipt,
+        source_copy_id: &str,
+        source_sha256: &str,
+    ) -> Result<RaPreparedCopyOpen> {
         let ParsedPreparationReceipt {
             copy,
             cartridge,
             fingerprint,
             ..
-        } = parse_exported_preparation_receipt(receipt).await?;
+        } = parsed;
 
         if copy.recorded.copy_id != source_copy_id {
             return Ok(RaPreparedCopyOpen::ReceiptForAnotherSource);
@@ -325,16 +347,22 @@ pub(super) async fn record_prepared_receipt(
         .output
         .to_str()
         .ok_or_else(|| Error::UnsupportedPath(copy.output.clone()))?;
-    let fingerprint = receipt_fingerprint(&mut serde_json::json!({
+    let mut receipt = serde_json::json!({
         "state": "prepared",
         "copy": serde_json::to_value(copy)?,
-    }))?;
+    });
+    let fingerprint = receipt_fingerprint(&mut receipt)?;
+    let receipt_json = serde_json::to_vec(&receipt)?;
+    check_receipt_size(&receipt_json)?;
+    let recorded_at = jobs::now();
     sqlx::query!(
-        "INSERT INTO prepared_copy_receipts (source_copy_id, output_path, receipt_sha256)
-         VALUES (?, ?, ?)",
+        "INSERT INTO prepared_copy_receipts (source_copy_id, output_path, receipt_sha256, recorded_at, receipt_json)
+         VALUES (?, ?, ?, ?, ?)",
         copy.copy_id,
         output,
         fingerprint,
+        recorded_at,
+        receipt_json,
     )
     .execute(transaction)
     .await?;
