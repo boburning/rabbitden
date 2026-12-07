@@ -171,6 +171,7 @@ pub struct SaveComparison {
     pub bytes_match: bool,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveSnapshotComparison {

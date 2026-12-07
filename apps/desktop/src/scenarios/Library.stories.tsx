@@ -223,6 +223,109 @@ export const ReviewsASavedCopyAcrossHistoryPages: Story = {
   },
 };
 
+const compareHistory = fn<NonNullable<SaveHistory['compare']>>();
+
+export const ComparesTwoSavedFilesAcrossHistoryPages: Story = {
+  args: {
+    scenario: 'offline',
+    client: {
+      ...createLibraryScenario('offline'),
+      saveHistory: {
+        list: async (before) =>
+          before === null
+            ? {
+                entries: [
+                  {
+                    snapshot: historySnapshot,
+                    copyFileName: historyCopy.fileName,
+                    copyPath: historyCopy.path,
+                    copyState: 'current',
+                  },
+                  {
+                    snapshot: { ...historySnapshot, id: 'same-name-and-time-record' },
+                    copyFileName: historyCopy.fileName,
+                    copyPath: historyCopy.path,
+                    copyState: 'current',
+                  },
+                ],
+                nextBefore: historySnapshot.id,
+              }
+            : {
+                entries: [
+                  {
+                    snapshot: earlierManualSave,
+                    copyFileName: exampleCartridge.fileName,
+                    copyPath: exampleCartridge.path,
+                    copyState: 'earlier_version',
+                  },
+                ],
+                nextBefore: null,
+              },
+        open: async () => null,
+        compare: compareHistory,
+      },
+    },
+  },
+  beforeEach: () => {
+    compareHistory
+      .mockReset()
+      .mockRejectedValueOnce(new Error('The saved bytes do not match the snapshot fingerprint.'))
+      .mockResolvedValue({
+        first: historySnapshot,
+        second: earlierManualSave,
+        bytesMatch: false,
+        sameCopyVersion: false,
+      });
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByText('Save history', { selector: 'summary' }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'Compare saves' }));
+    const first = await canvas.findByRole('checkbox', {
+      name: new RegExp(`Select for comparison, .* record ${historySnapshot.id}`),
+    });
+    await expect(
+      canvas.getByRole('checkbox', {
+        name: /Select for comparison, .* record same-name-and-time-record/,
+      }),
+    ).toBeVisible();
+    first.focus();
+    await userEvent.keyboard(' ');
+    await expect(first).toBeChecked();
+    await expect(first).toHaveAccessibleName(new RegExp(historySnapshot.id));
+    const compare = canvas.getByRole('button', { name: 'Compare selected saves' });
+    await expect(compare).toHaveAttribute('aria-disabled', 'true');
+
+    await userEvent.click(canvas.getByRole('button', { name: 'Earlier saves' }));
+    await userEvent.click(await canvas.findByRole('checkbox', { name: /Select for comparison,/ }));
+    await userEvent.click(compare);
+    await expect(await canvas.findByRole('alert')).toHaveTextContent(
+      'Could not compare the saved files.',
+    );
+    await expect(compare).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('The saved bytes differ.')).toBeVisible();
+    await expect(
+      canvas.getByText('The saves record different copies or file versions.'),
+    ).toBeVisible();
+    await expect(compareHistory).toHaveBeenCalledTimes(2);
+    await expect(compareHistory).toHaveBeenLastCalledWith(historySnapshot.id, earlierManualSave.id);
+    compareHistory.mockResolvedValueOnce({
+      first: { ...historySnapshot, sha256: '2'.repeat(64) },
+      second: earlierManualSave,
+      bytesMatch: false,
+      sameCopyVersion: false,
+    });
+    await userEvent.click(compare);
+    await expect(await canvas.findByRole('alert')).toHaveTextContent('The saved records changed.');
+    await expect(canvas.queryByText('The saved bytes differ.')).toBeNull();
+    await userEvent.click(canvas.getByRole('button', { name: 'Reload saved records' }));
+    await expect(
+      await canvas.findByRole('checkbox', { name: /Select for comparison,/ }),
+    ).not.toBeChecked();
+    await expect(compare).toHaveAttribute('aria-disabled', 'true');
+  },
+};
+
 const listHistoryWhileSaving = fn<SaveHistory['list']>();
 const keepWhileOpeningHistory = fn<ManualSaves['keep']>();
 let finishOldHistoryRead: () => void;

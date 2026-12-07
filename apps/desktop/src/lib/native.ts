@@ -1221,6 +1221,8 @@ export const saveHistory = {
   list: async (before: string | null) => unwrapCommand(await commands.getSaveHistory(before)),
   open: async (snapshotId: string) =>
     unwrapCommand(await commands.getSaveHistorySelection(snapshotId)),
+  compare: async (firstId: string, secondId: string) =>
+    unwrapCommand(await commands.compareSaveHistory(firstId, secondId)),
 };
 
 export const manualSaves = {

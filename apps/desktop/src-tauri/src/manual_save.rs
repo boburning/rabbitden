@@ -1,7 +1,7 @@
 use super::{AppState, CommandError};
 use rabbitden_core::{
-    SaveHistoryPage, SaveHistorySelection, SaveRestore, SaveSnapshot, SaveSnapshotPage,
-    capabilities,
+    SaveHistoryPage, SaveHistorySelection, SaveRestore, SaveSnapshot, SaveSnapshotComparison,
+    SaveSnapshotPage, capabilities,
 };
 use std::path::Path;
 use tauri::State;
@@ -58,6 +58,25 @@ pub(crate) async fn get_save_history_selection(
         .await?
         .save_history_selection(&snapshot_id)
         .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn compare_save_history(
+    state: State<'_, AppState>,
+    first_id: String,
+    second_id: String,
+) -> Result<Option<SaveSnapshotComparison>, CommandError> {
+    if !capabilities().local_inventory {
+        return Ok(None);
+    }
+    state
+        .library()
+        .await?
+        .compare_saved_snapshots(&first_id, &second_id)
+        .await
+        .map(Some)
         .map_err(CommandError::inventory)
 }
 
