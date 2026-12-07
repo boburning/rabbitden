@@ -62,6 +62,17 @@ export function AndroidLibrary({
   // A check started on activity return still owns the native worker.
   const recheckAccess = () =>
     queryClient.invalidateQueries({ queryKey: accessKey }, { cancelRefetch: false });
+  const recheckGrantedFolder = async (id: string) => {
+    // An earlier provider read may have sampled access before the picker saved the grant.
+    await queryClient.refetchQueries(
+      { queryKey: accessKey, fetchStatus: 'fetching' },
+      { cancelRefetch: false },
+    );
+    await queryClient.invalidateQueries(
+      { queryKey: [...accessKey, id], exact: true },
+      { cancelRefetch: false },
+    );
+  };
   const refreshAccess = () =>
     Promise.all([queryClient.invalidateQueries({ queryKey: folderQueryKey }), recheckAccess()]);
   const pick = useMutation({
@@ -70,9 +81,9 @@ export function AndroidLibrary({
     networkMode: 'always',
     onSuccess: async (id) => {
       if (!id) return;
+      await recheckGrantedFolder(id);
       await queryClient.resetQueries({ queryKey: filesKey(clientId) });
       await queryClient.invalidateQueries({ queryKey: folderQueryKey });
-      await recheckAccess();
       await navigate({ search: { folder: id }, state: {} });
     },
     onError: refreshAccess,
@@ -84,7 +95,12 @@ export function AndroidLibrary({
     networkMode: 'always',
     onSuccess: async (id, { reconnect }) => {
       if (!id) return;
-      await refreshAccess();
+      if (reconnect) {
+        await recheckGrantedFolder(id);
+        await queryClient.invalidateQueries({ queryKey: folderQueryKey });
+      } else {
+        await refreshAccess();
+      }
       const location = router.state.location;
       if (
         reconnect &&

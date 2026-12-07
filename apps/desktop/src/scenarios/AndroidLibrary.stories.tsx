@@ -430,6 +430,48 @@ export const RetryFolderAccessWithSavedFiles: Story = {
   },
 };
 
+const checkAddedFolderAccess = fn<Inventory['folderAccess']>();
+let finishPreGrantCheck: (() => void) | undefined;
+
+export const RecheckAccessAfterAddingTheSameFolder: Story = {
+  args: {
+    client: {
+      ...client,
+      androidInventory: { ...client.androidInventory, folderAccess: checkAddedFolderAccess },
+    },
+  },
+  beforeEach: () => {
+    rescanned = false;
+    revision = 0;
+    checkRevision = 0;
+    firstPageRead = undefined;
+    pickFolder.mockClear();
+    checkAddedFolderAccess.mockReset().mockResolvedValue(true);
+    checkAddedFolderAccess.mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finishPreGrantCheck = () => resolve(false);
+        }),
+    );
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByText('Evening Game.nes')).toBeVisible();
+    await expect(await canvas.findByText('Checking folder access…')).toBeVisible();
+    try {
+      await userEvent.click(canvas.getByRole('button', { name: 'Add folder' }));
+      await expect(pickFolder).toHaveBeenCalledTimes(1);
+      await expect(canvas.getByText('Opening the folder…')).toBeVisible();
+      await expect(checkAddedFolderAccess.mock.calls).toEqual([[rootId]]);
+    } finally {
+      finishPreGrantCheck?.();
+    }
+    await expect(await canvas.findByText('Folder ready.')).toBeVisible();
+    await expect(await canvas.findByRole('button', { name: 'Rescan folder' })).toBeEnabled();
+    await expect(checkAddedFolderAccess.mock.calls).toEqual([[rootId], [rootId]]);
+    await expect(canvas.getByText('Evening Game.nes')).toBeVisible();
+  },
+};
+
 export const BrowseSavedFilesAndReconnect: Story = {
   args: { client },
   beforeEach: () => {
