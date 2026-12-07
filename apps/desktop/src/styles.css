@@ -814,6 +814,10 @@ button {
   align-items: center;
   gap: 6px;
 }
+.memory-check:has(input[aria-disabled='true']),
+.appearance-toggle:has(input[aria-disabled='true']) {
+  opacity: 0.6;
+}
 .memory-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));

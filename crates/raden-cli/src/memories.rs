@@ -39,7 +39,7 @@ pub(crate) enum Request {
         /// Only favorite memories.
         #[arg(long)]
         favorites: bool,
-        /// Show the titles of spoiler memories.
+        /// Show the titles of spoiler memories. Blind keeps them hidden.
         #[arg(long)]
         reveal_spoilers: bool,
         #[arg(long, default_value_t = 50, value_parser = clap::value_parser!(u16).range(1..=100))]
@@ -254,6 +254,11 @@ pub(crate) async fn run(location: &LibraryLocation, request: Request, json: bool
                 if let Some(after) = page.next_after {
                     println!("Use --after {} to continue.", terminal_label(&after));
                 }
+            }
+            if !json && reveal_spoilers && page.blind {
+                println!(
+                    "Blind is on, so spoiler titles stay hidden. Use `memories show <id>` to open one, or `blind off`."
+                );
             }
         }
         Request::Show { memory_id } => {

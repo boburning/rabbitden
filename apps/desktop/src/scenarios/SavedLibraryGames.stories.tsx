@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { focusManager } from '@tanstack/react-query';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { expect, fireEvent, fn, waitFor, within } from 'storybook/test';
 
@@ -9,13 +10,16 @@ import { ApplicationScenario } from './ApplicationScenario';
 import { createPagedLibraryScenario, unavailableAchievementDates } from './library-scenarios';
 import {
   addMemory,
+  blindMode,
   changeElsewhere,
   editMemory,
   exportMemoryImage,
   memories,
   removeMemory,
   resetMemories,
+  saveBlindMode,
   seedMemory,
+  setBlindElsewhere,
 } from './memories.fixture';
 import {
   listNotifications,
@@ -414,6 +418,114 @@ export const KeepTheMemoryDraftWhenItChangedElsewhere: Story = {
     await expect(section.getByRole('textbox', { name: 'Title' })).toHaveValue('My draft title');
     await userEvent.click(section.getByRole('button', { name: 'Cancel' }));
     await expect(await section.findByRole('heading', { name: 'Changed in RADen' })).toHaveFocus();
+  },
+};
+
+export const CloseOpenSpoilersWhenBlindTurnsOn: Story = {
+  args: {
+    client: { ...savedGameClient, memories, blindMode },
+    initialEntry: `/game/${first.gameId}`,
+  },
+  beforeEach: () => {
+    resetMemories();
+    seedMemory(
+      {
+        ...memoryFields('2026-12-01', 'The narrator was the final boss', { spoiler: true }),
+        note: 'Secret ending',
+      },
+      '/synthetic/sunset.png',
+    );
+    seedMemory(memoryFields('2026-11-02', 'First clear'));
+  },
+  play: async ({ canvas, userEvent }) => {
+    const section = within(await canvas.findByRole('region', { name: 'Memories' }));
+    const list = within(await section.findByRole('list', { name: 'Saved memories' }));
+    const showSpoilers = section.getByRole('checkbox', { name: 'Show spoilers in this list' });
+    await userEvent.click(showSpoilers);
+    await userEvent.click(
+      await list.findByRole('button', { name: 'The narrator was the final boss' }),
+    );
+    await expect(await section.findByText('Secret ending')).toBeVisible();
+    await expect(
+      canvas.getByRole('region', { name: 'Memories' }).querySelectorAll('img'),
+    ).not.toHaveLength(0);
+
+    await userEvent.click(canvas.getByText('Spoilers'));
+    const blind = canvas.getByRole('checkbox', { name: 'Blind' });
+    await userEvent.click(blind);
+    await expect(saveBlindMode).toHaveBeenLastCalledWith(true);
+    // The opened spoiler and the list reveal close together, and the reveal cannot be reopened.
+    await waitFor(() => expect(section.queryByText('Secret ending')).not.toBeInTheDocument());
+    await expect(section.queryByText('The narrator was the final boss')).not.toBeInTheDocument();
+    await expect(
+      canvas.getByRole('region', { name: 'Memories' }).querySelectorAll('img'),
+    ).toHaveLength(0);
+    await expect(blind).toHaveFocus();
+    await expect(showSpoilers).not.toBeChecked();
+    await expect(showSpoilers).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(showSpoilers);
+    await expect(showSpoilers).not.toBeChecked();
+    await expect(showSpoilers).toHaveAccessibleDescription(
+      /Blind is on, so spoiler titles stay hidden in this list/,
+    );
+
+    // Opening one memory is still a deliberate choice.
+    await userEvent.click(list.getByRole('button', { name: 'Spoiler hidden · 2026-12-01' }));
+    await expect(
+      await section.findByRole('heading', { name: 'The narrator was the final boss' }),
+    ).toHaveFocus();
+
+    // A draft open when Blind turns on is kept, and Cancel returns to the list, not the spoiler.
+    await userEvent.click(section.getByRole('button', { name: 'Edit memory' }));
+    await userEvent.click(blind);
+    await userEvent.click(blind);
+    await expect(saveBlindMode).toHaveBeenLastCalledWith(true);
+    await expect(section.getByRole('textbox', { name: 'Title' })).toHaveValue(
+      'The narrator was the final boss',
+    );
+    await userEvent.click(section.getByRole('button', { name: 'Cancel' }));
+    await expect(section.getByRole('button', { name: 'Add memory' })).toHaveFocus();
+    await expect(section.queryByText('Secret ending')).not.toBeInTheDocument();
+
+    // Turning Blind off does not bring back the earlier list reveal.
+    await userEvent.click(blind);
+    await expect(saveBlindMode).toHaveBeenLastCalledWith(false);
+    await waitFor(() => expect(showSpoilers).not.toHaveAttribute('aria-disabled'));
+    await expect(showSpoilers).not.toBeChecked();
+  },
+};
+
+export const CloseOpenSpoilersWhenBlindTurnsOnInRaden: Story = {
+  args: {
+    client: { ...savedGameClient, memories, blindMode },
+    initialEntry: `/game/${first.gameId}`,
+  },
+  beforeEach: () => {
+    resetMemories();
+    seedMemory({
+      ...memoryFields('2026-12-01', 'The narrator was the final boss', { spoiler: true }),
+      note: 'Secret ending',
+    });
+  },
+  play: async ({ canvas, userEvent }) => {
+    const section = within(await canvas.findByRole('region', { name: 'Memories' }));
+    await userEvent.click(
+      await section.findByRole('button', { name: 'Spoiler hidden · 2026-12-01' }),
+    );
+    await expect(await section.findByText('Secret ending')).toBeVisible();
+    section.getByRole('button', { name: 'Edit memory' }).focus();
+    // RADen turns Blind on while the app is hidden; the desktop reads it when it returns.
+    setBlindElsewhere(true);
+    focusManager.setFocused(false);
+    focusManager.setFocused(undefined);
+    await waitFor(() => expect(section.queryByText('Secret ending')).not.toBeInTheDocument());
+    // Focus was inside the closed memory, so it moves to Add memory instead of the page.
+    await expect(section.getByRole('button', { name: 'Add memory' })).toHaveFocus();
+    await expect(
+      section.getByRole('checkbox', { name: 'Show spoilers in this list' }),
+    ).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(canvas.getByText('Spoilers'));
+    await expect(canvas.getByRole('checkbox', { name: 'Blind' })).toBeChecked();
   },
 };
 

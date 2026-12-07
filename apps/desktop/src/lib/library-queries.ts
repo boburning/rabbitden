@@ -77,6 +77,7 @@ export const applicationKeys = {
     [...applicationKeys.raChecks(clientId), 'selected-account-progress'] as const,
   raSetProgress: (clientId: string, account: string | null) =>
     [...applicationKeys.raSelectedProgress(clientId), 'all-sets', account] as const,
+  blindMode: (clientId: string) => [...applicationKeys.all(clientId), 'blind-mode'] as const,
   raSelectedProfile: (clientId: string) =>
     [...applicationKeys.raChecks(clientId), 'selected-profile'] as const,
   raGameSets: (clientId: string, gameId: number | null) =>
@@ -465,6 +466,16 @@ export type RaWorkingOnNotesClient = NonNullable<ApplicationClient['raWorkingOnN
 export type RaProfileClient = NonNullable<ApplicationClient['retroAchievementsProfiles']>;
 export type RaCredentialsClient = NonNullable<ApplicationClient['retroAchievementsCredentials']>;
 export type SavedGameSetProgressClient = NonNullable<ApplicationClient['readSavedGameSetProgress']>;
+export type BlindModeClient = NonNullable<ApplicationClient['blindMode']>;
+
+/** Every spoiler consumer reads the same Blind choice, so turning it on closes their reveals. */
+export const blindModeQueryOptions = (clientId: string, service: BlindModeClient | null) =>
+  queryOptions({
+    queryKey: applicationKeys.blindMode(clientId),
+    queryFn: service ? service.read : skipToken,
+    networkMode: 'always',
+    retry: false,
+  });
 
 export const raWebApiKeyStatusQueryOptions = (clientId: string, service: RaCredentialsClient) =>
   queryOptions({

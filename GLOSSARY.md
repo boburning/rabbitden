@@ -354,6 +354,9 @@ A fixed published version of a **Play guide**. A player's selected revision stay
 A player's local goals, notes, checklists, and play history for a **Game**.
 _Distinguish from_: Official achievement progress and a published **Play guide**.
 
+**Blind**:
+A player's workspace-wide choice to keep spoilers hidden. Turning it on closes spoilers that are already shown. The player can still open one item deliberately.
+
 **Play-along collection**:
 A shared, versioned selection of **Games** that people can pursue together.
 

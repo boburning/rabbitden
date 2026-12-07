@@ -9,17 +9,25 @@ import {
 import { useEffect, useId, useRef, useState } from 'react';
 
 import { ApplicationError, errorMessage } from '../lib/errors';
-import type {
-  MemoriesClient,
-  Memory,
-  MemoryFields,
-  MemoryImageEdit,
-  MemorySummary,
+import {
+  applicationKeys,
+  type BlindModeClient,
+  blindModeQueryOptions,
+  type MemoriesClient,
+  type Memory,
+  type MemoryFields,
+  type MemoryImageEdit,
+  type MemorySummary,
 } from '../lib/library-queries';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 
-type Props = { clientId: string; gameId: number; service: MemoriesClient };
+type Props = {
+  clientId: string;
+  gameId: number;
+  service: MemoriesClient;
+  blindMode?: BlindModeClient | null;
+};
 
 /** A draft edits a new memory, or the version of a saved memory it opened. */
 type Draft = {
@@ -58,7 +66,7 @@ function imageLabel(draft: Draft) {
   return 'Keeping the saved image';
 }
 
-export function GameMemories({ clientId, gameId, service }: Props) {
+export function GameMemories({ clientId, gameId, service, blindMode }: Props) {
   const id = useId();
   const queryClient = useQueryClient();
   const [reveal, setReveal] = useState(false);
@@ -79,15 +87,19 @@ export function GameMemories({ clientId, gameId, service }: Props) {
   const allKey = ['memories', clientId] as const;
   const mutationKey = [...allKey, 'write'] as const;
   const busy = useIsMutating({ mutationKey }) > 0;
+  const blindQuery = useQuery(blindModeQueryOptions(clientId, blindMode ?? null));
+  const blind = blindQuery.data?.enabled ?? false;
+  // Blind overrides the list reveal; the reveal itself resets when Blind turns on.
+  const showSpoilers = reveal && !blind;
   const available = () => !queryClient.isMutating({ mutationKey });
 
   const list = useInfiniteQuery({
-    queryKey: [...allKey, 'game', gameId, reveal],
-    queryFn: ({ pageParam }) => service.list(gameId, reveal, pageParam),
+    queryKey: [...allKey, 'game', gameId, showSpoilers],
+    queryFn: ({ pageParam }) => service.list(gameId, showSpoilers, pageParam),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextAfter ?? undefined,
     // Keep the list in place while the other version loads. Cards hide spoilers from
-    // `reveal` itself, so a kept revealed page never shows them after hiding.
+    // `showSpoilers` itself, so a kept revealed page never shows them after hiding.
     placeholderData: keepPreviousData,
     networkMode: 'always',
     retry: false,
@@ -167,6 +179,40 @@ export function GameMemories({ clientId, gameId, service }: Props) {
   });
 
   const memory = opened.isSuccess ? opened.data : null;
+
+  // When Blind turns on, close the list reveal and an opened spoiler memory in the same render,
+  // so their titles, notes and images are not shown again. An unsaved draft stays open: closing
+  // it would discard the player's typing, and the player is already looking at its text. Its
+  // Cancel then returns to the list, not to the closed memory.
+  const [blindSeen, setBlindSeen] = useState(blind);
+  const [closedByBlind, setClosedByBlind] = useState(false);
+  if (blind !== blindSeen) {
+    setBlindSeen(blind);
+    if (blind) {
+      setReveal(false);
+      if (openId !== null && memory?.spoiler !== false) {
+        // Read before the section unmounts: only focus inside it needs a new place.
+        setClosedByBlind(detailSection.current?.contains(document.activeElement) ?? false);
+        setOpenId(null);
+      }
+    }
+  }
+  useEffect(() => {
+    if (!closedByBlind) return;
+    setClosedByBlind(false);
+    addButton.current?.focus();
+  }, [closedByBlind]);
+
+  // The core applies Blind to every list. A page that disagrees with the shown choice means one
+  // of them is out of date, for example after a change in RADen, so read both again.
+  const listBlind = list.isPlaceholderData ? undefined : list.data?.pages.at(-1)?.blind;
+  const blindKnown = blindQuery.isSuccess;
+  useEffect(() => {
+    if (blindKnown && listBlind !== undefined && listBlind !== blind) {
+      void queryClient.invalidateQueries({ queryKey: applicationKeys.blindMode(clientId) });
+      void queryClient.invalidateQueries({ queryKey: ['memories', clientId] });
+    }
+  }, [blindKnown, listBlind, blind, queryClient, clientId]);
   const memories = list.data?.pages.flatMap((page) => page.memories) ?? [];
 
   function resetMessages() {
@@ -262,15 +308,25 @@ export function GameMemories({ clientId, gameId, service }: Props) {
           Add memory
         </Button>
         <label className="memory-check">
+          {/* aria-disabled keeps focus here if Blind turns on while the checkbox is focused. */}
           <input
             type="checkbox"
-            checked={reveal}
-            onChange={(event) => setReveal(event.currentTarget.checked)}
+            checked={showSpoilers}
+            aria-disabled={blind || undefined}
+            aria-describedby={blind ? `${id}-blind` : undefined}
+            onChange={(event) => {
+              if (!blind) setReveal(event.currentTarget.checked);
+            }}
           />
           Show spoilers in this list
         </label>
       </div>
 
+      {blind && (
+        <p id={`${id}-blind`}>
+          Blind is on, so spoiler titles stay hidden in this list. Open one memory to see it.
+        </p>
+      )}
       {list.isPending && <p role="status">Checking saved memories…</p>}
       {list.isError && (
         <div role="status">
@@ -293,7 +349,7 @@ export function GameMemories({ clientId, gameId, service }: Props) {
             <MemoryCard
               key={item.memoryId}
               item={item}
-              hidden={item.title === null || (item.spoiler && !reveal)}
+              hidden={item.title === null || (item.spoiler && !showSpoilers)}
               sameDay={
                 memories.slice(0, index).filter((other) => other.day === item.day && other.spoiler)
                   .length
@@ -505,7 +561,8 @@ export function GameMemories({ clientId, gameId, service }: Props) {
             </label>
           </div>
           <p id={`${id}-spoiler-help`}>
-            The memory list hides a spoiler’s title and image until you show spoilers.
+            The memory list hides a spoiler’s title and image until you show spoilers. Blind keeps
+            them hidden.
           </p>
           <fieldset className="memory-image-choice">
             <legend>Image</legend>
@@ -557,7 +614,7 @@ export function GameMemories({ clientId, gameId, service }: Props) {
               focusableWhenDisabled
               onClick={() => {
                 write.reset();
-                pendingFocus.current = draft.memoryId ? 'detail' : 'add';
+                pendingFocus.current = draft.memoryId && openId !== null ? 'detail' : 'add';
                 setDraft(null);
               }}
             >

@@ -344,6 +344,7 @@ export function GameAchievementsScreen() {
               clientId={client.id}
               gameId={game.gameId}
               service={client.memories}
+              blindMode={client.blindMode}
             />
           )}
           {capabilities.data?.localInventory && client.readSavedGameCredits && (
