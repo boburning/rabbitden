@@ -104,7 +104,7 @@ export const commands = {
 	openPreparedCopyReceipt: (receipt: string, sourceCopyId: string, sourceSha256: string, options?: InvokeOptions) => typedError<RaPreparedCopyOpen_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("open_prepared_copy_receipt", { receipt, sourceCopyId, sourceSha256 }, options)),
 	getPreparedCopyHistory: (sourceCopyId: string, before: RaPreparedCopyHistoryCursor | null, options?: InvokeOptions) => typedError<RaPreparedCopyHistoryPage_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_prepared_copy_history", { sourceCopyId, before }, options)),
 	openSavedPreparedCopy: (sourceCopyId: string, sourceSha256: string, output: string, options?: InvokeOptions) => typedError<RaPreparedCopyOpen_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("open_saved_prepared_copy", { sourceCopyId, sourceSha256, output }, options)),
-	rebuildSavedNesIps: (sourceCopyId: string, sourceSha256: string, output: string, patch: string, options?: InvokeOptions) => typedError<RaPreparation_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("rebuild_saved_nes_ips", { sourceCopyId, sourceSha256, output, patch }, options)),
+	rebuildSavedNesPatch: (sourceCopyId: string, sourceSha256: string, output: string, format: RaLocalNesPatchFormat, patch: string, options?: InvokeOptions) => typedError<RaPreparation_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("rebuild_saved_nes_patch", { sourceCopyId, sourceSha256, output, format, patch }, options)),
 	reviewCatalogPatch: (copyId: string, sourceSha256: string, systemId: number, pageGameId: number, targetRaHash: string | null, options?: InvokeOptions) => typedError<RaCatalogPatchReviewResult_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_catalog_patch", { copyId, sourceSha256, systemId, pageGameId, targetRaHash }, options)),
 	saveReviewedCatalogPatch: (review: RaCatalogPatchReview, destination: string, options?: InvokeOptions) => typedError<RaPreparation_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("save_reviewed_catalog_patch", { review, destination }, options)),
 	openPreparedCatalogCopy: (request: RaPreparedCopyOpenRequest, options?: InvokeOptions) => typedError<RaPreparedCopyOpen_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("open_prepared_catalog_copy", { request }, options)),
@@ -1517,6 +1517,9 @@ export type RaListingMatch = {
 	labels: string[],
 };
 
+/**  A local patch format supported when rebuilding a recorded NES copy. */
+export type RaLocalNesPatchFormat = "bps" | "ips";
+
 export type RaNesPatchResult = RaNesPatchResult_Serialize | RaNesPatchResult_Deserialize;
 
 export type RaNesPatchResult_Deserialize = { state: "unsupported_platform" } | { state: "ready"; review: RaNesPatchReview_Deserialize } | { state: "saved"; output: string; directorySyncError?: string | null; openRequest?: RaPreparedCopyOpenRequest | null; copy: RaPreparedCopy_Deserialize } | { state: "copy_rejected"; reason: RaHashStatus_Deserialize } | { state: "patch_rejected"; reason: string } | { state: "listing_unverified"; raHash: string } | { state: "review_changed" } | { state: "output_exists" } | { state: "destination_recorded" } | { state: "invalid_output_extension" };
@@ -1666,23 +1669,33 @@ export type RaPreparedCopyHistoryCursor = {
 	output: string,
 };
 
-export type RaPreparedCopyHistoryItem = {
+export type RaPreparedCopyHistoryItem = RaPreparedCopyHistoryItem_Serialize | RaPreparedCopyHistoryItem_Deserialize;
+
+export type RaPreparedCopyHistoryItem_Deserialize = {
 	output: string,
 	listingTitle: string,
 	recordedAt: string,
 	sourceSha256: string,
-	canRebuildNesIps: boolean,
+	rebuildPatchFormat?: RaLocalNesPatchFormat | null,
+};
+
+export type RaPreparedCopyHistoryItem_Serialize = {
+	output: string,
+	listingTitle: string,
+	recordedAt: string,
+	sourceSha256: string,
+	rebuildPatchFormat: RaLocalNesPatchFormat | null,
 };
 
 export type RaPreparedCopyHistoryPage = RaPreparedCopyHistoryPage_Serialize | RaPreparedCopyHistoryPage_Deserialize;
 
 export type RaPreparedCopyHistoryPage_Deserialize = {
-	copies: RaPreparedCopyHistoryItem[],
+	copies: RaPreparedCopyHistoryItem_Deserialize[],
 	nextBefore?: RaPreparedCopyHistoryCursor | null,
 };
 
 export type RaPreparedCopyHistoryPage_Serialize = {
-	copies: RaPreparedCopyHistoryItem[],
+	copies: RaPreparedCopyHistoryItem_Serialize[],
 	nextBefore: RaPreparedCopyHistoryCursor | null,
 };
 

@@ -1,6 +1,7 @@
 use super::{
     ArchiveReadError, ArchiveReadLimitOverrides, ArchiveReadLimits, ArchiveResource,
     CartridgeSystem, RaHashStatus, hash_decoded_cartridge, hash_seekable_cartridge,
+    preparation::{PatchInput, valid_ips_source_sha256},
 };
 use crate::{
     Error, Library, RaListingMatch, RaPreparation, RaPreparedCopy, RaPreparedCopyOpen,
@@ -122,6 +123,39 @@ impl ExportableCartridge {
     }
 }
 
+/// A local patch format supported when rebuilding a recorded NES copy.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(rename_all = "lowercase")]
+pub enum RaLocalNesPatchFormat {
+    Bps,
+    Ips,
+}
+
+enum RecordedLocalNesPatch<'a> {
+    Bps,
+    Ips(&'a str),
+}
+
+impl RecordedLocalNesPatch<'_> {
+    fn format(&self) -> RaLocalNesPatchFormat {
+        match self {
+            Self::Bps => RaLocalNesPatchFormat::Bps,
+            Self::Ips(_) => RaLocalNesPatchFormat::Ips,
+        }
+    }
+
+    fn input(self, path: &Path) -> PatchInput {
+        match self {
+            Self::Bps => PatchInput::LocalBps(path.to_owned()),
+            Self::Ips(source_sha256) => PatchInput::LocalIps {
+                path: path.to_owned(),
+                source_sha256: source_sha256.to_owned(),
+            },
+        }
+    }
+}
+
 struct ParsedPreparationReceipt {
     copy: ExportableCartridge,
     cartridge: CartridgeSystem,
@@ -143,23 +177,24 @@ impl ParsedPreparationReceipt {
         })
     }
 
-    fn can_rebuild_nes_ips(&self) -> bool {
-        matches!(self.cartridge, CartridgeSystem::Nes)
-            && self
-                .contents
-                .pointer("/copy/patch")
-                .and_then(local_ips_source_sha256)
-                .is_some()
+    fn local_nes_patch(&self) -> Option<RecordedLocalNesPatch<'_>> {
+        if !matches!(self.cartridge, CartridgeSystem::Nes) {
+            return None;
+        }
+        let patch = self.contents.pointer("/copy/patch")?.as_object()?;
+        if patch.contains_key("catalog") {
+            return None;
+        }
+        match patch.get("format")?.as_str()? {
+            "bps" => Some(RecordedLocalNesPatch::Bps),
+            "ips" => patch
+                .get("inputSha256")?
+                .as_str()
+                .filter(|digest| valid_ips_source_sha256(digest))
+                .map(RecordedLocalNesPatch::Ips),
+            _ => None,
+        }
     }
-}
-
-pub(super) fn local_ips_source_sha256(patch: &Value) -> Option<&str> {
-    if patch["format"] != "ips" {
-        return None;
-    }
-    patch["inputSha256"]
-        .as_str()
-        .filter(|digest| super::preparation::valid_ips_source_sha256(digest))
 }
 
 async fn parse_exported_preparation_receipt(receipt: &Path) -> Result<ParsedPreparationReceipt> {
@@ -272,26 +307,28 @@ impl Library {
             .await
     }
 
-    /// Rebuild a missing NES output from its workspace receipt and exact local IPS patch.
-    pub async fn rebuild_prepared_nes_ips(
+    /// Rebuild a missing NES output from its workspace receipt and exact local patch.
+    pub async fn rebuild_prepared_nes_patch(
         &self,
         receipt: &Path,
+        format: RaLocalNesPatchFormat,
         patch: &Path,
     ) -> Result<RaPreparation> {
         let parsed = parse_exported_preparation_receipt(receipt).await?;
-        self.rebuild_parsed_nes_ips(parsed, patch).await
+        self.rebuild_parsed_nes_patch(parsed, format, patch).await
     }
 
-    async fn rebuild_parsed_nes_ips(
+    async fn rebuild_parsed_nes_patch(
         &self,
         parsed: ParsedPreparationReceipt,
+        format: RaLocalNesPatchFormat,
         patch: &Path,
     ) -> Result<RaPreparation> {
-        if !parsed.can_rebuild_nes_ips() {
-            return Err(invalid(
-                "Choose a receipt for a reviewed local NES IPS patch",
-            ));
-        }
+        let patch = parsed
+            .local_nes_patch()
+            .filter(|recorded| recorded.format() == format)
+            .ok_or_else(|| invalid("Choose the local NES patch format recorded in this receipt"))?
+            .input(patch);
         let ParsedPreparationReceipt {
             copy,
             cartridge,
@@ -320,7 +357,7 @@ impl Library {
             ));
         }
         drop(read);
-        self.prepare_recorded_nes_ips(request, patch, contents, fingerprint)
+        self.prepare_recorded_nes_patch(request, patch, contents, fingerprint)
             .await
     }
 

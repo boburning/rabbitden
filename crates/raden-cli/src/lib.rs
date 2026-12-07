@@ -5,9 +5,9 @@ use rabbitden_core::{
     PortableCopyPage, PortableLibrary, RaAccountGameProgress, RaAccountProfile,
     RaAchievementProgressFilter, RaAchievementProgressPageState, RaAchievementProgressState,
     RaAchievementType, RaCatalogSourceKind, RaGameIndexImport, RaGameOwnership, RaGameSets,
-    RaHashStatus, RaIdentity, RaIdentityState, RaOfficialAwardKind, RaOwnerState, RaPatchReference,
-    RaPlayerGoal, RaPlayerGoalAssessment, RaPlayerGoalEvidenceGap, RaPlayerGoalKind,
-    RaPlayerGoalSave, RaRankTracking, RaSetKind, RaSupportedFileImport, RaWebApi,
+    RaHashStatus, RaIdentity, RaIdentityState, RaLocalNesPatchFormat, RaOfficialAwardKind,
+    RaOwnerState, RaPatchReference, RaPlayerGoal, RaPlayerGoalAssessment, RaPlayerGoalEvidenceGap,
+    RaPlayerGoalKind, RaPlayerGoalSave, RaRankTracking, RaSetKind, RaSupportedFileImport, RaWebApi,
     ReconciliationProblem, ReconciliationReport, ScanIssuePageRequest, ScanJob, ScanJobPageRequest,
     ScanReport, WorkspaceBackup, WorkspaceInventoryComparison, WorkspaceReplacementReceipt,
     WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreStatus,
@@ -711,13 +711,17 @@ enum Command {
         /// Path to the prepared file to check.
         output: PathBuf,
     },
-    /// Rebuild a missing NES copy from its recorded desktop IPS preparation.
+    /// Rebuild a missing NES copy from its recorded desktop preparation.
+    #[command(group(clap::ArgGroup::new("patch").required(true).args(["ips_patch", "bps_patch"])))]
     RebuildPreparedCopy {
         /// The exported desktop preparation receipt from this workspace.
         receipt: PathBuf,
-        /// The exact local IPS patch used for the recorded preparation.
+        /// The exact local IPS patch or patch archive used for preparation.
         #[arg(long, value_name = "FILE")]
-        ips_patch: PathBuf,
+        ips_patch: Option<PathBuf>,
+        /// The exact local BPS patch or patch archive used for preparation.
+        #[arg(long, value_name = "FILE")]
+        bps_patch: Option<PathBuf>,
     },
     /// Check that a listed cartridge runs in a local RetroArch installation.
     #[cfg(any(target_os = "linux", windows))]
@@ -2971,9 +2975,18 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             };
             report_ra_preparation(&preparation, args.json)
         }
-        Command::RebuildPreparedCopy { receipt, ips_patch } => {
+        Command::RebuildPreparedCopy {
+            receipt,
+            ips_patch,
+            bps_patch,
+        } => {
+            let (format, patch) = match (ips_patch, bps_patch) {
+                (Some(patch), None) => (RaLocalNesPatchFormat::Ips, patch),
+                (None, Some(patch)) => (RaLocalNesPatchFormat::Bps, patch),
+                _ => return Err(Error::InvalidStoredValue("Choose one local patch".into())),
+            };
             let preparation = library
-                .rebuild_prepared_nes_ips(&receipt, &ips_patch)
+                .rebuild_prepared_nes_patch(&receipt, format, &patch)
                 .await?;
             report_ra_preparation(&preparation, args.json)
         }

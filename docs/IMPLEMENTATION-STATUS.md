@@ -2,6 +2,12 @@
 
 Original bootstrap recorded 2026-12-02. Product: **RAbbitDen**. CLI: **RADen**, invoked as **`raden`**. The earlier `rden` name is superseded; no old alias ships. F0 is the original preparatory baseline. Later slices are summarized below and in their linked issues. The original F1 production-foundation milestone requires its own integrated acceptance evidence.
 
+## Rebuild a missing NES BPS copy — 2026-12-06
+
+In **Prepared copies**, choose **Rebuild copy** after Library finds a missing result from a local NES BPS patch. Select the original patch file or archive. The app verifies the recorded recipe and writes to the recorded location. Choose **Open prepared copy** to verify and select that version. For an exported receipt, RADen also accepts the original BPS patch with `--bps-patch`.
+
+On Ubuntu 26.04 x64 under WSL2 with GTK and WebKitGTK 2.52.6, canceling the picker and providing a different BPS patch that produces the same output both left the destination empty. A file that returned during the picker kept its bytes. The original gzip BPS archive rebuilt all 16,400 bytes at the recorded path. Library opened the same copy ID, and RADen exported all 8,192 bytes of its earlier save. The source, adjacent save and other prepared version kept their bytes. [Delivery scope](https://github.com/boburning/rabbitden/issues/14#issuecomment-7468852248)
+
 ## Keep a prepared copy selected across inventory refresh — 2026-12-06
 
 On Ubuntu 26.04 x64 under WSL2 with GTK and WebKitGTK 2.52.6, a production RADen scan marked a synthetic NES IPS copy missing while the desktop still showed its earlier inventory. Library rebuilt the copy. After its open action loaded the newer scan and folder timestamps, the same copy ID remained selected and its heading kept keyboard focus. RADen exported all 8,192 bytes of its earlier save. A later scan and explicit refresh closed the details. The original file, adjacent save and other prepared version kept their bytes.
