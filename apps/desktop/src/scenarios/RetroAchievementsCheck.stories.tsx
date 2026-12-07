@@ -386,22 +386,25 @@ const readMatchingListings = fn<NonNullable<ApplicationClient['readSavedMatching
   }),
 );
 
+const readMatchingIdentity = fn<RetroAchievementsClient['read']>(async (copy, system) => ({
+  identity: { copyId: copy, systemId: system, observation, state: 'multiple_listings' },
+  ownership: { state: 'unknown' },
+}));
+
 export const ReviewsMatchingListingsAfterACatalogChange: Story = {
   args: {
     client: {
       ...progressClient,
       retroAchievements: {
         ...progressClient.retroAchievements,
-        read: async (copy, system) => ({
-          identity: { copyId: copy, systemId: system, observation, state: 'multiple_listings' },
-          ownership: { state: 'unknown' },
-        }),
+        read: readMatchingIdentity,
       },
       readSavedMatchingListings: readMatchingListings,
     },
   },
   beforeEach: () => {
     readMatchingListings.mockClear();
+    readMatchingIdentity.mockClear();
   },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(
@@ -415,6 +418,21 @@ export const ReviewsMatchingListingsAfterACatalogChange: Story = {
     const list = await canvas.findByRole('list', { name: 'Saved matching listings' });
     await expect(within(list).getByText(compatible.listing.title)).toBeVisible();
     await expect(readMatchingListings).toHaveBeenCalledWith(systemId, observation.raHash, null);
+
+    readMatchingListings.mockRejectedValueOnce(new Error('Saved listings could not be refreshed.'));
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    try {
+      await expect(await canvas.findByText('Saved listings could not be refreshed.')).toBeVisible();
+      await expect(within(list).getByText(compatible.listing.title)).toBeVisible();
+    } finally {
+      focusManager.setFocused(undefined);
+    }
+    await userEvent.click(canvas.getByRole('button', { name: 'Reload saved listings' }));
+    await expect(await canvas.findByRole('button', { name: 'Next page' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
 
     readMatchingListings.mockRejectedValueOnce(
       new ApplicationError({ code: 'library_changed', message: 'The saved cursor expired.' }),
@@ -430,6 +448,22 @@ export const ReviewsMatchingListingsAfterACatalogChange: Story = {
     await expect(await canvas.findByText('Another saved listing')).toBeVisible();
     await expect(canvas.queryByText(compatible.listing.title)).not.toBeInTheDocument();
     await expect(canvas.queryByRole('link', { name: 'View achievements' })).not.toBeInTheDocument();
+
+    readMatchingListings.mockResolvedValueOnce({
+      systemId,
+      raHash: observation.raHash,
+      revision: '2',
+      listings: [compatible.listing],
+      nextCursor: null,
+    });
+    readMatchingIdentity.mockResolvedValueOnce({
+      identity: compatible,
+      ownership: { state: 'unknown' },
+    });
+    await userEvent.click(canvas.getByRole('button', { name: 'First page' }));
+    await expect(await canvas.findByText('Listed as compatible')).toBeVisible();
+    await expect(canvas.queryByText('View saved matching listings')).not.toBeInTheDocument();
+    await expect(canvas.getByRole('button', { name: 'Check file' })).toHaveFocus();
   },
 };
 

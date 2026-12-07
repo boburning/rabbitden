@@ -435,7 +435,7 @@ Use `raden identify-ra-copy <copy-id> --system-id 7` to verify and save an obser
 
 On Windows, a cartridge check compares the opened directory with the saved NTFS folder identity when one is available. If another directory has taken its place, the check returns `root_binding_changed` and leaves saved observations and inventory as they were. Return the registered folder or use **Locate folder** to review a new location before checking again.
 
-When a saved hash matches multiple listings, open **View saved matching listings** in the Library file details. This reads the saved page IDs, titles, labels, and capture sources without opening the game or contacting RetroAchievements. Use **First page** if the workspace changes between pages. Preparation requires a unique saved match.
+When a saved hash matches multiple listings, open **View saved matching listings** in the Library file details. This reads the saved page IDs, titles, labels, and capture sources without opening the game or contacting RetroAchievements. Use **First page** if the workspace changes between pages. If the first page no longer has multiple matches, Library reloads the saved check. Preparation requires a unique saved match.
 
 In RADen, use `raden ra-listing-matches --system-id <id> <hash>` with the observation’s system and RetroAchievements hash. Add `--json` for the labels and next cursor. Pass `nextCursor` to `--cursor` with the same system and hash.
 

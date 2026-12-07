@@ -7,7 +7,7 @@ import type {
 } from '@rabbitden/contracts';
 import { useIsMutating, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useRouter } from '@tanstack/react-router';
-import { useRef, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useRef, type MouseEvent, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { IndeterminateProgress } from '@/components/ui/indeterminate-progress';
@@ -429,6 +429,14 @@ export function RetroAchievementsCheck(
   };
   const gbaPlayPending = useIsMutating(gbaPlay) > 0;
   const { saved, check, checking, isChecking } = useRetroAchievementsCheck(request);
+  const reloadSavedCheck = saved.refetch;
+  const refreshListingStatus = useCallback(
+    (focusCheck: boolean) => {
+      if (focusCheck) checkButton.current?.focus();
+      void reloadSavedCheck();
+    },
+    [reloadSavedCheck],
+  );
   const probeFailure =
     check.data && !check.data.identity
       ? probeStatus(check.data.probe.result, systemName, extension)
@@ -589,6 +597,7 @@ export function RetroAchievementsCheck(
             key={`${request.clientId}:${request.copyId}:${request.sha256}:${request.systemId}:${hash}`}
             systemId={request.systemId}
             raHash={hash}
+            onListingsChanged={refreshListingStatus}
           />
         )}
       {game && (

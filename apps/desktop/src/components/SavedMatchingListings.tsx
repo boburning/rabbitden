@@ -1,5 +1,5 @@
 import { skipToken, useQuery } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 
@@ -8,22 +8,42 @@ import { ApplicationError, errorMessage } from '../lib/errors';
 import { formatDate } from '../lib/format';
 import { applicationKeys } from '../lib/library-queries';
 
-type Props = { systemId: number; raHash: string };
+type Props = {
+  systemId: number;
+  raHash: string;
+  onListingsChanged: (focusCheck: boolean) => void;
+};
 
-export function SavedMatchingListings(props: Props) {
+export function SavedMatchingListings({ systemId, raHash, onListingsChanged }: Props) {
   const [open, setOpen] = useState(false);
+  const disclosure = useRef<HTMLDetailsElement>(null);
+  const reloadSavedCheck = useCallback(() => {
+    onListingsChanged(disclosure.current?.contains(document.activeElement) ?? false);
+  }, [onListingsChanged]);
+
   return (
     <details
+      ref={disclosure}
       className="saved-matching-listings"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary>View saved matching listings</summary>
-      {open && <MatchingListingsPage {...props} />}
+      {open && (
+        <MatchingListingsPage
+          systemId={systemId}
+          raHash={raHash}
+          reloadSavedCheck={reloadSavedCheck}
+        />
+      )}
     </details>
   );
 }
 
-function MatchingListingsPage({ systemId, raHash }: Props) {
+function MatchingListingsPage({
+  systemId,
+  raHash,
+  reloadSavedCheck,
+}: Pick<Props, 'systemId' | 'raHash'> & { reloadSavedCheck: () => void }) {
   const { client, data } = useApplication();
   const read = client.readSavedMatchingListings;
   const [position, setPosition] = useState<{ cursor: string | null; number: number }>({
@@ -45,9 +65,15 @@ function MatchingListingsPage({ systemId, raHash }: Props) {
     networkMode: 'always',
     retry: false,
   });
-  const listings = page.isSuccess ? page.data.listings : [];
-  const next = page.isSuccess ? page.data.nextCursor : null;
   const expired = page.error instanceof ApplicationError && page.error.code === 'library_changed';
+  const changed =
+    position.cursor === null && page.data?.nextCursor === null && page.data.listings.length < 2;
+  const listings = expired || changed ? [] : (page.data?.listings ?? []);
+  const next = page.isSuccess ? page.data.nextCursor : null;
+
+  useEffect(() => {
+    if (changed) reloadSavedCheck();
+  }, [changed, reloadSavedCheck]);
 
   function firstPage() {
     feedback.current?.focus();
@@ -60,10 +86,9 @@ function MatchingListingsPage({ systemId, raHash }: Props) {
       <p ref={feedback} role="status" tabIndex={-1}>
         {page.isPending
           ? 'Loading saved listings…'
-          : page.isSuccess &&
-            (listings.length > 0
-              ? `Page ${position.number}`
-              : 'No saved listings match this hash.')}
+          : changed
+            ? 'The saved match changed.'
+            : listings.length > 0 && `Page ${position.number}`}
       </p>
       {page.isError && (
         <p role="alert">
@@ -71,6 +96,11 @@ function MatchingListingsPage({ systemId, raHash }: Props) {
             ? 'The library changed. Start again from the first page.'
             : errorMessage(page.error)}
         </p>
+      )}
+      {changed && (
+        <Button variant="secondary" size="sm" onClick={reloadSavedCheck}>
+          Reload saved check
+        </Button>
       )}
       {listings.length > 0 && (
         <ul aria-label="Saved matching listings">
