@@ -12,13 +12,6 @@ import { useCallback, useId, useLayoutEffect, useRef, useState, type MouseEvent 
 
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
-import {
-  Sheet,
-  SheetClose,
-  SheetContent,
-  SheetDescription,
-  SheetTitle,
-} from '@/components/ui/sheet';
 
 import { ApplicationError, errorMessage } from '../lib/errors';
 import { displayPath, folderName, formatDate } from '../lib/format';
@@ -40,6 +33,7 @@ import {
   type RetroArchSetupSystem,
   type SavedSnapshot,
 } from '../lib/library-queries';
+import { LaunchReviewSheet } from './LaunchReviewSheet';
 import { RetroArchRecoveryFiles } from './RetroArchRecoveryFiles';
 import { RetroArchRequestDetails } from './RetroArchRequestDetails';
 
@@ -500,7 +494,6 @@ export function RetroArchPlay({
 
   const primaryAction = useRef<HTMLButtonElement>(null);
   const returnFromReview = useRef<HTMLElement | null>(null);
-  const backFromReview = useRef<HTMLButtonElement>(null);
   const sessionLinkRef = useCallback((link: HTMLAnchorElement | null) => {
     if (!link) return;
     return () => {
@@ -666,17 +659,23 @@ export function RetroArchPlay({
                         ? 'Play'
                         : 'Play temporarily'}
       </Button>
-      <Sheet
+      <LaunchReviewSheet
         open={review !== null}
-        onOpenChange={(open) => {
-          if (!open) {
-            confirmedReview.current = null;
-            setReview(null);
-          }
+        title="Review RetroArch launch"
+        description="Your original game and saves stay in their folders."
+        startLabel="Start RetroArch"
+        startDisabled={reviewChanged || primaryDisabled}
+        finalFocus={() =>
+          returnFromReview.current?.isConnected ? returnFromReview.current : primaryAction.current
+        }
+        status={reviewChanged ? 'The launch details changed. Open the review again.' : undefined}
+        onDismiss={() => {
+          confirmedReview.current = null;
+          setReview(null);
         }}
-        onOpenChangeComplete={(open) => {
+        onClosed={() => {
           const confirmed = confirmedReview.current;
-          if (open || !confirmed) return;
+          if (!confirmed) return;
           confirmedReview.current = null;
           if (reviewInputsChanged(confirmed.command)) {
             setReview(confirmed);
@@ -684,67 +683,25 @@ export function RetroArchPlay({
             launch.mutate(confirmed);
           }
         }}
+        onStart={() => {
+          if (!review || reviewChanged || primaryDisabled || !canSubmitPlay()) return;
+          confirmedReview.current = review;
+          setReview(null);
+        }}
       >
-        <SheetContent
-          className="retroarch-launch-review"
-          data-controller-dialog=""
-          initialFocus={backFromReview}
-          finalFocus={() =>
-            returnFromReview.current?.isConnected ? returnFromReview.current : primaryAction.current
-          }
-          showCloseButton={false}
-        >
-          <header>
-            <SheetTitle>Review RetroArch launch</SheetTitle>
-            <SheetDescription>Your original game and saves stay in their folders.</SheetDescription>
-          </header>
-          <div className="retroarch-launch-review-details">
-            {review && (
-              <RetroArchRequestDetails
-                fileName={review.fileName}
-                copyId={review.command.copyId}
-                sourceSha256={review.command.sourceSha256}
-                pageGameId={review.command.pageGameId}
-                session={review.command.session}
-                inputSnapshotId={review.command.inputSnapshotId ?? null}
-                savedStartAt={review.savedStartAt}
-                setup={review.command.reviewedSetup}
-              />
-            )}
-          </div>
-          <footer>
-            {reviewChanged && (
-              <p role="status">The launch details changed. Open the review again.</p>
-            )}
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                disabled={reviewChanged || primaryDisabled}
-                focusableWhenDisabled
-                onClick={() => {
-                  if (!review || reviewChanged || primaryDisabled || !canSubmitPlay()) return;
-                  confirmedReview.current = review;
-                  setReview(null);
-                }}
-              >
-                Start RetroArch
-              </Button>
-              <SheetClose
-                render={
-                  <Button
-                    ref={backFromReview}
-                    type="button"
-                    variant="secondary"
-                    aria-label="Back"
-                  />
-                }
-              >
-                Back
-              </SheetClose>
-            </div>
-          </footer>
-        </SheetContent>
-      </Sheet>
+        {review && (
+          <RetroArchRequestDetails
+            fileName={review.fileName}
+            copyId={review.command.copyId}
+            sourceSha256={review.command.sourceSha256}
+            pageGameId={review.command.pageGameId}
+            session={review.command.session}
+            inputSnapshotId={review.command.inputSnapshotId ?? null}
+            savedStartAt={review.savedStartAt}
+            setup={review.command.reviewedSetup}
+          />
+        )}
+      </LaunchReviewSheet>
       {canViewSession && (
         <Link ref={sessionLinkRef} className="text-button" to="/session" onClick={onViewSession}>
           View current session

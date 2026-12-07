@@ -1010,19 +1010,15 @@ export const ppssppPlay = {
   checkHomebrew: async (copyId: string, sourceSha256: string) =>
     unwrapCommand(await commands.checkPspHomebrew(copyId, sourceSha256)),
   readSavedPackage: async () => unwrapCommand(await commands.getPpssppPackagePath()),
+  choosePackage: choosePpssppPackage,
   chooseAndSavePackage: async (format: PpssppPackage) => {
     const path = await choosePpssppPackage(format);
     return path ? unwrapCommand(await commands.savePpssppPackagePath(path)) : null;
   },
-  play: async (
-    copyId: string,
-    sourceSha256: string,
-    savedPath: string | null,
-    format: PpssppPackage,
-  ) => {
-    const path = savedPath ?? (await choosePpssppPackage(format));
-    if (!path) return { state: 'cancelled' } as const;
-    const receipt = unwrapCommand(await commands.playPspHomebrew(copyId, sourceSha256, path));
+  play: async (copyId: string, sourceSha256: string, packagePath: string) => {
+    const receipt = unwrapCommand(
+      await commands.playPspHomebrew(copyId, sourceSha256, packagePath),
+    );
     return receipt
       ? ({ state: 'returned', receipt } as const)
       : ({ state: 'unavailable' } as const);

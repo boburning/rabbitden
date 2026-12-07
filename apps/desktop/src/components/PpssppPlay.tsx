@@ -7,10 +7,12 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
+import { useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 
 import { ApplicationError, errorMessage } from '../lib/errors';
+import { displayPath } from '../lib/format';
 import {
   pspHomebrewCheckOptions,
   savedPpssppPackageOptions,
@@ -19,6 +21,16 @@ import {
   type PspHomebrewSourceFormat,
 } from '../lib/library-queries';
 import { ppssppPackages } from '../lib/ppsspp-package';
+import { LaunchRequestCopy } from './LaunchRequestCopy';
+import { LaunchReviewSheet } from './LaunchReviewSheet';
+
+type PlayRequest = {
+  copyId: string;
+  sourceSha256: string;
+  fileName: string;
+  packagePath: string;
+  savedPath: string | null;
+};
 
 type PlayOutcome = {
   savedPath: string | null;
@@ -41,6 +53,7 @@ export function PpssppPlay({
   service,
   format,
   copyId,
+  fileName,
   sourceSha256,
   sourceFormat,
   checkOutcome,
@@ -49,11 +62,15 @@ export function PpssppPlay({
   service: PpssppPlayClient;
   format: PpssppPackage;
   copyId: string;
+  fileName: string;
   sourceSha256: string;
   sourceFormat: PspHomebrewSourceFormat;
   checkOutcome: PspHomebrewCheckOutcome | null;
 }) {
-  const { name, article } = ppssppPackages[format];
+  const { name } = ppssppPackages[format];
+  const [review, setReview] = useState<PlayRequest | null>(null);
+  const confirmedRequest = useRef<PlayRequest | null>(null);
+  const playAction = useRef<HTMLButtonElement>(null);
   const queryClient = useQueryClient();
   const savedPackage = useQuery(savedPpssppPackageOptions(clientId, service));
   const savedPath = savedPackage.data;
@@ -72,16 +89,34 @@ export function PpssppPlay({
   });
   const playKey = ['ppsspp-play', clientId] as const;
   const mutationKey = [...playKey, copyId, sourceSha256, sourceFormat] as const;
+  const chooseKey = [...mutationKey, 'choose-package'] as const;
   const outcomeKey = [...mutationKey, 'outcome'] as const;
   const pending = useIsMutating({ mutationKey: playKey }) > 0;
   const ownPending = useIsMutating({ mutationKey, exact: true }) > 0;
+  const choosing = useIsMutating({ mutationKey: chooseKey, exact: true }) > 0;
+  const openReview = (packagePath: string, savedPath: string | null) =>
+    setReview({ copyId, sourceSha256, fileName, packagePath, savedPath });
+  const choosePackage = useMutation({
+    mutationKey: chooseKey,
+    mutationFn: () => service.choosePackage(format),
+    onSuccess: (path) => {
+      if (path) openReview(path, null);
+    },
+    networkMode: 'always',
+    retry: false,
+  });
   // Keep the result for this observation when the player closes and reopens File details.
   const outcome = useQuery<PlayOutcome>({ queryKey: outcomeKey, queryFn: skipToken });
   const play = useMutation({
     mutationKey,
-    mutationFn: (selected: string | null) => service.play(copyId, sourceSha256, selected, format),
-    onSettled: (result, error, selected) => {
-      queryClient.setQueryData<PlayOutcome>(outcomeKey, { savedPath: selected, result, error });
+    mutationFn: (request: PlayRequest) =>
+      service.play(request.copyId, request.sourceSha256, request.packagePath),
+    onSettled: (result, error, request) => {
+      queryClient.setQueryData<PlayOutcome>(outcomeKey, {
+        savedPath: request.savedPath,
+        result,
+        error,
+      });
       if (copyChanged(error)) queryClient.setQueryData(checkKey, null);
     },
     networkMode: 'always',
@@ -95,12 +130,11 @@ export function PpssppPlay({
   const checkedSourceSha256 =
     sourceFormat === 'zip' ? checkReceipt?.archiveSha256 : checkReceipt?.homebrewSha256;
   let status = '';
-  if (ownPending)
-    status = savedPath
-      ? 'Close PPSSPP when you finish playing.'
-      : `Choose ${article}, then close PPSSPP when you finish playing.`;
+  if (ownPending) status = 'Close PPSSPP when you finish playing.';
+  else if (choosing) status = `Choose a PPSSPP ${name} for this session.`;
   else if (pending) status = 'A PPSSPP play request is in progress.';
   else if (savedPackage.isPending) status = 'Opening saved PPSSPP setup…';
+  else if (savedPath === null && choosePackage.error) status = errorMessage(choosePackage.error);
   else if (error) status = pspActionError(error);
   else if (result?.state === 'unavailable')
     status = 'Temporary PPSSPP play is unavailable on this device.';
@@ -108,6 +142,9 @@ export function PpssppPlay({
     status = receipt.completed
       ? 'PPSSPP started this game and closed.'
       : 'RAbbitDen could not confirm that PPSSPP started this game and closed normally.';
+  const canStart = () =>
+    !queryClient.isMutating({ mutationKey: playKey }) &&
+    !queryClient.isMutating({ mutationKey: checkKey, exact: true });
 
   return (
     <section className={sourceFormat === 'zip' ? 'ppsspp-play' : 'detail-section ppsspp-play'}>
@@ -115,31 +152,29 @@ export function PpssppPlay({
       <p>This session discards saves and keeps RetroAchievements tracking off.</p>
       <div className="ra-check-actions">
         <Button
+          ref={playAction}
           type="button"
           size="sm"
           disabled={pending || checking || savedPath === undefined}
           focusableWhenDisabled
           onClick={() => {
-            if (
-              savedPath !== undefined &&
-              !queryClient.isMutating({ mutationKey: playKey }) &&
-              !queryClient.isMutating({ mutationKey: checkKey, exact: true })
-            )
-              play.mutate(savedPath);
+            if (savedPath === undefined || !canStart()) return;
+            if (savedPath) openReview(savedPath, savedPath);
+            else choosePackage.mutate();
           }}
         >
-          {savedPath ? 'Play' : 'Play PSP homebrew'}
+          {savedPath ? 'Play' : 'Choose PPSSPP and review'}
         </Button>
         <Button
           type="button"
           size="sm"
           variant="secondary"
-          disabled={checking || ownPending}
+          disabled={checking || ownPending || choosing}
           focusableWhenDisabled
           onClick={() => {
             if (
               !queryClient.isMutating({ mutationKey: checkKey, exact: true }) &&
-              !queryClient.isMutating({ mutationKey, exact: true })
+              !queryClient.isMutating({ mutationKey })
             )
               check.mutate();
           }}
@@ -150,6 +185,64 @@ export function PpssppPlay({
           {savedPath === null ? 'Set up PPSSPP' : 'PPSSPP setup'}
         </Link>
       </div>
+      <LaunchReviewSheet
+        open={review !== null}
+        title="Review PPSSPP launch"
+        description="This session uses a temporary memory stick. Your original game and saves stay in place."
+        startLabel="Start PPSSPP"
+        startDisabled={pending || checking}
+        finalFocus={playAction}
+        onDismiss={() => {
+          confirmedRequest.current = null;
+          setReview(null);
+        }}
+        onClosed={() => {
+          const confirmed = confirmedRequest.current;
+          confirmedRequest.current = null;
+          if (confirmed && canStart()) play.mutate(confirmed);
+        }}
+        onStart={() => {
+          if (!review || !canStart()) return;
+          confirmedRequest.current = review;
+          setReview(null);
+        }}
+      >
+        {review && (
+          <dl className="detail-facts">
+            <LaunchRequestCopy
+              fileName={review.fileName}
+              copyId={review.copyId}
+              sourceSha256={review.sourceSha256}
+            />
+            <div>
+              <dt>Save choice</dt>
+              <dd>Start fresh and discard save changes</dd>
+            </div>
+            <div>
+              <dt>Emulator</dt>
+              <dd>PPSSPP</dd>
+            </div>
+            <div>
+              <dt>{name}</dt>
+              <dd className="fingerprint">
+                <bdi>{displayPath(review.packagePath)}</bdi>
+              </dd>
+            </div>
+            <div>
+              <dt>RetroAchievements mode</dt>
+              <dd>Tracking off</dd>
+            </div>
+            <div>
+              <dt>Achievement sets</dt>
+              <dd>None requested</dd>
+            </div>
+            <div>
+              <dt>Emulator account</dt>
+              <dd>None used</dd>
+            </div>
+          </dl>
+        )}
+      </LaunchReviewSheet>
       <div className="ppsspp-play-status" role="status">
         {!checking && checkOutcome?.error && <p>{pspActionError(checkOutcome.error)}</p>}
         {!checking && checkOutcome?.receipt === null && !checkOutcome.error && (

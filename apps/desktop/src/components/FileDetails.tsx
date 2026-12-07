@@ -285,6 +285,7 @@ export function FileDetails({
         service={ppsspp}
         format={data.ppssppPackage}
         copyId={entry.id}
+        fileName={entry.fileName}
         sourceSha256={entry.sha256}
         sourceFormat={pspSourceFormat}
         checkOutcome={pspHomebrew.data ?? null}

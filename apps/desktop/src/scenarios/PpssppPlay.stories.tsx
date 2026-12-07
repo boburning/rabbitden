@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn, within } from 'storybook/test';
+import { expect, fn, screen, waitFor, within } from 'storybook/test';
 
 import { type ApplicationClient, createFixtureClient } from '../lib/application-client';
 import { ApplicationError } from '../lib/errors';
@@ -39,6 +39,7 @@ type Ppsspp = NonNullable<ApplicationClient['ppssppPlay']>;
 const portableZip = 'C:\\Fixtures\\PPSSPP-v1.20.4-Windows-x64.zip';
 let savedArchive: string | null = null;
 const readSavedPackage = fn<Ppsspp['readSavedPackage']>(async () => savedArchive);
+const choosePackage = fn<Ppsspp['choosePackage']>(async () => portableZip);
 const checkHomebrew = fn<Ppsspp['checkHomebrew']>(async () => ({
   homebrewSha256: sourceSha256,
 }));
@@ -59,7 +60,7 @@ const play = fn<Ppsspp['play']>(async () => ({
 const client: ApplicationClient = {
   ...baseClient,
   environment: 'fixture',
-  ppssppPlay: { play, readSavedPackage, chooseAndSavePackage, checkHomebrew },
+  ppssppPlay: { play, readSavedPackage, choosePackage, chooseAndSavePackage, checkHomebrew },
   readCapabilities: async () => ({
     ...(await baseClient.readCapabilities()),
     localInventory: true,
@@ -74,10 +75,18 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+const findReview = () => screen.findByRole('dialog', { name: 'Review PPSSPP launch' });
+async function startReviewed(user: { click(element: Element): Promise<void> }) {
+  const review = await findReview();
+  await user.click(within(review).getByRole('button', { name: 'Start PPSSPP' }));
+  await waitFor(() => expect(review).not.toBeInTheDocument());
+}
+
 export const PlayPspHomebrewAfterChoosingAnotherZip: Story = {
   beforeEach: () => {
     savedArchive = null;
     readSavedPackage.mockReset();
+    choosePackage.mockReset();
     play.mockReset();
     play.mockRejectedValueOnce(
       new ApplicationError({
@@ -91,16 +100,31 @@ export const PlayPspHomebrewAfterChoosingAnotherZip: Story = {
       await userEvent.click(
         await canvas.findByRole('button', { name: (label) => label.startsWith(fileName) }),
       );
-      return canvas.findByRole('button', { name: 'Play PSP homebrew' });
+      return canvas.findByRole('button', { name: 'Choose PPSSPP and review' });
     };
     const button = await openDetails();
     button.focus();
+    choosePackage.mockResolvedValueOnce(null);
     await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(choosePackage).toHaveBeenCalledWith('portable_zip');
+    await expect(screen.queryByRole('dialog', { name: 'Review PPSSPP launch' })).toBeNull();
+    await expect(play).not.toHaveBeenCalled();
+
+    const invalidZip = 'C:\\Fixtures\\Other.zip';
+    choosePackage.mockResolvedValueOnce(invalidZip);
+    await userEvent.keyboard('{Enter}');
+    const review = within(await findReview());
+    await expect(review.getByText(invalidZip)).toBeVisible();
+    await expect(review.getByText(fileName)).toBeVisible();
+    await expect(play).not.toHaveBeenCalled();
+    await startReviewed(userEvent);
     await expect(
       await canvas.findByText('Choose the official PPSSPP 1.20.4 Windows x64 portable ZIP.', {
         selector: '[role="status"]',
       }),
     ).toBeVisible();
+    await expect(play).toHaveBeenLastCalledWith(copyId, sourceSha256, invalidZip);
     await expect(button).toHaveFocus();
 
     let returnFromPpsspp = () => {};
@@ -117,9 +141,9 @@ export const PlayPspHomebrewAfterChoosingAnotherZip: Story = {
     let reopened: HTMLElement;
     try {
       await userEvent.keyboard('{Enter}');
-      await expect(
-        await canvas.findByText('Choose a ZIP, then close PPSSPP when you finish playing.'),
-      ).toBeVisible();
+      await expect(within(await findReview()).getByText(portableZip)).toBeVisible();
+      await startReviewed(userEvent);
+      await expect(await canvas.findByText('Close PPSSPP when you finish playing.')).toBeVisible();
       await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
       reopened = await openDetails();
       await expect(reopened).toHaveAttribute('aria-disabled', 'true');
@@ -131,7 +155,8 @@ export const PlayPspHomebrewAfterChoosingAnotherZip: Story = {
     await expect(
       canvas.getByText('RAbbitDen could not confirm cleanup of all temporary session files.'),
     ).toBeVisible();
-    await expect(play).toHaveBeenLastCalledWith(copyId, sourceSha256, null, 'portable_zip');
+    await expect(play).toHaveBeenLastCalledWith(copyId, sourceSha256, portableZip);
+    await expect(savedArchive).toBeNull();
     await expect(reopened).toHaveFocus();
   },
 };
@@ -193,6 +218,19 @@ export const SaveOnePpssppArchiveAndPlayFromLibrary: Story = {
     start.focus();
     try {
       await userEvent.keyboard('{Enter}');
+      const review = await findReview();
+      await expect(within(review).getByText(portableZip)).toBeVisible();
+      await expect(within(review).getByText('Tracking off')).toBeVisible();
+      await expect(within(review).getByText('Start fresh and discard save changes')).toBeVisible();
+      const back = within(review).getByRole('button', { name: 'Back' });
+      await expect(back).toHaveFocus();
+      await userEvent.keyboard('{Enter}');
+      await waitFor(() => expect(review).not.toBeInTheDocument());
+      await expect(start).toHaveFocus();
+      await expect(play).not.toHaveBeenCalled();
+
+      await userEvent.keyboard('{Enter}');
+      await startReviewed(userEvent);
       await expect(await canvas.findByText('Close PPSSPP when you finish playing.')).toBeVisible();
       await userEvent.click(canvas.getByRole('link', { name: 'PPSSPP setup' }));
       const replacementZip = 'C:\\Fixtures\\Replacement PPSSPP.zip';
@@ -212,7 +250,7 @@ export const SaveOnePpssppArchiveAndPlayFromLibrary: Story = {
       canvas.getByText('RAbbitDen could not confirm cleanup of all temporary session files.'),
     ).toBeVisible();
     await expect(play).toHaveBeenCalledTimes(1);
-    await expect(play).toHaveBeenCalledWith(copyId, sourceSha256, portableZip, 'portable_zip');
+    await expect(play).toHaveBeenCalledWith(copyId, sourceSha256, portableZip);
   },
 };
 
@@ -231,7 +269,7 @@ export const ReloadPpssppSetupAfterFailedRead: Story = {
     };
     await openDetails();
     await expect(await canvas.findByText(/Could not read the saved PPSSPP ZIP/)).toBeVisible();
-    await expect(canvas.getByRole('button', { name: 'Play PSP homebrew' })).toHaveAttribute(
+    await expect(canvas.getByRole('button', { name: 'Choose PPSSPP and review' })).toHaveAttribute(
       'aria-disabled',
       'true',
     );
@@ -249,8 +287,9 @@ export const ReloadPpssppSetupAfterFailedRead: Story = {
     await openDetails();
     await expect(await canvas.findByText(/Could not reload the saved PPSSPP ZIP/)).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: /^Play$/ }));
+    await startReviewed(userEvent);
     await expect(await canvas.findByText('PPSSPP started this game and closed.')).toBeVisible();
-    await expect(play).toHaveBeenCalledWith(copyId, sourceSha256, portableZip, 'portable_zip');
+    await expect(play).toHaveBeenCalledWith(copyId, sourceSha256, portableZip);
   },
 };
 
@@ -293,8 +332,9 @@ export const SaveLinuxAppImageAndPlayFromLibrary: Story = {
     await userEvent.click(canvas.getByRole('link', { name: /^Library/ }));
     await openDetails();
     await userEvent.click(await canvas.findByRole('button', { name: /^Play$/ }));
+    await startReviewed(userEvent);
     await expect(await canvas.findByText('PPSSPP started this game and closed.')).toBeVisible();
-    await expect(play).toHaveBeenCalledWith(copyId, sourceSha256, appImage, 'app_image');
+    await expect(play).toHaveBeenCalledWith(copyId, sourceSha256, appImage);
     const details = canvas.getByText('Session details', { selector: 'summary' });
     const receipt = details.closest('details');
     if (!receipt) throw new Error('Expected the session details disclosure');
@@ -318,6 +358,7 @@ export const SaveLinuxAppImageAndPlayFromLibrary: Story = {
     });
     const start = () => canvas.getByRole('button', { name: /^Play$/ });
     await userEvent.click(start());
+    await startReviewed(userEvent);
     await expect(
       await canvas.findByText(
         'RAbbitDen could not confirm that PPSSPP started this game and closed normally.',
@@ -328,6 +369,7 @@ export const SaveLinuxAppImageAndPlayFromLibrary: Story = {
 
     play.mockResolvedValueOnce({ state: 'unavailable' });
     await userEvent.click(start());
+    await startReviewed(userEvent);
     await expect(
       await canvas.findByText('Temporary PPSSPP play is unavailable on this device.'),
     ).toBeVisible();
@@ -366,7 +408,7 @@ export const CheckPspHomebrewWithoutStartingIt: Story = {
     await expect(
       canvas.queryByRole('button', { name: 'Review PlayStation disc layout' }),
     ).not.toBeInTheDocument();
-    await expect(canvas.getByRole('button', { name: 'Play PSP homebrew' })).toBeVisible();
+    await expect(canvas.getByRole('button', { name: 'Choose PPSSPP and review' })).toBeVisible();
     await expect(play).not.toHaveBeenCalled();
 
     let declineCheck: (() => void) | undefined;
@@ -467,8 +509,15 @@ export const PlayHomebrewFromALibraryZip: Story = {
     await expect(play).not.toHaveBeenCalled();
 
     await userEvent.click(zip.getByRole('button', { name: 'Play' }));
+    const review = within(await findReview());
+    await expect(review.getByText(zipName)).toBeVisible();
+    await userEvent.click(review.getByText('Copy details', { selector: 'summary' }));
+    await expect(review.getByText(zipSha256)).toBeVisible();
+    await expect(review.queryByText(sourceSha256)).not.toBeInTheDocument();
+    await expect(play).not.toHaveBeenCalled();
+    await startReviewed(userEvent);
     await expect(await zip.findByText('PPSSPP started this game and closed.')).toBeVisible();
-    await expect(play).toHaveBeenCalledWith(zipCopyId, zipSha256, appImage, 'app_image');
+    await expect(play).toHaveBeenCalledWith(zipCopyId, zipSha256, appImage);
     const details = zip.getByText('Session details', { selector: 'summary' });
     await userEvent.click(details);
     const receipt = details.closest('details');
