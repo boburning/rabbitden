@@ -29,6 +29,7 @@ import {
   applicationKeys,
   refreshRecentRetroArchPlay,
   refreshSaveHistory,
+  retroArchActivityKey,
   retroArchCopyRefused,
   retroArchLaunchFromRequest,
   retroArchPlayKey,
@@ -307,7 +308,10 @@ export function RetroArchPlay({
   });
   const launch = useMutation({
     mutationKey,
-    mutationFn: ({ command }: LaunchRequest) => service.play(command),
+    mutationFn: async ({ command }: LaunchRequest) => {
+      await queryClient.cancelQueries({ queryKey: retroArchActivityKey(clientId), exact: true });
+      return service.play(command);
+    },
     networkMode: 'always',
     onSuccess: async (result) => {
       const setup = { queryKey: savedOptions.queryKey, exact: true };
@@ -319,6 +323,7 @@ export function RetroArchPlay({
       }
     },
     onSettled: async (result, error, request) => {
+      if (sessionNavigation.current?.request === request) sessionNavigation.current = null;
       const { session, expectedOwnerGameId: ownerGameId, requireUnowned } = request.command;
       queryClient.setQueryData<RetroArchPlayOutcome>(request.outcomeKey, {
         result,
@@ -527,12 +532,11 @@ export function RetroArchPlay({
     }
     if (current.isError || !active) return;
     const { command, playTarget } = pending.request;
+    // Core checks the reviewed setup before it reports a running request with canonical paths.
     if (
       !sameRetroArchPlayTarget(activeRetroArchTarget(active), playTarget ?? undefined) ||
       active.session !== command.session ||
       active.inputSnapshotId !== command.inputSnapshotId ||
-      active.setup.executable !== command.reviewedSetup?.executable ||
-      active.setup.core !== command.reviewedSetup?.core ||
       (command.expectedOwnerGameId !== null &&
         active.ownerGameId !== command.expectedOwnerGameId) ||
       (command.requireUnowned && active.ownerGameId !== null)
@@ -541,8 +545,8 @@ export function RetroArchPlay({
 
     sessionNavigation.current = null;
     onViewSession?.();
-    void router.navigate({ to: '/session' });
-  }, [active, current.isError, launch.isPending, launch.variables, onViewSession, router]);
+    void router.navigate({ to: '/session', state: { retroArchLaunchOrigin: surface } });
+  }, [active, current.isError, launch.isPending, launch.variables, onViewSession, router, surface]);
 
   function submitLaunch(request: LaunchRequest) {
     sessionNavigation.current = { origin: router.history.location, request };

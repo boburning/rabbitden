@@ -791,6 +791,8 @@ export function usePreparedCopyReceiptExport(
 }
 
 export const retroArchPlayKey = (clientId: string) => ['retroarch-play', clientId] as const;
+export const retroArchActivityKey = (clientId: string) =>
+  [...retroArchPlayKey(clientId), 'activity'] as const;
 
 export const retroArchRawCartridgePlayKey = (
   clientId: string,
@@ -1058,7 +1060,7 @@ export function useNativeRetroArchActivity(clientId: string, service: RetroArchS
   const queryClient = useQueryClient();
   const submitting = useIsMutating({ mutationKey: retroArchPlayKey(clientId) }) > 0;
   const current = useQuery({
-    queryKey: [...retroArchPlayKey(clientId), 'activity'],
+    queryKey: retroArchActivityKey(clientId),
     queryFn: service?.readActivity ?? skipToken,
     networkMode: 'always',
     retry: false,

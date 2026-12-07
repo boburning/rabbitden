@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
+import { Link, useLocation, useRouter } from '@tanstack/react-router';
 import { useCallback, useRef } from 'react';
 
 import { RetroArchRequestDetails } from '../components/RetroArchRequestDetails';
@@ -11,7 +11,12 @@ import {
   useRetroArchWindow,
 } from '../lib/library-queries';
 
+const launchOrigins = { home: 'Home', game: 'Game', library: 'Library' } as const;
+
 export function SessionScreen() {
+  const router = useRouter();
+  const origin = useLocation({ select: ({ state }) => state.retroArchLaunchOrigin });
+  const backTo = origin && router.history.canGoBack() ? launchOrigins[origin] : undefined;
   const { client, retroArchActivity } = useApplication();
   const capabilities = useQuery(capabilitiesQueryOptions(client));
   const { launch, current } = useActiveRetroArchLaunch(
@@ -110,9 +115,15 @@ export function SessionScreen() {
           <p>Emulator and RetroAchievements observations are unavailable here.</p>
         </article>
       )}
-      <Link className="text-button" to="/home">
-        Return to Home
-      </Link>
+      {backTo ? (
+        <Button type="button" variant="link" onClick={() => router.history.back()}>
+          Back to {backTo}
+        </Button>
+      ) : (
+        <Link className="text-button" to="/home">
+          Return to Home
+        </Link>
+      )}
     </section>
   );
 }

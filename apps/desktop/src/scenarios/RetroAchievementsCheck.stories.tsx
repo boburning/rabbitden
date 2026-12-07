@@ -2005,8 +2005,10 @@ async function checkedLaunchFixture() {
   let activity: RetroArchActivity = { state: 'idle' };
   let end = () => {};
   let observedState: RetroArchActivity['state'] | undefined;
+  let reads = 0;
   const readActivity = async () => {
     observedState = activity.state;
+    reads += 1;
     return activity;
   };
   const play = fn<NonNullable<ApplicationClient['retroArchSetup']>['play']>(() => {
@@ -2018,7 +2020,10 @@ async function checkedLaunchFixture() {
       };
     });
   });
-  const setup = await temporaryPlayClient.retroArchSetup.readSaved();
+  const reviewed = await temporaryPlayClient.retroArchSetup.readSaved();
+  // Core reports canonical Windows paths after verifying the paths from setup.
+  const prefix = String.fromCharCode(92, 92, 63, 92);
+  const setup = { executable: prefix + reviewed.executable, core: prefix + reviewed.core };
   return {
     history,
     client: {
@@ -2032,6 +2037,7 @@ async function checkedLaunchFixture() {
     } satisfies ApplicationClient,
     play,
     observedState: () => observedState,
+    readCount: () => reads,
     end: () => end(),
     run: (sourceSha256: string) => {
       activity = {
@@ -2059,7 +2065,7 @@ export const ACheckedLaunchOpensSessionWithoutInterruptingNavigation: Story = {
     return <ApplicationScenario {...args} client={client} history={history} />;
   },
   play: async ({ canvas, userEvent, loaded }) => {
-    const { history, play, observedState, run, end } = loaded.fixture as Awaited<
+    const { history, play, observedState, readCount, run, end } = loaded.fixture as Awaited<
       ReturnType<typeof checkedLaunchFixture>
     >;
     const waitForActivity = (state: RetroArchActivity['state']) =>
@@ -2074,15 +2080,17 @@ export const ACheckedLaunchOpensSessionWithoutInterruptingNavigation: Story = {
       await waitForActivity('preparing');
       await expect(history.location.pathname).toBe('/library');
 
+      const beforeWrongActivity = readCount();
       run('e'.repeat(64));
-      await waitForActivity('running');
+      await waitFor(() => expect(readCount()).toBeGreaterThan(beforeWrongActivity + 1));
+      await expect(observedState()).toBe('running');
       await expect(history.location.pathname).toBe('/library');
 
       run(observation.fileSha256);
       await expect(await canvas.findByRole('heading', { name: 'Session' })).toHaveFocus();
       await expect(canvas.getByText('Orbit Runner.nes')).toBeVisible();
       await expect(play).toHaveBeenCalledTimes(1);
-      history.back();
+      await userEvent.click(canvas.getByRole('button', { name: 'Back to Library' }));
       await expect(await canvas.findByRole('button', { name: 'Close file details' })).toBeVisible();
       await expect(history.location.pathname).toBe('/library');
       end();
