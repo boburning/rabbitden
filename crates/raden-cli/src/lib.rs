@@ -1105,6 +1105,18 @@ enum Command {
         #[arg(long)]
         system_id: NonZeroU32,
     },
+    /// Inspect all saved public listings that match one RetroAchievements system and hash.
+    RaListingMatches {
+        ra_hash: String,
+        #[arg(long)]
+        system_id: NonZeroU32,
+        /// Number of listings per page, from 1 to 50.
+        #[arg(long, default_value_t = 50)]
+        page_size: u16,
+        /// Continue with the nextCursor value from the previous page.
+        #[arg(long)]
+        cursor: Option<String>,
+    },
     /// Find current saved raw copies matching one RetroAchievements system and hash.
     RaRawCopyMatches {
         ra_hash: String,
@@ -2157,6 +2169,41 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         return Ok(0);
     }
+    if let Command::RaListingMatches {
+        ra_hash,
+        system_id,
+        page_size,
+        cursor,
+    } = &args.command
+    {
+        let page = location
+            .ra_listing_matches(system_id.get(), ra_hash, *page_size, cursor.as_deref())
+            .await?;
+        if args.json {
+            emit_json(&page)?;
+        } else {
+            if page.listings.is_empty() {
+                println!("No saved listings match on this page.");
+            }
+            for listing in &page.listings {
+                println!(
+                    "{} (RA game {})",
+                    terminal_label(&listing.title),
+                    listing.page_game_id
+                );
+                println!("  {}", listing.source_url);
+                println!(
+                    "  Captured {} (SHA-256 {})",
+                    terminal_label(&listing.captured_at),
+                    terminal_label(&listing.capture_sha256)
+                );
+            }
+            if let Some(cursor) = page.next_cursor {
+                println!("Next page cursor · {cursor}");
+            }
+        }
+        return Ok(0);
+    }
     if let Command::RaRawCopyMatches {
         ra_hash,
         system_id,
@@ -2376,8 +2423,10 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::RaGameSetProgress { .. } => {
             unreachable!("set progress reads an existing workspace")
         }
-        Command::ReviewRaHashPage { .. } | Command::RaRawCopyMatches { .. } => {
-            unreachable!("hash page review and saved copy matches use read-only access")
+        Command::ReviewRaHashPage { .. }
+        | Command::RaRawCopyMatches { .. }
+        | Command::RaListingMatches { .. } => {
+            unreachable!("hash page review and saved match reads use read-only access")
         }
         #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
         Command::RetroarchRecovery { .. } => {
