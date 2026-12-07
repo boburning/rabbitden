@@ -4,7 +4,7 @@ use super::{
     parse_capture_time, read_saved_hash_page, valid_game_title, valid_labels,
 };
 use crate::{
-    Error, LibraryLocation, Result, schema,
+    Error, LibraryLocation, Result, inventory, schema,
     store::{
         ra_identity::CartridgeSystem, ra_public_set_routes::route_database_path,
         ra_supported_files::is_rapatches_archive,
@@ -12,6 +12,7 @@ use crate::{
 };
 use jiff::Timestamp;
 use rabbitden_rcheevos::{VALIDATOR_REVISION, VERSION};
+use serde::{Deserialize, Serialize};
 use sqlx::SqliteConnection;
 use std::{collections::BTreeMap, io::ErrorKind, path::Path};
 
@@ -25,7 +26,119 @@ impl From<CapturedHash> for RaSupportedHash {
     }
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaRawCopyMatchPage {
+    pub system_id: u32,
+    pub ra_hash: String,
+    pub revision: String,
+    pub entries: Vec<RaRawCopyMatch>,
+    pub next_cursor: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaRawCopyMatch {
+    pub copy_id: String,
+    pub path: String,
+    pub file_sha256: String,
+}
+
+#[derive(Deserialize, Serialize)]
+struct MatchCursor {
+    system_id: u32,
+    ra_hash: String,
+    revision: i64,
+    copy_id: String,
+}
+
 impl LibraryLocation {
+    /// Page the current saved raw observations behind a reviewed hash without reading game files.
+    pub async fn ra_raw_copy_matches(
+        &self,
+        system_id: u32,
+        ra_hash: &str,
+        page_size: u16,
+        cursor: Option<&str>,
+    ) -> Result<RaRawCopyMatchPage> {
+        let system = CartridgeSystem::for_system(system_id).ok_or(Error::InvalidLibraryPage(
+            "Saved raw-copy matching is unavailable for this RetroAchievements system",
+        ))?;
+        let mut ra_hash = ra_hash.to_owned();
+        if !normalize_ra_hash(&mut ra_hash) || !(1..=50).contains(&page_size) {
+            return Err(Error::InvalidLibraryPage(
+                "Choose a 32-digit RetroAchievements hash and a page size of 1 to 50",
+            ));
+        }
+        let cursor = cursor
+            .map(|cursor| {
+                let invalid = || Error::InvalidLibraryPage("The raw-copy page cursor is invalid");
+                let cursor: MatchCursor = serde_json::from_str(cursor).map_err(|_| invalid())?;
+                if cursor.copy_id.len() != 32
+                    || !cursor.copy_id.bytes().all(|b| b.is_ascii_hexdigit())
+                {
+                    return Err(invalid());
+                }
+                if cursor.system_id != system_id || cursor.ra_hash != ra_hash {
+                    return Err(Error::InvalidLibraryPage(
+                        "The raw-copy page cursor belongs to another system or hash",
+                    ));
+                }
+                Ok(cursor)
+            })
+            .transpose()?;
+        let workspace = route_database_path(self)?;
+        let pool = schema::open_read_only(&workspace).await?;
+        let mut read = pool.begin().await?;
+        if !schema::inspect_workspace(&mut read, &workspace).await? {
+            return Err(Error::InvalidWorkspaceSchema(
+                "Open this workspace in RAbbitDen to update it before reviewing saved raw copies.",
+            ));
+        }
+        let revision = inventory::published_revision(&mut read).await?;
+        if cursor
+            .as_ref()
+            .is_some_and(|cursor| cursor.revision != revision)
+        {
+            return Err(Error::LibraryChanged);
+        }
+        let mut entries = read_raw_copy_match_page(
+            &mut read,
+            system_id,
+            system.reader_version(),
+            &ra_hash,
+            cursor.as_ref().map_or("", |cursor| &cursor.copy_id),
+            page_size,
+        )
+        .await?;
+        read.commit().await?;
+
+        let page_size = usize::from(page_size);
+        let next_cursor = if entries.len() > page_size {
+            entries.truncate(page_size);
+            entries
+                .last()
+                .map(|entry| {
+                    serde_json::to_string(&MatchCursor {
+                        system_id,
+                        ra_hash: ra_hash.clone(),
+                        revision,
+                        copy_id: entry.copy_id.clone(),
+                    })
+                })
+                .transpose()?
+        } else {
+            None
+        };
+        Ok(RaRawCopyMatchPage {
+            system_id,
+            ra_hash,
+            revision: revision.to_string(),
+            entries,
+            next_cursor,
+        })
+    }
+
     /// Compare a complete saved public hash page with the exact committed listing.
     pub async fn review_ra_hash_page(
         &self,
@@ -167,6 +280,37 @@ async fn read_raw_copy_matches(
         counts_by_hash.insert(row.ra_hash, count);
     }
     Ok(RaHashPageRawCopyMatches::Available { counts_by_hash })
+}
+
+async fn read_raw_copy_match_page(
+    read: &mut SqliteConnection,
+    system_id: u32,
+    reader_version: &'static str,
+    hash: &str,
+    after: &str,
+    page_size: u16,
+) -> Result<Vec<RaRawCopyMatch>> {
+    let system_id = i64::from(system_id);
+    let limit = i64::from(page_size) + 1;
+    Ok(sqlx::query_as!(
+        RaRawCopyMatch,
+        "SELECT o.copy_id, e.path, o.file_sha256
+         FROM ra_copy_hash_observations AS o
+         CROSS JOIN library_entries AS e ON e.id = o.copy_id AND e.sha256 = o.file_sha256
+         WHERE o.system_id = ? AND o.ra_hash = ? AND o.copy_id > ?
+           AND o.raw_input = 1 AND o.engine_version = ? AND o.reader_version = ?
+           AND o.validator_version = ? AND e.availability = 'present'
+         ORDER BY o.copy_id LIMIT ?",
+        system_id,
+        hash,
+        after,
+        VERSION,
+        reader_version,
+        VALIDATOR_REVISION,
+        limit,
+    )
+    .fetch_all(read)
+    .await?)
 }
 
 async fn read_listing(

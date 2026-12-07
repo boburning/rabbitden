@@ -1105,6 +1105,18 @@ enum Command {
         #[arg(long)]
         system_id: NonZeroU32,
     },
+    /// Find current saved raw copies matching one RetroAchievements system and hash.
+    RaRawCopyMatches {
+        ra_hash: String,
+        #[arg(long)]
+        system_id: NonZeroU32,
+        /// Number of copies per page, from 1 to 50.
+        #[arg(long, default_value_t = 50)]
+        page_size: u16,
+        /// Continue with the nextCursor value from the previous page.
+        #[arg(long)]
+        cursor: Option<String>,
+    },
     /// Review saved RetroAchievements identities in a registered desktop folder.
     RaIdentityFolder {
         /// Folder ID from library-overview.
@@ -2145,6 +2157,35 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         return Ok(0);
     }
+    if let Command::RaRawCopyMatches {
+        ra_hash,
+        system_id,
+        page_size,
+        cursor,
+    } = &args.command
+    {
+        let page = location
+            .ra_raw_copy_matches(system_id.get(), ra_hash, *page_size, cursor.as_deref())
+            .await?;
+        if args.json {
+            emit_json(&page)?;
+        } else {
+            if page.entries.is_empty() {
+                println!("No matching saved raw copies on this page.");
+            }
+            for copy in &page.entries {
+                println!(
+                    "{} ({})",
+                    terminal_label(&copy.path),
+                    terminal_label(&copy.copy_id)
+                );
+            }
+            if let Some(cursor) = page.next_cursor {
+                println!("Next page cursor · {cursor}");
+            }
+        }
+        return Ok(0);
+    }
     if let Command::RaGoal {
         game_id,
         account,
@@ -2335,7 +2376,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::RaGameSetProgress { .. } => {
             unreachable!("set progress reads an existing workspace")
         }
-        Command::ReviewRaHashPage { .. } => unreachable!("hash page review uses read-only access"),
+        Command::ReviewRaHashPage { .. } | Command::RaRawCopyMatches { .. } => {
+            unreachable!("hash page review and saved copy matches use read-only access")
+        }
         #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
         Command::RetroarchRecovery { .. } => {
             unreachable!("recovery files use their own workspace access")

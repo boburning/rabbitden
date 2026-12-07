@@ -236,3 +236,147 @@ fn reviews_the_same_saved_cohort_after_a_catalog_changes() {
     excessive.extend([first; 51]);
     assert!(!command(&excessive).status.success());
 }
+
+#[test]
+fn pages_the_exact_saved_raw_matches_behind_a_hash_review() {
+    let temp = TempDir::new().unwrap();
+    let games = temp.path().join("games");
+    fs::create_dir(&games).unwrap();
+    let mut image = vec![0; 16 + 16_384];
+    image[..5].copy_from_slice(b"NES\x1a\x01");
+    for name in [
+        "first.nes",
+        "second.nes",
+        "changed.nes",
+        "missing.nes",
+        "unchecked.nes",
+    ] {
+        fs::write(games.join(name), &image).unwrap();
+    }
+    let run = |workspace: &str, args: &[&str], code| {
+        let result = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .args(["--data-dir", workspace, "--json"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(code), "{args:?} {result:?}");
+        serde_json::from_slice::<Value>(&result.stdout).unwrap()
+    };
+    run("workspace", &["scan", "games"], 0);
+    let library = run("workspace", &["library"], 0);
+    let copy = |name| {
+        library["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|copy| copy["fileName"] == name)
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+    };
+    let mut hash = String::new();
+    for name in ["first.nes", "second.nes", "changed.nes", "missing.nes"] {
+        let checked = run(
+            "workspace",
+            &["identify-ra-copy", copy(name), "--system-id", "7"],
+            0,
+        );
+        hash = checked["identity"]["observation"]["raHash"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+    }
+    let mut changed = image.clone();
+    changed[16] = 9;
+    fs::write(games.join("changed.nes"), &changed).unwrap();
+    fs::remove_file(games.join("missing.nes")).unwrap();
+    run("workspace", &["scan", "games"], 0);
+    let before = run("workspace", &["library-overview"], 0);
+    let args = [
+        "ra-raw-copy-matches",
+        &hash,
+        "--system-id",
+        "7",
+        "--page-size",
+        "1",
+    ];
+    run("absent", &args, 1);
+    assert!(!temp.path().join("absent").exists());
+
+    let first = run("workspace", &args, 0);
+    assert_eq!(first["raHash"], hash);
+    assert_eq!(first["revision"], before["revision"]);
+    assert_eq!(first["entries"].as_array().unwrap().len(), 1);
+    let cursor = first["nextCursor"].as_str().unwrap();
+    let second = run("workspace", &[&args[..], &["--cursor", cursor]].concat(), 0);
+    assert!(second["nextCursor"].is_null());
+    assert_eq!(second["entries"].as_array().unwrap().len(), 1);
+    let mut ids = [copy("first.nes"), copy("second.nes")];
+    ids.sort_unstable();
+    assert_eq!(first["entries"][0]["copyId"], ids[0]);
+    assert_eq!(second["entries"][0]["copyId"], ids[1]);
+
+    let wrong = run(
+        "workspace",
+        &[
+            "ra-raw-copy-matches",
+            &"0".repeat(32),
+            "--system-id",
+            "7",
+            "--cursor",
+            cursor,
+        ],
+        1,
+    );
+    assert_eq!(wrong["error"]["code"], "invalid_library_page");
+    assert_eq!(
+        run("workspace", &["library-overview"], 0)["revision"],
+        before["revision"]
+    );
+
+    let page_url = "https://retroachievements.org/game/212/hashes";
+    let page = json!({
+        "component": "game/[game]/hashes",
+        "url": "/game/212/hashes",
+        "props": {
+            "game": {"id": 212, "title": "Synthetic cartridge", "system": {"id": 7}},
+            "hashes": [{"md5": hash, "labels": []}]
+        }
+    });
+    fs::write(
+        temp.path().join("hashes.html"),
+        format!(
+            r#"<!doctype html><html><head>
+<link rel="canonical" href="{page_url}">
+<meta name="description" content="View the 1 supported game hash registered for Synthetic cartridge achievements.">
+</head><body><script type="application/json" data-page="app">{page}</script></body></html>"#
+        ),
+    )
+    .unwrap();
+    let review = run(
+        "workspace",
+        &[
+            "review-ra-hash-page",
+            "hashes.html",
+            "--captured-at",
+            "2026-01-01T00:00:00Z",
+        ],
+        0,
+    );
+    assert_eq!(review["rawCopyMatches"]["countsByHash"][&hash], 2);
+    run(
+        "workspace",
+        &[
+            "import-ra-hash-page",
+            "hashes.html",
+            "--captured-at",
+            "2026-01-01T00:00:00Z",
+        ],
+        0,
+    );
+    let stale = run("workspace", &[&args[..], &["--cursor", cursor]].concat(), 1);
+    assert_eq!(stale["error"]["code"], "library_changed");
+    assert_eq!(fs::read(games.join("first.nes")).unwrap(), image);
+    assert_eq!(fs::read(games.join("changed.nes")).unwrap(), changed);
+}

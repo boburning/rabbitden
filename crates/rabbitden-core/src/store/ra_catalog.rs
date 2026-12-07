@@ -21,6 +21,8 @@ mod public_html;
 #[cfg(feature = "ra-public-html")]
 pub use android::PreparedAndroidRaHashPage;
 #[cfg(feature = "ra-public-html")]
+pub use hash_page_review::{RaRawCopyMatch, RaRawCopyMatchPage};
+#[cfg(feature = "ra-public-html")]
 pub use public_html::game_overview::{
     RaPublicGameCredit, RaPublicGameCreditRole, RaPublicGameCredits, RaPublicGameOverview,
     RaPublicGameRelease, RaPublicGameSetOverview, inspect_ra_public_game_credits,
