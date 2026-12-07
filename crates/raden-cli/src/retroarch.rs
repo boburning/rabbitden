@@ -249,31 +249,33 @@ pub(super) async fn run_raw(
     if !json {
         print_play_notice(session, selection.input_snapshot_id);
     }
+    // Pin each session future on the heap so raw play and checkpoint capture
+    // fit on the Windows CLI's default stack in debug builds.
     let (system_id, result) = match system {
         RawPlay::SuperNintendo => {
             let result = if matches!(session, RetroArchSession::RecordCheckpoint) {
-                rabbitden_core::checkpoint_retroarch_super_nintendo(
+                Box::pin(rabbitden_core::checkpoint_retroarch_super_nintendo(
                     library, channel, selection, cancelled,
-                )
+                ))
                 .await?
             } else {
-                rabbitden_core::play_retroarch_super_nintendo(
+                Box::pin(rabbitden_core::play_retroarch_super_nintendo(
                     library, channel, selection, cancelled,
-                )
+                ))
                 .await?
             };
             (3, result)
         }
         RawPlay::GameBoyAdvance => {
             let result = if matches!(session, RetroArchSession::RecordCheckpoint) {
-                rabbitden_core::checkpoint_retroarch_game_boy_advance(
+                Box::pin(rabbitden_core::checkpoint_retroarch_game_boy_advance(
                     library, channel, selection, cancelled,
-                )
+                ))
                 .await?
             } else {
-                rabbitden_core::play_retroarch_game_boy_advance(
+                Box::pin(rabbitden_core::play_retroarch_game_boy_advance(
                     library, channel, selection, cancelled,
-                )
+                ))
                 .await?
             };
             (5, result)
