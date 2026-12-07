@@ -1,5 +1,6 @@
+import type { RaListingMatch } from '@rabbitden/contracts';
 import { skipToken, useQuery } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 
@@ -11,16 +12,24 @@ import { applicationKeys } from '../lib/library-queries';
 type Props = {
   systemId: number;
   raHash: string;
-  onListingsChanged: (focusCheck: boolean) => void;
+  onListingsChanged: () => void;
+  focusCheckFile: () => void;
 };
 
-export function SavedMatchingListings({ systemId, raHash, onListingsChanged }: Props) {
-  const [open, setOpen] = useState(false);
-  const disclosure = useRef<HTMLDetailsElement>(null);
-  const reloadSavedCheck = useCallback(() => {
-    onListingsChanged(disclosure.current?.contains(document.activeElement) ?? false);
-  }, [onListingsChanged]);
+function useFocusOnRemoval<Region extends HTMLElement>(focusFallback: () => void) {
+  const ref = useRef<Region>(null);
+  useLayoutEffect(() => {
+    const region = ref.current;
+    return () => {
+      if (region?.contains(document.activeElement)) focusFallback();
+    };
+  }, [focusFallback]);
+  return ref;
+}
 
+export function SavedMatchingListings(props: Props) {
+  const [open, setOpen] = useState(false);
+  const disclosure = useFocusOnRemoval<HTMLDetailsElement>(props.focusCheckFile);
   return (
     <details
       ref={disclosure}
@@ -28,22 +37,12 @@ export function SavedMatchingListings({ systemId, raHash, onListingsChanged }: P
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary>View saved matching listings</summary>
-      {open && (
-        <MatchingListingsPage
-          systemId={systemId}
-          raHash={raHash}
-          reloadSavedCheck={reloadSavedCheck}
-        />
-      )}
+      {open && <MatchingListingsPage {...props} />}
     </details>
   );
 }
 
-function MatchingListingsPage({
-  systemId,
-  raHash,
-  reloadSavedCheck,
-}: Pick<Props, 'systemId' | 'raHash'> & { reloadSavedCheck: () => void }) {
+function MatchingListingsPage({ systemId, raHash, onListingsChanged, focusCheckFile }: Props) {
   const { client, data } = useApplication();
   const read = client.readSavedMatchingListings;
   const [position, setPosition] = useState<{ cursor: string | null; number: number }>({
@@ -72,8 +71,8 @@ function MatchingListingsPage({
   const next = page.isSuccess ? page.data.nextCursor : null;
 
   useEffect(() => {
-    if (changed) reloadSavedCheck();
-  }, [changed, reloadSavedCheck]);
+    if (changed) onListingsChanged();
+  }, [changed, onListingsChanged]);
 
   function firstPage() {
     feedback.current?.focus();
@@ -98,35 +97,32 @@ function MatchingListingsPage({
         </p>
       )}
       {changed && (
-        <Button variant="secondary" size="sm" onClick={reloadSavedCheck}>
-          Reload saved check
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={page.isFetching}
+          focusableWhenDisabled
+          onClick={() => {
+            feedback.current?.focus();
+            onListingsChanged();
+            void page.refetch();
+          }}
+        >
+          Reload saved listings
         </Button>
       )}
       {listings.length > 0 && (
         <ul aria-label="Saved matching listings">
           {listings.map((listing) => (
-            <li key={listing.pageGameId} className="ra-source">
-              <strong>{listing.title}</strong>
-              <p>
-                RetroAchievements page {listing.pageGameId}
-                {' · '}
-                Captured <time dateTime={listing.capturedAt}>{formatDate(listing.capturedAt)}</time>
-              </p>
-              {listing.labels.length > 0 && <p>{listing.labels.join(', ')}</p>}
-              <details>
-                <summary>Capture source</summary>
-                <p>
-                  <code>{listing.sourceUrl}</code>
-                </p>
-                <p>
-                  Capture SHA-256 <code>{listing.captureSha256}</code>
-                </p>
-              </details>
-            </li>
+            <MatchingListingRow
+              key={listing.pageGameId}
+              listing={listing}
+              focusCheckFile={focusCheckFile}
+            />
           ))}
         </ul>
       )}
-      {(page.isError || position.cursor || next) && (
+      {!changed && (page.isError || position.cursor || next) && (
         <nav className="page-controls" aria-label="Matching listing pages">
           <Button
             variant="secondary"
@@ -154,5 +150,35 @@ function MatchingListingsPage({
         </nav>
       )}
     </>
+  );
+}
+
+function MatchingListingRow({
+  listing,
+  focusCheckFile,
+}: {
+  listing: RaListingMatch;
+  focusCheckFile: () => void;
+}) {
+  const row = useFocusOnRemoval<HTMLLIElement>(focusCheckFile);
+  return (
+    <li ref={row} className="ra-source">
+      <strong>{listing.title}</strong>
+      <p>
+        RetroAchievements page {listing.pageGameId}
+        {' · '}
+        Captured <time dateTime={listing.capturedAt}>{formatDate(listing.capturedAt)}</time>
+      </p>
+      {listing.labels.length > 0 && <p>{listing.labels.join(', ')}</p>}
+      <details>
+        <summary>Capture source</summary>
+        <p>
+          <code>{listing.sourceUrl}</code>
+        </p>
+        <p>
+          Capture SHA-256 <code>{listing.captureSha256}</code>
+        </p>
+      </details>
+    </li>
   );
 }

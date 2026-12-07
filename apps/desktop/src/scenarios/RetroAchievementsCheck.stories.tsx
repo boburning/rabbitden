@@ -449,21 +449,35 @@ export const ReviewsMatchingListingsAfterACatalogChange: Story = {
     await expect(canvas.queryByText(compatible.listing.title)).not.toBeInTheDocument();
     await expect(canvas.queryByRole('link', { name: 'View achievements' })).not.toBeInTheDocument();
 
-    readMatchingListings.mockResolvedValueOnce({
+    const singleListing = {
       systemId,
       raHash: observation.raHash,
       revision: '2',
       listings: [compatible.listing],
       nextCursor: null,
-    });
+    };
+    readMatchingListings.mockResolvedValueOnce(singleListing);
+    await userEvent.click(canvas.getByRole('button', { name: 'First page' }));
+    await expect(await canvas.findByText('The saved match changed.')).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Reload saved listings' }));
+    const recovered = await canvas.findByRole('list', { name: 'Saved matching listings' });
+    await expect(within(recovered).getByText(compatible.listing.title)).toBeVisible();
+
+    within(recovered).getByText('Capture source', { selector: 'summary' }).focus();
+    readMatchingListings.mockResolvedValueOnce(singleListing);
     readMatchingIdentity.mockResolvedValueOnce({
       identity: compatible,
       ownership: { state: 'unknown' },
     });
-    await userEvent.click(canvas.getByRole('button', { name: 'First page' }));
-    await expect(await canvas.findByText('Listed as compatible')).toBeVisible();
-    await expect(canvas.queryByText('View saved matching listings')).not.toBeInTheDocument();
-    await expect(canvas.getByRole('button', { name: 'Check file' })).toHaveFocus();
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    try {
+      await expect(await canvas.findByText('Listed as compatible')).toBeVisible();
+      await expect(canvas.queryByText('View saved matching listings')).not.toBeInTheDocument();
+      await expect(canvas.getByRole('button', { name: 'Check file' })).toHaveFocus();
+    } finally {
+      focusManager.setFocused(undefined);
+    }
   },
 };
 

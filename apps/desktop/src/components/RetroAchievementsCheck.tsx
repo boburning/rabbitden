@@ -430,13 +430,8 @@ export function RetroAchievementsCheck(
   const gbaPlayPending = useIsMutating(gbaPlay) > 0;
   const { saved, check, checking, isChecking } = useRetroAchievementsCheck(request);
   const reloadSavedCheck = saved.refetch;
-  const refreshListingStatus = useCallback(
-    (focusCheck: boolean) => {
-      if (focusCheck) checkButton.current?.focus();
-      void reloadSavedCheck();
-    },
-    [reloadSavedCheck],
-  );
+  const refreshListingStatus = useCallback(() => void reloadSavedCheck(), [reloadSavedCheck]);
+  const focusCheckFile = useCallback(() => checkButton.current?.focus(), []);
   const probeFailure =
     check.data && !check.data.identity
       ? probeStatus(check.data.probe.result, systemName, extension)
@@ -598,6 +593,7 @@ export function RetroAchievementsCheck(
             systemId={request.systemId}
             raHash={hash}
             onListingsChanged={refreshListingStatus}
+            focusCheckFile={focusCheckFile}
           />
         )}
       {game && (
