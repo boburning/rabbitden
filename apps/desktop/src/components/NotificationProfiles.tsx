@@ -111,17 +111,30 @@ function readGameId(value: string): number | null | undefined {
   return id >= 1 && id <= MAX_GAME_ID ? id : undefined;
 }
 
-/** Saved notification profiles. These are local preferences only. */
+/**
+ * Saved notification profiles. These are local preferences only.
+ * With `gameId`, the section edits that game's profiles only, as on its Game page.
+ */
 export function NotificationProfiles({
   clientId,
+  gameId: fixedGame = null,
   service,
 }: {
   clientId: string;
+  gameId?: number | null;
   service: NotificationProfilesClient;
 }) {
   const id = useId();
   const queryClient = useQueryClient();
-  const [scope, setScope] = useState<Scope>(EVERYWHERE);
+  const gameScope = fixedGame !== null;
+  const [scope, setScope] = useState<Scope>(
+    gameScope ? { gameId: fixedGame, device: null } : EVERYWHERE,
+  );
+  const label = (target: Scope, inSentence = false) => {
+    if (!gameScope) return scopeLabel(target);
+    const game = inSentence ? 'this game' : 'This game';
+    return target.device === null ? game : `${game} on ${target.device}`;
+  };
   const [draft, setDraft] = useState<Draft | null>(null);
   const [gameIdError, setGameIdError] = useState(false);
   const [preset, setPreset] = useState<Preset | ''>('');
@@ -154,6 +167,8 @@ export function NotificationProfiles({
     queryKey: [...allKey, 'list'],
     queryFn: ({ pageParam }) => service.list(pageParam),
     initialPageParam: null as string | null,
+    // The Game page edits one game; the RetroAchievements screen lists every profile.
+    enabled: !gameScope,
     getNextPageParam: (last) => last.nextAfter ?? undefined,
     networkMode: 'always',
     retry: false,
@@ -242,7 +257,7 @@ export function NotificationProfiles({
         method="get"
         onSubmit={(event) => {
           event.preventDefault();
-          const gameId = readGameId(gameInput.current?.value ?? '');
+          const gameId = gameScope ? fixedGame : readGameId(gameInput.current?.value ?? '');
           if (gameId === undefined) {
             setGameIdError(true);
             gameInput.current?.focus();
@@ -252,27 +267,30 @@ export function NotificationProfiles({
           open({ gameId, device: device === '' ? null : device });
         }}
       >
-        <h3 id={`${id}-scope-heading`}>Profile</h3>
+        <h3 id={`${id}-scope-heading`}>Notification profile</h3>
         <p id={`${id}-scope-help`}>
-          Leave both fields empty for Everywhere. Each choice comes from the most specific saved
-          profile: game on device, then game, then device, then Everywhere.
+          {gameScope
+            ? 'For this game on every device, leave the device name empty. Each choice comes from the most specific saved profile: this game on the device, then this game, then the device, then Everywhere.'
+            : 'Leave both fields empty for Everywhere. Each choice comes from the most specific saved profile: game on device, then game, then device, then Everywhere.'}
         </p>
-        <div className="notification-scope">
-          <div className="ra-setup-field">
-            <label htmlFor={`${id}-game`}>RetroAchievements game ID</label>
-            <Input
-              id={`${id}-game`}
-              name="game"
-              ref={gameInput}
-              inputMode="numeric"
-              autoComplete="off"
-              spellCheck={false}
-              readOnly={draft !== null}
-              aria-invalid={gameIdError || undefined}
-              aria-describedby={describedBy}
-              onInput={() => setGameIdError(false)}
-            />
-          </div>
+        <div className={gameScope ? undefined : 'notification-scope'}>
+          {!gameScope && (
+            <div className="ra-setup-field">
+              <label htmlFor={`${id}-game`}>RetroAchievements game ID</label>
+              <Input
+                id={`${id}-game`}
+                name="game"
+                ref={gameInput}
+                inputMode="numeric"
+                autoComplete="off"
+                spellCheck={false}
+                readOnly={draft !== null}
+                aria-invalid={gameIdError || undefined}
+                aria-describedby={describedBy}
+                onInput={() => setGameIdError(false)}
+              />
+            </div>
+          )}
           <div className="ra-setup-field">
             <label htmlFor={`${id}-device`}>Device name</label>
             <Input
@@ -305,7 +323,7 @@ export function NotificationProfiles({
         </div>
       </form>
 
-      <h3>{scopeLabel(scope)}</h3>
+      <h3>{label(scope)}</h3>
       {view.isPending && <p role="status">Checking saved notification choices…</p>}
       {view.isError && (
         <div role="status">
@@ -385,7 +403,7 @@ export function NotificationProfiles({
           }}
         >
           <h3 id={`${id}-draft-heading`} tabIndex={-1} ref={draftHeading}>
-            Draft for {scopeLabel(scope)}
+            Draft for {label(scope, true)}
           </h3>
           <div className="ra-setup-field">
             <label htmlFor={`${id}-preset`}>Preset</label>
@@ -508,14 +526,16 @@ export function NotificationProfiles({
         )}
       </div>
 
-      <SavedProfiles
-        query={saved}
-        disabled={draft !== null || busy}
-        onOpen={(next) => {
-          showScope(next);
-          open(next);
-        }}
-      />
+      {!gameScope && (
+        <SavedProfiles
+          query={saved}
+          disabled={draft !== null || busy}
+          onOpen={(next) => {
+            showScope(next);
+            open(next);
+          }}
+        />
+      )}
     </section>
   );
 }

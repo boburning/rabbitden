@@ -17,6 +17,7 @@ import { GameRetroArchPlay } from '../components/GameRetroArchPlay';
 import { GameWorkingOn } from '../components/GameWorkingOn';
 import { GameWrapUps } from '../components/GameWrapUps';
 import { LaunchModeSetting } from '../components/LaunchModeSetting';
+import { NotificationProfiles } from '../components/NotificationProfiles';
 import { RetroAchievementsProgress } from '../components/RetroAchievementsProgress';
 import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
@@ -290,6 +291,14 @@ export function GameAchievementsScreen() {
               clientId={client.id}
               gameId={game.gameId}
               service={client.launchModePreference}
+            />
+          )}
+          {capabilities.data?.localInventory && client.notificationProfiles && (
+            <NotificationProfiles
+              key={`notifications-${client.id}-${game.gameId}`}
+              clientId={client.id}
+              gameId={game.gameId}
+              service={client.notificationProfiles}
             />
           )}
           {capabilities.data?.localInventory && client.readSavedGameCredits && (
