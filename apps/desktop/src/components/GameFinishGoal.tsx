@@ -1,5 +1,6 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useRouterState } from '@tanstack/react-router';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
@@ -38,13 +39,19 @@ type Props = {
 };
 
 export function GameFinishGoal({ profiles, ...props }: Props) {
-  const id = useId();
+  const id = 'game-play-plan';
+  const planRequested = useRouterState({
+    select: ({ resolvedLocation }) => resolvedLocation?.hash === id,
+  });
   const heading = useRef<HTMLHeadingElement>(null);
   const cache = useQueryClient();
   const profile = useQuery(raSelectedProfileQueryOptions(props.clientId, profiles));
   const focusHeading = useCallback(() => {
     heading.current?.focus();
   }, []);
+  useEffect(() => {
+    if (planRequested) focusHeading();
+  }, [focusHeading, planRequested, props.gameId]);
   async function reloadProfile() {
     focusHeading();
     await Promise.all([
