@@ -5570,6 +5570,7 @@ fn replacement_receipt_output(
 }
 
 fn print_inventory_comparison(comparison: &WorkspaceInventoryComparison) {
+    print_difference_counts("Save snapshots", &comparison.save_snapshots);
     println!("Inventory differences");
     for (label, counts) in [("Folders", &comparison.roots), ("Files", &comparison.files)] {
         print_difference_counts(label, counts);

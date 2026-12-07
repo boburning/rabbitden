@@ -106,7 +106,24 @@ pub(super) async fn attached_inventory(
          FULL OUTER JOIN incoming.library_entries AS saved ON local.id = saved.id",
     )
     .await?;
-    Ok(WorkspaceInventoryComparison { roots, files })
+    let save_snapshots = counts(
+        read,
+        "SELECT count(*) FILTER (WHERE local.id IS NULL),
+                count(*) FILTER (WHERE saved.id IS NULL),
+                count(*) FILTER (WHERE saved.id IS NOT NULL AND local.id IS NOT NULL
+                    AND (saved.copy_id IS NOT local.copy_id OR saved.copy_sha256 IS NOT local.copy_sha256
+                        OR saved.file_name IS NOT local.file_name OR saved.captured_at IS NOT local.captured_at
+                        OR saved.size_bytes IS NOT local.size_bytes OR saved.sha256 IS NOT local.sha256
+                        OR saved.context IS NOT local.context))
+         FROM main.save_snapshots AS local
+         FULL OUTER JOIN incoming.save_snapshots AS saved ON local.id = saved.id",
+    )
+    .await?;
+    Ok(WorkspaceInventoryComparison {
+        roots,
+        files,
+        save_snapshots,
+    })
 }
 
 pub(super) async fn attached_pending_copies(

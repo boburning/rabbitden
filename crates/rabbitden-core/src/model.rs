@@ -340,6 +340,7 @@ pub struct WorkspaceRestorePlan {
 pub struct WorkspaceInventoryComparison {
     pub roots: InventoryDifferenceCounts,
     pub files: InventoryDifferenceCounts,
+    pub save_snapshots: InventoryDifferenceCounts,
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]

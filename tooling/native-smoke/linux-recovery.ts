@@ -18,6 +18,8 @@ export async function workspaceRecovery(t: TestContext) {
     await createNativeFixture(t);
   runCli('scan', folder);
   const snapshot = readCli('library');
+  const [copy] = snapshot.entries;
+  assert(copy);
   const activeSession = await start();
   await activeSession.$('button*=fixture.nes').waitForDisplayed();
   await activeSession.$('a=Recovery').click();
@@ -69,10 +71,26 @@ export async function workspaceRecovery(t: TestContext) {
   await mkdir(destinationOnly);
   await writeFile(join(destinationOnly, 'extra.bin'), 'destination fixture');
   runRaden(cli, ['--data-dir', recoveredPath, 'scan', destinationOnly, '--json'], env);
+  const originalSave = join(scratch, 'fixture.srm');
+  await writeFile(originalSave, 'destination save fixture');
+  runRaden(
+    cli,
+    ['--data-dir', recoveredPath, 'save-snapshot', copy.id, originalSave, '--json'],
+    env,
+  );
+  const recoveredSaves = () =>
+    runRaden(cli, ['--data-dir', recoveredPath, 'save-snapshots', copy.id, '--json'], env);
+  const occupiedSaves = recoveredSaves();
   const occupiedInventory = recoveredInventory();
   await activeSession.$('button=Review restore').click();
-  const comparison = activeSession.$('table.recovery-comparison');
+  const comparison = activeSession.$('//table[caption="Inventory differences"]');
   await comparison.waitForDisplayed();
+  const saveComparison = activeSession.$('//table[caption="Save snapshot differences"]');
+  await saveComparison.waitForDisplayed();
+  assert.equal(
+    await saveComparison.$('.//tr[th[normalize-space(.) = "Only in destination"]]/td').getText(),
+    '1',
+  );
   const comparedCells = await comparison.$$(
     './/tbody/tr[th[normalize-space(.) = "Only in destination"]]/*',
   );
@@ -86,6 +104,7 @@ export async function workspaceRecovery(t: TestContext) {
     'true',
   );
   assert.equal(recoveredInventory(), occupiedInventory);
+  assert.equal(recoveredSaves(), occupiedSaves);
   const backUpDestination = activeSession.$('button=Back up destination');
   await activeSession.execute(
     (button: unknown) => {
@@ -139,6 +158,11 @@ export async function workspaceRecovery(t: TestContext) {
   await activeSession.$('button=Review replacement').click();
   await activeSession.$('p=Ready to replace.').waitForDisplayed();
   assert.equal(recoveredInventory(), occupiedInventory);
+  assert.equal(recoveredSaves(), occupiedSaves);
+  assert.equal(
+    await saveComparison.$('.//tr[th[normalize-space(.) = "Only in destination"]]/td').getText(),
+    '1',
+  );
   assert.equal(await comparison.$('th=Pending copies').getText(), 'Pending copies');
   if (captureDirectory) {
     await captureComparison('replace-review-compact.png');
@@ -164,6 +188,9 @@ export async function workspaceRecovery(t: TestContext) {
     true,
   );
   assert.deepEqual(JSON.parse(recoveredInventory()), snapshot);
+  const installedSaves: unknown = JSON.parse(recoveredSaves());
+  assert(isRecord(installedSaves));
+  assert.deepEqual(installedSaves.snapshots, []);
   await activeSession.refresh();
   await activeSession.$('a=Recovery').click();
   await activeSession.$('h1=Workspace recovery').waitForDisplayed();
@@ -188,6 +215,10 @@ export async function workspaceRecovery(t: TestContext) {
   await activeSession.$('button=Review undo').click();
   await activeSession.$('p=Ready to undo.').waitForDisplayed();
   assert.deepEqual(JSON.parse(recoveredInventory()), snapshot);
+  assert.equal(
+    await saveComparison.$('.//tr[th[normalize-space(.) = "Only in backup"]]/td').getText(),
+    '1',
+  );
   if (captureDirectory) {
     await captureComparison('undo-review-desktop.png');
     await activeSession.setWindowSize(620, 540);
@@ -196,7 +227,9 @@ export async function workspaceRecovery(t: TestContext) {
   await activeSession.$('button=Undo replacement').click();
   await activeSession.$('p=Replacement undone.').waitForDisplayed();
   assert.equal(recoveredInventory(), occupiedInventory);
+  assert.equal(recoveredSaves(), occupiedSaves);
   assert.deepEqual(await readFile(source), bytes);
+  assert.equal(await readFile(originalSave, 'utf8'), 'destination save fixture');
   assert.deepEqual(await readFile(archive), incomingArchiveBytes);
   assert.deepEqual(await readFile(destinationBackupPath), preservedArchiveBytes);
   assert.equal(await readFile(join(destinationOnly, 'extra.bin'), 'utf8'), 'destination fixture');

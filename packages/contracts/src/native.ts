@@ -3377,6 +3377,7 @@ export type WorkspaceDiagnosticPreview = {
 export type WorkspaceInventoryComparison = {
 	roots: InventoryDifferenceCounts,
 	files: InventoryDifferenceCounts,
+	saveSnapshots: InventoryDifferenceCounts,
 };
 
 export type WorkspaceReplacementReceipt = {
