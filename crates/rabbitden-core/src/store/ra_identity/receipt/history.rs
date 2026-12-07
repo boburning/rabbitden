@@ -45,16 +45,12 @@ struct HistoryRow {
 
 impl HistoryRow {
     fn verify(&self, source_copy_id: &str) -> Result<ParsedPreparationReceipt> {
-        let receipt = ParsedPreparationReceipt::parse(&self.receipt_json)?;
-        if receipt.copy.recorded.copy_id != source_copy_id
-            || receipt.copy.output.to_str() != Some(self.output_path.as_str())
-            || receipt.fingerprint != self.receipt_sha256
-        {
-            return Err(invalid(
-                "The saved preparation receipt differs from its workspace record",
-            ));
-        }
-        Ok(receipt)
+        ParsedPreparationReceipt::from_workspace_row(
+            &self.receipt_json,
+            source_copy_id,
+            &self.output_path,
+            &self.receipt_sha256,
+        )
     }
 }
 

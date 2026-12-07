@@ -4,7 +4,9 @@ mod preparation;
 #[cfg(test)]
 mod provenance_tests;
 mod receipt;
-pub(super) use receipt::{prepared_destination_alias, prepared_destination_recorded};
+pub(super) use receipt::{
+    prepared_destination_alias, prepared_destination_recorded, prepared_source_recorded,
+};
 
 pub(super) use archive::READER_REVISION as READER_VERSION;
 pub(super) use archive::read_zip_member;

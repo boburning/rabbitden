@@ -378,9 +378,9 @@ export const LocatesMissingFilesByTheirSavedSuffix: Story = {
       await canvas.findByRole('button', { name: `View details for ${homebrewZipFile}` }),
     );
     await expect(canvas.queryByRole('button', { name: 'Locate file' })).not.toBeInTheDocument();
-    const locateZip = canvas.getByRole('button', { name: 'Locate PSP homebrew ZIP' });
+    const locateZip = canvas.getByRole('button', { name: 'Locate ZIP' });
     await expect(locateZip).toHaveAccessibleDescription(
-      'Choose the matching ZIP containing one PSP homebrew PBP inside its Library folder.',
+      'Choose the original ZIP inside its Library folder.',
     );
     locateZip.focus();
     await userEvent.keyboard('{Enter}');

@@ -216,6 +216,24 @@ impl ParsedPreparationReceipt {
         })
     }
 
+    fn from_workspace_row(
+        bytes: &[u8],
+        source_copy_id: &str,
+        output_path: &str,
+        fingerprint: &str,
+    ) -> Result<Self> {
+        let receipt = Self::parse(bytes)?;
+        if receipt.copy.recorded.copy_id != source_copy_id
+            || receipt.copy.output.to_str() != Some(output_path)
+            || receipt.fingerprint != fingerprint
+        {
+            return Err(invalid(
+                "The saved preparation receipt differs from its workspace record",
+            ));
+        }
+        Ok(receipt)
+    }
+
     fn recorded_recipe(&self) -> Option<RecordedRecipe<'_>> {
         let Some(patch) = self.contents.pointer("/copy/patch") else {
             return Some(RecordedRecipe::FromOriginal);
@@ -456,6 +474,49 @@ impl Library {
             })
         })
         .await?
+    }
+}
+
+/// Confirm that the exact original bytes were used by a workspace preparation.
+pub(in crate::store) async fn prepared_source_recorded(
+    read: &mut SqliteConnection,
+    source_copy_id: &str,
+    source_sha256: &str,
+) -> Result<bool> {
+    const PAGE_SIZE: usize = 12;
+
+    let max_bytes = MAX_RECEIPT_BYTES as i64;
+    let page_size = PAGE_SIZE as i64;
+    let mut after = String::new();
+    loop {
+        let rows = sqlx::query!(
+            r#"SELECT output_path, receipt_sha256, receipt_json AS "receipt_json!"
+               FROM prepared_copy_receipts
+               WHERE source_copy_id = ? AND output_path > ? AND length(receipt_json) <= ?
+               ORDER BY output_path LIMIT ?"#,
+            source_copy_id,
+            after,
+            max_bytes,
+            page_size,
+        )
+        .fetch_all(&mut *read)
+        .await?;
+        for row in &rows {
+            if ParsedPreparationReceipt::from_workspace_row(
+                &row.receipt_json,
+                source_copy_id,
+                &row.output_path,
+                &row.receipt_sha256,
+            )
+            .is_ok_and(|receipt| receipt.copy.source_sha256 == source_sha256)
+            {
+                return Ok(true);
+            }
+        }
+        let Some(last) = rows.into_iter().nth(PAGE_SIZE - 1) else {
+            return Ok(false);
+        };
+        after = last.output_path;
     }
 }
 

@@ -1,6 +1,8 @@
 use super::{
     psp_homebrew::read_homebrew_zip,
-    ra_identity::{prepared_destination_alias, prepared_destination_recorded},
+    ra_identity::{
+        prepared_destination_alias, prepared_destination_recorded, prepared_source_recorded,
+    },
 };
 use crate::{
     Error, Library, Result,
@@ -47,6 +49,7 @@ impl Library {
         let _lock = tokio::task::spawn_blocking(move || try_claim_scan(&database))
             .await??
             .ok_or(Error::ScanInProgress)?;
+        let mut read = self.pool.acquire().await?;
         let missing = sqlx::query_as!(
             MissingCopy,
             "SELECT entry.path, root.locator, entry.relative_path, entry.sha256, entry.size_bytes,
@@ -57,14 +60,19 @@ impl Library {
             copy_id,
             expected_sha256,
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *read)
         .await?
         .ok_or(Error::InvalidCopyRelink(
             "Select a missing copy from the current Library.",
         ))?;
+        let recorded_archive = Path::new(&missing.relative_path)
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
+            && prepared_source_recorded(&mut read, copy_id, expected_sha256).await?;
+        drop(read);
         let database = self.database_path.clone();
         let (verified, missing) = tokio::task::spawn_blocking(move || {
-            let verified = verify_location(&missing, &selected, &database)?;
+            let verified = verify_location(&missing, &selected, &database, recorded_archive)?;
             Ok::<_, Error>((verified, missing))
         })
         .await??;
@@ -87,6 +95,13 @@ impl Library {
         {
             return Err(Error::InvalidCopyRelink(
                 "Library saved that location for another prepared copy.",
+            ));
+        }
+        if recorded_archive
+            && !prepared_source_recorded(&mut write, copy_id, expected_sha256).await?
+        {
+            return Err(Error::InvalidCopyRelink(
+                "The saved preparation changed. Select the original ZIP again.",
             ));
         }
         let checked_at = jobs::now();
@@ -150,6 +165,7 @@ fn verify_location(
     missing: &MissingCopy,
     selected: &Path,
     database: &Path,
+    recorded_archive: bool,
 ) -> Result<VerifiedLocation> {
     let root = Path::new(&missing.locator);
     let requested = fs::canonicalize(selected).map_err(|error| file_error(selected, error))?;
@@ -210,7 +226,7 @@ fn verify_location(
             )
         })
         .ok_or(Error::InvalidCopyRelink(
-            "Choose a missing cartridge, FDS or D88 disk image, PBP file, or PSP homebrew ZIP.",
+            "Choose a missing cartridge, FDS or D88 disk image, PBP file, or supported ZIP.",
         ))?;
     if !requested
         .extension()
@@ -229,7 +245,7 @@ fn verify_location(
         Error::InvalidCopyRelink("The selected file does not match the saved bytes for this copy.")
     };
     let ntfs_key = missing.windows_ntfs_identity.as_deref();
-    let observation = if extension == "zip" {
+    let observation = if extension == "zip" && !recorded_archive {
         read_homebrew_zip(root, relative, size, &missing.sha256, ntfs_key)
             .map_err(|error| match error {
                 Error::LibraryChanged => mismatch(),
@@ -488,6 +504,147 @@ mod tests {
         assert!(location.matches_entry(&root.join("prepared.NES")));
         assert!(!location.matches_entry(&other_folder.join("prepared.NES")));
         assert!(!location.matches_entry(&root.join("something-else.nes")));
+    }
+
+    #[tokio::test]
+    async fn relink_keeps_the_recorded_source_zip_and_refuses_an_unrelated_archive() {
+        use std::io::Write as _;
+
+        let temp = tempfile::tempdir().unwrap();
+        let games = temp.path().join("games");
+        fs::create_dir(&games).unwrap();
+        let mut image = vec![0_u8; 16 + 16_384];
+        image[..5].copy_from_slice(b"NES\x1a\x01");
+        let encode = |comment: &str| -> std::result::Result<_, zip::result::ZipError> {
+            let mut writer = zip::ZipWriter::new_stream(Vec::new());
+            writer.set_comment(comment)?;
+            writer.start_file(
+                "cartridge/original.nes",
+                zip::write::SimpleFileOptions::default(),
+            )?;
+            writer.write_all(&image)?;
+            Ok(writer.finish()?.into_inner())
+        };
+        let archive = encode("original archive").unwrap();
+        let repacked = encode("repacked archive").unwrap();
+        assert_eq!(archive.len(), repacked.len());
+        let original = games.join("original.zip");
+        let unrelated = games.join("unrelated.zip");
+        fs::write(&original, &archive).unwrap();
+        fs::write(&unrelated, &archive).unwrap();
+
+        let library = Library::open(temp.path().join("library.sqlite3"))
+            .await
+            .unwrap();
+        library.scan(&games).await.unwrap();
+        let entries = library.snapshot().await.unwrap().entries;
+        let source = entries
+            .iter()
+            .find(|entry| entry.file_name == "original.zip")
+            .unwrap();
+        let other = entries
+            .iter()
+            .find(|entry| entry.file_name == "unrelated.zip")
+            .unwrap();
+        assert_ne!(source.id, other.id);
+        assert_eq!(source.sha256, other.sha256);
+
+        let capture = temp.path().join("listing.json");
+        fs::write(
+            &capture,
+            serde_json::json!({
+                "formatVersion": 1, "systemId": 7, "pageGameId": 99, "listedHashCount": 1,
+                "capturedAt": "2026-01-01T00:00:00Z", "title": "Synthetic NES cartridge",
+                "sourceUrl": "https://retroachievements.org/game/99/hashes",
+                "hashes": [{"md5": rabbitden_rcheevos::hash_ines(&image).unwrap(), "labels": []}],
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let listing = library.import_ra_capture(&capture).await.unwrap();
+        let result = library
+            .prepare_reviewed_nes_copy(
+                &source.id,
+                source.sha256.clone(),
+                99,
+                listing.capture_sha256,
+                &games.join("prepared.nes"),
+            )
+            .await
+            .unwrap();
+        let crate::RaPreparation::Prepared { copy } = result else {
+            panic!("Expected the verified archive preparation");
+        };
+        let output = copy.output.to_str().unwrap();
+        let reopen = || library.open_saved_prepared_copy(&source.id, &source.sha256, output);
+        let crate::RaPreparedCopyOpen::Opened { entry: prepared } = reopen().await.unwrap() else {
+            panic!("Expected to open the prepared version");
+        };
+
+        // Even a full page of newer invalid receipts cannot hide the authentic one.
+        let bytes: Vec<u8> = sqlx::query_scalar(
+            "SELECT receipt_json FROM prepared_copy_receipts WHERE source_copy_id = ? AND output_path = ?",
+        )
+        .bind(&source.id)
+        .bind(output)
+        .fetch_one(&library.pool)
+        .await
+        .unwrap();
+        let mut forged: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let bogus_fingerprint = "0".repeat(64);
+        for index in 0..=13 {
+            let id = if index == 13 { &other.id } else { &source.id };
+            let path = games.join(format!("a-unverified-{index:02}.nes"));
+            let path = path.to_str().unwrap();
+            forged["copy"]["copyId"] = serde_json::json!(id);
+            forged["copy"]["output"] = serde_json::json!(path);
+            sqlx::query(
+                "INSERT INTO prepared_copy_receipts
+                     (source_copy_id, output_path, receipt_sha256, recorded_at, receipt_json)
+                 VALUES (?, ?, ?, '2099-01-01T00:00:00Z', ?)",
+            )
+            .bind(id)
+            .bind(path)
+            .bind(&bogus_fingerprint)
+            .bind(serde_json::to_vec(&forged).unwrap())
+            .execute(&library.pool)
+            .await
+            .unwrap();
+        }
+
+        fs::remove_file(&original).unwrap();
+        fs::remove_file(&unrelated).unwrap();
+        library.scan(&games).await.unwrap();
+        let revision = library.library_overview().await.unwrap().revision;
+        let new_path = games.join("located.zip");
+        fs::write(&new_path, &archive).unwrap();
+        assert!(matches!(
+            library
+                .relink_cartridge(&other.id, &other.sha256, new_path.clone())
+                .await,
+            Err(Error::InvalidPspHomebrewZip(_))
+        ));
+        fs::write(&new_path, repacked).unwrap();
+        assert!(matches!(
+            library
+                .relink_cartridge(&source.id, &source.sha256, new_path.clone())
+                .await,
+            Err(Error::InvalidCopyRelink(_))
+        ));
+        assert_eq!(library.library_overview().await.unwrap().revision, revision);
+
+        fs::write(&new_path, &archive).unwrap();
+        let moved = library
+            .relink_cartridge(&source.id, &source.sha256, new_path.clone())
+            .await
+            .unwrap();
+        assert_eq!(moved.copy_id, source.id);
+        let crate::RaPreparedCopyOpen::Opened { entry: reopened } = reopen().await.unwrap() else {
+            panic!("Expected to reopen the exact preparation from the moved original");
+        };
+        assert_eq!(reopened.id, prepared.id);
+        assert_eq!(fs::read(&new_path).unwrap(), archive);
+        assert_eq!(fs::read(&copy.output).unwrap(), image);
     }
 
     #[cfg(windows)]
