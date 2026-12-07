@@ -1,7 +1,7 @@
 use rabbitden_core::{
     ErrorCode, RaCatalogPatchReview, RaCatalogPatchReviewResult, RaNesPatchResult,
     RaNesPatchReview, RaPreparation, RaPreparedCopyHistoryCursor, RaPreparedCopyHistoryPage,
-    RaPreparedCopyOpen, RaPreparedCopyOpenRequest, RaPreparedPatchRecoveryInput,
+    RaPreparedCopyOpen, RaPreparedCopyOpenRequest, RaPreparedCopyRecoveryInput,
     RaPreparedReceiptExport, RaPreparedVerificationState, capabilities,
     verify_prepared_copy_with_limit_overrides,
 };
@@ -536,7 +536,7 @@ pub(crate) async fn rebuild_saved_prepared_copy(
     source_copy_id: String,
     source_sha256: String,
     output: String,
-    input: RaPreparedPatchRecoveryInput,
+    input: RaPreparedCopyRecoveryInput,
 ) -> Result<Option<RaPreparation>, CommandError> {
     if !supported() {
         return Ok(None);

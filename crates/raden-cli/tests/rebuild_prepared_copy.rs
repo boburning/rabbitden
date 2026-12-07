@@ -1,6 +1,6 @@
 use rabbitden_core::{
     Availability, Library, RaLocalNesPatchFormat, RaNesPatchResult, RaPreparation,
-    RaPreparedCopyOpen, RaPreparedPatchRecovery, RaPreparedPatchRecoveryInput,
+    RaPreparedCopyOpen, RaPreparedCopyRecovery, RaPreparedCopyRecoveryInput,
 };
 use serde_json::{Value, json};
 use std::{fs, process::Command};
@@ -9,23 +9,23 @@ async fn import_listing(
     library: &Library,
     root: &std::path::Path,
     captured_at: &str,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> Result<String, Box<dyn std::error::Error>> {
     let listing = root.join("listing.json");
     fs::write(
         &listing,
         json!({
-            "formatVersion": 1, "systemId": 7, "pageGameId": 111, "listedHashCount": 2,
+            "formatVersion": 1, "systemId": 7, "pageGameId": 111, "listedHashCount": 3,
             "title": "Synthetic cartridge", "capturedAt": captured_at,
             "sourceUrl": "https://retroachievements.org/game/111/hashes",
             "hashes": [
+                {"md5": "ce338fe6899778aacfc28414f2d9498b", "labels": []},
                 {"md5": "1fa1a68d91c777b236f25a4f5f5b6f8a", "labels": []},
                 {"md5": "a35f999ea2bf186f2591c0010cc02d78", "labels": []}
             ]
         })
         .to_string(),
     )?;
-    library.import_ra_capture(&listing).await?;
-    Ok(())
+    Ok(library.import_ra_capture(&listing).await?.capture_sha256)
 }
 
 #[tokio::test]
@@ -85,8 +85,8 @@ async fn rebuilds_only_the_recorded_ips_version_and_keeps_its_copy_and_save() {
     assert_eq!(saved_history.copies.len(), 1);
     assert_eq!(saved_history.copies[0].output, output.to_str().unwrap());
     assert_eq!(
-        saved_history.copies[0].patch_recovery,
-        Some(RaPreparedPatchRecovery::LocalNes {
+        saved_history.copies[0].recovery,
+        Some(RaPreparedCopyRecovery::LocalNes {
             format: RaLocalNesPatchFormat::Ips
         })
     );
@@ -182,7 +182,7 @@ async fn rebuilds_only_the_recorded_ips_version_and_keeps_its_copy_and_save() {
             &original.id,
             &original.sha256,
             output_path,
-            RaPreparedPatchRecoveryInput::LocalNes {
+            RaPreparedCopyRecoveryInput::LocalNes {
                 format: RaLocalNesPatchFormat::Ips,
                 patch: patch.to_owned(),
             },
@@ -318,8 +318,8 @@ async fn rebuilds_the_recorded_bps_and_refuses_another_patch_with_the_same_outpu
         .await
         .unwrap();
     assert_eq!(
-        history.copies[0].patch_recovery,
-        Some(RaPreparedPatchRecovery::LocalNes {
+        history.copies[0].recovery,
+        Some(RaPreparedCopyRecovery::LocalNes {
             format: RaLocalNesPatchFormat::Bps
         })
     );
@@ -362,6 +362,7 @@ async fn rebuilds_the_recorded_bps_and_refuses_another_patch_with_the_same_outpu
         assert_eq!(result.status.code(), Some(code), "{flags:?}: {result:?}");
         serde_json::from_slice::<Value>(&result.stdout).unwrap()
     };
+    assert_eq!(run(&[], 1)["error"]["code"], "invalid_stored_data");
     assert_eq!(
         run(&["--ips-patch", "local.bps"], 1)["error"]["code"],
         "invalid_stored_data"
@@ -379,4 +380,50 @@ async fn rebuilds_the_recorded_bps_and_refuses_another_patch_with_the_same_outpu
         panic!("Expected to open the rebuilt copy");
     };
     assert_eq!(recovered.id, entry.id);
+}
+
+#[tokio::test]
+async fn rebuilds_the_recorded_unpatched_version_without_a_patch_argument() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let games = root.join("games");
+    fs::create_dir(&games).unwrap();
+    let original = games.join("source.nes");
+    let mut image = vec![0; 16 + 16_384];
+    image[..5].copy_from_slice(b"NES\x1a\x01");
+    fs::write(&original, &image).unwrap();
+    let library = Library::open(root.join("workspace/library.sqlite3"))
+        .await
+        .unwrap();
+    library.scan(&games).await.unwrap();
+    let source = library.snapshot().await.unwrap().entries.remove(0);
+    let capture = import_listing(&library, root, "2026-01-01T00:00:00Z")
+        .await
+        .unwrap();
+    let output = games.join("prepared.nes");
+    let result = library
+        .prepare_reviewed_nes_copy(&source.id, source.sha256.clone(), 111, capture, &output)
+        .await
+        .unwrap();
+    assert!(matches!(result, RaPreparation::Prepared { .. }));
+    let receipt = root.join("unpatched.json");
+    fs::write(&receipt, serde_json::to_vec(&result).unwrap()).unwrap();
+    fs::remove_file(&output).unwrap();
+
+    let rebuilt = Command::new(env!("CARGO_BIN_EXE_raden"))
+        .current_dir(root)
+        .args([
+            "--data-dir",
+            "workspace",
+            "--json",
+            "rebuild-prepared-copy",
+            "unpatched.json",
+        ])
+        .output()
+        .unwrap();
+    assert!(rebuilt.status.success(), "{rebuilt:?}");
+    let result: Value = serde_json::from_slice(&rebuilt.stdout).unwrap();
+    assert_eq!(result["state"], "prepared");
+    assert_eq!(fs::read(output).unwrap(), image);
+    assert_eq!(fs::read(original).unwrap(), image);
 }

@@ -29,6 +29,19 @@ function needsOutputCheck(result: RebuildResult | undefined) {
   );
 }
 
+function rebuildInstructions(recovery: Recovery) {
+  switch (recovery.kind) {
+    case 'from_original':
+      return 'Rebuild this version from the original file.';
+    case 'catalog_bps':
+      return 'The app will download the recorded patch from RAPatches.';
+    case 'local_nes':
+      return (
+        'Choose the original ' + recovery.format.toUpperCase() + ' patch to rebuild this version.'
+      );
+  }
+}
+
 function rebuildMessage(result: RebuildResult | undefined) {
   if (result === undefined) return null;
   switch (result?.state) {
@@ -44,7 +57,9 @@ function rebuildMessage(result: RebuildResult | undefined) {
     case 'destination_recorded':
       return 'A file is already at this location. Check it before rebuilding.';
     case 'copy_rejected':
-      return 'The app could not read the original cartridge. Check it in Library.';
+      return result.reason.state === 'copy_changed'
+        ? 'The original file changed. Restore the original version before rebuilding.'
+        : 'The app could not read the original file. Check it in Library.';
     case 'listing_unverified':
       return 'The saved listing no longer verifies this version.';
     case 'patch_download_failed':
@@ -166,7 +181,7 @@ export function PreparedCopyHistory({
           {!!page?.copies.length && (
             <ul className="detail-history-list" aria-label="Prepared copies">
               {page.copies.map((copy) => {
-                const recovery = copy.output === missingOutput ? copy.patchRecovery : null;
+                const recovery = copy.output === missingOutput ? copy.recovery : null;
                 const needsCheck =
                   rebuild.variables?.output === copy.output && needsOutputCheck(rebuild.data);
                 return (
@@ -202,13 +217,7 @@ export function PreparedCopyHistory({
                     </div>
                     {recovery && !needsCheck && (
                       <>
-                        <p>
-                          {recovery.kind === 'catalog_bps'
-                            ? 'The app will download the recorded patch from RAPatches.'
-                            : 'Choose the original ' +
-                              recovery.format.toUpperCase() +
-                              ' patch to rebuild this version.'}
-                        </p>
+                        <p>{rebuildInstructions(recovery)}</p>
                         <Button
                           ref={rebuildAction}
                           type="button"

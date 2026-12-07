@@ -217,16 +217,16 @@ fn destination_parent(output: &Path) -> Result<same_file::Handle> {
     same_file::Handle::from_file(file).map_err(|error| file_error(parent, error))
 }
 
-pub(in crate::store::ra_identity) enum RecordedRebuildPatch {
-    Local(PatchInput),
+pub(in crate::store::ra_identity) enum RecordedRebuild {
+    Local(Option<PatchInput>),
     CatalogBps,
 }
 
 impl Library {
-    pub(in crate::store::ra_identity) async fn prepare_recorded_patch(
+    pub(in crate::store::ra_identity) async fn prepare_recorded_copy(
         &self,
         request: RaPreparedCopyOpenRequest,
-        patch: RecordedRebuildPatch,
+        recipe: RecordedRebuild,
         receipt: Value,
         fingerprint: String,
     ) -> Result<RaPreparation> {
@@ -236,19 +236,19 @@ impl Library {
         })
         .await??;
         let listing = ListingSelection::current(request.system_id, request.page_game_id);
-        match patch {
-            RecordedRebuildPatch::Local(patch) => {
+        match recipe {
+            RecordedRebuild::Local(patch) => {
                 self.start_cartridge_preparation(
                     &request.source_copy_id,
                     listing,
                     &request.output,
-                    Some(patch),
+                    patch,
                     PreparationSource::Recovery(Box::new(recovery)),
                 )
                 .await
             }
             #[cfg(feature = "ra-web-api")]
-            RecordedRebuildPatch::CatalogBps => {
+            RecordedRebuild::CatalogBps => {
                 self.prepare_recovered_catalog_patch(
                     &request.source_copy_id,
                     listing,
@@ -258,7 +258,7 @@ impl Library {
                 .await
             }
             #[cfg(not(feature = "ra-web-api"))]
-            RecordedRebuildPatch::CatalogBps => Err(Error::InvalidStoredValue(
+            RecordedRebuild::CatalogBps => Err(Error::InvalidStoredValue(
                 "Catalog patch recovery is unavailable in this build".into(),
             )),
         }
