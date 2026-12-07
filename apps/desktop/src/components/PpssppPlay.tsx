@@ -69,9 +69,11 @@ export function PpssppPlay({
   const [review, setReview] = useState<PlayRequest | null>(null);
   const confirmedRequest = useRef<PlayRequest | null>(null);
   const playAction = useRef<HTMLButtonElement>(null);
+  const reviewOrigin = useRef<HTMLElement | null>(null);
   const queryClient = useQueryClient();
   const savedPackage = useQuery(savedPpssppPackageOptions(clientId, service));
   const savedPath = savedPackage.data;
+  const waitingForSetup = savedPath === undefined && !savedPackage.isError;
   const checkKey = pspHomebrewCheckOptions(clientId, copyId, sourceSha256, sourceFormat).queryKey;
   const checking = useIsMutating({ mutationKey: checkKey, exact: true }) > 0;
   const check = useMutation({
@@ -128,7 +130,7 @@ export function PpssppPlay({
   else if (choosing) status = `Choose a PPSSPP ${name} for this session.`;
   else if (pending) status = 'A PPSSPP play request is in progress.';
   else if (savedPackage.isPending) status = 'Opening saved PPSSPP setup…';
-  else if (savedPath === null && choosePackage.error) status = errorMessage(choosePackage.error);
+  else if (choosePackage.error) status = errorMessage(choosePackage.error);
   else if (error) status = pspActionError(error);
   else if (result?.state === 'unavailable')
     status = 'Temporary PPSSPP play is unavailable on this device.';
@@ -140,6 +142,17 @@ export function PpssppPlay({
     !queryClient.isMutating({ mutationKey: playKey }) &&
     !queryClient.isMutating({ mutationKey: checkKey, exact: true });
 
+  function reviewFrom(trigger: HTMLElement, packagePath?: string | null) {
+    if (!canStart()) return;
+    reviewOrigin.current = trigger;
+    if (!packagePath) {
+      choosePackage.mutate();
+      return;
+    }
+    choosePackage.reset();
+    openReview(packagePath);
+  }
+
   return (
     <section className={sourceFormat === 'zip' ? 'ppsspp-play' : 'detail-section ppsspp-play'}>
       <h4>PPSSPP</h4>
@@ -149,16 +162,26 @@ export function PpssppPlay({
           ref={playAction}
           type="button"
           size="sm"
-          disabled={pending || checking || savedPath === undefined}
+          disabled={pending || checking || waitingForSetup}
           focusableWhenDisabled
-          onClick={() => {
-            if (savedPath === undefined || !canStart()) return;
-            if (savedPath) openReview(savedPath);
-            else choosePackage.mutate();
+          onClick={(event) => {
+            if (!waitingForSetup) reviewFrom(event.currentTarget, savedPath);
           }}
         >
           {savedPath ? 'Play' : 'Choose PPSSPP and review'}
         </Button>
+        {savedPath && (
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={pending || checking}
+            focusableWhenDisabled
+            onClick={(event) => reviewFrom(event.currentTarget)}
+          >
+            Choose PPSSPP for this session
+          </Button>
+        )}
         <Button
           type="button"
           size="sm"
@@ -185,7 +208,9 @@ export function PpssppPlay({
         description="This session uses a temporary memory stick. Your original game and saves stay in place."
         startLabel="Start PPSSPP"
         startDisabled={pending || checking}
-        finalFocus={playAction}
+        finalFocus={() =>
+          reviewOrigin.current?.isConnected ? reviewOrigin.current : playAction.current
+        }
         onDismiss={() => {
           confirmedRequest.current = null;
           setReview(null);
@@ -267,7 +292,8 @@ export function PpssppPlay({
             {savedPath === undefined
               ? `Could not read the saved PPSSPP ${name}. `
               : `Could not reload the saved PPSSPP ${name}. `}
-            {errorMessage(savedPackage.error)} Open PPSSPP setup to reload it.
+            {errorMessage(savedPackage.error)} Choose a package for this session or open PPSSPP
+            setup to reload the saved choice.
           </p>
         )}
         {!pending && receipt?.cleanupPending && (
