@@ -513,6 +513,75 @@ fn pages_the_earlier_plan_revisions_after_a_new_edit() {
 }
 
 #[test]
+fn restores_exact_plan_text_by_appending_a_revision() {
+    let temp = tempfile::tempdir().unwrap();
+    let run = |arguments: &[&str], code| {
+        output(
+            &temp,
+            "workspace",
+            &[&["studio-projects"][..], arguments].concat(),
+            code,
+        )
+    };
+    let project = run(&["create", "Restorable plan"], 0);
+    let id = project["projectId"].as_str().unwrap();
+    let coverage = "First route\r\nFinish past the pier\n";
+    let questions = "Does a replay count?\n";
+    std::fs::write(temp.path().join("coverage.txt"), coverage).unwrap();
+    std::fs::write(temp.path().join("questions.txt"), questions).unwrap();
+    run(
+        &[
+            "plan",
+            id,
+            "edit",
+            "--coverage",
+            "coverage.txt",
+            "--open-questions",
+            "questions.txt",
+        ],
+        0,
+    );
+    run(
+        &[
+            "plan",
+            id,
+            "edit",
+            "--clear-coverage",
+            "--clear-open-questions",
+        ],
+        0,
+    );
+    std::fs::write(temp.path().join("coverage.txt"), "Different route").unwrap();
+    run(&["plan", id, "edit", "--coverage", "coverage.txt"], 0);
+    let history = || run(&["plan", id, "history"], 0);
+    let before = history();
+    let missing = run(&["plan", id, "restore-revision", "100"], 1);
+    assert_eq!(missing["error"]["code"], "invalid_studio_project");
+    run(&["archive", id], 0);
+    let archived = run(&["plan", id, "restore-revision", "1"], 1);
+    assert_eq!(archived["error"]["code"], "invalid_studio_project");
+    assert_eq!(history(), before);
+    run(&["restore", id], 0);
+
+    let restored = run(&["plan", id, "restore-revision", "1"], 0);
+    assert_eq!(restored["coverage"], coverage);
+    assert_eq!(restored["openQuestions"], questions);
+    let restored_history = history();
+    assert_eq!(restored_history["revisions"][0]["revision"], 4);
+    assert_eq!(
+        run(&["plan", id, "revision", "3"], 0)["coverage"],
+        "Different route"
+    );
+    assert_eq!(run(&["plan", id, "restore-revision", "1"], 0), restored);
+    assert_eq!(history(), restored_history);
+
+    let cleared = run(&["plan", id, "restore-revision", "2"], 0);
+    assert!(cleared["coverage"].is_null() && cleared["openQuestions"].is_null());
+    assert_eq!(history()["revisions"][0]["revision"], 5);
+    assert_eq!(run(&["plan", id, "revision", "4"], 0)["coverage"], coverage);
+}
+
+#[test]
 fn transfers_reviewed_metadata_as_a_separate_active_studio_draft() {
     use std::fs;
 

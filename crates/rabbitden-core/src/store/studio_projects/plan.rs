@@ -5,7 +5,7 @@ use crate::{
 };
 use jiff::Timestamp;
 use serde::Serialize;
-use sqlx::SqliteConnection;
+use sqlx::{Sqlite, SqliteConnection, Transaction};
 use std::path::Path;
 
 const PLAN_REVISION_PAGE_SIZE: usize = 25;
@@ -161,27 +161,11 @@ impl LibraryLocation {
         revision: i64,
     ) -> Result<StudioPlanRevision> {
         let project_id = normal_project_id(project_id)?;
-        if revision <= 0 {
-            return Err(Error::InvalidStudioProject(
-                "Choose a positive plan revision",
-            ));
-        }
+        require_positive_revision(revision)?;
         let mut read = self.open_studio_projects().await?;
         read_project(&mut read, &project_id).await?;
-        let mut plan = sqlx::query_as!(
-            StudioPlanRevision,
-            "SELECT revision, coverage, open_questions, updated_at
-             FROM studio_plan_revisions WHERE project_id = ? AND revision = ?",
-            project_id,
-            revision,
-        )
-        .fetch_optional(&mut *read)
-        .await?
-        .ok_or(Error::InvalidStudioProject(
-            "That plan revision is unavailable",
-        ))?;
+        let plan = read_revision(&mut read, &project_id, revision).await?;
         read.commit().await?;
-        plan.updated_at = format!("{:.9}", plan_timestamp(&plan.updated_at)?);
         Ok(plan)
     }
 
@@ -230,44 +214,103 @@ impl LibraryLocation {
         edit: StudioSetPlanEdit<'_>,
     ) -> Result<StudioSetPlan> {
         let project_id = normal_project_id(project_id)?;
+        let mut write = self.begin_active_plan_write(&project_id).await?;
+        let plan = apply_plan_edit(&mut write, &project_id, edit).await?;
+        write.commit().await?;
+        Ok(plan)
+    }
+
+    /// Make a saved version the current plan while preserving the previous revisions.
+    pub async fn restore_studio_plan_revision(
+        &self,
+        project_id: &str,
+        revision: i64,
+    ) -> Result<StudioSetPlan> {
+        let project_id = normal_project_id(project_id)?;
+        require_positive_revision(revision)?;
+        let mut write = self.begin_active_plan_write(&project_id).await?;
+        let previous = read_revision(&mut write, &project_id, revision).await?;
+        use StudioPlanSectionEdit::{Clear, Set};
+        let edit = StudioSetPlanEdit {
+            coverage: previous.coverage.as_deref().map_or(Clear, Set),
+            open_questions: previous.open_questions.as_deref().map_or(Clear, Set),
+        };
+        let plan = apply_plan_edit(&mut write, &project_id, edit).await?;
+        write.commit().await?;
+        Ok(plan)
+    }
+
+    async fn begin_active_plan_write(
+        &self,
+        project_id: &str,
+    ) -> Result<Transaction<'static, Sqlite>> {
         schema::require_database_file(&route_database_path(self)?)?;
         let library = self.open().await?;
         let mut write = library.pool.begin_with("BEGIN IMMEDIATE").await?;
-        let project = read_project(&mut write, &project_id).await?;
+        let project = read_project(&mut write, project_id).await?;
         if project.archived_at.is_some() {
             return Err(Error::InvalidStudioProject(
                 "Restore the archived Studio project before editing its set plan",
             ));
         }
-        let current = latest_revision(&mut write, &project_id).await?;
-        let current_coverage = current.as_ref().and_then(|row| row.coverage.as_deref());
-        let current_questions = current
-            .as_ref()
-            .and_then(|row| row.open_questions.as_deref());
-        let coverage = edit.coverage.apply(current_coverage)?;
-        let open_questions = edit.open_questions.apply(current_questions)?;
-        if coverage == current_coverage && open_questions == current_questions {
-            return current_plan(project_id, current);
-        }
-
-        let now = Timestamp::now();
-        let previous = current
-            .as_ref()
-            .map(|row| plan_timestamp(&row.updated_at))
-            .transpose()?;
-        let updated_at = format!("{:.9}", previous.map_or(now, |previous| now.max(previous)));
-        append_plan_revision(
-            &mut write,
-            &project_id,
-            coverage,
-            open_questions,
-            &updated_at,
-        )
-        .await?;
-        let plan = read_plan(&mut write, &project_id).await?;
-        write.commit().await?;
-        Ok(plan)
+        Ok(write)
     }
+}
+
+fn require_positive_revision(revision: i64) -> Result<()> {
+    if revision <= 0 {
+        return Err(Error::InvalidStudioProject(
+            "Choose a positive plan revision",
+        ));
+    }
+    Ok(())
+}
+
+async fn read_revision(
+    read: &mut SqliteConnection,
+    project_id: &str,
+    revision: i64,
+) -> Result<StudioPlanRevision> {
+    let mut plan = sqlx::query_as!(
+        StudioPlanRevision,
+        "SELECT revision, coverage, open_questions, updated_at
+             FROM studio_plan_revisions WHERE project_id = ? AND revision = ?",
+        project_id,
+        revision,
+    )
+    .fetch_optional(read)
+    .await?
+    .ok_or(Error::InvalidStudioProject(
+        "That plan revision is unavailable",
+    ))?;
+    plan.updated_at = format!("{:.9}", plan_timestamp(&plan.updated_at)?);
+    Ok(plan)
+}
+
+async fn apply_plan_edit(
+    write: &mut SqliteConnection,
+    project_id: &str,
+    edit: StudioSetPlanEdit<'_>,
+) -> Result<StudioSetPlan> {
+    let current = latest_revision(write, project_id).await?;
+    let current_coverage = current.as_ref().and_then(|row| row.coverage.as_deref());
+    let current_questions = current
+        .as_ref()
+        .and_then(|row| row.open_questions.as_deref());
+    let coverage = edit.coverage.apply(current_coverage)?;
+    let open_questions = edit.open_questions.apply(current_questions)?;
+    if coverage == current_coverage && open_questions == current_questions {
+        return current_plan(project_id.to_owned(), current);
+    }
+
+    let now = Timestamp::now();
+    let previous = current
+        .as_ref()
+        .map(|row| plan_timestamp(&row.updated_at))
+        .transpose()?;
+    let updated_at = format!("{:.9}", previous.map_or(now, |previous| now.max(previous)));
+    append_plan_revision(write, project_id, coverage, open_questions, &updated_at).await?;
+    read_plan(write, project_id).await
 }
 
 pub(super) async fn append_plan_revision(

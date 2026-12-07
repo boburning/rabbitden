@@ -76,6 +76,11 @@ pub(crate) enum PlanAction {
         #[arg(value_parser = clap::value_parser!(i64).range(1..))]
         revision: i64,
     },
+    /// Make an earlier revision current and keep the existing plan in history.
+    RestoreRevision {
+        #[arg(value_parser = clap::value_parser!(i64).range(1..))]
+        revision: i64,
+    },
     /// Edit either section of an active project’s set plan.
     Edit {
         /// Replace intended coverage from a UTF-8 text file.
@@ -268,6 +273,11 @@ pub(crate) async fn run(location: &LibraryLocation, request: Request, json: bool
                         );
                     }
                     return Ok(0);
+                }
+                Some(PlanAction::RestoreRevision { revision }) => {
+                    location
+                        .restore_studio_plan_revision(&project_id, revision)
+                        .await?
                 }
                 Some(PlanAction::Edit {
                     coverage,
