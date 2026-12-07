@@ -68,6 +68,16 @@ function catalogFixture(fail: boolean): ApplicationClient {
           nextCursor: !cursor && filtered.length > 1 ? 'fixture-next' : null,
         };
       },
+      compare: async (systemId, gameIds) => {
+        if (systemId !== system.systemId) return null;
+        return {
+          catalog,
+          selections: gameIds.map((gameId) => ({
+            gameId,
+            game: games.find((game) => game.gameId === gameId) ?? null,
+          })),
+        };
+      },
       draw: async (request) => {
         if (request.systemId !== system.systemId) return null;
         const filtered = filterCatalog(request);
@@ -118,6 +128,158 @@ export const BrowseSavedResults: Story = {
 };
 
 type CatalogService = NonNullable<ApplicationClient['publicCatalog']>;
+
+function comparisonFixture(initialEntry: string) {
+  const client = catalogFixture(false);
+  const service = client.publicCatalog;
+  if (!service) throw new Error('The saved public catalog fixture is required.');
+  const compare = fn<CatalogService['compare']>(service.compare);
+  return {
+    client: { ...client, publicCatalog: { ...service, compare } },
+    compare,
+    history: createMemoryHistory({ initialEntries: [initialEntry] }),
+  };
+}
+
+export const ComparesSavedGamesAcrossPagesInSelectionOrder: Story = {
+  loaders: [() => ({ fixture: comparisonFixture('/discover?system=4&q=n&achievements=any') })],
+  render: (args, { loaded }) => {
+    const fixture = loaded.fixture as ReturnType<typeof comparisonFixture>;
+    return <ApplicationScenario {...args} client={fixture.client} history={fixture.history} />;
+  },
+  play: async ({ canvas, userEvent, loaded }) => {
+    const fixture = loaded.fixture as ReturnType<typeof comparisonFixture>;
+    await expect(await canvas.findByRole('link', { name: 'Evening Colors' })).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Next page' }));
+    const dawn = await canvas.findByRole('button', { name: 'Compare A Walk at Dawn' });
+    dawn.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(dawn).toHaveAttribute('aria-pressed', 'true');
+    await expect(dawn).toHaveFocus();
+    await userEvent.click(canvas.getByRole('button', { name: 'Previous page' }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'Compare Evening Colors' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Next page' }));
+    await expect(
+      await canvas.findByRole('button', { name: 'Compare A Walk at Dawn' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+
+    const view = canvas.getByRole('link', { name: 'Compare 2 saved games' });
+    view.focus();
+    await userEvent.keyboard('{Enter}');
+    const heading = await canvas.findByRole('heading', { name: 'Compare saved games' });
+    await waitFor(() => expect(heading).toHaveFocus());
+    await expect(await canvas.findByText('12 achievements')).toBeVisible();
+    await expect(canvas.getByText('0 achievements')).toBeVisible();
+    await expect(fixture.compare).toHaveBeenCalledWith(4, [82, 81]);
+    await expect(
+      canvas
+        .getAllByRole('link', { name: /^(A Walk at Dawn|Evening Colors)$/ })
+        .map((element) => element.textContent),
+    ).toEqual(['A Walk at Dawn', 'Evening Colors']);
+    await expect(
+      canvas.getByText('/discover?system=4&compare=82%2C81&view=comparison'),
+    ).toBeVisible();
+
+    fixture.history.back();
+    await expect(
+      await canvas.findByRole('button', { name: 'Compare A Walk at Dawn' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await expect(canvas.getByRole('heading', { name: 'Discover' })).toHaveFocus();
+    await expect(canvas.getByRole('searchbox', { name: 'Search' })).toHaveValue('n');
+    await expect(canvas.getByRole('combobox', { name: 'Achievements' })).toHaveValue('any');
+    await expect(canvas.getByRole('button', { name: 'Previous page' })).toBeEnabled();
+  },
+};
+
+export const OpensAnExactComparisonLinkWithoutGuessingUnavailableGames: Story = {
+  loaders: [() => ({ fixture: comparisonFixture('/discover?system=4&q=n&achievements=any') })],
+  render: (args, { loaded }) => {
+    const fixture = loaded.fixture as ReturnType<typeof comparisonFixture>;
+    return <ApplicationScenario {...args} client={fixture.client} history={fixture.history} />;
+  },
+  play: async ({ canvas, userEvent, loaded }) => {
+    const fixture = loaded.fixture as ReturnType<typeof comparisonFixture>;
+    await userEvent.click(await canvas.findByRole('button', { name: 'Compare Evening Colors' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Next page' }));
+    await expect(
+      await canvas.findByRole('button', { name: 'Compare A Walk at Dawn' }),
+    ).toBeVisible();
+    await userEvent.click(await canvas.findByText('Open comparison link', { selector: 'summary' }));
+    const link = canvas.getByRole('textbox', { name: 'Comparison link' });
+    const open = canvas.getByRole('button', { name: 'Open comparison' });
+    await userEvent.type(link, '/discover?system=4&compare=81,4294967296&view=comparison');
+    await userEvent.click(open);
+    await expect(canvas.getByRole('alert')).toHaveTextContent(
+      'Enter a comparison link copied from Discover.',
+    );
+    await expect(fixture.compare).not.toHaveBeenCalled();
+    await userEvent.clear(link);
+    await userEvent.type(link, '/discover?system=4&compare=82,4294967295,82&view=comparison');
+    await userEvent.click(open);
+    await expect(await canvas.findByText('Unavailable in this saved catalog.')).toBeVisible();
+    await expect(fixture.compare).toHaveBeenCalledWith(4, [82, 4294967295]);
+    const remove = canvas.getByRole('button', { name: 'Remove RA 4294967295 from comparison' });
+    remove.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(canvas.getByRole('heading', { name: 'Compare saved games' })).toHaveFocus();
+    await waitFor(() => expect(fixture.compare).toHaveBeenCalledWith(4, [82]));
+    await expect(canvas.queryByText('Unavailable in this saved catalog.')).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole('link', { name: 'Back to Discover' }));
+    await expect(await canvas.findByRole('searchbox', { name: 'Search' })).toHaveValue('n');
+    await expect(canvas.getByRole('combobox', { name: 'Achievements' })).toHaveValue('any');
+    await expect(canvas.getByRole('heading', { name: 'Discover' })).toHaveFocus();
+    await expect(canvas.getByRole('button', { name: 'Previous page' })).toBeEnabled();
+    await userEvent.click(await canvas.findByText('Open comparison link', { selector: 'summary' }));
+    await userEvent.type(
+      canvas.getByRole('textbox', { name: 'Comparison link' }),
+      '/discover?system=5&compare=82,81&view=comparison',
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Open comparison' }));
+    await expect(
+      await canvas.findByText('No catalog is saved for RetroAchievements system 5.'),
+    ).toBeVisible();
+    await userEvent.click(canvas.getByRole('link', { name: 'Back to Discover' }));
+    await expect(await canvas.findByRole('combobox', { name: 'System' })).toHaveValue('4');
+    await expect(canvas.getByRole('searchbox', { name: 'Search' })).toHaveValue('n');
+    await expect(canvas.getByRole('button', { name: 'Previous page' })).toBeEnabled();
+    await userEvent.click(canvas.getByRole('button', { name: 'Previous page' }));
+    await expect(
+      await canvas.findByRole('button', { name: 'Compare Evening Colors' }),
+    ).toHaveAttribute('aria-pressed', 'true');
+  },
+};
+
+function malformedComparisonStory(initialEntry: string): Story {
+  return {
+    loaders: [() => ({ fixture: comparisonFixture(initialEntry) })],
+    render: (args, { loaded }) => {
+      const fixture = loaded.fixture as ReturnType<typeof comparisonFixture>;
+      return <ApplicationScenario {...args} client={fixture.client} history={fixture.history} />;
+    },
+    play: async ({ canvas, loaded }) => {
+      const fixture = loaded.fixture as ReturnType<typeof comparisonFixture>;
+      await expect(
+        await canvas.findByText('Choose games in Discover or open a comparison link.'),
+      ).toBeVisible();
+      await expect(
+        canvas.queryByRole('button', { name: 'Copy comparison link' }),
+      ).not.toBeInTheDocument();
+      await expect(fixture.compare).not.toHaveBeenCalled();
+      fixture.history.push('/discover?system=4&compare=81&view=comparison');
+      await expect(await canvas.findByRole('link', { name: 'Evening Colors' })).toBeVisible();
+      await expect(fixture.compare).toHaveBeenCalledTimes(1);
+      await expect(fixture.compare).toHaveBeenCalledWith(4, [81]);
+    },
+  };
+}
+
+export const RefusesAMalformedDirectComparisonSystem = malformedComparisonStory(
+  '/discover?system=oops&compare=81&view=comparison',
+);
+
+export const RefusesToRoundADirectComparisonGameId = malformedComparisonStory(
+  '/discover?system=4&compare=81.000000000000000001&view=comparison',
+);
 
 function catalogDrawFixture() {
   const fixture = catalogFixture(false);
@@ -501,6 +663,7 @@ export const WaitsForTheSystemsListBeforeRestoringTheTitle: Story = {
             return { systems: [system], nextSystemId: null };
           },
           page: readColdCatalog,
+          compare: async () => null,
           draw: async () => null,
         },
       }}
@@ -588,6 +751,7 @@ function emptyCatalogFixture(): ApplicationClient {
         throw new Error('Synthetic refresh failure');
       },
       page: async () => null,
+      compare: async () => null,
       draw: async () => null,
     },
   };
@@ -645,6 +809,7 @@ export const ImportSavedPagesAndKeepCatalogAfterRefusal: Story = {
             systems: async () =>
               published ? saved.systems(null) : { systems: [], nextSystemId: null },
             page: saved.page,
+            compare: saved.compare,
             draw: saved.draw,
           },
         }}
@@ -758,6 +923,7 @@ export const ImportReplacesAnUnfinishedCatalogRead: Story = {
           publicCatalog: {
             systems: saved.systems,
             page: async (request) => (published ? saved.page(request) : earlierPage),
+            compare: saved.compare,
             draw: saved.draw,
           },
         }}

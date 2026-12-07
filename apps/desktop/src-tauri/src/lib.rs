@@ -1756,6 +1756,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             android_library::reconnect_android_folder,
             ra_public_catalog::get_ra_public_catalog_systems,
             ra_public_catalog::get_ra_public_catalog_page,
+            ra_public_catalog::get_ra_public_catalog_comparison,
             ra_public_catalog::draw_ra_public_catalog_game,
             ra_public_catalog::import_saved_ra_public_catalog,
             ra_public_catalog::import_saved_ra_hash_page,

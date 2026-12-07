@@ -64,13 +64,18 @@ const shelfLinkFields = [
   'smartShelf',
   'smartShelfAfter',
 ] as const;
+const comparisonLinkFields = ['system', 'compare'] as const;
 const maxShelfPosition = '9223372036854775807';
 
 export function parseApplicationSearch(search: string): Record<string, unknown> {
   const parsed: Record<string, unknown> = defaultParseSearch(search);
   let raw: URLSearchParams | undefined;
-  // The default parser may already have rounded bare decimal text.
-  for (const field of shelfLinkFields) {
+  // Validate IDs from their original decimal text when the default parser has coerced a value.
+  const fields =
+    'compare' in parsed || parsed.view === 'comparison'
+      ? [...shelfLinkFields, ...comparisonLinkFields]
+      : shelfLinkFields;
+  for (const field of fields) {
     if (typeof parsed[field] !== 'number') continue;
     const value = (raw ??= new URLSearchParams(search)).get(field);
     if (value !== null) parsed[field] = value;

@@ -1,12 +1,13 @@
 import type { RaPublicCatalogBrowsePage } from '@rabbitden/contracts';
 import { skipToken, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, Link, useRouter, useRouterState } from '@tanstack/react-router';
-import { Search, X } from 'lucide-react';
+import { Check, Search, X } from 'lucide-react';
 import { useEffect, useRef, type MouseEvent, type ReactNode, type RefObject } from 'react';
 
 import { CachedGameIcon } from '../components/CachedGameIcon';
 import { CopyText } from '../components/CopyText';
 import { DiscoverCatalogDraw } from '../components/DiscoverCatalogDraw';
+import { DiscoverComparison, OpenDiscoverComparison } from '../components/DiscoverComparison';
 import { LibraryPageNavigation } from '../components/LibraryPageNavigation';
 import { SavedPageImport } from '../components/SavedPageImport';
 import { Button } from '../components/ui/button';
@@ -14,18 +15,23 @@ import { NativeSelect } from '../components/ui/native-select';
 import type { ApplicationClient } from '../lib/application-client';
 import { useApplication } from '../lib/application-context';
 import {
+  comparisonGameIds,
   defaultDiscoverAchievementFilter,
   discoverRequest,
+  maxComparisonGames,
   publicId,
 } from '../lib/discover-search';
 import type { DiscoverSearch } from '../lib/discover-search';
 import { ApplicationError } from '../lib/errors';
 import { formatDate, plural } from '../lib/format';
-import { applicationKeys, refreshCopyEvidence } from '../lib/library-queries';
+import {
+  applicationKeys,
+  refreshCopyEvidence,
+  type PublicCatalogClient,
+} from '../lib/library-queries';
 
 const discover = getRouteApi('/discover');
 
-type CatalogService = NonNullable<ApplicationClient['publicCatalog']>;
 type CatalogImport = NonNullable<ApplicationClient['importSavedPublicCatalog']>;
 type HashPageImport = NonNullable<ApplicationClient['importSavedPublicHashPage']>;
 
@@ -38,6 +44,15 @@ const officialCatalogLinks = [
 export function DiscoverScreen() {
   const { client, data } = useApplication();
   const heading = useRef<HTMLHeadingElement>(null);
+  const { view } = discover.useSearch();
+  const previousView = useRef(view);
+  useEffect(() => {
+    if (previousView.current === 'comparison' && view !== 'comparison') heading.current?.focus();
+    previousView.current = view;
+  }, [view]);
+  if (view === 'comparison') {
+    return <DiscoverComparison clientId={client.id} compareGames={client.publicCatalog?.compare} />;
+  }
   return (
     <section className="catalog-surface">
       <header className="page-heading">
@@ -60,6 +75,7 @@ export function DiscoverScreen() {
           ))}
         </ul>
       </details>
+      {client.publicCatalog && <OpenDiscoverComparison />}
       {client.publicCatalog ? (
         <SavedCatalog
           clientId={client.id}
@@ -88,7 +104,7 @@ function SavedCatalog({
   heading,
 }: {
   clientId: string;
-  service: CatalogService;
+  service: PublicCatalogClient;
   cachedGameIconUrl: ApplicationClient['cachedGameIconUrl'];
   importCatalog: CatalogImport | null;
   importHashPage: HashPageImport | null;
@@ -96,6 +112,7 @@ function SavedCatalog({
 }) {
   const cache = useQueryClient();
   const search = discover.useSearch();
+  const compared = comparisonGameIds(search.compare) ?? [];
   const navigate = discover.useNavigate();
   const router = useRouter();
   const history = useRouterState({ select: (state) => state.location.state.discoverPages });
@@ -181,6 +198,22 @@ function SavedCatalog({
   const refine = (next: DiscoverSearch) => {
     void navigate({ search: firstPage(next), replace: true, state: {} });
   };
+
+  function toggleComparison(gameId: number) {
+    void navigate({
+      search: (current) => {
+        if ((current.system ?? system) !== system) return current;
+        const ids = comparisonGameIds(current.compare) ?? [];
+        const included = ids.includes(gameId);
+        if (!included && ids.length >= maxComparisonGames) return current;
+        const next = included ? ids.filter((id) => id !== gameId) : [...ids, gameId];
+        return { ...current, compare: next.length ? next.join(',') : undefined };
+      },
+      replace: true,
+      resetScroll: false,
+      state: true,
+    });
+  }
 
   function rememberOrigin(event: MouseEvent<HTMLAnchorElement>, gameId: number) {
     if (
@@ -314,7 +347,7 @@ function SavedCatalog({
             value={system ?? ''}
             onChange={(event) => {
               const system = publicId(event.currentTarget.value);
-              if (system !== undefined) refine({ ...search, system });
+              if (system !== undefined) refine({ ...search, system, compare: undefined });
             }}
           >
             {system !== undefined && !choices.some((choice) => choice.systemId === system) && (
@@ -408,6 +441,17 @@ function SavedCatalog({
         </ul>
       )}
 
+      {compared.length > 0 && (
+        <Link
+          className="text-button"
+          to="/discover"
+          search={{ ...search, view: 'comparison' }}
+          state={(current) => ({ ...current, discoverComparisonReturn: undefined })}
+        >
+          Compare {plural(compared.length, 'saved game')}
+        </Link>
+      )}
+      {compared.length === maxComparisonGames && <p>Remove a game before adding another.</p>}
       {systems.isRefetchError && !systems.isFetchNextPageError && (
         <CatalogReadFailure retry={() => void systems.refetch()} />
       )}
@@ -430,6 +474,8 @@ function SavedCatalog({
           origin={origin}
           originLink={originLink}
           onOpen={rememberOrigin}
+          compared={compared}
+          onCompare={toggleComparison}
           randomAction={
             request && (
               <DiscoverCatalogDraw
@@ -487,6 +533,7 @@ function firstPage(search: DiscoverSearch, keepAchievements = true): DiscoverSea
     ...(search.system === undefined ? {} : { system: search.system }),
     ...(search.q ? { q: search.q } : {}),
     ...(keepAchievements && search.achievements ? { achievements: search.achievements } : {}),
+    ...(search.compare ? { compare: search.compare } : {}),
   };
 }
 
@@ -498,6 +545,8 @@ function CatalogResults({
   originLink,
   onOpen,
   randomAction,
+  compared,
+  onCompare,
 }: {
   result: RaPublicCatalogBrowsePage;
   cachedGameIconUrl: ApplicationClient['cachedGameIconUrl'];
@@ -506,6 +555,8 @@ function CatalogResults({
   originLink: RefObject<HTMLAnchorElement | null>;
   onOpen: (event: MouseEvent<HTMLAnchorElement>, gameId: number) => void;
   randomAction: ReactNode;
+  compared: number[];
+  onCompare: (gameId: number) => void;
 }) {
   const { catalog, matchingGames, games } = result;
   return (
@@ -525,6 +576,7 @@ function CatalogResults({
       {games.length > 0 ? (
         <ul className="catalog-game-list">
           {games.map((entry) => {
+            const selected = compared.includes(entry.gameId);
             const icon = entry.gameIconPath
               ? cachedGameIconUrl?.(catalog.systemId, entry.gameId, entry.gameIconPath)
               : undefined;
@@ -546,6 +598,19 @@ function CatalogResults({
                   </span>
                   <span className="catalog-game-id">RA {entry.gameId}</span>
                 </div>
+                <Button
+                  className="catalog-game-compare"
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  aria-label={`Compare ${entry.title}`}
+                  aria-pressed={selected}
+                  disabled={compared.length >= maxComparisonGames && !selected}
+                  onClick={() => onCompare(entry.gameId)}
+                >
+                  {selected && <Check size={16} aria-hidden="true" />}
+                  Compare
+                </Button>
               </li>
             );
           })}
