@@ -1272,6 +1272,10 @@ If SQLite reports that an interrupted transaction blocks read-only access, the c
 
 Before an upgrade, the core runs SQLite's quick check for data damage. SQLx commits each migration with its record of completion. If a process stops during a migration, SQLite rolls back that migration. A later open can resume from the last committed migration. Ordinary opens read the schema and migration records. They do not run the quick check across all inventory rows. General repair, channel transfer, and release upgrade checks remain in [#10](https://github.com/boburning/rabbitden/issues/10) and [#39](https://github.com/boburning/rabbitden/issues/39).
 
+### Search the desktop workspace
+
+Use **Search workspace** in the app header, or press **Ctrl+K** or **Command+K**, to find saved RetroAchievements games, workspace screens, and external documentation. Type a saved game title or exact RetroAchievements ID, use the arrow keys to move through the results, and press **Enter** to select one. External guide results show the official URL and a copy action. **Escape** closes search and returns focus to the trigger. Searching from Library preserves its file and folder filters.
+
 ### Redacted diagnostic export
 
 Run `raden diagnostics` to preview build and platform facts. Choose the groups with `--include runtime,inventory,scan-jobs`. Inventory and scan-job groups show counts. They report an absent workspace as unavailable and use a stable error code if the workspace could not be read. The command reads committed data without creating or migrating the database. SQLite can create or update its usual bookkeeping files beside an existing WAL database. The report excludes environment values, credentials, paths, file names, raw error messages, report text, and account details. [SQLite read-only databases](https://www.sqlite.org/wal.html#read_only_databases)

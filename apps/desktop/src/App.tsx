@@ -14,6 +14,7 @@ import {
   SheetDescription,
   SheetClose,
 } from './components/ui/sheet';
+import { WorkspaceSearch } from './components/WorkspaceSearch';
 import { ApplicationContext, useApplicationController } from './lib/application-context';
 import { useControllerNavigation } from './lib/use-controller-navigation';
 
@@ -256,15 +257,24 @@ export function App() {
                 <ChevronRight size={14} />
                 <strong>{pageTitle}</strong>
               </div>
-              <div className="environment-label">
-                <Monitor size={16} />
-                {native
-                  ? application.data.androidLibrary
-                    ? 'Android'
-                    : 'Desktop'
-                  : preview
-                    ? 'Preview'
-                    : 'Scenario'}
+              <div className="topbar-actions">
+                {!application.data.androidLibrary && (!native || application.data.canScan) && (
+                  <WorkspaceSearch
+                    key={client.id}
+                    navigationOpen={navigationOpen}
+                    focusPage={() => pageFocusTarget(mainRef.current)?.focus()}
+                  />
+                )}
+                <div className="environment-label">
+                  <Monitor size={16} />
+                  {native
+                    ? application.data.androidLibrary
+                      ? 'Android'
+                      : 'Desktop'
+                    : preview
+                      ? 'Preview'
+                      : 'Scenario'}
+                </div>
               </div>
             </header>
             <p className="controller-hint" role="status">
