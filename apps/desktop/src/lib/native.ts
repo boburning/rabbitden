@@ -264,6 +264,8 @@ export const smartShelves = {
     expectedRevision: string,
     draft: Parameters<typeof commands.editSmartShelf>[2],
   ) => unwrapCommand(await commands.editSmartShelf(shelfId, expectedRevision, draft)),
+  preview: async (systemId: number | null, query: string | null, after: number | null) =>
+    unwrapCommand(await commands.previewSmartShelfRule(systemId, query, after)),
 };
 
 export const manualShelves = {
