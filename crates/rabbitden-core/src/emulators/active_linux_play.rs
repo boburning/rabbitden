@@ -1,3 +1,4 @@
+use super::active_retroarch::ActiveRetroArchRequest;
 use {std::future::Future, tokio::sync::watch};
 
 /// Owns one launch and its cleanup during Linux desktop shutdown.
@@ -6,23 +7,40 @@ pub struct ActiveLinuxPlay {
     state: watch::Sender<LinuxPlayState>,
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Default)]
 enum LinuxPlayState {
     #[default]
     Idle,
-    Running,
+    Running(Option<Box<ActiveRetroArchRequest>>),
     Stopping,
     Stopped,
 }
 
 impl ActiveLinuxPlay {
+    pub(super) fn request(&self) -> Option<ActiveRetroArchRequest> {
+        match &*self.state.borrow() {
+            LinuxPlayState::Running(request) => request.as_deref().cloned(),
+            _ => None,
+        }
+    }
+
+    pub(super) fn publish_request(&self, request: ActiveRetroArchRequest) {
+        self.state.send_if_modified(|state| {
+            let LinuxPlayState::Running(active) = state else {
+                return false;
+            };
+            *active = Some(Box::new(request));
+            true
+        });
+    }
+
     pub(super) fn reserve(&self) -> Option<LinuxPlayReservation<'_>> {
         self.state
             .send_if_modified(|state| {
-                if *state != LinuxPlayState::Idle {
+                if !matches!(state, LinuxPlayState::Idle) {
                     return false;
                 }
-                *state = LinuxPlayState::Running;
+                *state = LinuxPlayState::Running(None);
                 true
             })
             .then(|| LinuxPlayReservation(self))
@@ -32,7 +50,7 @@ impl ActiveLinuxPlay {
         let mut state = self.state.subscribe();
         async move {
             let _ = state
-                .wait_for(|state| *state == LinuxPlayState::Stopping)
+                .wait_for(|state| matches!(state, LinuxPlayState::Stopping))
                 .await;
         }
     }
@@ -46,7 +64,7 @@ impl ActiveLinuxPlay {
                 *state = LinuxPlayState::Stopped;
                 true
             }
-            LinuxPlayState::Running => {
+            LinuxPlayState::Running(_) => {
                 *state = LinuxPlayState::Stopping;
                 wait = true;
                 true
@@ -59,7 +77,7 @@ impl ActiveLinuxPlay {
         });
         wait.then_some(async move {
             let _ = updates
-                .wait_for(|state| *state == LinuxPlayState::Stopped)
+                .wait_for(|state| matches!(state, LinuxPlayState::Stopped))
                 .await;
         })
     }
@@ -70,7 +88,7 @@ pub(super) struct LinuxPlayReservation<'a>(&'a ActiveLinuxPlay);
 impl Drop for LinuxPlayReservation<'_> {
     fn drop(&mut self) {
         self.0.state.send_modify(|state| {
-            *state = if *state == LinuxPlayState::Stopping {
+            *state = if matches!(state, LinuxPlayState::Stopping) {
                 LinuxPlayState::Stopped
             } else {
                 LinuxPlayState::Idle

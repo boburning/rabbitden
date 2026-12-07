@@ -324,6 +324,11 @@ pub(crate) struct CopyObservation {
 }
 
 impl CopyObservation {
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    pub(crate) fn file_name(&self) -> Option<&str> {
+        self.relative.file_name()?.to_str()
+    }
+
     pub(crate) fn file_identity(&self) -> Result<super::FileIdentity> {
         super::FileIdentity::read(&self.file).map_err(|source| Error::ScanSource {
             path: self.root.join(&self.relative),

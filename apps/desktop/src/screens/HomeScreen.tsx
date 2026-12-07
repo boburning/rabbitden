@@ -72,7 +72,7 @@ type HomePlayProps = {
 
 function HomeFeature(props: HomePlayProps) {
   const { clientId, heading } = props;
-  const { client } = useApplication();
+  const { client, activeRetroArchRequest } = useApplication();
   const { homeGameChoice, savedLibraryGames } = client;
   const selection = useQuery({
     queryKey: applicationKeys.homeGameChoice(clientId),
@@ -81,7 +81,7 @@ function HomeFeature(props: HomePlayProps) {
     retry: false,
   });
   const chosen = selection.data;
-  const launch = useActiveRetroArchLaunch(clientId, props.capabilities);
+  const { launch } = useActiveRetroArchLaunch(clientId, props.capabilities, activeRetroArchRequest);
   const showCapturedLaunch = launch && (!chosen || launch.ownerGameId !== chosen.gameId);
   const [focusRequest, setFocusRequest] = useState(0);
   const consumedFocus = useRef(0);
@@ -196,7 +196,7 @@ function HomeRetroArchPlay({
   restoreHomeChoice,
   onPrimaryAction,
 }: HomePlayProps & {
-  launch: ReturnType<typeof useActiveRetroArchLaunch>;
+  launch: ReturnType<typeof useActiveRetroArchLaunch>['launch'];
   restoreHomeChoice: boolean;
   onPrimaryAction: (element: HTMLElement | null) => void;
 }) {

@@ -515,6 +515,7 @@ const temporaryPlayClient = {
   },
   retroArchSetup: {
     readActiveWindow: async () => null,
+    readActiveRequest: async () => null,
     readRecentPlay: async () => null,
     readGamePlayTargets: async () => [],
     returnToWindow: async () => 'unavailable',
@@ -1987,6 +1988,55 @@ const directGamePlayClient = {
     readGamePlayTargets: gamePlayTargets,
   },
 } satisfies ApplicationClient;
+
+const readRecoveredSession =
+  fn<NonNullable<ApplicationClient['retroArchSetup']>['readActiveRequest']>();
+
+export const SessionReadsTheRunningRequestWithoutASubmission: Story = {
+  args: {
+    initialEntry: '/session',
+    client: {
+      ...directGamePlayClient,
+      retroArchSetup: {
+        ...directGamePlayClient.retroArchSetup,
+        readActiveRequest: readRecoveredSession,
+      },
+    },
+  },
+  beforeEach: () => {
+    readRecoveredSession.mockReset().mockRejectedValueOnce(new Error('Session read failed'));
+    readRecoveredSession.mockResolvedValue({
+      scope: {
+        copyId: homeTarget.copyId,
+        sourceSha256: homeTarget.sourceSha256,
+        pageGameId: homeTarget.pageGameId,
+      },
+      fileName: homeTarget.fileName,
+      system: homeTarget.system,
+      raHash: homeTarget.raHash,
+      listingCaptureSha256: null,
+      ownerGameId: owningGameId,
+      setup: { executable: 'retroarch.exe', core: 'fceumm_libretro.dll' },
+      session: 'record_checkpoint',
+      inputSnapshotId: 'earlier-checkpoint',
+    });
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByText('Could not check for a current session.')).toBeVisible();
+    const retry = await canvas.findByRole('button', { name: 'Check current session again' });
+    retry.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('Load the checkpoint and keep a new one')).toBeVisible();
+    const heading = canvas.getByRole('heading', { name: 'Session' });
+    await expect(heading).toHaveFocus();
+    const game = canvas.getByRole('link', { name: `Open Game ${owningGameId}` });
+    await expect(game).toHaveAttribute('href', `/game/${owningGameId}`);
+    game.focus();
+    readRecoveredSession.mockResolvedValue(null);
+    await expect(await canvas.findByText('No current RetroArch session.')).toBeVisible();
+    await expect(heading).toHaveFocus();
+  },
+};
 
 export const PlayTheUniqueCheckedCopyFromADirectGameLink: Story = {
   args: { initialEntry: `/game/${owningGameId}`, client: directGamePlayClient },

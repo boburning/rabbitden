@@ -13,9 +13,11 @@ import { useCallback, useId, useLayoutEffect, useRef, useState, type MouseEvent 
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
 
+import { useApplication } from '../lib/application-context';
 import { ApplicationError, errorMessage } from '../lib/errors';
 import { displayPath, folderName, formatDate } from '../lib/format';
 import {
+  activeRetroArchTarget,
   applicationKeys,
   refreshRecentRetroArchPlay,
   refreshSaveHistory,
@@ -227,15 +229,25 @@ export function RetroArchPlay({
           ...(listingCaptureSha256 ? { listingCaptureSha256 } : {}),
         };
   const capturedLaunch = localLaunch?.captured;
-  const canViewSession =
-    surface !== 'home' &&
+  const canViewSubmittedSession =
     sameRetroArchPlayTarget(capturedLaunch?.target, playTarget) &&
     (capturedLaunch?.ownerGameId === expectedOwnerGameId ||
       (capturedLaunch?.ownerGameId === null && verifiedUnowned));
   const localLaunchId = localLaunch?.id;
-  const sessionKeepsCartridgeSave = localLaunch?.keepsCartridgeSave ?? keepLocalSave;
-  const ownPending = localLaunchId !== undefined;
-  const pending = useIsMutating({ mutationKey: playKey }) > 0;
+  const submitting = useIsMutating({ mutationKey: playKey }) > 0;
+  const { activeRetroArchRequest: current } = useApplication();
+  const active = current.isSuccess ? current.data : null;
+  const matchingActive =
+    active !== null &&
+    sameRetroArchPlayTarget(activeRetroArchTarget(active), playTarget) &&
+    (active.ownerGameId === expectedOwnerGameId ||
+      (active.ownerGameId === null && verifiedUnowned));
+  const canViewSession = surface !== 'home' && (canViewSubmittedSession || matchingActive);
+  const sessionKeepsCartridgeSave = matchingActive
+    ? active.session === 'record_local_save'
+    : (localLaunch?.keepsCartridgeSave ?? keepLocalSave);
+  const ownPending = localLaunchId !== undefined || matchingActive;
+  const pending = submitting || active != null;
   const activeWindow = useQuery({
     queryKey: [...mutationKey, 'active-window', localLaunchId],
     queryFn:
@@ -250,7 +262,7 @@ export function RetroArchPlay({
   const activeSessionId = ownPending && !activeWindow.isError ? activeWindow.data : null;
   const canReturn = activeSessionId !== undefined && activeSessionId !== null;
   const returnToWindow = useMutation({
-    mutationFn: ({ page, session }: { launch: number; page: number; session: number }) =>
+    mutationFn: ({ page, session }: { page: number; session: number }) =>
       service.returnToWindow(copyId, sourceSha256, page, session),
     networkMode: 'always',
     retry: false,
@@ -462,7 +474,6 @@ export function RetroArchPlay({
   const sameWindow =
     canReturn &&
     lastReturn !== undefined &&
-    lastReturn.launch === localLaunchId &&
     lastReturn.page === pageGameId &&
     lastReturn.session === activeSessionId;
   const returnMessage = sameWindow
@@ -513,7 +524,12 @@ export function RetroArchPlay({
   }, [onPrimaryAction, primaryDisabled]);
 
   function canSubmitPlay() {
-    return canStart && !isFileCheckPending?.() && !queryClient.isMutating({ mutationKey: playKey });
+    return (
+      canStart &&
+      active == null &&
+      !isFileCheckPending?.() &&
+      !queryClient.isMutating({ mutationKey: playKey })
+    );
   }
 
   function startPlay(fromCheckpoint: boolean) {
@@ -616,9 +632,8 @@ export function RetroArchPlay({
         disabled={primaryDisabled}
         focusableWhenDisabled
         onClick={() => {
-          if (canReturn && pageGameId !== undefined && localLaunchId !== undefined) {
+          if (canReturn && pageGameId !== undefined) {
             returnToWindow.mutate({
-              launch: localLaunchId,
               page: pageGameId,
               session: activeSessionId,
             });

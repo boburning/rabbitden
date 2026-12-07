@@ -122,6 +122,7 @@ export const CheckAndSaveASeparateGameBoyAdvanceCartridge: Story = {
       },
       retroArchSetup: {
         readSaved: async () => null,
+        readActiveRequest: async () => null,
         readRecentPlay: async () => null,
         readGamePlayTargets: async () => [],
         readActiveWindow: async () => null,

@@ -187,6 +187,7 @@ const setup = {
   readSaved,
   play,
   readActiveWindow: async () => null,
+  readActiveRequest: async () => null,
   readRecentPlay: async () => null,
   readGamePlayTargets: async () => [],
   returnToWindow: async () => 'unavailable',

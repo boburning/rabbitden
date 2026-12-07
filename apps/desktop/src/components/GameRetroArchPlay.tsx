@@ -4,6 +4,7 @@ import { useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 
 import { Button } from '@/components/ui/button';
 
+import { useApplication } from '../lib/application-context';
 import { ApplicationError, errorMessage } from '../lib/errors';
 import {
   applicationKeys,
@@ -35,7 +36,8 @@ export function GameRetroArchPlay(props: Props) {
   const [refused, setRefused] = useState<{ gameId: number; target: RetroArchPlayTarget } | null>(
     null,
   );
-  const launch = useActiveRetroArchLaunch(clientId, capabilities);
+  const { activeRetroArchRequest } = useApplication();
+  const { launch } = useActiveRetroArchLaunch(clientId, capabilities, activeRetroArchRequest);
   const preferred = selectedCopy ?? launch?.target;
   const preferredProfile = preferred && profileForTarget(capabilities, preferred);
   const { match, saved } = useRetroArchGameMatch(
