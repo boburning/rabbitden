@@ -11,6 +11,7 @@ import type {
   ScanJobPageRequest,
 } from '@rabbitden/contracts';
 import {
+  matchQuery,
   mutationOptions,
   queryOptions,
   skipToken,
@@ -37,6 +38,8 @@ export const applicationKeys = {
   preparedOpenOverview: (clientId: string) =>
     [...applicationKeys.all(clientId), 'prepared-open-overview'] as const,
   pages: (clientId: string) => [...applicationKeys.library(clientId), 'page'] as const,
+  saveHistory: (clientId: string) =>
+    [...applicationKeys.library(clientId), 'save-history'] as const,
   manualSaveSnapshots: (clientId: string, copyId: string) =>
     [...applicationKeys.library(clientId), 'manual-save-snapshots', copyId] as const,
   preparedCopyHistory: (clientId: string, copyId: string) =>
@@ -567,6 +570,11 @@ export function savedRaArtworkAdvisoriesQueryOptions(
 }
 export type RetroArchSetupClient = NonNullable<ApplicationClient['retroArchSetup']>;
 export type ManualSaveClient = NonNullable<ApplicationClient['manualSaves']>;
+export type SaveHistoryClient = NonNullable<ApplicationClient['saveHistory']>;
+export type SaveHistoryEntry = NonNullable<
+  Awaited<ReturnType<SaveHistoryClient['list']>>
+>['entries'][number];
+export type SavedSnapshot = SaveHistoryEntry['snapshot'];
 export type RetroArchSetupSystem = Parameters<RetroArchSetupClient['readSaved']>[0];
 export type RetroArchRecoveryKind = Parameters<RetroArchSetupClient['readRecovery']>[2];
 
@@ -1046,12 +1054,14 @@ export function refreshCopyEvidence(
         .getQueryCache()
         .find({ queryKey: applicationKeys.overview(clientId), exact: true })
     : undefined;
+  const history = { queryKey: applicationKeys.saveHistory(clientId) };
   return Promise.all([
     overviewRefresh,
     queryClient.invalidateQueries({
       queryKey: applicationKeys.library(clientId),
-      predicate: (query) => query !== overview,
+      predicate: (query) => query !== overview && !matchQuery(history, query),
     }),
+    refreshSaveHistory(queryClient, clientId),
     refreshRecentRetroArchPlay(queryClient, clientId),
     // Pending first reads may still be using the previous inventory snapshot.
     Promise.all([
@@ -1084,6 +1094,12 @@ async function refreshScanEvidence(queryClient: QueryClient, client: Application
       queryClient.invalidateQueries({ queryKey }),
     ),
   ]);
+}
+
+export async function refreshSaveHistory(queryClient: QueryClient, clientId: string) {
+  const query = { queryKey: applicationKeys.saveHistory(clientId) };
+  await queryClient.cancelQueries(query);
+  await queryClient.invalidateQueries(query);
 }
 
 export async function refreshWorkspaceEvidence(

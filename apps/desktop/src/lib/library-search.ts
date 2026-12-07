@@ -37,6 +37,8 @@ export interface LibraryGoalReturn {
   index: number;
 }
 
+export type LibrarySelectedCopy = Pick<LibraryEntry, 'id' | 'sha256'> & { snapshotId?: string };
+
 declare module '@tanstack/react-router' {
   interface HistoryState {
     libraryPages?: LibraryPageHistory;
@@ -48,7 +50,7 @@ declare module '@tanstack/react-router' {
     manualShelfGameOrigin?: number;
     smartShelfPages?: ShelfPageHistory;
     smartShelfGameOrigin?: number;
-    librarySelectedCopy?: Pick<LibraryEntry, 'id' | 'sha256'>;
+    librarySelectedCopy?: LibrarySelectedCopy;
   }
 }
 

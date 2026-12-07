@@ -52,6 +52,7 @@ import {
   pspHomebrewCheckOptions,
   refreshCopyEvidence,
   usePreparedCopyOpening,
+  type SavedSnapshot,
 } from '../lib/library-queries';
 import { CatalogPatchPreparation } from './CatalogPatchPreparation';
 import { CopyText } from './CopyText';
@@ -138,16 +139,20 @@ export function FileDetails({
   onClose,
   onRelinked,
   onPreparedOpened,
-  focusPrepared,
+  focusDirect,
   focusOnReturn,
+  saveSnapshot,
+  linkedSaveRead,
 }: {
   entry: LibraryEntry;
   sample: boolean;
   onClose: () => void;
-  onRelinked: (fileName: string, focus: boolean) => void;
+  onRelinked: (fileName: string, focus: boolean) => void | Promise<void>;
   onPreparedOpened: (entry: LibraryEntry, focus: boolean) => void;
-  focusPrepared: boolean | undefined;
+  focusDirect: boolean | undefined;
   focusOnReturn: boolean;
+  saveSnapshot?: SavedSnapshot | undefined;
+  linkedSaveRead?: { error: Error | null; pending: boolean; retry: () => void } | undefined;
 }) {
   const { client, data } = useApplication();
   const ppsspp = client.ppssppPlay;
@@ -199,8 +204,11 @@ export function FileDetails({
   const isDsk = extension === 'dsk';
   const desktopCheckLabel = isDsk ? 'Disk image' : desktopFileCheck?.name;
   const systemLabel = useId();
-  const [archiveSystem, setArchiveSystem] =
-    useState<(typeof zipCartridgeSystems)[number]['id']>(NES_FAMICOM_SYSTEM_ID);
+  const [archiveSystem, setArchiveSystem] = useState(
+    () =>
+      zipCartridgeSystems.find(({ id }) => id === saveSnapshot?.context?.systemId)?.id ??
+      NES_FAMICOM_SYSTEM_ID,
+  );
   const [nintendoDsSystem, setNintendoDsSystem] =
     useState<(typeof nintendoDsSystems)[number]['id']>(NINTENDO_DS_SYSTEM_ID);
   const [dskSystem, setDskSystem] = useState<(typeof dskSystems)[number]['id']>();
@@ -234,19 +242,19 @@ export function FileDetails({
   const panel = useRef<HTMLElement>(null);
   const name = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
-    if (!focusPrepared) return;
+    if (!focusDirect) return;
     name.current?.focus({ preventScroll: true });
     name.current?.scrollIntoView({ block: 'nearest' });
-  }, [focusPrepared]);
+  }, [focusDirect]);
   useEffect(() => {
     if (focusOnReturn) {
       name.current?.focus({ preventScroll: true });
       name.current?.scrollIntoView({ block: 'nearest' });
-    } else if (focusPrepared === undefined && window.matchMedia('(max-width: 990px)').matches) {
+    } else if (focusDirect === undefined && window.matchMedia('(max-width: 990px)').matches) {
       panel.current?.scrollIntoView({ block: 'start' });
       panel.current?.focus({ preventScroll: true });
     }
-  }, [entry.id, focusOnReturn, focusPrepared]);
+  }, [entry.id, focusOnReturn, focusDirect]);
   const openPrepared = (prepared: LibraryEntry) =>
     onPreparedOpened(prepared, panel.current?.contains(document.activeElement) ?? false);
   const renderCatalogPatch = (suggestedListing?: RaListingMatch, refreshListing?: () => void) =>
@@ -297,12 +305,38 @@ export function FileDetails({
       <h3 ref={name} className="detail-name" tabIndex={-1}>
         {entry.fileName}
       </h3>
-      <p className={`availability ${entry.availability === 'missing' ? 'is-missing' : ''}`}>
-        <span className="status-dot" />
-        {entry.availability === 'missing' ? 'Missing from folder' : 'Present when last checked'}
-      </p>
+      {linkedSaveRead ? (
+        <section className="detail-section">
+          {linkedSaveRead.error ? (
+            <p role="alert">
+              File linked. Could not open its new location. {errorMessage(linkedSaveRead.error)}
+            </p>
+          ) : (
+            <p role="status">Opening the linked file…</p>
+          )}
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={linkedSaveRead.pending}
+            focusableWhenDisabled
+            onClick={(event) => {
+              if (document.activeElement === event.currentTarget)
+                name.current?.focus({ preventScroll: true });
+              linkedSaveRead.retry();
+            }}
+          >
+            Retry reading file location
+          </Button>
+        </section>
+      ) : (
+        <p className={`availability ${entry.availability === 'missing' ? 'is-missing' : ''}`}>
+          <span className="status-dot" />
+          {entry.availability === 'missing' ? 'Missing from folder' : 'Present when last checked'}
+        </p>
+      )}
       {sample && <p className="sample-note">Synthetic sample · no file on your device</p>}
-      {client.locateCartridge &&
+      {!linkedSaveRead &&
+        client.locateCartridge &&
         canUseDesktopActions &&
         entry.availability === 'missing' &&
         extension &&
@@ -407,6 +441,7 @@ export function FileDetails({
                   available={entry.availability === 'present'}
                   renderCatalogPatch={renderCatalogPatch}
                   onPreparedOpened={openPrepared}
+                  reviewedSave={saveSnapshot?.context ? saveSnapshot : undefined}
                 />
               )}
             </>
@@ -452,6 +487,7 @@ export function FileDetails({
           copyId={entry.id}
           copySha256={entry.sha256}
           service={client.manualSaves}
+          initiallyOpen={saveSnapshot !== undefined && !saveSnapshot.context}
         />
       )}
       <section className="detail-section">
@@ -544,7 +580,7 @@ function LocateCartridge({
   locate: LocateCartridgeClient;
   entry: LibraryEntry;
   extension: string;
-  onRelinked: (fileName: string, focus: boolean) => void;
+  onRelinked: (fileName: string, focus: boolean) => void | Promise<void>;
 }) {
   const helpId = useId();
   const zip = extension === 'zip';
@@ -561,12 +597,12 @@ function LocateCartridge({
     mutationFn: () => locate(entry.id, entry.sha256, extension),
     networkMode: 'always',
     retry: false,
-    onSuccess: (result) => {
+    onSuccess: async (result) => {
       if (!result) return;
       if (action.current?.isConnected) {
-        onRelinked(result.fileName, action.current === document.activeElement);
+        await onRelinked(result.fileName, action.current === document.activeElement);
       }
-      return refreshCopyEvidence(cache, clientId);
+      await refreshCopyEvidence(cache, clientId);
     },
   });
   return (

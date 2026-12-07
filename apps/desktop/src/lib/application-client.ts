@@ -126,6 +126,7 @@ import {
   workspaceDiagnostics,
   workspaceRecovery,
   saveHandoff,
+  saveHistory,
   manualSaves,
 } from './native';
 import { sampleLibrary } from './samples';
@@ -153,6 +154,7 @@ export interface ApplicationClient {
   readonly recovery: typeof workspaceRecovery | null;
   readonly diagnostics?: typeof workspaceDiagnostics;
   readonly saveHandoff: typeof saveHandoff | null;
+  readonly saveHistory?: typeof saveHistory;
   readonly manualSaves: typeof manualSaves | null;
   readonly retroAchievements: typeof retroAchievements | null;
   readonly retroAchievementsCredentials: typeof retroAchievementsCredentials | null;
@@ -267,6 +269,7 @@ const nativeClient: ApplicationClient = {
   recovery: workspaceRecovery,
   diagnostics: workspaceDiagnostics,
   saveHandoff,
+  saveHistory,
   manualSaves,
   portable: portableFolders,
   retroAchievements,

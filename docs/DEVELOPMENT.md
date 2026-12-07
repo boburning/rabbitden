@@ -1171,6 +1171,10 @@ In desktop Library, open a scanned `ul.cfg` and choose **Review USBExtreme confi
 
 ### Save a local snapshot
 
+Open **Save history** in desktop Library to find manual saves, cartridge saves and checkpoints recorded for any file in the workspace, including prepared copies. Use **Earlier saves** and **Newer saves** to move between pages. Each page shows the tracked file location and the recorded file version. Opening or paging the history does not create a save or start an emulator.
+
+Choose **Review saved copy** to open the exact Library copy or locate it when missing. The history keeps entries for earlier file versions visible. Review opens **Save snapshots** for manual files and the existing RetroArch controls for a recorded emulator save. For a cartridge save, load earlier saves until the recorded selection is available if needed. Continue from a checkpoint only when it matches the current verified checkpoint and its recorded copy and launch context. If that checkpoint cannot be verified, choose **Play from start** when the same copy and game are still ready. After locating the same file, the review follows its verified location. If opening that location fails after relink, use **Retry reading file location**. It reads the saved copy without repeating the relink. Returning from **View achievements** reopens the selected save if its exact copy version is still available. Closing File details returns keyboard focus to the history row.
+
 In desktop Library, open a file’s details and expand **Save snapshots**. Select **Keep a save file** and choose a regular local file of 8 MiB or less. The snapshot records the selected copy’s last inventoried fingerprint and leaves the source file in place. Return to **Save snapshots** to export a saved file to an unused filename. History labels snapshots kept for earlier file versions. File format, emulator compatibility, account and play mode are unknown for a manual snapshot.
 
 A snapshot is a saved copy of a file. Run `raden save-snapshot <copy-id> <save-file>` to save one local file in the workspace. Use the copy ID from `raden library --json`. Select a regular file of 8 MiB or less.
