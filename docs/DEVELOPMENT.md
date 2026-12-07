@@ -147,7 +147,7 @@ Keep the three existing crates and the public `Library` facade. Extract a privat
 
 ### Durable scan attempts
 
-The desktop scan command and `raden scan` use the same Rust job owner. The core allows one active scan per workspace. It uses `library.sqlite3-scan-lock` to identify a stopped worker without a timeout. The separate `library.sqlite3-schema-lock` file lets concurrent processes apply schema updates in order. Leave both coordination files in place while any process uses the workspace.
+The desktop scan command and `raden scan` use the same Rust job owner. The core allows one active scan per workspace. It uses `library.sqlite3-scan-lock` to identify a stopped worker without a timeout. The owner explicitly releases the scan lock when the operation finishes, including when another process briefly inherits a descriptor during startup. The separate `library.sqlite3-schema-lock` file lets concurrent processes apply schema updates in order. Leave both coordination files in place while any process uses the workspace.
 
 The Library's Rescan button and `raden refresh-root <root-id>` use the registered root ID. The core confirms its saved path again while it owns the scan lock. If the path now resolves elsewhere, the operation stops and preserves the published inventory. A completed rebind supersedes earlier refresh and rebind attempts for that root, including when the location returns to a previously used path. A superseded retry stops before creating another attempt. Review the current location and start a fresh refresh or rebind.
 

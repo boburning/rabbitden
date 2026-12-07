@@ -96,8 +96,18 @@ pub(crate) fn has_workspace_sidecar_suffix(path: &Path) -> bool {
     })
 }
 
-pub(crate) fn try_claim_scan(database: &Path) -> Result<Option<File>> {
-    try_claim_file(&with_suffix(database, SCAN_LOCK_SUFFIX))
+pub(crate) struct ScanLock(File);
+
+impl Drop for ScanLock {
+    fn drop(&mut self) {
+        // A child between fork and exec may still hold the same open descriptor.
+        // Release ownership now rather than relying on the last close.
+        let _ = self.0.unlock();
+    }
+}
+
+pub(crate) fn try_claim_scan(database: &Path) -> Result<Option<ScanLock>> {
+    Ok(try_claim_file(&with_suffix(database, SCAN_LOCK_SUFFIX))?.map(ScanLock))
 }
 
 pub(crate) fn try_claim_file(path: &Path) -> Result<Option<File>> {
@@ -203,4 +213,29 @@ fn open_checked(options: &mut OpenOptions, path: &Path) -> io::Result<File> {
         }
     }
     Ok(file)
+}
+
+#[cfg(all(test, unix))]
+mod scan_lock_tests {
+    use super::*;
+
+    #[test]
+    fn releases_scan_lock_even_with_an_inherited_descriptor() -> Result<()> {
+        let temp = tempfile::tempdir().map_err(|source| Error::Io {
+            path: std::env::temp_dir(),
+            source,
+        })?;
+        let database = temp.path().join("library.sqlite3");
+        let claim = try_claim_scan(&database)?.ok_or(Error::ScanInProgress)?;
+        // Model the descriptor a child may retain between fork and exec.
+        let inherited = claim.0.try_clone().map_err(|source| Error::Io {
+            path: database.clone(),
+            source,
+        })?;
+        assert!(try_claim_scan(&database)?.is_none());
+        drop(claim);
+        assert!(try_claim_scan(&database)?.is_some());
+        drop(inherited);
+        Ok(())
+    }
 }
