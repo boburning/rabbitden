@@ -14,13 +14,14 @@ async fn import_listing(
     fs::write(
         &listing,
         json!({
-            "formatVersion": 1, "systemId": 7, "pageGameId": 111, "listedHashCount": 3,
+            "formatVersion": 1, "systemId": 7, "pageGameId": 111, "listedHashCount": 4,
             "title": "Synthetic cartridge", "capturedAt": captured_at,
             "sourceUrl": "https://retroachievements.org/game/111/hashes",
             "hashes": [
                 {"md5": "ce338fe6899778aacfc28414f2d9498b", "labels": []},
                 {"md5": "1fa1a68d91c777b236f25a4f5f5b6f8a", "labels": []},
-                {"md5": "a35f999ea2bf186f2591c0010cc02d78", "labels": []}
+                {"md5": "a35f999ea2bf186f2591c0010cc02d78", "labels": []},
+                {"md5": "b83492b0bc20dd094e71e7f070ce2ee0", "labels": []}
             ]
         })
         .to_string(),
@@ -390,8 +391,9 @@ async fn rebuilds_the_recorded_unpatched_version_at_its_verified_location() {
     let games = root.join("games");
     fs::create_dir(&games).unwrap();
     let original = games.join("source.nes");
-    let mut image = vec![0; 16 + 16_384];
-    image[..5].copy_from_slice(b"NES\x1a\x01");
+    // The cartridge exceeds a one-MiB budget but fits the default source limit.
+    let mut image = vec![0; 16 + 65 * 16_384];
+    image[..5].copy_from_slice(b"NES\x1a\x41");
     fs::write(&original, &image).unwrap();
     let library = Library::open(root.join("workspace/library.sqlite3"))
         .await
@@ -485,6 +487,19 @@ async fn rebuilds_the_recorded_unpatched_version_at_its_verified_location() {
         assert_eq!(result.status.code(), Some(code), "{result:?}");
         serde_json::from_slice::<Value>(&result.stdout).unwrap()
     };
+    let rebuild_saved = |source_sha256, extra: &[&str], code| {
+        let stdout = history_command(
+            "workspace",
+            &source.id,
+            &[
+                &["rebuild", output_text, "--source-sha256", source_sha256][..],
+                extra,
+            ]
+            .concat(),
+            code,
+        );
+        serde_json::from_slice::<Value>(&stdout).unwrap()
+    };
     assert_eq!(rebuild(0)["state"], "prepared");
     assert_eq!(fs::read(&output).unwrap(), image);
 
@@ -560,7 +575,11 @@ async fn rebuilds_the_recorded_unpatched_version_at_its_verified_location() {
     };
     assert_eq!(moved.id, prepared.id);
     assert_eq!(moved.path, relocated.to_str().unwrap());
-    assert_eq!(rebuild(1)["state"], "output_exists");
+    assert_eq!(
+        rebuild_saved(&source.sha256, &[], 1)["state"],
+        "output_exists"
+    );
+    assert_eq!(fs::read(&relocated).unwrap(), image);
     assert!(!output.exists());
 
     // A separate matching file at the old path cannot stand in for the relocated copy.
@@ -586,7 +605,40 @@ async fn rebuilds_the_recorded_unpatched_version_at_its_verified_location() {
         RaPreparation::DestinationRecorded { .. }
     ));
     assert!(!relocated.exists());
-    let rebuilt = rebuild(0);
+    let stale_sha256 = "0".repeat(64);
+    let stale = rebuild_saved(&stale_sha256, &[], 1);
+    assert!(
+        stale["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("selected source has changed")
+    );
+    assert!(!relocated.exists());
+    let conflicting_patches = Command::new(env!("CARGO_BIN_EXE_raden"))
+        .current_dir(root)
+        .args([
+            "--data-dir",
+            "workspace",
+            "prepared-copy-history",
+            &source.id,
+            "rebuild",
+            output_text,
+            "--source-sha256",
+            &source.sha256,
+            "--ips-patch",
+            "held.ips",
+            "--catalog-patch",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(conflicting_patches.status.code(), Some(2));
+    assert!(!relocated.exists());
+    let limited = rebuild_saved(&source.sha256, &["--ra-source-mib", "1"], 1);
+    assert_eq!(limited["state"], "copy_rejected");
+    assert_eq!(limited["reason"]["reason"]["kind"], "resourceLimit");
+    assert_eq!(limited["reason"]["reason"]["resource"], "sourceBytes");
+    assert!(!relocated.exists());
+    let rebuilt = rebuild_saved(&source.sha256, &[], 0);
     assert_eq!(rebuilt["copy"]["output"], relocated.to_str().unwrap());
     assert_eq!(library.library_overview().await.unwrap().revision, before);
     let RaPreparedCopyOpen::Opened { entry: recovered } = reopen().await.unwrap() else {
