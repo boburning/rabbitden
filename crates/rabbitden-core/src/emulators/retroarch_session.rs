@@ -8,7 +8,6 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-#[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
 pub(crate) const CHECKPOINT_FORMAT: &str = "retroarch_state_auto";
 
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
