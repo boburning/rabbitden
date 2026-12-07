@@ -226,8 +226,9 @@ pub use store::{
 };
 pub use store::{RaSystemRoster, RaSystemRosterEntry, RaSystemRosterImport};
 pub use store::{
-    StudioDraftPackage, StudioDraftPackageExport, StudioDraftPackageReview, StudioProject,
-    StudioProjectContext, StudioProjectEdit, StudioProjectPage, StudioProjectReferenceEdit,
+    StudioDraftPackage, StudioDraftPackageExport, StudioDraftPackageReview, StudioPlanSectionEdit,
+    StudioProject, StudioProjectContext, StudioProjectEdit, StudioProjectPage,
+    StudioProjectReferenceEdit, StudioSetPlan, StudioSetPlanEdit, read_studio_plan_section,
     review_studio_draft_package,
 };
 pub use transfer::{

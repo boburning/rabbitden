@@ -104,8 +104,10 @@ fn edits_active_drafts_without_replacing_their_identity_or_unselected_fields() {
     );
 }
 
-#[test]
-fn keeps_independent_project_identity_through_archive_and_workspace_restore() {
+#[tokio::test]
+async fn keeps_independent_project_identity_through_archive_and_workspace_restore() {
+    use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
+
     let temp = TempDir::new().unwrap();
     let projects = |workspace: &str, args: &[&str], expected: i32| {
         let args = [&["studio-projects"][..], args].concat();
@@ -162,6 +164,31 @@ fn keeps_independent_project_identity_through_archive_and_workspace_restore() {
     );
     assert_eq!(run(&["show", original_id], 0), original);
 
+    let read_plan = |workspace| projects(workspace, &["plan", original_id], 0);
+    let empty = read_plan("workspace");
+    assert!(empty["updatedAt"].is_null() && empty["coverage"].is_null());
+    let coverage = "Opening route\r\nEnding coverage";
+    let questions = "What should count during a replay?\n";
+    std::fs::write(temp.path().join("coverage.txt"), coverage).unwrap();
+    std::fs::write(temp.path().join("questions.txt"), questions).unwrap();
+    let plan_edit = [
+        "plan",
+        original_id,
+        "edit",
+        "--coverage",
+        "coverage.txt",
+        "--open-questions",
+        "questions.txt",
+    ];
+    let plan = run(&plan_edit, 0);
+    assert_eq!(plan["projectId"], original_id);
+    assert_eq!(plan["coverage"], coverage);
+    assert_eq!(plan["openQuestions"], questions);
+    assert!(plan["updatedAt"].is_string());
+    assert_eq!(run(&plan_edit, 0), plan);
+    assert_eq!(read_plan("workspace"), plan);
+    assert_eq!(run(&["show", original_id], 0), original);
+
     let archived = run(&["archive", original_id], 0);
     assert_eq!(archived["projectId"], original["projectId"]);
     assert_eq!(archived["createdAt"], original["createdAt"]);
@@ -169,6 +196,12 @@ fn keeps_independent_project_identity_through_archive_and_workspace_restore() {
     assert_eq!(archived["archivedAt"], archived["updatedAt"]);
     assert!(archived["archivedAt"].is_string());
     assert_eq!(run(&["archive", original_id], 0), archived);
+    assert_eq!(read_plan("workspace"), plan);
+    assert_eq!(
+        run(&["plan", original_id, "edit", "--clear-coverage"], 1)["error"]["code"],
+        "invalid_studio_project"
+    );
+    assert_eq!(read_plan("workspace"), plan);
     assert_eq!(run(&["list"], 0)["projects"], json!([second]));
     assert_eq!(
         run(&["list", "--archived"], 0)["projects"],
@@ -219,6 +252,16 @@ fn keeps_independent_project_identity_through_archive_and_workspace_restore() {
     assert_eq!(projects("restored", &["restore", original_id], 0), restored);
     assert_eq!(run(&["show", original_id], 0), archived);
 
+    assert_eq!(read_plan("restored"), plan);
+    let updated_plan = projects(
+        "restored",
+        &["plan", original_id, "edit", "--clear-coverage"],
+        0,
+    );
+    assert!(updated_plan["coverage"].is_null());
+    assert_eq!(updated_plan["openQuestions"], questions);
+    assert_eq!(read_plan("workspace"), plan);
+
     output(
         &temp,
         "restored",
@@ -254,6 +297,8 @@ fn keeps_independent_project_identity_through_archive_and_workspace_restore() {
         json!([second])
     );
 
+    assert_eq!(read_plan("restored"), plan);
+
     let undo = [
         "preserved.sqlite3",
         "restored",
@@ -278,7 +323,44 @@ fn keeps_independent_project_identity_through_archive_and_workspace_restore() {
         0,
     );
     assert_eq!(projects("restored", &["show", original_id], 0), restored);
+    assert_eq!(read_plan("restored"), updated_plan);
+    let cleared = projects(
+        "restored",
+        &["plan", original_id, "edit", "--clear-open-questions"],
+        0,
+    );
+    assert_eq!(cleared, empty);
+    assert_eq!(read_plan("workspace"), plan);
     assert_eq!(run(&["show", original_id], 0), archived);
+    // Workspace restore can supply a row whose timestamp is malformed.
+    let database = temp.path().join("restored/library.sqlite3");
+    let mut connection =
+        SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(database))
+            .await
+            .unwrap();
+    sqlx::query(
+        "INSERT INTO studio_project_plans (project_id, coverage, updated_at) VALUES (?, ?, ?)",
+    )
+    .bind(original_id)
+    .bind(coverage)
+    .bind("invalid\u{1b}[31m")
+    .execute(&mut connection)
+    .await
+    .unwrap();
+    connection.close().await.unwrap();
+    for arguments in [
+        vec!["plan", original_id],
+        vec!["plan", original_id, "edit", "--coverage", "coverage.txt"],
+    ] {
+        let invalid = projects("restored", &arguments, 1);
+        assert_eq!(invalid["error"]["code"], "invalid_stored_data");
+        assert!(
+            invalid["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("Invalid Studio set plan timestamp")
+        );
+    }
 }
 
 #[test]
@@ -309,6 +391,16 @@ fn transfers_reviewed_metadata_as_a_separate_active_studio_draft() {
         0,
     );
     let id = original["projectId"].as_str().unwrap();
+    fs::write(
+        temp.path().join("private-plan.txt"),
+        "Private coverage note",
+    )
+    .unwrap();
+    let private_plan = run(
+        "original",
+        &["plan", id, "edit", "--coverage", "private-plan.txt"],
+        0,
+    );
     let archived = run("original", &["archive", id], 0);
     let file = temp.path().join("draft.json");
 
@@ -384,6 +476,8 @@ fn transfers_reviewed_metadata_as_a_separate_active_studio_draft() {
     assert_eq!(imported["context"], original["context"]);
     assert!(imported["archivedAt"].is_null());
     assert_eq!(run("incoming", &["show", imported_id], 0), imported);
+    assert!(run("incoming", &["plan", imported_id], 0)["coverage"].is_null());
+    assert_eq!(run("original", &["plan", id], 0), private_plan);
     assert_eq!(run("original", &["show", id], 0), archived);
     assert_eq!(fs::read(&file).unwrap(), saved_bytes);
 }
