@@ -59,11 +59,11 @@ export function AndroidLibrary({
     networkMode: 'always',
     retry: false,
   });
+  // A check started on activity return still owns the native worker.
+  const recheckAccess = () =>
+    queryClient.invalidateQueries({ queryKey: accessKey }, { cancelRefetch: false });
   const refreshAccess = () =>
-    Promise.all([
-      queryClient.invalidateQueries({ queryKey: folderQueryKey }),
-      queryClient.invalidateQueries({ queryKey: accessKey }),
-    ]);
+    Promise.all([queryClient.invalidateQueries({ queryKey: folderQueryKey }), recheckAccess()]);
   const pick = useMutation({
     mutationKey,
     mutationFn: inventory.pickFolder,
@@ -72,7 +72,7 @@ export function AndroidLibrary({
       if (!id) return;
       await queryClient.resetQueries({ queryKey: filesKey(clientId) });
       await queryClient.invalidateQueries({ queryKey: folderQueryKey });
-      await queryClient.invalidateQueries({ queryKey: accessKey });
+      await recheckAccess();
       await navigate({ search: { folder: id }, state: {} });
     },
     onError: refreshAccess,
