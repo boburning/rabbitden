@@ -87,7 +87,8 @@ pub use ra_account_game_progress::{
     RaAccountGameProgress, RaAchievementProgress, RaAchievementProgressEntry,
     RaAchievementProgressFilter, RaAchievementProgressPage, RaAchievementProgressPageState,
     RaAchievementProgressSource, RaAchievementProgressState, RaAchievementType, RaOfficialAward,
-    RaOfficialAwardKind, RaSavedGameSetProgress, RaSavedGameSetProgressCatalog, RaSavedSetProgress,
+    RaOfficialAwardKind, RaSavedCopySetProgress, RaSavedCopySetProgressState,
+    RaSavedGameSetProgress, RaSavedGameSetProgressCatalog, RaSavedSetProgress,
     RaSavedSetProgressEvidence, RaSavedSetProgressGap, RaSavedSetProgressState,
     RaSelectedGameProgress,
 };

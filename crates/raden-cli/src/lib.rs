@@ -528,6 +528,16 @@ enum Command {
         #[arg(long, value_name = "ULID")]
         account: Option<String>,
     },
+    /// Read saved set progress for the indexed owner of a Library copy.
+    RaCopySetProgress {
+        copy_id: String,
+        /// RetroAchievements system ID used for the saved hash.
+        #[arg(long)]
+        system_id: NonZeroU32,
+        /// Use this saved profile instead of the local account selection.
+        #[arg(long, value_name = "ULID")]
+        account: Option<String>,
+    },
     /// Read the saved achievement sets for the game that owns a scanned copy.
     RaCopyGameSets {
         copy_id: String,
@@ -2172,6 +2182,32 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     if let Command::RaWorkingOn(request) = &args.command {
         return ra_working_on::run(&location, request, args.json).await;
     }
+    if let Command::RaCopySetProgress {
+        copy_id,
+        system_id,
+        account,
+    } = &args.command
+    {
+        use rabbitden_core::RaSavedCopySetProgressState as State;
+        let review = location
+            .ra_saved_copy_set_progress(copy_id, *system_id, account.as_deref())
+            .await?;
+        if args.json {
+            emit_json(&review)?;
+        } else {
+            print_game_ownership(&review.game_ownership);
+            match review.state {
+                State::Resolved { progress } => print_ra_game_set_progress(&progress),
+                State::OwnershipUnavailable => {
+                    println!("Set progress needs one owning game from the saved index.");
+                }
+                State::AccountUnavailable => {
+                    println!("Choose a saved RetroAchievements profile or provide --account.");
+                }
+            }
+        }
+        return Ok(0);
+    }
     if let Command::RaGameSetProgress { game_id, account } = &args.command {
         let review = location
             .ra_saved_game_set_progress(account.as_deref(), *game_id)
@@ -2443,7 +2479,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::BackupWorkspace { .. } => unreachable!("backup reads an existing workspace"),
         Command::ExportLibrary { .. } => unreachable!("export reads an existing workspace"),
         Command::RaGoals { .. } => unreachable!("goal pages read an existing workspace"),
-        Command::RaGameSetProgress { .. } => {
+        Command::RaGameSetProgress { .. } | Command::RaCopySetProgress { .. } => {
             unreachable!("set progress reads an existing workspace")
         }
         Command::ReviewRaHashPage { .. }
@@ -4381,13 +4417,14 @@ fn print_game_ownership(result: &RaGameOwnership) {
         RaOwnerState::Matched { game } => {
             println!(
                 "The saved game index links this hash to {} (RetroAchievements game {}).",
-                game.title, game.game_id
+                terminal_label(&game.title),
+                game.game_id
             );
             println!(
                 "{} from {} on {}.",
                 catalog_source_label(game.source_kind),
-                game.source_url,
-                game.captured_at
+                terminal_label(&game.source_url),
+                terminal_label(&game.captured_at)
             );
         }
     }
@@ -4454,8 +4491,8 @@ fn print_ra_game_set_progress(review: &RaSavedGameSetProgress) {
     println!(
         "{} from {} on {}",
         catalog_source_label(catalog.source_kind),
-        catalog.source_url,
-        catalog.captured_at
+        terminal_label(&catalog.source_url),
+        terminal_label(&catalog.captured_at)
     );
     if catalog.sets.is_empty() {
         println!("The saved catalog lists no achievement sets for this game.");
@@ -4487,7 +4524,7 @@ fn print_ra_game_set_progress(review: &RaSavedGameSetProgress) {
                     println!(
                         "This capture lists {} as the highest award, granted on {}.",
                         official_award_label(award.kind),
-                        award.awarded_at
+                        terminal_label(&award.awarded_at)
                     );
                 } else {
                     println!("No award reported in this saved capture.");
@@ -4522,13 +4559,15 @@ fn print_ra_game_set_progress(review: &RaSavedGameSetProgress) {
         if let Some(evidence) = set_evidence {
             println!(
                 "Set captured {} from {}",
-                evidence.captured_at, evidence.source_url
+                terminal_label(&evidence.captured_at),
+                terminal_label(&evidence.source_url)
             );
         }
         if let Some(source) = progress_source {
             println!(
                 "Progress captured {} from {}",
-                source.fetched_at, source.source_url
+                terminal_label(&source.fetched_at),
+                terminal_label(&source.source_url)
             );
         }
     }
@@ -5370,7 +5409,8 @@ fn print_ra_identity(identity: &RaIdentity) {
     if let Some(saved) = &identity.observation {
         println!(
             "Saved RetroAchievements hash {} from rcheevos {}",
-            saved.ra_hash, saved.engine_version
+            terminal_label(&saved.ra_hash),
+            terminal_label(&saved.engine_version)
         );
     }
     match &identity.state {
@@ -5393,11 +5433,13 @@ fn print_ra_identity(identity: &RaIdentity) {
         RaIdentityState::ListedCompatible { listing } => {
             println!(
                 "Listed as compatible with {} (RetroAchievements page {}).",
-                listing.title, listing.page_game_id
+                terminal_label(&listing.title),
+                listing.page_game_id
             );
             println!(
                 "Source capture from {} on {}.",
-                listing.source_url, listing.captured_at
+                terminal_label(&listing.source_url),
+                terminal_label(&listing.captured_at)
             );
         }
     }

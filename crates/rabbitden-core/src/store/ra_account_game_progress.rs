@@ -27,8 +27,9 @@ pub(super) use goal_snapshot::GoalProgressEntry;
 use goal_snapshot::read_goal_progress_snapshot;
 pub(super) use set_coverage::{QualifiedSetProgress, qualify_saved_set_progress};
 pub use set_coverage::{
-    RaSavedGameSetProgress, RaSavedGameSetProgressCatalog, RaSavedSetProgress,
-    RaSavedSetProgressEvidence, RaSavedSetProgressGap, RaSavedSetProgressState,
+    RaSavedCopySetProgress, RaSavedCopySetProgressState, RaSavedGameSetProgress,
+    RaSavedGameSetProgressCatalog, RaSavedSetProgress, RaSavedSetProgressEvidence,
+    RaSavedSetProgressGap, RaSavedSetProgressState,
 };
 
 const PROGRESS_URL: &str = "https://retroachievements.org/API/API_GetGameInfoAndUserProgress.php";
