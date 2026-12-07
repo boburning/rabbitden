@@ -30,6 +30,7 @@ pub struct CopyRelink {
 
 struct MissingCopy {
     path: String,
+    availability: String,
     locator: String,
     relative_path: String,
     sha256: String,
@@ -52,10 +53,10 @@ impl Library {
         let mut read = self.pool.acquire().await?;
         let missing = sqlx::query_as!(
             MissingCopy,
-            "SELECT entry.path, root.locator, entry.relative_path, entry.sha256, entry.size_bytes,
+            "SELECT entry.path, entry.availability, root.locator, entry.relative_path, entry.sha256, entry.size_bytes,
                     root.windows_ntfs_identity
              FROM library_entries AS entry JOIN library_roots AS root ON root.id = entry.root_id
-             WHERE entry.id = ? AND entry.sha256 = ? AND entry.availability = 'missing'
+             WHERE entry.id = ? AND entry.sha256 = ?
                AND root.storage_kind = 'desktop_directory'",
             copy_id,
             expected_sha256,
@@ -63,7 +64,7 @@ impl Library {
         .fetch_optional(&mut *read)
         .await?
         .ok_or(Error::InvalidCopyRelink(
-            "Select a missing copy from the current Library.",
+            "Select the saved copy from the current Library.",
         ))?;
         let recorded_archive = Path::new(&missing.relative_path)
             .extension()
@@ -109,7 +110,7 @@ impl Library {
             "UPDATE library_entries
              SET path = ?, relative_path = ?, file_name = ?, extension = ?,
                  availability = 'present', scanned_at = ?
-             WHERE id = ? AND sha256 = ? AND path = ? AND availability = 'missing'",
+             WHERE id = ? AND sha256 = ? AND path = ? AND availability = ?",
             verified.path,
             verified.relative_path,
             verified.file_name,
@@ -118,6 +119,7 @@ impl Library {
             copy_id,
             expected_sha256,
             missing.path,
+            missing.availability,
         )
         .execute(&mut *write)
         .await?;
@@ -491,6 +493,45 @@ fn require_absent(path: &Path) -> Result<()> {
 mod tests {
     use super::*;
     use crate::{Availability, LibraryPageRequest};
+
+    #[tokio::test]
+    async fn relink_checks_the_saved_location_before_a_scan_records_the_move() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("games");
+        fs::create_dir(&root).unwrap();
+        let old = root.join("old.nes");
+        let moved = root.join("moved.nes");
+        fs::write(&old, b"original cartridge").unwrap();
+        let library = Library::open(temp.path().join("library.sqlite"))
+            .await
+            .unwrap();
+        library.scan(&root).await.unwrap();
+        let copy = library.snapshot().await.unwrap().entries.remove(0);
+        let revision = library.library_overview().await.unwrap().revision;
+        assert_eq!(copy.availability, Availability::Present);
+        fs::copy(&old, &moved).unwrap();
+        assert!(matches!(
+            library.relink_cartridge(&copy.id, &copy.sha256, moved.clone()).await,
+            Err(Error::InvalidCopyRelink(message)) if message.contains("saved location")
+        ));
+        assert_eq!(library.library_overview().await.unwrap().revision, revision);
+
+        fs::remove_file(&old).unwrap();
+        let result = library
+            .relink_cartridge(&copy.id, &copy.sha256, moved.clone())
+            .await
+            .unwrap();
+        let mut entries = library.snapshot().await.unwrap().entries;
+        assert_eq!(entries.len(), 1);
+        let relocated = entries.remove(0);
+        assert_eq!(result.copy_id, copy.id);
+        assert_eq!(relocated.id, copy.id);
+        assert_eq!(relocated.sha256, copy.sha256);
+        assert_eq!(relocated.file_name, "moved.nes");
+        assert_eq!(relocated.availability, Availability::Present);
+        assert_ne!(library.library_overview().await.unwrap().revision, revision);
+        assert_eq!(fs::read(moved).unwrap(), b"original cartridge");
+    }
 
     #[test]
     fn an_absent_destination_reserves_case_aliases_in_its_physical_parent() {

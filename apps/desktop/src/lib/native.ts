@@ -670,6 +670,8 @@ export async function openPreparedCopyReceipt(copyId: string, sourceSha256: stri
 export const preparedCopyHistory = {
   list: async (copyId: string, before: RaPreparedCopyHistoryCursor | null) =>
     unwrapCommand(await commands.getPreparedCopyHistory(copyId, before)),
+  status: async (copyId: string, output: string) =>
+    unwrapCommand(await commands.getSavedPreparedCopyStatus(copyId, output)),
   open: async (copyId: string, sourceSha256: string, output: string) =>
     unwrapCommand(await commands.openSavedPreparedCopy(copyId, sourceSha256, output)),
   rebuild: async (

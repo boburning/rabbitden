@@ -2,7 +2,7 @@ use rabbitden_core::{
     ErrorCode, RaCatalogPatchReview, RaCatalogPatchReviewResult, RaNesPatchResult,
     RaNesPatchReview, RaPreparation, RaPreparedCopyHistoryCursor, RaPreparedCopyHistoryPage,
     RaPreparedCopyOpen, RaPreparedCopyOpenRequest, RaPreparedCopyRecoveryInput,
-    RaPreparedReceiptExport, RaPreparedVerificationState, capabilities,
+    RaPreparedReceiptExport, RaPreparedVerificationState, RaSavedPreparedCopyStatus, capabilities,
     verify_prepared_copy_with_limit_overrides,
 };
 use std::path::Path;
@@ -504,6 +504,24 @@ pub(crate) async fn get_prepared_copy_history(
         .library()
         .await?
         .prepared_copy_history(&source_copy_id, before)
+        .await
+        .map(Some)
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn get_saved_prepared_copy_status(
+    state: State<'_, AppState>,
+    source_copy_id: String,
+    output: String,
+) -> Result<Option<RaSavedPreparedCopyStatus>, CommandError> {
+    if !supported() {
+        return Ok(None);
+    }
+    state
+        .location
+        .saved_prepared_copy_status(&source_copy_id, &output)
         .await
         .map(Some)
         .map_err(CommandError::inventory)

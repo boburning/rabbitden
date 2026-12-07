@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE library_entries\n             SET path = ?, relative_path = ?, file_name = ?, extension = ?,\n                 availability = 'present', scanned_at = ?\n             WHERE id = ? AND sha256 = ? AND path = ? AND availability = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "061a83e1edb50dbdb994f16a7da4dc404a6169ed3389f69dc487d1bf73bf0365"
+}

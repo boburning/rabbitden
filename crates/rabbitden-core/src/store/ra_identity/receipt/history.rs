@@ -42,6 +42,7 @@ pub struct RaPreparedCopyHistoryItem {
 
 /// Stored evidence for locating the output of one saved preparation.
 #[derive(Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaSavedPreparedCopyStatus {
     pub recorded_output: String,
@@ -50,6 +51,7 @@ pub struct RaSavedPreparedCopyStatus {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaSavedPreparedCopyRegistration {
     pub copy_id: String,

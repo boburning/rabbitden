@@ -118,6 +118,7 @@ export const commands = {
 	verifyPreparedCopyReceipt: (receipt: string, candidate: string, options?: InvokeOptions) => typedError<RaPreparedVerificationState_Serialize, CommandError_Serialize>(__TAURI_INVOKE("verify_prepared_copy_receipt", { receipt, candidate }, options)),
 	openPreparedCopyReceipt: (receipt: string, sourceCopyId: string, sourceSha256: string, options?: InvokeOptions) => typedError<RaPreparedCopyOpen_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("open_prepared_copy_receipt", { receipt, sourceCopyId, sourceSha256 }, options)),
 	getPreparedCopyHistory: (sourceCopyId: string, before: RaPreparedCopyHistoryCursor | null, options?: InvokeOptions) => typedError<RaPreparedCopyHistoryPage_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_prepared_copy_history", { sourceCopyId, before }, options)),
+	getSavedPreparedCopyStatus: (sourceCopyId: string, output: string, options?: InvokeOptions) => typedError<RaSavedPreparedCopyStatus_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_saved_prepared_copy_status", { sourceCopyId, output }, options)),
 	openSavedPreparedCopy: (sourceCopyId: string, sourceSha256: string, output: string, options?: InvokeOptions) => typedError<RaPreparedCopyOpen_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("open_saved_prepared_copy", { sourceCopyId, sourceSha256, output }, options)),
 	rebuildSavedPreparedCopy: (sourceCopyId: string, sourceSha256: string, output: string, input: RaPreparedCopyRecoveryInput, options?: InvokeOptions) => typedError<RaPreparation_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("rebuild_saved_prepared_copy", { sourceCopyId, sourceSha256, output, input }, options)),
 	reviewCatalogPatch: (copyId: string, sourceSha256: string, systemId: number, pageGameId: number, targetRaHash: string | null, options?: InvokeOptions) => typedError<RaCatalogPatchReviewResult_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_catalog_patch", { copyId, sourceSha256, systemId, pageGameId, targetRaHash }, options)),
@@ -2286,6 +2287,30 @@ export type RaSavedGameSetProgress_Serialize = {
 };
 
 export type RaSavedGameSource = { kind: "game_index"; captureKind: RaCatalogSourceKind; publishedAchievements: number } | { kind: "saved_library_page" };
+
+export type RaSavedPreparedCopyRegistration = {
+	copyId: string,
+	path: string,
+	lastRecordedAvailability: Availability,
+	storedFingerprintMatchesReceipt: boolean,
+};
+
+/**  Stored evidence for locating the output of one saved preparation. */
+export type RaSavedPreparedCopyStatus = RaSavedPreparedCopyStatus_Serialize | RaSavedPreparedCopyStatus_Deserialize;
+
+/**  Stored evidence for locating the output of one saved preparation. */
+export type RaSavedPreparedCopyStatus_Deserialize = {
+	recordedOutput: string,
+	outputSha256: string,
+	registeredCopy?: RaSavedPreparedCopyRegistration | null,
+};
+
+/**  Stored evidence for locating the output of one saved preparation. */
+export type RaSavedPreparedCopyStatus_Serialize = {
+	recordedOutput: string,
+	outputSha256: string,
+	registeredCopy: RaSavedPreparedCopyRegistration | null,
+};
 
 export type RaSavedSetProgress = RaSavedSetProgress_Serialize | RaSavedSetProgress_Deserialize;
 

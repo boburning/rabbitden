@@ -465,6 +465,7 @@ export function FileDetails({
             clientId={client.id}
             entry={entry}
             service={client.preparedCopyHistory}
+            locate={client.locateCartridge}
             onOpened={openPrepared}
           />
         )}

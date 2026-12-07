@@ -6148,6 +6148,7 @@ function preparedOpenRefreshFixture({
         patching: true,
       }),
       preparedCopyHistory: {
+        status: async () => null,
         list: async () => ({
           copies: [
             {
@@ -6328,6 +6329,7 @@ export const ReopensFromPreparedCopyHistory: Story = {
         patching: true,
       }),
       preparedCopyHistory: {
+        status: async () => null,
         list: listSavedPreparations,
         open: openSavedPreparation,
         rebuild: rebuildSavedPreparation,
@@ -6440,6 +6442,7 @@ export const RetriesARecordedCatalogPatch: Story = {
         patching: true,
       }),
       preparedCopyHistory: {
+        status: async () => null,
         list: async () => ({
           copies: [
             {
@@ -6516,6 +6519,114 @@ export const RetriesARecordedCatalogPatch: Story = {
 
 const relocatedPreparedPath = '/games/moved/' + preparedEntry.fileName;
 
+export const LocatesTheRegisteredPreparedCopyFromHistory: Story = {
+  loaders: [
+    async () => {
+      let relocated = false;
+      const status = fn<NonNullable<ApplicationClient['preparedCopyHistory']>['status']>(
+        async () => ({
+          recordedOutput: preparedCopyPath,
+          outputSha256: preparedEntry.sha256,
+          registeredCopy: {
+            copyId: preparedEntry.id,
+            path: preparedCopyPath,
+            lastRecordedAvailability: 'present',
+            storedFingerprintMatchesReceipt: true,
+          },
+        }),
+      );
+      status.mockRejectedValueOnce(new Error('The saved location could not be read.'));
+      const locate = fn<NonNullable<ApplicationClient['locateCartridge']>>(async () => {
+        relocated = true;
+        return {
+          copyId: preparedEntry.id,
+          path: relocatedPreparedPath,
+          fileName: preparedEntry.fileName,
+        };
+      });
+      locate.mockResolvedValueOnce(null);
+      locate.mockRejectedValueOnce(
+        new ApplicationError({
+          code: 'invalid_copy_relink',
+          message: 'The selected file does not match the saved bytes for this copy.',
+        }),
+      );
+      const client: ApplicationClient = {
+        ...progressClient,
+        id: 'locate-registered-prepared-history-copy',
+        readCapabilities: async () => ({
+          ...(await progressClient.readCapabilities()),
+          patching: true,
+        }),
+        locateCartridge: locate,
+        preparedCopyHistory: {
+          list: async () => ({
+            copies: [
+              {
+                output: preparedCopyPath,
+                listingTitle: patchReview.listingTitle,
+                recordedAt: observedAt,
+                sourceSha256: observation.fileSha256,
+                relocatedOutput: relocated ? relocatedPreparedPath : null,
+                recovery: { kind: 'from_original' },
+              },
+            ],
+            nextBefore: null,
+          }),
+          status,
+          open: async () =>
+            relocated
+              ? { state: 'opened', entry: { ...preparedEntry, path: relocatedPreparedPath } }
+              : { state: 'output_missing' },
+          rebuild: async () => null,
+        },
+      };
+      return { client, status, locate };
+    },
+  ],
+  render: (args, { loaded }) => (
+    <ApplicationScenario {...args} client={loaded.client as ApplicationClient} />
+  ),
+  beforeEach: resetProgressScenario,
+  play: async ({ canvas, userEvent, loaded }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    await userEvent.click(await canvas.findByText('Prepared copies', { selector: 'summary' }));
+    const open = await canvas.findByRole('button', {
+      name: `Open prepared copy ${preparedCopyPath}`,
+    });
+    await expect(loaded.status).not.toHaveBeenCalled();
+    await userEvent.click(open);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Retry location check' }));
+    const locate = await canvas.findByRole('button', { name: 'Locate prepared copy' });
+    await expect(open).toHaveFocus();
+    await userEvent.click(locate);
+    await expect(await canvas.findByText('File selection canceled.')).toBeVisible();
+    await expect(locate).toHaveFocus();
+    await userEvent.click(locate);
+    await expect(
+      await canvas.findByText('The selected file does not match the saved bytes for this copy.'),
+    ).toBeVisible();
+    await expect(locate).toHaveFocus();
+    await userEvent.click(locate);
+    await expect(loaded.locate).toHaveBeenLastCalledWith(
+      preparedEntry.id,
+      preparedEntry.sha256,
+      'nes',
+    );
+    const reopened = await canvas.findByRole('button', {
+      name: `Open prepared copy ${relocatedPreparedPath}`,
+    });
+    await expect(reopened).toHaveFocus();
+    await expect(canvas.getByRole('heading', { name: 'Orbit Runner.nes' })).toBeVisible();
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await canvas.findByRole('heading', { name: preparedEntry.fileName }),
+    ).toBeVisible();
+  },
+};
+
 export const RebuildsAPreparedCopyFromItsOriginal: Story = {
   args: {
     client: {
@@ -6525,6 +6636,7 @@ export const RebuildsAPreparedCopyFromItsOriginal: Story = {
         patching: true,
       }),
       preparedCopyHistory: {
+        status: async () => null,
         list: async () => ({
           copies: [
             {
