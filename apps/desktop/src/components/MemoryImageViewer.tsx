@@ -1,10 +1,15 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 
 import { Button } from './ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from './ui/sheet';
 
 /** Zoom steps as a share of the image's own pixel size. */
-const STEPS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4];
+const STEPS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4];
+/** Keep a zoomed image within a size the WebView can draw. */
+const MAX_RENDERED_SIDE = 16_384;
+const NEAR = 0.001;
+
+type Size = { width: number; height: number };
 
 type Props = {
   title: string;
@@ -16,44 +21,63 @@ type Props = {
 /** A private, local view of one memory's image. It reads the same address as the opened memory. */
 export function MemoryImageViewer({ title, src, open, onOpenChange }: Props) {
   const id = useId();
-  const image = useRef<HTMLImageElement>(null);
   // `null` fits the whole image in the window; a number is a share of its own pixel size.
   const [scale, setScale] = useState<number | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [naturalWidth, setNaturalWidth] = useState(0);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const [natural, setNatural] = useState<Size | null>(null);
+  const [frame, setFrame] = useState<HTMLDivElement | null>(null);
+  const [frameSize, setFrameSize] = useState<Size | null>(null);
+  const failed = failedSrc === src;
 
-  /** The scale the image is shown at now, including when it is fitted. */
-  function shownScale() {
-    if (scale !== null) return scale;
-    const shown = image.current?.clientWidth ?? 0;
-    return naturalWidth > 0 && shown > 0 ? shown / naturalWidth : 1;
+  // Measure the frame, so the fitted scale is known for zooming and announcing.
+  useEffect(() => {
+    if (!frame) return;
+    const measure = () => setFrameSize({ width: frame.clientWidth, height: frame.clientHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, [frame]);
+
+  // A fitted image is never drawn larger than its own size.
+  const fitScale =
+    natural && frameSize && natural.width > 0 && natural.height > 0
+      ? Math.min(1, frameSize.width / natural.width, frameSize.height / natural.height)
+      : null;
+  const ready = natural !== null && fitScale !== null && !failed;
+  const current = scale ?? fitScale ?? 1;
+  const allowed = natural
+    ? STEPS.filter((step) => Math.max(natural.width, natural.height) * step <= MAX_RENDERED_SIDE)
+    : [];
+  const larger = allowed.find((step) => step > current + NEAR);
+  const smaller = [...allowed].reverse().find((step) => step < current - NEAR);
+
+  function zoomTo(next: number | null | undefined) {
+    if (ready && next !== undefined) setScale(next);
   }
-  function zoomIn() {
-    const current = shownScale();
-    setScale(STEPS.find((step) => step > current + 0.001) ?? STEPS.at(-1)!);
-  }
-  function zoomOut() {
-    const current = shownScale();
-    setScale([...STEPS].reverse().find((step) => step < current - 0.001) ?? STEPS[0]!);
-  }
-  const atLargest = scale === STEPS.at(-1);
-  const atSmallest = scale === STEPS[0];
+  const percent = (value: number) => `${Math.round(value * 100)}%`;
 
   return (
     <Sheet
       open={open}
       onOpenChange={(next) => {
-        if (!next) setScale(null);
+        if (!next) {
+          setScale(null);
+          // Opening the viewer again tries the image again.
+          setFailedSrc(null);
+        }
         onOpenChange(next);
       }}
     >
       <SheetContent
         className="memory-viewer"
+        data-controller-dialog=""
         // The viewer has no text fields, so zoom keys work from any control in it.
         onKeyDown={(event) => {
-          if (event.key === '+' || event.key === '=') zoomIn();
-          else if (event.key === '-') zoomOut();
-          else if (event.key === '0') setScale(null);
+          if (event.ctrlKey || event.metaKey || event.altKey) return;
+          if (event.key === '+' || event.key === '=') zoomTo(larger);
+          else if (event.key === '-') zoomTo(smaller);
+          else if (event.key === '0') zoomTo(null);
           else return;
           event.preventDefault();
         }}
@@ -67,43 +91,52 @@ export function MemoryImageViewer({ title, src, open, onOpenChange }: Props) {
           <Button
             type="button"
             variant="secondary"
-            aria-pressed={scale === null}
-            onClick={() => setScale(null)}
+            disabled={!ready}
+            focusableWhenDisabled
+            onClick={() => zoomTo(null)}
           >
             Fit to window
           </Button>
           <Button
             type="button"
             variant="secondary"
-            disabled={atSmallest}
+            disabled={!ready || smaller === undefined}
             focusableWhenDisabled
-            onClick={zoomOut}
+            onClick={() => zoomTo(smaller)}
           >
             Zoom out
           </Button>
           <Button
             type="button"
             variant="secondary"
-            disabled={atLargest}
+            disabled={!ready || larger === undefined}
             focusableWhenDisabled
-            onClick={zoomIn}
+            onClick={() => zoomTo(larger)}
           >
             Zoom in
           </Button>
           <Button
             type="button"
             variant="secondary"
-            aria-pressed={scale === 1}
-            onClick={() => setScale(1)}
+            disabled={!ready}
+            focusableWhenDisabled
+            onClick={() => zoomTo(1)}
           >
             Actual size
           </Button>
         </div>
         <p id={`${id}-zoom`} role="status" className="memory-meta">
-          {scale === null ? 'Fitted to the window' : `Zoom ${Math.round(scale * 100)}%`}
+          {failed
+            ? 'This image could not be shown. The saved memory is unchanged.'
+            : !ready
+              ? 'Opening the image…'
+              : scale === null
+                ? `Fitted to the window, ${percent(current)}`
+                : `Zoom ${percent(scale)}`}
         </p>
         {/* The scroll area takes focus so arrow keys pan a zoomed image. */}
         <div
+          ref={setFrame}
           className="memory-viewer-frame"
           data-fit={scale === null || undefined}
           tabIndex={0}
@@ -111,21 +144,21 @@ export function MemoryImageViewer({ title, src, open, onOpenChange }: Props) {
           aria-label="Image"
           aria-describedby={`${id}-zoom`}
         >
-          {failed ? (
-            <p role="status">This image could not be shown. The saved memory is unchanged.</p>
-          ) : (
+          {!failed && (
             <img
-              ref={image}
               src={src}
-              alt={`Saved with “${title}”`}
+              alt={`Saved with the memory “${title}”`}
               decoding="async"
               style={
-                scale === null || naturalWidth === 0
-                  ? undefined
-                  : { width: `${naturalWidth * scale}px` }
+                scale === null || !natural ? undefined : { width: `${natural.width * scale}px` }
               }
-              onLoad={(event) => setNaturalWidth(event.currentTarget.naturalWidth)}
-              onError={() => setFailed(true)}
+              onLoad={(event) =>
+                setNatural({
+                  width: event.currentTarget.naturalWidth,
+                  height: event.currentTarget.naturalHeight,
+                })
+              }
+              onError={() => setFailedSrc(src)}
             />
           )}
         </div>

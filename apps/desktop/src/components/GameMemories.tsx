@@ -219,6 +219,9 @@ export function GameMemories({ clientId, gameId, service, blindMode }: Props) {
       void queryClient.invalidateQueries({ queryKey: ['memories', clientId] });
     }
   }, [blindKnown, listBlind, blind, queryClient, clientId]);
+  // A memory that lost its image elsewhere has nothing to view, and must not reopen the viewer
+  // if an image is added again later.
+  if (viewing && memory && !memory.imageType) setViewing(false);
   const memories = list.data?.pages.flatMap((page) => page.memories) ?? [];
 
   function resetMessages() {
@@ -421,7 +424,7 @@ export function GameMemories({ clientId, gameId, service, blindMode }: Props) {
                     decoding="async"
                   />
                   <MemoryImageViewer
-                    key={memory.updatedAt}
+                    key={memory.memoryId}
                     title={memory.title}
                     src={service.imageUrl(memory.memoryId, memory.updatedAt)}
                     open={viewing}

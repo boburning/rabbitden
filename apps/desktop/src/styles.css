@@ -861,11 +861,13 @@ button {
   width: min(64rem, 100vw);
   gap: 12px;
 }
+.memory-viewer h2 {
+  margin-inline-end: 2.25rem;
+}
 .memory-viewer-controls {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  padding-right: 40px;
 }
 .memory-viewer-frame {
   flex: 1;

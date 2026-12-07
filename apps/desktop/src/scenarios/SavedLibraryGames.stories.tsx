@@ -538,7 +538,7 @@ export const ZoomAMemoryImageAndCloseItWithBlind: Story = {
     resetMemories();
     seedMemory(
       memoryFields('2026-12-01', 'The narrator was the final boss', { spoiler: true }),
-      '/synthetic/sunset.png',
+      '/synthetic/mountains.png',
     );
   },
   play: async ({ canvas, userEvent }) => {
@@ -553,19 +553,32 @@ export const ZoomAMemoryImageAndCloseItWithBlind: Story = {
       await page.findByRole('dialog', { name: 'The narrator was the final boss' }),
     );
     const zoom = viewer.getByRole('status');
-    await expect(zoom).toHaveTextContent('Fitted to the window');
-    await expect(
-      viewer.getByRole('img', { name: 'Saved with “The narrator was the final boss”' }),
-    ).toBeVisible();
+    const picture = await viewer.findByRole('img', {
+      name: 'Saved with the memory “The narrator was the final boss”',
+    });
+    const width = () => picture.getBoundingClientRect().width;
+    await expect(zoom).toHaveTextContent(/^Fitted to the window, \d+%$/);
+    const fitted = width();
+    await expect(fitted).toBeLessThan(3200);
+    // From the fitted view, zooming out makes the image smaller and zooming in larger.
+    await userEvent.click(viewer.getByRole('button', { name: 'Zoom out' }));
+    await expect(width()).toBeLessThan(fitted);
+    await userEvent.keyboard('0');
+    await expect(zoom).toHaveTextContent(/^Fitted to the window/);
+    await userEvent.click(viewer.getByRole('button', { name: 'Zoom in' }));
+    await expect(width()).toBeGreaterThan(fitted);
     await userEvent.click(viewer.getByRole('button', { name: 'Actual size' }));
     await expect(zoom).toHaveTextContent('Zoom 100%');
-    await userEvent.click(viewer.getByRole('button', { name: 'Zoom in' }));
-    await expect(zoom).toHaveTextContent('Zoom 150%');
-    await userEvent.keyboard('+');
-    await expect(zoom).toHaveTextContent('Zoom 200%');
-    await expect(viewer.getByRole('img').getBoundingClientRect().width).toBeCloseTo(320, 0);
+    await expect(width()).toBeCloseTo(3200, 0);
+    await userEvent.keyboard('++++');
+    await expect(zoom).toHaveTextContent('Zoom 400%');
+    // The largest step stays focusable but does nothing more.
+    await expect(viewer.getByRole('button', { name: 'Zoom in' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     await userEvent.keyboard('0');
-    await expect(zoom).toHaveTextContent('Fitted to the window');
+    await expect(zoom).toHaveTextContent(/^Fitted to the window/);
     // Escape closes the viewer and returns to the button that opened it.
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(page.queryByRole('dialog')).not.toBeInTheDocument());
