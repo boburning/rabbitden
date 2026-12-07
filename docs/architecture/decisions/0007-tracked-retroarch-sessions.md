@@ -28,7 +28,8 @@ RetroArch 1.22.2 behaves as follows:
   - **Sign-in.** `rc_client` logs `Using host: <url>`, then `Attempting to log in <username> (with token)`, then `<display name> logged in successfully`. These lines contain the username and display name.
   - **Sign-in failure.** A failure logs `Login failed: <message>` and `RetroAchievements login failed: <message>`. The message is the server's text when the server answered. For a transport failure, it is the client's own error text.
   - **Expiry.** RetroArch handles an expired token the same way as invalid credentials with a token set. It logs no result code.
-  - **Game.** `rc_client` logs `Identified game: <id> "<title>" (<hash>)` or `Identified game: <id> (<hash>)`. It then logs `Game <id> loaded, hardcore enabled/disabled`, and `Subset <id> loaded` for each subset.
+  - **Game.** `rc_client` logs `Identified game: <id> "<title>" (<hash>)` or `Identified game: <id> (<hash>)`. It then logs `Game <id> loaded, hardcore enabled/disabled`, which can end in `, spectating`.
+  - **Sets.** RetroArch loads every set from one server response and logs nothing per set. The server chooses the sets from the account's own preferences. `Subset <id> loaded` appears only when a subset is loaded explicitly, which RetroArch does not do. `Subset <id> completed/mastered` prints a game ID and is not a load.
   - **Recognition failure.** "Game not recognized, pausing hardcore" and "Game load failed" report it.
   - **Mode.** "Load started, hardcore active/not active" is logged before sign-in, so it shows the configured mode, not the observed mode. Later lines can pause or disable Hardcore.
   - **Timestamps.** Log lines carry none.
@@ -44,7 +45,7 @@ RetroArch 1.22.2 behaves as follows:
 rcheevos v12.5.0 provides `rc_api_init_login_request`:
 
 - It builds a `login2` request to the RetroAchievements Connect endpoint, with either a password or a token.
-- On success the response carries `User` (the case-corrected username), `Token`, scores and avatar fields. On failure it carries the server's `Code` and `Error`.
+- On success the response carries `User` (the display name, which rcheevos calls the case-corrected username), `Token`, scores and avatar fields. On failure it carries the server's `Code` and `Error`.
 - It carries no stable account ID such as a ULID.
 
 ## Decision (proposed)
@@ -69,7 +70,8 @@ rcheevos v12.5.0 provides `rc_api_init_login_request`:
    **Account binding.**
    - RAbbitDen resolves the response's `User` to an account ULID through the existing account-profile lookup.
    - It keeps the token only when that ULID equals the selected account's ULID. Setup therefore needs a stored Web API key.
-   - It stores the response's `User`, not the typed username, together with the token, in the operating-system credential store for the current channel, bound to that ULID.
+   - **Fail closed.** Setup fails closed when the lookup fails, returns no account, or returns a different ULID. The token is discarded, and nothing is stored. No other account's profile is saved or selected as a side effect.
+   - It stores the response's `User`, not the typed username, together with the token, in the operating-system credential store for the current channel, bound to that ULID. A later display-name change can make the stored pair fail, so the player sets up again.
    - The player can remove the stored pair at any time.
 
    **Password handling.** The password is never written to disk, logged, or passed to RetroArch. The rules are:
@@ -96,8 +98,8 @@ rcheevos v12.5.0 provides `rc_api_init_login_request`:
 
 4. **Transport qualification.** RetroArch sends the token through its own TLS stack in every tracked session. The qualified build's SSL backend therefore decides whether the token is protected in transit.
    - **Validating backend required.** A build qualifies only when the spike shows that its backend validates server certificates, recorded against the build's binary hash.
-   - **Non-validating backend.** If the qualified official build uses the non-validating mbedTLS backend, tracked play stays unavailable. The exception is an explicit owner acceptance that the token travels without server authentication. The password never travels through RetroArch.
-   - **Host line.** The `Using host: https://retroachievements.org` line is confirming evidence after the fact, not a gate. If it is missing or not `https`, RAbbitDen drops the stored pair and requires setup again.
+   - **Non-validating backend.** If the qualified official build uses the non-validating mbedTLS backend, tracked play stays unavailable. The exception is an explicit owner acceptance that the token travels without server authentication. Official Windows builds commonly use the bundled mbedTLS, so this owner decision is the likely spike outcome. The password never travels through RetroArch.
+   - **Host line.** The `Using host: https://retroachievements.org` line is confirming evidence after the fact, not a gate. The rule applies only when an `Attempting to log in` line is present, which shows the token was sent. If the host line is then missing or not `https`, RAbbitDen drops the stored pair and requires setup again. Dropping the pair locally does not revoke a token already sent over plain HTTP.
 
 5. **Submission by the emulator.** In a tracked session, RetroArch's own `rc_client` does the following:
    - starts a server session and sends presence pings;
@@ -117,18 +119,20 @@ rcheevos v12.5.0 provides `rc_api_init_login_request`:
    - **Sign-in.** The `logged in successfully` line establishes success.
    - **Credential rejection.** RAbbitDen enters "token rejected: set up again" only when the failure message matches the server credential-rejection wording that the spike records for the qualified build. In that case it deletes the stored pair. A new setup followed by a successful sign-in clears the state (RUN-07).
    - **Other sign-in failures.** Any other failure is "sign-in failed; cause not established". The stored pair is kept, and a transport failure never implies rejection or expiry.
-   - **Expiry.** Expiry stays unverified until a real expiry is observed and its wording recorded.
-   - **Account.** The binding in point 2 checks the account before launch. During the session, the logged display name is compared with the selected account's display name.
-     - A match confirms the account.
-     - A changed display name gives "unconfirmed".
-     - A mismatch latches until matching evidence from a new session clears it (WF-05).
+   - **Expiry.** Expiry stays unverified until a real expiry is observed and its wording recorded. The RetroAchievements server source returns `Code: expired_token` with "The access token has expired. Please log in again." That is the candidate wording to confirm. An expired pair cannot recover by itself, so "sign-in failed; cause not established" offers **Set up again**.
+   - **Account.** The binding in point 2 checks the account before launch. During the session, the logged display name is compared with the stored `User`.
+     - The same name confirms the account.
+     - A different name is resolved through the profile lookup:
+       - the same ULID confirms the account and updates the stored name;
+       - a different ULID is a mismatch that latches until matching evidence from a new session clears it (WF-05);
+       - if the lookup is unavailable, the result is "unconfirmed", not latched.
      - The receipt records the bound ULID as selected, not observed.
    - **Game.**
      - The `Identified game` line supplies the game ID and RetroAchievements hash. Both must match the prepared copy.
      - A wrong-game or unrecognized observation latches until matching evidence from a new session clears it (WF-05). It never writes a checkpoint into the selected game's plan.
      - Hashes linked only to a subset game are a known limit of the first build. They report "unconfirmed" until RUN-05 defines subset matching.
-   - **Sets.** `Game <id> loaded` establishes the core set, and `Subset <id> loaded` lines establish subsets. Requested sets stay separate from loaded sets (RUN-05).
-   - **Mode.** `Game <id> loaded, hardcore …` gives the observed mode, and later pause or disable lines update it. `Load started` gives only the configured mode.
+   - **Sets.** `Game <id> loaded` establishes that the game and its core set loaded. Which subsets loaded stays "unknown" in the first build, because RetroArch logs nothing per set. Requested sets stay separate from loaded sets (RUN-05).
+   - **Mode.** `Game <id> loaded, hardcore …` gives the observed mode, and later pause or disable lines update it. A line ending in `, spectating` means the game is locked and no unlocks are submitted, so the session is reported as not tracked. `Load started` gives only the configured mode.
    - **Time.** Log lines carry no source time. Observations record their receipt time and mark the source time as unavailable.
    - **Log volume.** Late observations must not be lost to the current 128 KiB stderr capture limit. The spike measures log volume, and the capture is resized or streamed if needed.
    - **Raw logs.** Raw logs are never retained beyond parsing. Receipts never contain the username, display name or token.
@@ -151,7 +155,7 @@ rcheevos v12.5.0 provides `rc_api_init_login_request`:
      4. **Token rotation.** Whether a password login rotates or invalidates the account's existing token, which would sign the player's other emulators out. Whether a token login returns the same token.
      5. **TLS backend.** The qualified build's SSL backend, and whether it validates certificates.
      6. **Configuration re-read.** Once RetroArch logs that it has loaded its configuration, the spike deletes the file. It then checks that sign-in and the session continue, to show whether RetroArch re-reads it.
-     7. **Recognized game.** A Casual session with the player's own prepared DINOPREHÍS! English copy shows the host, sign-in, `Identified game`, `Game … loaded` and any `Subset` lines. The copy's RetroAchievements hash is `7936b12937a175abb39e199c9feed508`, for game 30164.
+     7. **Recognized game.** A Casual session with the player's own prepared DINOPREHÍS! English copy shows the host, sign-in, `Identified game` and `Game … loaded` lines. The spike also records whether any per-set evidence appears. The copy's RetroAchievements hash is `7936b12937a175abb39e199c9feed508`, for game 30164.
      8. **Unrecognized file.** A run with an unrecognized file shows "Game not recognized".
      9. **Failure wording.** A deliberately invalid token and a network-blocked run each record their exact failure wording.
      10. **Log volume.** Log volume over a realistic session length, measured against the capture limit.
@@ -196,7 +200,8 @@ Tracked sessions can supply the observations that #24 and #37 need, while untrac
   - [token sign-in](https://github.com/libretro/RetroArch/blob/v1.22.2/deps/rcheevos/src/rc_client.c#L834)
   - [first presence ping](https://github.com/libretro/RetroArch/blob/v1.22.2/deps/rcheevos/src/rc_client.c#L1803)
   - [game loaded and mode](https://github.com/libretro/RetroArch/blob/v1.22.2/deps/rcheevos/src/rc_client.c#L1807)
-  - [subset loaded](https://github.com/libretro/RetroArch/blob/v1.22.2/deps/rcheevos/src/rc_client.c#L1812)
+  - [explicit subset load only](https://github.com/libretro/RetroArch/blob/v1.22.2/deps/rcheevos/src/rc_client.c#L1812)
+  - [all sets loaded from one response](https://github.com/libretro/RetroArch/blob/v1.22.2/deps/rcheevos/src/rc_client.c#L2257-L2281)
   - [identified game](https://github.com/libretro/RetroArch/blob/v1.22.2/deps/rcheevos/src/rc_client.c#L2231)
   - [identified game, short form](https://github.com/libretro/RetroArch/blob/v1.22.2/deps/rcheevos/src/rc_client.c#L2661)
   - [Hardcore-only leaderboards](https://github.com/libretro/RetroArch/blob/v1.22.2/deps/rcheevos/src/rc_client.c#L4897-L4903)
