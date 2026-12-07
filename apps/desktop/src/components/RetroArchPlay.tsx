@@ -18,6 +18,7 @@ import { displayPath, folderName, formatDate } from '../lib/format';
 import {
   applicationKeys,
   refreshRecentRetroArchPlay,
+  refreshSaveHistory,
   retroArchCopyRefused,
   retroArchPlayKey,
   retroArchLaunchOwner,
@@ -28,6 +29,7 @@ import {
   type RetroArchPlayTarget,
   type RetroArchSetupClient,
   type RetroArchSetupSystem,
+  type SavedSnapshot,
 } from '../lib/library-queries';
 import { RetroArchRecoveryFiles } from './RetroArchRecoveryFiles';
 
@@ -52,6 +54,7 @@ export function RetroArchPlay({
   gameBoyColorRaw = false,
   system = 'nes_famicom',
   profile = 'windows',
+  saveReview,
 }: {
   clientId: string;
   service: RetroArchSetupClient;
@@ -70,12 +73,20 @@ export function RetroArchPlay({
   gameBoyColorRaw?: boolean;
   system?: RetroArchSetupSystem;
   profile?: NonNullable<ReturnType<typeof retroArchPlayProfile>>;
+  saveReview?: { snapshot: SavedSnapshot; checkedSystemId: number } | undefined;
 }) {
-  const [keepLocalSaveSelected, setKeepLocalSave] = useState(false);
+  const reviewedSave = saveReview?.snapshot;
+  const reviewedContext = reviewedSave?.context;
+  const reviewingCartridgeSave = reviewedContext?.format === 'srm';
+  const reviewedCheckpointId =
+    reviewedContext?.format === 'retroarch_state_auto' ? reviewedSave?.id : undefined;
+  const [keepLocalSaveSelected, setKeepLocalSave] = useState(reviewingCartridgeSave);
   const [keepCheckpointSelected, setKeepCheckpoint] = useState(false);
-  const [checkpointOpen, setCheckpointOpen] = useState(false);
-  const [saveHistoryOpen, setSaveHistoryOpen] = useState(false);
-  const [snapshotId, setSnapshotId] = useState('');
+  const [checkpointOpen, setCheckpointOpen] = useState(reviewedCheckpointId !== undefined);
+  const [saveHistoryOpen, setSaveHistoryOpen] = useState(reviewingCartridgeSave);
+  const [snapshotId, setSnapshotId] = useState(
+    reviewingCartridgeSave ? (reviewedSave?.id ?? '') : '',
+  );
   const inputId = useId();
   const snapshotSelect = useRef<HTMLSelectElement>(null);
   const checkpointDetails = useRef<HTMLDetailsElement>(null);
@@ -312,6 +323,12 @@ export function RetroArchPlay({
       if (checkpointStored) setKeepCheckpoint(false);
       if (
         checkpointStored ||
+        (result?.state === 'process_exited' && result.receipt.saveCapture?.state === 'stored')
+      ) {
+        void refreshSaveHistory(queryClient, clientId);
+      }
+      if (
+        checkpointStored ||
         (request.session === 'record_checkpoint' &&
           error instanceof ApplicationError &&
           error.code === 'invalid_save_snapshot')
@@ -352,8 +369,25 @@ export function RetroArchPlay({
       (expectedOwnerGameId !== undefined || homeColor) &&
       launch.variables?.ownerGameId === (expectedOwnerGameId ?? null) &&
       retroArchCopyRefused(launch.data, launch.error);
+  const canReviewSave = reviewingCartridgeSave
+    ? hasSaveScope
+    : reviewedCheckpointId !== undefined && hasCheckpointScope;
+  const currentSaveContext =
+    !reviewedContext ||
+    (canReviewSave &&
+      reviewedSave?.copyId === copyId &&
+      reviewedSave.copySha256 === sourceSha256 &&
+      reviewedContext.systemId === saveReview?.checkedSystemId &&
+      reviewedContext.pageGameId === pageGameId &&
+      reviewedContext.raHash === raHash &&
+      (reviewedContext.ownerGameId ?? null) === (expectedOwnerGameId ?? null) &&
+      reviewedContext.accountObserved == null &&
+      reviewedContext.modeObserved == null);
   const canStart =
-    allowStart && !needsCopyCheck && (!needsListingCapture || listingCaptureSha256 !== undefined);
+    allowStart &&
+    currentSaveContext &&
+    !needsCopyCheck &&
+    (!needsListingCapture || listingCaptureSha256 !== undefined);
   const snapshots = history.data?.pages.flatMap((page) => page.snapshots) ?? [];
   const selectedSave = snapshots.find((snapshot) => snapshot.id === snapshotId);
   const hasSelection = keepLocalSave && snapshotId !== '';
@@ -362,11 +396,20 @@ export function RetroArchPlay({
   const checkpointMatchesOwner =
     expectedOwnerGameId === undefined ||
     (checkpoint.data?.context?.ownerGameId ?? null) === expectedOwnerGameId;
+  const selectedCheckpointUnavailable =
+    reviewedCheckpointId !== undefined &&
+    checkpoint.isSuccess &&
+    checkpoint.data?.id !== reviewedCheckpointId;
   const resumePoint =
-    hasCheckpointScope && !keepLocalSave && !checkpoint.isError && checkpointMatchesOwner
+    hasCheckpointScope &&
+    !keepLocalSave &&
+    !checkpoint.isError &&
+    checkpointMatchesOwner &&
+    !selectedCheckpointUnavailable
       ? checkpoint.data
       : null;
-  const reviewCheckpoint = hasCheckpointScope && !keepLocalSave && checkpoint.isError;
+  const reviewCheckpoint =
+    hasCheckpointScope && !keepLocalSave && (checkpoint.isError || selectedCheckpointUnavailable);
   const shouldKeepCheckpoint = !keepLocalSave && !resumePoint && keepCheckpoint;
   const showHistory = saveHistoryOpen && hasSaveScope;
   const matchesSelectedSave = (
@@ -716,6 +759,7 @@ export function RetroArchPlay({
       {(hasCheckpointScope || canExportCheckpoint) && !keepLocalSave && (
         <details
           ref={checkpointDetails}
+          open={checkpointOpen}
           onToggle={(event) => setCheckpointOpen(event.currentTarget.open)}
         >
           <summary>Checkpoint</summary>
@@ -733,7 +777,7 @@ export function RetroArchPlay({
                 Play from start
               </Button>
             )}
-            {reviewCheckpoint && (
+            {checkpoint.isError && (
               <Button
                 type="button"
                 size="sm"
@@ -784,9 +828,15 @@ export function RetroArchPlay({
         {canExportCheckpoint && !keepLocalSave && reportedCheckpoint && !checkpointOpen && (
           <p>Open Checkpoint to export the recovery file.</p>
         )}
+        {reviewedContext && !currentSaveContext && pageGameId !== undefined && (
+          <p>This save’s recorded game or session differs from the current copy check.</p>
+        )}
         {reviewCheckpoint && (
           <p>
-            The saved checkpoint could not be verified. Open Checkpoint to retry or play from start.
+            {selectedCheckpointUnavailable
+              ? 'The selected checkpoint could not be verified.'
+              : 'The saved checkpoint could not be verified. Open Checkpoint to retry.'}
+            {canStart && saved.data && ' You can play from the start.'}
           </p>
         )}
         {!reviewCheckpoint &&

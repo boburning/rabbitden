@@ -1,0 +1,153 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT snapshot.id, snapshot.copy_id, snapshot.copy_sha256, snapshot.file_name,\n                      snapshot.captured_at, snapshot.size_bytes, snapshot.sha256,\n                      snapshot.context AS \"context: Json<RetroArchSaveContext>\",\n                      copy.file_name AS \"copy_file_name?\", copy.path AS \"copy_path?\",\n                      copy.sha256 AS \"current_sha256?\",\n                      (copy.availability = 'present') AS \"copy_available?: bool\"\n               FROM save_snapshots AS snapshot\n               LEFT JOIN library_entries AS copy ON copy.id = snapshot.copy_id\n               WHERE snapshot.sequence <= coalesce(? - 1, 9223372036854775807)\n               ORDER BY snapshot.sequence DESC LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "save_snapshots",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "copy_id",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "save_snapshots",
+            "name": "copy_id"
+          }
+        }
+      },
+      {
+        "name": "copy_sha256",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "save_snapshots",
+            "name": "copy_sha256"
+          }
+        }
+      },
+      {
+        "name": "file_name",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "save_snapshots",
+            "name": "file_name"
+          }
+        }
+      },
+      {
+        "name": "captured_at",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "save_snapshots",
+            "name": "captured_at"
+          }
+        }
+      },
+      {
+        "name": "size_bytes",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "save_snapshots",
+            "name": "size_bytes"
+          }
+        }
+      },
+      {
+        "name": "sha256",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "save_snapshots",
+            "name": "sha256"
+          }
+        }
+      },
+      {
+        "name": "context: Json<RetroArchSaveContext>",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "save_snapshots",
+            "name": "context"
+          }
+        }
+      },
+      {
+        "name": "copy_file_name?",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_entries",
+            "name": "file_name"
+          }
+        }
+      },
+      {
+        "name": "copy_path?",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_entries",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "name": "current_sha256?",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_entries",
+            "name": "sha256"
+          }
+        }
+      },
+      {
+        "name": "copy_available?: bool",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "448fc1e82f17c462dd6d3b7a7a59e31b844a36874636f2ce2f3c6a4f82536039"
+}

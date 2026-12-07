@@ -1,5 +1,8 @@
 use super::{AppState, CommandError};
-use rabbitden_core::{SaveRestore, SaveSnapshot, SaveSnapshotPage, capabilities};
+use rabbitden_core::{
+    SaveHistoryPage, SaveHistorySelection, SaveRestore, SaveSnapshot, SaveSnapshotPage,
+    capabilities,
+};
 use std::path::Path;
 use tauri::State;
 
@@ -20,6 +23,41 @@ pub(crate) async fn snapshot_selected_save(
         .snapshot_selected_save(&copy_id, &copy_sha256, Path::new(&path))
         .await
         .map(Some)
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn get_save_history(
+    state: State<'_, AppState>,
+    before: Option<String>,
+) -> Result<Option<SaveHistoryPage>, CommandError> {
+    if !capabilities().local_inventory {
+        return Ok(None);
+    }
+    state
+        .library()
+        .await?
+        .save_history(before.as_deref())
+        .await
+        .map(Some)
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn get_save_history_selection(
+    state: State<'_, AppState>,
+    snapshot_id: String,
+) -> Result<Option<SaveHistorySelection>, CommandError> {
+    if !capabilities().local_inventory {
+        return Ok(None);
+    }
+    state
+        .library()
+        .await?
+        .save_history_selection(&snapshot_id)
+        .await
         .map_err(CommandError::inventory)
 }
 

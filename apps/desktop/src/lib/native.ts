@@ -1212,6 +1212,12 @@ export const retroAchievementsProfiles = {
     unwrapCommand(await commands.selectRaProfile(accountUlid)),
 };
 
+export const saveHistory = {
+  list: async (before: string | null) => unwrapCommand(await commands.getSaveHistory(before)),
+  open: async (snapshotId: string) =>
+    unwrapCommand(await commands.getSaveHistorySelection(snapshotId)),
+};
+
 export const manualSaves = {
   list: async (copyId: string, before: string | null) =>
     unwrapCommand(await commands.getManualSaveSnapshots(copyId, before)),

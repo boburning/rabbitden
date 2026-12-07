@@ -1,5 +1,5 @@
 import type { LibraryEntry, LibraryRoot } from '@rabbitden/contracts';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate } from '@tanstack/react-router';
 import { AlertCircle, Info, Search, ShieldCheck, X } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
@@ -14,16 +14,18 @@ import {
   libraryPageQueryOptions,
   libraryScanKey,
   usePreparedOpenOverview,
+  type SavedSnapshot,
 } from '../lib/library-queries';
 import {
   libraryPageRequest,
   shelfPaginationState,
   validateLibrarySearch,
 } from '../lib/library-search';
-import type { LibrarySearch } from '../lib/library-search';
+import type { LibrarySearch, LibrarySelectedCopy } from '../lib/library-search';
 import { FileDetails } from './FileDetails';
 import { FileTable } from './FileTable';
 import { LibraryPageNavigation } from './LibraryPageNavigation';
+import { LibrarySaveHistory } from './LibrarySaveHistory';
 import { IndeterminateProgress } from './ui/indeterminate-progress';
 import { Input } from './ui/input';
 import { NativeSelect } from './ui/native-select';
@@ -98,7 +100,9 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
   const [returnCopy, setReturnCopy] = useState(historyCopy);
   if (
     returnCopy &&
-    (historyCopy?.id !== returnCopy.id || historyCopy.sha256 !== returnCopy.sha256)
+    (historyCopy?.id !== returnCopy.id ||
+      historyCopy.sha256 !== returnCopy.sha256 ||
+      historyCopy.snapshotId !== returnCopy.snapshotId)
   ) {
     setReturnCopy(undefined);
   }
@@ -204,9 +208,9 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
     });
   }
 
-  function reportRelink(fileName: string, focus: boolean) {
+  function reportRelink(fileName: string, focus: boolean, retainReview: boolean) {
     setPageNotice({ text: `Linked ${fileName} to this copy.`, focus });
-    setReconciledCursor(null);
+    setReconciledCursor(retainReview ? (search.cursor ?? null) : null);
     if (search.cursor) {
       onSearchChange(validateLibrarySearch({ ...search, cursor: null }), true);
     }
@@ -373,7 +377,7 @@ function InventoryResults({
   onRelinked,
 }: {
   entries: readonly LibraryEntry[] | undefined;
-  returnCopy: Pick<LibraryEntry, 'id' | 'sha256'> | undefined;
+  returnCopy: LibrarySelectedCopy | undefined;
   onReturnHandled: () => void;
   keepSelectionOffPage: boolean;
   rootIndex: ReadonlyMap<string, LibraryRoot>;
@@ -383,28 +387,77 @@ function InventoryResults({
   error: Error | null;
   onRetry: () => void;
   onClearFilters: () => void;
-  onRelinked: (fileName: string, focus: boolean) => void;
+  onRelinked: (fileName: string, focus: boolean, retainReview: boolean) => void;
 }) {
+  const { client } = useApplication();
   const navigate = useNavigate({ from: '/library' });
   const historyCopy = useLocation({ select: (location) => location.state.librarySelectedCopy });
-  // A prepared copy can be opened directly even when it falls outside the current page.
+  // A verified preparatory open or save review can select a copy outside the current page.
   const [selection, setSelection] = useState<{
     entry: LibraryEntry;
-    prepared: boolean;
+    offPage: boolean;
     focus?: boolean;
+    snapshot?: SavedSnapshot;
   } | null>();
-  if (selection === undefined && returnCopy && entries && !waiting && !error) {
+  async function readSaveReview(snapshotId: string, copyId: string, sha256: string) {
+    const opened = await client.saveHistory?.open(snapshotId);
+    if (
+      opened?.entry.id !== copyId ||
+      opened.entry.sha256 !== sha256 ||
+      opened.snapshot.id !== snapshotId ||
+      opened.snapshot.copyId !== copyId ||
+      opened.snapshot.copySha256 !== sha256
+    ) {
+      throw new ApplicationError({
+        code: 'library_changed',
+        message: 'This save belongs to a copy version that is no longer available.',
+      });
+    }
+    return opened;
+  }
+  const returningSnapshot = returnCopy?.snapshotId;
+  const returnReview = useQuery({
+    queryKey: [
+      ...applicationKeys.saveHistory(client.id),
+      'return',
+      returningSnapshot,
+      returnCopy?.id,
+      returnCopy?.sha256,
+    ],
+    queryFn:
+      returnCopy && returningSnapshot
+        ? () => readSaveReview(returningSnapshot, returnCopy.id, returnCopy.sha256)
+        : skipToken,
+    enabled: selection === undefined,
+    networkMode: 'always',
+    retry: false,
+    gcTime: 0,
+  });
+  if (selection === undefined && returnReview.data) {
+    setSelection({ ...returnReview.data, offPage: true, focus: true });
+  } else if (
+    selection === undefined &&
+    returnCopy &&
+    !returningSnapshot &&
+    entries &&
+    !waiting &&
+    !error
+  ) {
     const entry = entries.find(
       ({ id, sha256 }) => id === returnCopy.id && sha256 === returnCopy.sha256,
     );
-    setSelection(entry ? { entry, prepared: false, focus: true } : null);
+    setSelection(entry ? { entry, offPage: false, focus: true } : null);
   }
   const current = entries?.find((entry) => entry.id === selection?.entry.id);
   const selected =
-    current ??
-    (entries === undefined || keepSelectionOffPage || selection?.prepared
-      ? selection?.entry
-      : null);
+    selection?.snapshot && current && current.sha256 !== selection.snapshot.copySha256
+      ? null
+      : selection?.snapshot && current && current.scannedAt < selection.entry.scannedAt
+        ? selection.entry
+        : (current ??
+          (entries === undefined || keepSelectionOffPage || selection?.offPage
+            ? selection?.entry
+            : null));
   // Adopt a newer observation before rendering children so a loading gap cannot restore older evidence.
   if (selection && selected !== selection.entry) {
     setSelection(selected ? { ...selection, entry: selected } : null);
@@ -413,20 +466,48 @@ function InventoryResults({
   const resultsRegion = useRef<HTMLDivElement>(null);
   const invoker = useRef<HTMLButtonElement | null>(null);
   const restoreFocus = useRef(false);
+  const pendingReview = useRef<HTMLButtonElement | null>(null);
+  const review = useMutation({
+    mutationFn: ({ snapshot }: { snapshot: SavedSnapshot; control?: HTMLButtonElement }) =>
+      readSaveReview(snapshot.id, snapshot.copyId, snapshot.copySha256),
+    onSuccess: (opened, { snapshot, control }) => {
+      if (!control) {
+        setSelection((current) =>
+          current?.snapshot?.id === snapshot.id
+            ? { ...current, entry: opened.entry, snapshot: opened.snapshot }
+            : current,
+        );
+        return;
+      }
+      if (pendingReview.current !== control || !control.isConnected) return;
+      invoker.current = control;
+      setSelection({ ...opened, offPage: true, focus: document.activeElement === control });
+      updateReturnCopy(opened.entry, opened.snapshot.id);
+    },
+    networkMode: 'always',
+    retry: false,
+  });
 
   useEffect(() => {
     if (returnCopy && selection !== undefined) onReturnHandled();
   }, [onReturnHandled, returnCopy, selection]);
 
-  function updateReturnCopy(entry?: LibraryEntry) {
-    if (!historyCopy) return;
+  function updateReturnCopy(entry?: LibraryEntry, snapshotId?: string) {
+    if (!historyCopy && !snapshotId) return;
     void navigate({
       search: true,
       replace: true,
       resetScroll: false,
       state: ({ librarySelectedCopy: _previous, ...current }) =>
         entry
-          ? { ...current, librarySelectedCopy: { id: entry.id, sha256: entry.sha256 } }
+          ? {
+              ...current,
+              librarySelectedCopy: {
+                id: entry.id,
+                sha256: entry.sha256,
+                ...(snapshotId ? { snapshotId } : {}),
+              },
+            }
           : current,
     });
   }
@@ -458,6 +539,25 @@ function InventoryResults({
         tabIndex={-1}
         aria-busy={waiting}
       >
+        {returningSnapshot && selection === undefined && returnReview.isError && (
+          <PageReadFailure
+            error={returnReview.error}
+            retained={false}
+            retry={() => void returnReview.refetch()}
+          />
+        )}
+        {client.saveHistory && (
+          <LibrarySaveHistory
+            clientId={client.id}
+            service={client.saveHistory}
+            opening={review.isPending ? review.variables.snapshot.id : undefined}
+            openError={review.variables?.control === pendingReview.current ? review.error : null}
+            onReview={({ snapshot }, control) => {
+              pendingReview.current = control;
+              review.mutate({ snapshot, control });
+            }}
+          />
+        )}
         {error && (
           <PageReadFailure error={error} retained={entries !== undefined} retry={onRetry} />
         )}
@@ -482,8 +582,9 @@ function InventoryResults({
               rootIndex={rootIndex}
               selectedId={selected?.id ?? null}
               onSelect={(entry, control) => {
+                pendingReview.current = null;
                 invoker.current = control;
-                setSelection({ entry, prepared: false });
+                setSelection({ entry, offPage: false });
                 updateReturnCopy(entry);
               }}
             />
@@ -500,17 +601,41 @@ function InventoryResults({
       </div>
       {selected && (
         <FileDetails
-          key={`${selected.id}-${selected.sha256}`}
+          key={`${selected.id}-${selected.sha256}-${selection?.snapshot?.id ?? ''}`}
           entry={selected}
           sample={sample}
-          onRelinked={onRelinked}
-          focusPrepared={selection?.prepared ? selection.focus : undefined}
-          focusOnReturn={selection?.prepared === false && selection.focus === true}
+          onRelinked={async (fileName, focus) => {
+            const snapshot = selection?.snapshot;
+            if (snapshot) {
+              // Relink already succeeded. A read failure is reported by the save review.
+              await review.mutateAsync({ snapshot }).catch(() => undefined);
+            }
+            onRelinked(fileName, focus, snapshot !== undefined);
+          }}
+          focusDirect={selection?.offPage ? selection.focus : undefined}
+          saveSnapshot={selection?.snapshot}
+          linkedSaveRead={
+            selection?.snapshot &&
+            !review.variables?.control &&
+            review.variables?.snapshot.id === selection.snapshot.id &&
+            (review.isPending || review.isError)
+              ? {
+                  error: review.error,
+                  pending: review.isPending,
+                  retry: () => {
+                    if (selection.snapshot) review.mutate({ snapshot: selection.snapshot });
+                  },
+                }
+              : undefined
+          }
+          focusOnReturn={selection?.offPage === false && selection.focus === true}
           onPreparedOpened={(entry, focus) => {
-            setSelection({ entry, prepared: true, focus });
+            pendingReview.current = null;
+            setSelection({ entry, offPage: true, focus });
             updateReturnCopy();
           }}
           onClose={() => {
+            pendingReview.current = null;
             restoreFocus.current = true;
             setSelection(null);
             updateReturnCopy();

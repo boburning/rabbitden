@@ -159,6 +159,8 @@ export const commands = {
 	verifySaveHandoff: (receipt: string, source: string, options?: InvokeOptions) => typedError<SaveComparison | null, CommandError_Serialize>(__TAURI_INVOKE("verify_save_handoff", { receipt, source }, options)),
 	keepSaveHandoffCopy: (receipt: string, source: string, reviewed: SaveComparison, destination: string, options?: InvokeOptions) => typedError<SaveRestore_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("keep_save_handoff_copy", { receipt, source, reviewed, destination }, options)),
 	snapshotSelectedSave: (copyId: string, copySha256: string, path: string, options?: InvokeOptions) => typedError<SaveSnapshot_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("snapshot_selected_save", { copyId, copySha256, path }, options)),
+	getSaveHistory: (before: string | null, options?: InvokeOptions) => typedError<SaveHistoryPage_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_save_history", { before }, options)),
+	getSaveHistorySelection: (snapshotId: string, options?: InvokeOptions) => typedError<SaveHistorySelection_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_save_history_selection", { snapshotId }, options)),
 	getManualSaveSnapshots: (copyId: string, before: string | null, options?: InvokeOptions) => typedError<SaveSnapshotPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_manual_save_snapshots", { copyId, before }, options)),
 	exportManualSaveSnapshot: (copyId: string, snapshotId: string, destination: string, options?: InvokeOptions) => typedError<SaveRestore_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("export_manual_save_snapshot", { copyId, snapshotId, destination }, options)),
 	createRestoreDestinationBackup: (destination: RestoreDestination, reviewedDatabasePath: string, output: string, options?: InvokeOptions) => typedError<WorkspaceBackup_Serialize, CommandError_Serialize>(__TAURI_INVOKE("create_restore_destination_backup", { destination, reviewedDatabasePath, output }, options)),
@@ -2533,6 +2535,48 @@ export type SaveFileExport_Serialize = {
 	sizeBytes: number,
 	sha256: string,
 	directorySyncError: string | null,
+};
+
+export type SaveHistoryCopyState = "current" | "missing" | "earlier_version" | "unavailable";
+
+export type SaveHistoryEntry = SaveHistoryEntry_Serialize | SaveHistoryEntry_Deserialize;
+
+export type SaveHistoryEntry_Deserialize = {
+	snapshot: SaveSnapshot_Deserialize,
+	copyFileName?: string | null,
+	copyPath?: string | null,
+	copyState: SaveHistoryCopyState,
+};
+
+export type SaveHistoryEntry_Serialize = {
+	snapshot: SaveSnapshot_Serialize,
+	copyFileName: string | null,
+	copyPath: string | null,
+	copyState: SaveHistoryCopyState,
+};
+
+export type SaveHistoryPage = SaveHistoryPage_Serialize | SaveHistoryPage_Deserialize;
+
+export type SaveHistoryPage_Deserialize = {
+	entries: SaveHistoryEntry_Deserialize[],
+	nextBefore?: string | null,
+};
+
+export type SaveHistoryPage_Serialize = {
+	entries: SaveHistoryEntry_Serialize[],
+	nextBefore: string | null,
+};
+
+export type SaveHistorySelection = SaveHistorySelection_Serialize | SaveHistorySelection_Deserialize;
+
+export type SaveHistorySelection_Deserialize = {
+	entry: LibraryEntry_Deserialize,
+	snapshot: SaveSnapshot_Deserialize,
+};
+
+export type SaveHistorySelection_Serialize = {
+	entry: LibraryEntry_Serialize,
+	snapshot: SaveSnapshot_Serialize,
 };
 
 export type SaveRestore = SaveRestore_Serialize | SaveRestore_Deserialize;

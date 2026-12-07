@@ -10,20 +10,22 @@ import { Button } from '@/components/ui/button';
 
 import { ApplicationError, errorMessage } from '../lib/errors';
 import { displayPath, formatBytes, formatDate } from '../lib/format';
-import { applicationKeys, type ManualSaveClient } from '../lib/library-queries';
+import { applicationKeys, refreshSaveHistory, type ManualSaveClient } from '../lib/library-queries';
 
 export function ManualSaveSnapshots({
   clientId,
   copyId,
   copySha256,
   service,
+  initiallyOpen = false,
 }: {
   clientId: string;
   copyId: string;
   copySha256: string;
   service: ManualSaveClient;
+  initiallyOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initiallyOpen);
   const queryClient = useQueryClient();
   const queryKey = applicationKeys.manualSaveSnapshots(clientId, copyId);
   const mutationKey = [...queryKey, 'change'] as const;
@@ -45,7 +47,10 @@ export function ManualSaveSnapshots({
       if (!snapshot) return;
       const options = { queryKey, exact: true };
       await queryClient.cancelQueries(options);
-      await queryClient.invalidateQueries(options);
+      await Promise.all([
+        queryClient.invalidateQueries(options),
+        refreshSaveHistory(queryClient, clientId),
+      ]);
     },
     networkMode: 'always',
     retry: false,
@@ -61,7 +66,11 @@ export function ManualSaveSnapshots({
   const failure = keep.error ?? exportCopy.error;
 
   return (
-    <details className="detail-section" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <details
+      className="detail-section"
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
       <summary>Save snapshots</summary>
       {open && (
         <div className="ra-save-history">

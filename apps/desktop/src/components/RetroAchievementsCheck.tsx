@@ -58,6 +58,7 @@ import {
   useRetroAchievementsCheck,
   type RetroAchievementsRequest,
   type RetroArchPlayTarget,
+  type SavedSnapshot,
 } from '../lib/library-queries';
 import { NesPatchPreparation } from './NesPatchPreparation';
 import { RetroAchievementsProgress } from './RetroAchievementsProgress';
@@ -170,6 +171,7 @@ function probeStatus(result: RaHashStatus, system: string, extension: string) {
 export function RetroAchievementsCheck(
   request: RetroAchievementsRequest & {
     fileName: string;
+    reviewedSave?: SavedSnapshot | undefined;
     onPreparedOpened?: (entry: LibraryEntry) => void;
     renderCatalogPatch?: (suggestion: RaListingMatch | undefined, refresh: () => void) => ReactNode;
   },
@@ -483,7 +485,11 @@ export function RetroAchievementsCheck(
       return;
     router.history.replace(href, {
       ...state,
-      librarySelectedCopy: { id: request.copyId, sha256: request.sha256 },
+      librarySelectedCopy: {
+        id: request.copyId,
+        sha256: request.sha256,
+        ...(request.reviewedSave ? { snapshotId: request.reviewedSave.id } : {}),
+      },
     });
     // The link pushes the game next. Publish this separate Library entry first.
     router.history.flush();
@@ -617,6 +623,11 @@ export function RetroAchievementsCheck(
           gameBoyColorRaw={rawGameBoyColor && result?.observation?.rawInput === true}
           raHash={result?.observation?.raHash}
           profile={playProfile}
+          saveReview={
+            request.reviewedSave
+              ? { snapshot: request.reviewedSave, checkedSystemId: request.systemId }
+              : undefined
+          }
         />
       )}
       {result?.observation && (

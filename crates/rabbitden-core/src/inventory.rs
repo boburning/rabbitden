@@ -305,6 +305,24 @@ fn availability_key(availability: &Availability) -> &'static str {
     }
 }
 
+pub(crate) async fn entry_at_version(
+    connection: &mut SqliteConnection,
+    copy_id: &str,
+    sha256: &str,
+) -> Result<Option<LibraryEntry>> {
+    sqlx::query_as!(
+        StoredEntry,
+        "SELECT id, root_id, path, relative_path, file_name, extension, size_bytes, sha256, availability, first_seen_at, scanned_at
+         FROM library_entries WHERE id = ? AND sha256 = ?",
+        copy_id,
+        sha256,
+    )
+    .fetch_optional(connection)
+    .await?
+    .map(TryInto::try_into)
+    .transpose()
+}
+
 pub(crate) async fn entry_at_path(
     connection: &mut SqliteConnection,
     root: &str,

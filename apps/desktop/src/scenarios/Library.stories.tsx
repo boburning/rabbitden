@@ -9,6 +9,7 @@ import { sampleLibrary } from '../lib/samples';
 import { ApplicationScenario } from './ApplicationScenario';
 import {
   createLibraryScenario,
+  createPagedLibraryScenario,
   createScanActivityScenario,
   fixtureScanReport,
 } from './library-scenarios';
@@ -103,6 +104,335 @@ const earlierManualSave = {
   copySha256: 'a'.repeat(64),
   fileName: 'Earlier save.srm',
   capturedAt: '2026-01-01T15:00:00Z',
+};
+
+const historyCopy = {
+  ...exampleCartridge,
+  id: 'prepared-copy-with-history',
+  fileName: 'Prepared Pocket Circuit.gb',
+  path: '/example/Prepared/Prepared Pocket Circuit.gb',
+  sha256: 'c'.repeat(64),
+};
+const historySnapshot = {
+  ...manualSave,
+  id: 'prepared-copy-snapshot',
+  copyId: historyCopy.id,
+  copySha256: historyCopy.sha256,
+};
+type SaveHistory = NonNullable<ApplicationClient['saveHistory']>;
+const listSaveHistory = fn<SaveHistory['list']>();
+const openHistoryCopy = fn<SaveHistory['open']>();
+const listReviewedSaves = fn<ManualSaves['list']>();
+
+export const ReviewsASavedCopyAcrossHistoryPages: Story = {
+  args: {
+    scenario: 'offline',
+    client: {
+      ...createLibraryScenario('offline'),
+      saveHistory: { list: listSaveHistory, open: openHistoryCopy },
+      manualSaves: {
+        list: listReviewedSaves,
+        keep: async () => null,
+        exportCopy: async () => null,
+      },
+    },
+  },
+  beforeEach: () => {
+    const firstPage = {
+      entries: [
+        {
+          snapshot: historySnapshot,
+          copyFileName: historyCopy.fileName,
+          copyPath: historyCopy.path,
+          copyState: 'current' as const,
+        },
+        {
+          snapshot: { ...historySnapshot, id: 'distinct-copy-save', copyId: 'distinct-copy' },
+          copyFileName: historyCopy.fileName,
+          copyPath: '/example/Separate/Prepared Pocket Circuit.gb',
+          copyState: 'current' as const,
+        },
+      ],
+      nextBefore: historySnapshot.id,
+    };
+    listSaveHistory
+      .mockReset()
+      .mockRejectedValueOnce(new Error('Could not open the saved page.'))
+      .mockResolvedValueOnce(firstPage)
+      .mockRejectedValueOnce(new Error('Could not read the saved page.'))
+      .mockResolvedValueOnce({
+        entries: [
+          {
+            snapshot: earlierManualSave,
+            copyFileName: exampleCartridge.fileName,
+            copyPath: exampleCartridge.path,
+            copyState: 'earlier_version',
+          },
+        ],
+        nextBefore: null,
+      })
+      .mockResolvedValue(firstPage);
+    openHistoryCopy
+      .mockReset()
+      .mockResolvedValueOnce({ entry: exampleCartridge, snapshot: historySnapshot })
+      .mockResolvedValueOnce({ entry: historyCopy, snapshot: historySnapshot });
+    listReviewedSaves
+      .mockReset()
+      .mockResolvedValue({ snapshots: [historySnapshot], nextBefore: null });
+  },
+  play: async ({ canvas, userEvent }) => {
+    const summary = await canvas.findByText('Save history', { selector: 'summary' });
+    await userEvent.click(summary);
+    const retry = await canvas.findByRole('button', { name: 'Retry save history' });
+    retry.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(summary).toHaveFocus();
+    const preparedName = /Review saved copy of Prepared Pocket Circuit.*from \/example\/Prepared\//;
+    const duplicateName =
+      /Review saved copy of Prepared Pocket Circuit.*from \/example\/Separate\//;
+    const review = await canvas.findByRole('button', { name: preparedName });
+    await expect(canvas.getByRole('button', { name: duplicateName })).toBeVisible();
+    await expect(canvas.getAllByText('Saved version cccccccc')).toHaveLength(2);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Earlier saves' }));
+    await expect(await canvas.findByRole('alert')).toHaveTextContent(
+      'Could not load that save history page.',
+    );
+    await expect(review).toBeVisible();
+    await userEvent.click(await canvas.findByRole('button', { name: 'Earlier saves' }));
+    await expect(
+      await canvas.findByText('Kept for an earlier version of this file.'),
+    ).toBeVisible();
+    await expect(listSaveHistory).toHaveBeenLastCalledWith(historySnapshot.id);
+    await expect(canvas.queryByRole('button', { name: preparedName })).not.toBeInTheDocument();
+    await expect(canvas.queryByRole('button', { name: duplicateName })).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole('button', { name: 'Newer saves' }));
+    const currentReview = await canvas.findByRole('button', { name: preparedName });
+    await expect(listSaveHistory).toHaveBeenLastCalledWith(null);
+
+    currentReview.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByRole('alert')).toHaveTextContent('no longer available');
+    await expect(currentReview).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    const title = await canvas.findByRole('heading', { name: historyCopy.fileName });
+    await expect(title).toHaveFocus();
+    await expect(openHistoryCopy).toHaveBeenLastCalledWith(historySnapshot.id);
+    await waitFor(() => expect(listReviewedSaves).toHaveBeenCalledWith(historyCopy.id, null));
+    await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
+    await expect(currentReview).toHaveFocus();
+  },
+};
+
+const listHistoryWhileSaving = fn<SaveHistory['list']>();
+const keepWhileOpeningHistory = fn<ManualSaves['keep']>();
+let finishOldHistoryRead: () => void;
+
+export const RefreshesSaveHistoryWhenItsFirstReadIsPending: Story = {
+  args: {
+    scenario: 'offline',
+    client: {
+      ...createLibraryScenario('offline'),
+      saveHistory: { list: listHistoryWhileSaving, open: async () => null },
+      manualSaves: {
+        list: async () => ({ snapshots: [], nextBefore: null }),
+        keep: keepWhileOpeningHistory,
+        exportCopy: async () => null,
+      },
+    },
+  },
+  beforeEach: () => {
+    const stale = new Promise<Awaited<ReturnType<SaveHistory['list']>>>((resolve) => {
+      finishOldHistoryRead = () => resolve({ entries: [], nextBefore: null });
+    });
+    listHistoryWhileSaving
+      .mockReset()
+      .mockImplementationOnce(() => stale)
+      .mockResolvedValue({
+        entries: [
+          {
+            snapshot: manualSave,
+            copyFileName: exampleCartridge.fileName,
+            copyPath: exampleCartridge.path,
+            copyState: 'current',
+          },
+        ],
+        nextBefore: null,
+      });
+    keepWhileOpeningHistory.mockReset().mockResolvedValue(manualSave);
+  },
+  play: async ({ canvas, userEvent }) => {
+    try {
+      await userEvent.click(await canvas.findByText('Save history', { selector: 'summary' }));
+      await waitFor(() => expect(listHistoryWhileSaving).toHaveBeenCalledTimes(1));
+      await userEvent.click(
+        await canvas.findByRole('button', { name: 'View details for Pocket Circuit.gb' }),
+      );
+      await userEvent.click(await canvas.findByText('Save snapshots', { selector: 'summary' }));
+      await userEvent.click(await canvas.findByRole('button', { name: 'Keep a save file' }));
+      const recorded = await canvas.findByRole('button', {
+        name: /^Review saved copy of Pocket Circuit/,
+      });
+      await expect(keepWhileOpeningHistory).toHaveBeenCalledTimes(1);
+      finishOldHistoryRead();
+      await expect(recorded).toBeVisible();
+      await expect(canvas.queryByText('No saves kept yet.')).not.toBeInTheDocument();
+    } finally {
+      finishOldHistoryRead();
+    }
+  },
+};
+
+const savedGameBoyArchive = {
+  ...exampleCartridge,
+  id: 'game-boy-zip-with-save',
+  fileName: 'Pocket Circuit.zip',
+  path: '/example/Handheld/Pocket Circuit.zip',
+  extension: 'zip',
+};
+const gameBoyArchiveSave = {
+  ...manualSave,
+  id: 'game-boy-zip-entry',
+  copyId: savedGameBoyArchive.id,
+  context: {
+    systemId: 4,
+    pageGameId: 42,
+    raHash: 'd'.repeat(32),
+    listingCaptureSha256: 'a'.repeat(64),
+    contentSha256: 'b'.repeat(64),
+    retroarchVersion: '1.20.0',
+    executableSha256: 'c'.repeat(64),
+    coreSha256: 'd'.repeat(64),
+    format: 'srm',
+    accountObserved: null,
+    modeObserved: null,
+  },
+};
+
+export const OpensTheRecordedSystemForAnArchivedSave: Story = {
+  args: {
+    scenario: 'offline',
+    client: {
+      ...createPagedLibraryScenario({ raChecks: true }),
+      saveHistory: {
+        list: async () => ({
+          entries: [
+            {
+              snapshot: gameBoyArchiveSave,
+              copyFileName: savedGameBoyArchive.fileName,
+              copyPath: savedGameBoyArchive.path,
+              copyState: 'current',
+            },
+          ],
+          nextBefore: null,
+        }),
+        open: async () => ({ entry: savedGameBoyArchive, snapshot: gameBoyArchiveSave }),
+      },
+    },
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByText('Save history', { selector: 'summary' }));
+    await userEvent.click(
+      await canvas.findByRole('button', { name: /^Review saved copy of Pocket Circuit\.zip/ }),
+    );
+    const system = await canvas.findByRole('combobox', { name: 'Cartridge system' });
+    await expect(system).toHaveValue('4');
+  },
+};
+
+const movedHistoryCopy = {
+  ...historyCopy,
+  path: '/example/Relocated/Prepared Pocket Circuit.gb',
+  scannedAt: '2099-01-01T12:00:00Z',
+};
+const relinkHistoryCopy = fn<NonNullable<ApplicationClient['locateCartridge']>>();
+const readMovedHistoryCopy = fn<SaveHistory['open']>();
+let historyRelinked = false;
+const movedHistoryInventory = fixtureLibraryReads(relinkSnapshot, [], () =>
+  historyRelinked ? 'after-relink' : 'before-relink',
+);
+
+export const KeepsReviewingTheSameSaveAfterLocatingItsFile: Story = {
+  args: {
+    scenario: 'offline',
+    client: {
+      ...createLibraryScenario('offline'),
+      ...movedHistoryInventory,
+      saveHistory: {
+        list: async () => ({
+          entries: [
+            {
+              snapshot: historySnapshot,
+              copyFileName: historyCopy.fileName,
+              copyPath: historyRelinked ? movedHistoryCopy.path : historyCopy.path,
+              copyState: historyRelinked ? 'current' : 'missing',
+            },
+          ],
+          nextBefore: null,
+        }),
+        open: readMovedHistoryCopy,
+      },
+      manualSaves: {
+        list: async () => ({ snapshots: [historySnapshot], nextBefore: null }),
+        keep: async () => null,
+        exportCopy: async () => null,
+      },
+      locateCartridge: relinkHistoryCopy,
+    },
+  },
+  beforeEach: () => {
+    historyRelinked = false;
+    relinkHistoryCopy.mockReset().mockImplementation(async () => {
+      historyRelinked = true;
+      return {
+        copyId: movedHistoryCopy.id,
+        fileName: movedHistoryCopy.fileName,
+        path: movedHistoryCopy.path,
+      };
+    });
+    readMovedHistoryCopy
+      .mockReset()
+      .mockResolvedValueOnce({
+        entry: { ...historyCopy, availability: 'missing' },
+        snapshot: historySnapshot,
+      })
+      .mockRejectedValueOnce(new Error('The saved copy read was interrupted.'))
+      .mockResolvedValue({ entry: movedHistoryCopy, snapshot: historySnapshot });
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.selectOptions(
+      await canvas.findByRole('combobox', { name: 'File availability' }),
+      'missing',
+    );
+    await userEvent.click(await canvas.findByText('Save history', { selector: 'summary' }));
+    await userEvent.click(
+      await canvas.findByRole('button', { name: /^Review saved copy of Prepared Pocket Circuit/ }),
+    );
+    await userEvent.click(await canvas.findByRole('button', { name: 'Locate file' }));
+    await expect(
+      await canvas.findByText(`Linked ${historyCopy.fileName} to this copy.`),
+    ).toBeVisible();
+    const title = canvas.getByRole('heading', { name: historyCopy.fileName });
+    await expect(title).toBeVisible();
+    await expect(await canvas.findByRole('alert')).toHaveTextContent(
+      'File linked. Could not open its new location.',
+    );
+    await expect(canvas.queryByRole('button', { name: 'Locate file' })).not.toBeInTheDocument();
+    const retry = canvas.getByRole('button', { name: 'Retry reading file location' });
+    retry.focus();
+    await userEvent.keyboard('{Enter}');
+    const details = within(canvas.getByRole('complementary', { name: 'Selected file details' }));
+    await expect(await details.findByText(movedHistoryCopy.path)).toBeVisible();
+    await expect(title).toHaveFocus();
+    await expect(relinkHistoryCopy).toHaveBeenCalledTimes(1);
+    await expect(canvas.queryByRole('button', { name: 'Locate file' })).not.toBeInTheDocument();
+    await expect(canvas.getByText('Emulator compatibility is unknown.')).toBeVisible();
+    await expect(readMovedHistoryCopy).toHaveBeenNthCalledWith(3, historySnapshot.id);
+    const review = await canvas.findByRole('button', {
+      name: /Review saved copy of Prepared Pocket Circuit.*\/example\/Relocated\//,
+    });
+    await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
+    await expect(review).toHaveFocus();
+  },
 };
 
 export const KeepsAndExportsAManualSaveSnapshot: Story = {

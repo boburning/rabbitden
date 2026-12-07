@@ -8,6 +8,12 @@ The [published prototype](https://retroachievements-hub-concept.boburning.chatgp
 
 This update aligns requirements and existing issue ownership. It adds no application behavior, changes no delivery status and adds no F1 gate. The 475 passing Node entries are prototype tests; the 94 route/state entries are an inventory. Neither substitutes for native, account or accessibility acceptance. Existing production capabilities and their dated evidence below remain intact. Older prototype references retain their original dates and verification scope.
 
+## Browse desktop save history across file versions — 2026-12-06
+
+Library lists workspace save records in pages, including records for a prepared copy and records kept for earlier file versions. It shows one page at a time with the tracked file location and saved file version. **Review saved copy** opens the exact tracked file and its existing save controls. The saved emulator context stays attached to the review.
+
+Production Ubuntu 26.04 x64 under WSL2 with GTK and WebKitGTK 2.52.6 paged 52 isolated records, displayed the earlier ZIP version, and opened the exact prepared copy from the next page with keyboard focus. The real file picker relinked the prepared copy with the Missing filter active. The record count, earlier snapshot ID, source save and prepared bytes stayed intact. With RetroArch 1.20.0 and the pinned Snes9x core, reviewing an older checkpoint opened the fresh-start choice without launching or substituting the newer checkpoint. Returning from Achievements reopened that same older checkpoint. Reviewing and explicitly starting the qualified checkpoint loaded 823,432 bytes, confirmed by RetroArch. The games and adjacent save stayed intact. These observations cover local saves with achievement tracking off.
+
 ## Follow a verified move of a prepared copy — 2026-12-06
 
 Opening a prepared copy through its verified result or receipt records the selected Library copy ID. When you later use **Locate file** or RADen to verify its new location, **Prepared copies** follows that ID. The exported receipt retains its original path. Library can reopen the exact version at its current location. Library and RADen can rebuild it there.

@@ -1,8 +1,8 @@
 use crate::{
-    Error, Library, LibraryLocation, PlayMode, Result,
+    Error, Library, LibraryEntry, LibraryLocation, PlayMode, Result,
     backup::{StagedOutput, available_destination, file_error},
     fingerprint::{FingerprintError, LocalFingerprint, fingerprint_copy, fingerprint_reader},
-    jobs,
+    inventory, jobs,
     paths::{open_no_follow, require_private_save_workspace, workspace_files},
 };
 use serde::{Deserialize, Serialize};
@@ -90,6 +90,42 @@ struct SaveBytes {
 pub struct SaveSnapshotPage {
     pub snapshots: Vec<SaveSnapshot>,
     pub next_before: Option<String>,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveHistoryPage {
+    pub entries: Vec<SaveHistoryEntry>,
+    pub next_before: Option<String>,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveHistoryEntry {
+    pub snapshot: SaveSnapshot,
+    pub copy_file_name: Option<String>,
+    pub copy_path: Option<String>,
+    pub copy_state: SaveHistoryCopyState,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveHistorySelection {
+    pub entry: LibraryEntry,
+    pub snapshot: SaveSnapshot,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SaveHistoryCopyState {
+    Current,
+    Missing,
+    EarlierVersion,
+    Unavailable,
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
@@ -792,6 +828,94 @@ impl Library {
         Ok(snapshot)
     }
 
+    /// Read workspace save history without reading or modifying the saved file contents.
+    pub async fn save_history(&self, before: Option<&str>) -> Result<SaveHistoryPage> {
+        const PAGE_SIZE: usize = 50;
+
+        let mut read = self.pool.begin().await?;
+        let before = match before {
+            Some(id) => Some(
+                sqlx::query_scalar!("SELECT sequence FROM save_snapshots WHERE id = ?", id)
+                    .fetch_optional(&mut *read)
+                    .await?
+                    .ok_or_else(|| invalid("Choose a snapshot from the current save history"))?,
+            ),
+            None => None,
+        };
+        let limit = (PAGE_SIZE + 1) as i64;
+        let rows = sqlx::query!(
+            r#"SELECT snapshot.id, snapshot.copy_id, snapshot.copy_sha256, snapshot.file_name,
+                      snapshot.captured_at, snapshot.size_bytes, snapshot.sha256,
+                      snapshot.context AS "context: Json<RetroArchSaveContext>",
+                      copy.file_name AS "copy_file_name?", copy.path AS "copy_path?",
+                      copy.sha256 AS "current_sha256?",
+                      (copy.availability = 'present') AS "copy_available?: bool"
+               FROM save_snapshots AS snapshot
+               LEFT JOIN library_entries AS copy ON copy.id = snapshot.copy_id
+               WHERE snapshot.sequence <= coalesce(? - 1, 9223372036854775807)
+               ORDER BY snapshot.sequence DESC LIMIT ?"#,
+            before,
+            limit,
+        )
+        .fetch_all(&mut *read)
+        .await?;
+        read.commit().await?;
+        let next_before = (rows.len() > PAGE_SIZE).then(|| rows[PAGE_SIZE - 1].id.clone());
+        let entries = rows
+            .into_iter()
+            .take(PAGE_SIZE)
+            .map(|row| {
+                let copy_state = match row.current_sha256.as_deref() {
+                    None => SaveHistoryCopyState::Unavailable,
+                    Some(sha256) if sha256 != row.copy_sha256 => {
+                        SaveHistoryCopyState::EarlierVersion
+                    }
+                    Some(_) if row.copy_available == Some(true) => SaveHistoryCopyState::Current,
+                    Some(_) => SaveHistoryCopyState::Missing,
+                };
+                SaveHistoryEntry {
+                    snapshot: SaveSnapshot {
+                        id: row.id,
+                        copy_id: row.copy_id,
+                        copy_sha256: row.copy_sha256,
+                        file_name: row.file_name,
+                        captured_at: row.captured_at,
+                        size_bytes: row.size_bytes,
+                        sha256: row.sha256,
+                        context: row.context,
+                    },
+                    copy_file_name: row.copy_file_name,
+                    copy_path: row.copy_path,
+                    copy_state,
+                }
+            })
+            .collect();
+        Ok(SaveHistoryPage {
+            entries,
+            next_before,
+        })
+    }
+
+    /// Read the chosen save and its exact tracked copy for a history review.
+    pub async fn save_history_selection(&self, id: &str) -> Result<Option<SaveHistorySelection>> {
+        let mut read = self.pool.begin().await?;
+        let snapshot = sqlx::query_as!(
+            SaveSnapshot,
+            r#"SELECT id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256,
+                      context AS "context: Json<RetroArchSaveContext>"
+               FROM save_snapshots WHERE id = ?"#,
+            id,
+        )
+        .fetch_optional(&mut *read)
+        .await?
+        .ok_or_else(missing_snapshot)?;
+        let entry =
+            inventory::entry_at_version(&mut read, &snapshot.copy_id, &snapshot.copy_sha256)
+                .await?;
+        read.commit().await?;
+        Ok(entry.map(|entry| SaveHistorySelection { entry, snapshot }))
+    }
+
     /// List up to 50 saved records without loading their file contents.
     pub async fn save_snapshots(
         &self,
@@ -1295,6 +1419,120 @@ mod tests {
     #![allow(clippy::unwrap_used, reason = "fixture errors must fail the test")]
 
     use super::*;
+
+    #[tokio::test]
+    async fn save_history_pages_across_copies_and_keeps_earlier_versions_visible() {
+        let temp = tempfile::tempdir().unwrap();
+        let games = temp.path().join("games");
+        fs::create_dir(&games).unwrap();
+        let original = games.join("original.nes");
+        let second = games.join("separate.nes");
+        fs::write(&original, b"synthetic cartridge").unwrap();
+        fs::write(&second, b"separate playable bytes").unwrap();
+        let library = Library::open(temp.path().join("library.sqlite3"))
+            .await
+            .unwrap();
+        library.scan(&games).await.unwrap();
+        let copies = library.snapshot().await.unwrap().entries;
+        let original_copy = copies
+            .iter()
+            .find(|entry| entry.file_name == "original.nes")
+            .unwrap();
+        let separate_copy = copies
+            .iter()
+            .find(|entry| entry.file_name == "separate.nes")
+            .unwrap();
+        let file = temp.path().join("local.srm");
+        fs::write(&file, b"local save").unwrap();
+        let empty = library.save_history(None).await.unwrap();
+        assert!(empty.entries.is_empty());
+        assert!(empty.next_before.is_none());
+
+        let old = library
+            .snapshot_selected_save(&original_copy.id, &original_copy.sha256, &file)
+            .await
+            .unwrap();
+        let second_old = library
+            .snapshot_selected_save(&separate_copy.id, &separate_copy.sha256, &file)
+            .await
+            .unwrap();
+        let more = sqlx::query(
+            "WITH RECURSIVE extra(i) AS (
+                 VALUES (1) UNION ALL SELECT i + 1 FROM extra WHERE i < 50
+             )
+             INSERT INTO save_snapshots
+                 (id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256, content)
+             SELECT printf('%032x', extra.i), saved.copy_id, saved.copy_sha256, saved.file_name,
+                    saved.captured_at, saved.size_bytes, saved.sha256, saved.content
+             FROM save_snapshots AS saved CROSS JOIN extra WHERE saved.id = ?",
+        )
+        .bind(&second_old.id)
+        .execute(&library.pool)
+        .await
+        .unwrap();
+        assert_eq!(more.rows_affected(), 50);
+        let newest_page = library.save_history(None).await.unwrap();
+        assert_eq!(newest_page.entries.len(), 50);
+        let first_visible = &newest_page.entries[0];
+        assert_eq!(first_visible.copy_state, SaveHistoryCopyState::Current);
+        assert_eq!(
+            first_visible.copy_path.as_deref(),
+            Some(separate_copy.path.as_str())
+        );
+        let selected = library
+            .save_history_selection(&first_visible.snapshot.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(selected.entry.id, separate_copy.id);
+        assert_eq!(selected.entry.sha256, separate_copy.sha256);
+        assert_eq!(selected.snapshot.id, first_visible.snapshot.id);
+
+        fs::write(&original, b"same location, new cartridge bytes").unwrap();
+        fs::remove_file(&second).unwrap();
+        library.scan(&games).await.unwrap();
+        let earlier_page = library
+            .save_history(newest_page.next_before.as_deref())
+            .await
+            .unwrap();
+        assert!(earlier_page.next_before.is_none());
+        assert_eq!(earlier_page.entries.len(), 2);
+        assert_eq!(earlier_page.entries[0].snapshot.id, second_old.id);
+        assert_eq!(
+            earlier_page.entries[0].copy_state,
+            SaveHistoryCopyState::Missing
+        );
+        assert_eq!(earlier_page.entries[1].snapshot.id, old.id);
+        assert_eq!(
+            earlier_page.entries[1].snapshot.copy_sha256,
+            original_copy.sha256
+        );
+        assert_eq!(
+            earlier_page.entries[1].copy_state,
+            SaveHistoryCopyState::EarlierVersion
+        );
+        assert!(
+            library
+                .save_history_selection(&old.id)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            library
+                .save_history_selection(&second_old.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .entry
+                .availability,
+            crate::Availability::Missing,
+        );
+        assert!(matches!(
+            library.save_history(Some("unknown")).await,
+            Err(Error::InvalidSaveSnapshot(_))
+        ));
+    }
 
     #[tokio::test]
     async fn manual_save_keeps_the_selected_copy_version_and_exports_without_overwriting() {
