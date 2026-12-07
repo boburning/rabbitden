@@ -445,21 +445,36 @@ async fn rebuilds_the_recorded_unpatched_version_at_its_verified_location() {
         assert_eq!(result.status.code(), Some(code), "{result:?}");
         result.stdout
     };
+    let run_open_saved = |source_sha256: &str, extra: &[&str], json: bool| {
+        Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(root)
+            .args(["--data-dir", "workspace"])
+            .args(json.then_some("--json"))
+            .args([
+                "prepared-copy-history",
+                &source.id,
+                "open",
+                output_text,
+                "--source-sha256",
+                source_sha256,
+            ])
+            .args(extra)
+            .output()
+            .unwrap()
+    };
     let open_saved = |extra: &[&str], code| {
-        let stdout = history_command(
-            "workspace",
-            &source.id,
-            &[
-                &["open", output_text, "--source-sha256", &source.sha256][..],
-                extra,
-            ]
-            .concat(),
-            code,
-        );
-        serde_json::from_slice::<Value>(&stdout).unwrap()
+        let output = run_open_saved(&source.sha256, extra, true);
+        assert_eq!(output.status.code(), Some(code), "{output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let open_error = |source_sha256: &str, extra: &[&str]| {
+        let output = run_open_saved(source_sha256, extra, false);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        String::from_utf8(output.stderr).unwrap()
     };
     let before = library.library_overview().await.unwrap().revision;
     assert_eq!(open_saved(&[], 1)["state"], "output_missing");
+    assert!(open_error(&source.sha256, &[]).contains("recovery options with list --json"));
     let listing = history_command("workspace", &source.id, &["list"], 0);
     let listing: Value = serde_json::from_slice(&listing).unwrap();
     assert_eq!(listing["copies"].as_array().unwrap().len(), 1);
@@ -657,6 +672,11 @@ async fn rebuilds_the_recorded_unpatched_version_at_its_verified_location() {
     assert_eq!(library.library_overview().await.unwrap().revision, before);
     let limited = open_saved(&["--ra-source-mib", "1"], 1);
     assert_eq!(limited["state"], "read_limit_exceeded");
+    assert!(
+        open_error(&source.sha256, &["--ra-source-mib", "1"])
+            .contains("read limit prevented verification")
+    );
+    assert!(open_error(&stale_sha256, &[]).contains("source fingerprint from history"));
     assert_eq!(library.library_overview().await.unwrap().revision, before);
     let recovered = open_saved(&[], 0);
     assert_eq!(recovered["state"], "opened");

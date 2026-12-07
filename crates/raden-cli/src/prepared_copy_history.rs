@@ -207,9 +207,15 @@ fn report_open(outcome: &RaPreparedCopyOpen, json: bool) -> Result<u8> {
             Outcome::ReceiptNotRecorded => {
                 eprintln!("This preparation is no longer recorded in this workspace.");
             }
-            Outcome::SourceChanged => eprintln!("The original file changed since preparation."),
+            Outcome::SourceChanged => {
+                eprintln!(
+                    "Check that the original file is available and matches the source fingerprint from history."
+                );
+            }
             Outcome::OutputMissing => {
-                eprintln!("The prepared copy is missing. Rebuild it from its saved receipt.");
+                eprintln!(
+                    "The prepared copy is missing. Check its path and recovery options with list --json."
+                );
             }
             Outcome::OutputChanged => {
                 eprintln!("The prepared file differs from the recorded output.");
@@ -222,7 +228,9 @@ fn report_open(outcome: &RaPreparedCopyOpen, json: bool) -> Result<u8> {
             Outcome::LocationOccupied => {
                 eprintln!("Another Library copy occupies the recorded output location.");
             }
-            Outcome::ReadLimitExceeded => eprintln!("The prepared copy exceeds the read limit."),
+            Outcome::ReadLimitExceeded => {
+                eprintln!("A cartridge read limit prevented verification.")
+            }
         }
     }
     Ok(u8::from(!matches!(outcome, Outcome::Opened { .. })))
