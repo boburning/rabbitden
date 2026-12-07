@@ -2,11 +2,21 @@ use crate::{LibraryLocation, Result};
 use serde::{Deserialize, Serialize};
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
-#[derive(Clone, Copy, Deserialize, Serialize)]
+#[derive(Clone, Copy, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RetroArchRecoveryKind {
     CartridgeSave,
     Checkpoint,
+}
+
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+impl RetroArchRecoveryKind {
+    fn suffix(self) -> &'static str {
+        match self {
+            Self::CartridgeSave => ".srm",
+            Self::Checkpoint => ".state.auto",
+        }
+    }
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
@@ -17,7 +27,7 @@ pub struct RetroArchRecoveryFile {
     pub saved_sha256: String,
     pub size_bytes: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub checkpoint_record_sha256: Option<String>,
+    pub recovery_record_sha256: Option<String>,
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
@@ -75,18 +85,20 @@ pub async fn export_retroarch_recovery_file(
 }
 
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-pub(crate) async fn read_reviewed_checkpoint(
+pub(crate) async fn read_reviewed_recovery(
     location: LibraryLocation,
     copy_id: String,
     source_sha256: String,
+    kind: RetroArchRecoveryKind,
     selected: std::path::PathBuf,
     record_sha256: String,
-) -> Result<(CheckpointRecoveryRecord, crate::store::SaveBytes)> {
+) -> Result<(RecoveryRecord, crate::store::SaveBytes)> {
     tokio::task::spawn_blocking(move || {
         native::restore(
             &resolve_location(location)?,
             &copy_id,
             &source_sha256,
+            kind,
             &selected,
             &record_sha256,
         )
@@ -123,10 +135,10 @@ use windows as native;
 mod reader;
 
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-mod checkpoint;
+mod record;
 
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-pub(crate) use checkpoint::{CheckpointRecoveryRecord, CheckpointWorkspace, workspace_binding};
+pub(crate) use record::{RecoveryRecord, RecoveryWorkspace, workspace_binding};
 
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 fn current_workspace_binding(location: &LibraryLocation) -> Result<String> {
@@ -140,21 +152,23 @@ fn current_workspace_binding(location: &LibraryLocation) -> Result<String> {
 }
 
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-fn add_checkpoint_records(
+fn add_recovery_records(
     files: &mut RetroArchRecoveryFiles,
     directory: &std::path::Path,
     location: &LibraryLocation,
     copy_id: &str,
     source_sha256: &str,
+    kind: RetroArchRecoveryKind,
 ) {
     let Ok(binding) = current_workspace_binding(location) else {
         return;
     };
     for file in &mut files.files {
         if let Some(name) = std::path::Path::new(&file.path).file_name() {
-            file.checkpoint_record_sha256 = checkpoint::read(
+            file.recovery_record_sha256 = record::read(
                 &directory.join(name),
-                CheckpointWorkspace {
+                kind,
+                RecoveryWorkspace {
                     binding: &binding,
                     copy_id,
                     source_sha256,
@@ -169,23 +183,25 @@ fn add_checkpoint_records(
 }
 
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-fn read_checkpoint_and_payload(
+fn read_record_and_payload(
     source: &std::path::Path,
     location: &LibraryLocation,
     copy_id: &str,
     source_sha256: &str,
+    kind: RetroArchRecoveryKind,
     saved_sha256: &str,
     record_sha256: &str,
-) -> Result<(CheckpointRecoveryRecord, crate::store::SaveBytes)> {
+) -> Result<(RecoveryRecord, crate::store::SaveBytes)> {
     use crate::store::capture_verified_recovery_file;
 
     let (save, _) =
         capture_verified_recovery_file(source, &workspace_files(location)?, saved_sha256, || {
             reader::open_file(source)
         })?;
-    let (record, observed_sha256) = checkpoint::read(
+    let (record, observed_sha256) = record::read(
         source,
-        CheckpointWorkspace {
+        kind,
+        RecoveryWorkspace {
             binding: &current_workspace_binding(location)?,
             copy_id,
             source_sha256,
@@ -194,7 +210,7 @@ fn read_checkpoint_and_payload(
         save.fingerprint.size_bytes,
     )?;
     if observed_sha256 != record_sha256 {
-        return Err(checkpoint::record_error());
+        return Err(record::record_error());
     }
     Ok((record, save))
 }
@@ -243,15 +259,6 @@ mod windows {
     const NONCE_LENGTH: usize = 8;
     const FILE_PREFIX: &str = "retroarch-save-";
 
-    impl RetroArchRecoveryKind {
-        fn suffix(self) -> &'static str {
-            match self {
-                Self::CartridgeSave => ".srm",
-                Self::Checkpoint => ".state.auto",
-            }
-        }
-    }
-
     struct RecoveryFolder {
         path: PathBuf,
         _guard: (File, File),
@@ -272,9 +279,14 @@ mod windows {
         let mut files = reader::read(&folder.path, &folder.path, |name| {
             recovery_checksum(name, kind)
         })?;
-        if matches!(kind, RetroArchRecoveryKind::Checkpoint) {
-            add_checkpoint_records(&mut files, &folder.path, location, copy_id, source_sha256);
-        }
+        add_recovery_records(
+            &mut files,
+            &folder.path,
+            location,
+            copy_id,
+            source_sha256,
+            kind,
+        );
         Ok(files)
     }
 
@@ -326,21 +338,18 @@ mod windows {
         location: &LibraryLocation,
         copy_id: &str,
         source_sha256: &str,
+        kind: RetroArchRecoveryKind,
         selected: &Path,
         record_sha256: &str,
-    ) -> Result<(CheckpointRecoveryRecord, SaveBytes)> {
-        let (_cache, _folder, source, checksum) = read_selection(
-            location,
-            copy_id,
-            source_sha256,
-            RetroArchRecoveryKind::Checkpoint,
-            selected,
-        )?;
-        read_checkpoint_and_payload(
+    ) -> Result<(RecoveryRecord, SaveBytes)> {
+        let (_cache, _folder, source, checksum) =
+            read_selection(location, copy_id, source_sha256, kind, selected)?;
+        read_record_and_payload(
             &source,
             location,
             copy_id,
             source_sha256,
+            kind,
             &checksum,
             record_sha256,
         )
@@ -349,21 +358,17 @@ mod windows {
     pub(crate) async fn retain(
         channel: Option<Channel>,
         database: &Path,
-        copy_id: String,
-        source_sha256: String,
         content: Vec<u8>,
         fingerprint: LocalFingerprint,
-        record: Option<CheckpointRecoveryRecord>,
+        record: RecoveryRecord,
     ) -> Result<String> {
         let database = database.to_owned();
         tokio::task::spawn_blocking(move || {
-            let kind = if record.is_some() {
-                RetroArchRecoveryKind::Checkpoint
-            } else {
-                RetroArchRecoveryKind::CartridgeSave
-            };
+            let kind = record.kind()?;
+            let copy_id = &record.copy_id;
+            let source_sha256 = &record.source_sha256;
             let cache = crate::channel::hold_retroarch_cache(channel, &database)?;
-            let folder = recovery_folder(&cache, &copy_id, &source_sha256, kind, true)?
+            let folder = recovery_folder(&cache, copy_id, source_sha256, kind, true)?
                 .ok_or(Error::DataDirectoryUnavailable)?;
             let mut output = tempfile::Builder::new()
                 .prefix(".recovery-")
@@ -376,9 +381,7 @@ mod windows {
                 .and_then(|name| name.to_str())
                 .and_then(|name| name.strip_prefix(".recovery-"))
                 .ok_or_else(|| Error::UnsupportedPath(pending.clone()))?;
-            let record = record
-                .as_ref()
-                .and_then(|record| checkpoint::encode(record).ok());
+            let record = record::encode(&record).ok();
             let identity = record
                 .as_ref()
                 .map_or(nonce, |record| record.sha256.as_str());
@@ -420,7 +423,7 @@ mod windows {
                 .map_err(|error| file_error(&destination, error.error))?;
             if let Some(record) = record {
                 // Preserve the independent export path if the context cannot be kept.
-                let _ = checkpoint::publish(&destination, &record, || Ok(()));
+                let _ = record::publish(&destination, &record, || Ok(()));
             }
             Ok(name)
         })
@@ -451,11 +454,10 @@ mod windows {
             .split_once('-')?;
         let nonce = identity.len() == NONCE_LENGTH
             && identity.bytes().all(|byte| byte.is_ascii_alphanumeric());
-        let checkpoint = matches!(kind, RetroArchRecoveryKind::Checkpoint)
-            && checkpoint::is_record_sha256(identity);
+        let recorded = record::is_record_sha256(identity);
         (checksum.len() == 64
             && checksum.bytes().all(|byte| byte.is_ascii_hexdigit())
-            && (nonce || checkpoint))
+            && (nonce || recorded))
             .then_some(checksum)
     }
 }

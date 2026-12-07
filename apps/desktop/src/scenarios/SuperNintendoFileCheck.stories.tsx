@@ -194,7 +194,7 @@ const setup = {
   exportSave: async () => null,
   exportSaveReceipt: async () => null,
   exportRecovery: async () => null,
-  keepRecoveredCheckpoint: async () => null,
+  keepRecoveredFile: async () => null,
   compareSave: async () => null,
   readRecovery: async () => ({ files: [], truncated: false, changed: 0, unreadable: 0 }),
   readHistory: async () => ({ snapshots: [], nextBefore: null }),
@@ -545,7 +545,7 @@ const recoveredCheckpoint = {
 };
 const recoveryPath = '/fixture/recovery/retained.state.auto';
 const recoveryRecord = 'f'.repeat(64);
-const keepRecovered = fn<SetupClient['keepRecoveredCheckpoint']>();
+const keepRecovered = fn<SetupClient['keepRecoveredFile']>();
 let checkpointKept = false;
 let recoveryRecordVerified = true;
 
@@ -568,25 +568,28 @@ export const LibraryKeepsAReviewedCheckpointRecoveryRecord: Story = {
           sourceSha256 === recoveredCheckpoint.copySha256
             ? recoveredCheckpoint
             : null,
-        readRecovery: async () => ({
-          files: [
-            {
-              path: '/fixture/recovery/export-only.state.auto',
-              savedSha256: recoveredCheckpoint.sha256,
-              sizeBytes: recoveredCheckpoint.sizeBytes,
-            },
-            {
-              path: recoveryPath,
-              savedSha256: recoveredCheckpoint.sha256,
-              sizeBytes: recoveredCheckpoint.sizeBytes,
-              ...(recoveryRecordVerified ? { checkpointRecordSha256: recoveryRecord } : {}),
-            },
-          ],
+        readRecovery: async (_copyId, _sourceSha256, kind) => ({
+          files:
+            kind === 'checkpoint'
+              ? [
+                  {
+                    path: '/fixture/recovery/export-only.state.auto',
+                    savedSha256: recoveredCheckpoint.sha256,
+                    sizeBytes: recoveredCheckpoint.sizeBytes,
+                  },
+                  {
+                    path: recoveryPath,
+                    savedSha256: recoveredCheckpoint.sha256,
+                    sizeBytes: recoveredCheckpoint.sizeBytes,
+                    ...(recoveryRecordVerified ? { recoveryRecordSha256: recoveryRecord } : {}),
+                  },
+                ]
+              : [],
           truncated: false,
           changed: 0,
           unreadable: 0,
         }),
-        keepRecoveredCheckpoint: keepRecovered,
+        keepRecoveredFile: keepRecovered,
       },
     },
   },
@@ -642,6 +645,7 @@ export const LibraryKeepsAReviewedCheckpointRecoveryRecord: Story = {
     await expect(keepRecovered).toHaveBeenLastCalledWith(
       recentTarget.copyId,
       recentTarget.sourceSha256,
+      'checkpoint',
       recoveryPath,
       recoveryRecord,
     );

@@ -20,7 +20,7 @@ export function RetroArchRecoveryFiles({
   reportedPath,
   allowExport,
   exportDisabled,
-  onCheckpointKept,
+  onKept,
 }: {
   service: RetroArchSetupClient;
   copyId: string;
@@ -33,11 +33,12 @@ export function RetroArchRecoveryFiles({
   reportedPath: string | null;
   allowExport: boolean;
   exportDisabled: boolean;
-  onCheckpointKept?: (() => Promise<void>) | undefined;
+  onKept?: (() => Promise<void>) | undefined;
 }) {
   const summary = useRef<HTMLElement>(null);
   const [engaged, setEngaged] = useState(false);
   const checkpoint = kind === 'checkpoint';
+  const fileLabel = checkpoint ? 'checkpoint' : 'save';
   const queryClient = useQueryClient();
   const recovery = useQuery({
     queryKey,
@@ -62,13 +63,13 @@ export function RetroArchRecoveryFiles({
     retry: false,
     onError: refreshChangedRecovery,
   });
-  const keepCheckpoint = useMutation({
-    mutationKey: [...saveFileKey, 'keep-recovery-checkpoint'],
-    mutationFn: (request: Parameters<RetroArchSetupClient['keepRecoveredCheckpoint']>) =>
-      service.keepRecoveredCheckpoint(...request),
+  const keepFile = useMutation({
+    mutationKey: [...saveFileKey, 'keep-recovery'],
+    mutationFn: (request: Parameters<RetroArchSetupClient['keepRecoveredFile']>) =>
+      service.keepRecoveredFile(...request),
     networkMode: 'always',
     retry: false,
-    onSuccess: (saved) => (saved ? onCheckpointKept?.() : undefined),
+    onSuccess: (saved) => (saved ? onKept?.() : undefined),
     onError: refreshChangedRecovery,
   });
   const { truncated, changed, unreadable } = recovery.data ?? {};
@@ -83,9 +84,7 @@ export function RetroArchRecoveryFiles({
       ? exportFile
       : null;
   const currentKeep =
-    keepCheckpoint.variables?.[0] === copyId && keepCheckpoint.variables[1] === sourceSha256
-      ? keepCheckpoint
-      : null;
+    keepFile.variables?.[0] === copyId && keepFile.variables[1] === sourceSha256 ? keepFile : null;
   let exportMessage: string | null = null;
   if (currentExport?.isPending) {
     exportMessage = checkpoint
@@ -132,18 +131,19 @@ export function RetroArchRecoveryFiles({
       </summary>
       {files.length > 0 && (
         <ul className="ra-recovery-files">
-          {files.map(({ path, checkpointRecordSha256 }) => (
+          {files.map(({ path, recoveryRecordSha256 }) => (
             <RecoveryFile
               key={path}
               path={path}
               summary={summary}
               exportDisabled={exportDisabled}
+              keepLabel={`Keep ${fileLabel} in Save history`}
               exportLabel={checkpoint ? 'Export recovery checkpoint' : 'Export recovery save'}
               onKeep={
-                onCheckpointKept && checkpointRecordSha256
+                onKept && recoveryRecordSha256
                   ? () => {
                       if (operationAvailable()) {
-                        keepCheckpoint.mutate([copyId, sourceSha256, path, checkpointRecordSha256]);
+                        keepFile.mutate([copyId, sourceSha256, kind, path, recoveryRecordSha256]);
                       }
                     }
                   : undefined
@@ -163,18 +163,16 @@ export function RetroArchRecoveryFiles({
       )}
       <div role="status">
         {exportMessage && <p className="ra-recovery-result">{exportMessage}</p>}
-        {currentKeep?.isPending && <p>Keeping the recovered checkpoint…</p>}
+        {currentKeep?.isPending && <p>Keeping the recovered {fileLabel}…</p>}
         {currentKeep?.error && <p>{errorMessage(currentKeep.error)}</p>}
         {currentKeep?.isSuccess && (
           <p>
             {currentKeep.data
-              ? 'Kept the checkpoint in Save history.'
-              : 'Could not keep this checkpoint on this device.'}
+              ? `Kept the ${fileLabel} in Save history.`
+              : `Could not keep this ${fileLabel} on this device.`}
           </p>
         )}
-        {reportedFileUnavailable && (
-          <p>The latest session file could not be verified for export.</p>
-        )}
+        {reportedFileUnavailable && <p>The latest session file could not be verified.</p>}
         {Boolean(changed) && <p>Some files failed their saved fingerprint check.</p>}
         {Boolean(unreadable) && <p>Some recovery files could not be read.</p>}
         {recovery.isError && (
@@ -202,6 +200,7 @@ function RecoveryFile({
   summary,
   exportDisabled,
   exportLabel,
+  keepLabel,
   onExport,
   onKeep,
 }: {
@@ -209,6 +208,7 @@ function RecoveryFile({
   summary: RefObject<HTMLElement | null>;
   exportDisabled: boolean;
   exportLabel: string;
+  keepLabel: string;
   onExport: ((path: string) => void) | undefined;
   onKeep: (() => void) | undefined;
 }) {
@@ -250,7 +250,7 @@ function RecoveryFile({
               focusableWhenDisabled
               onClick={onKeep}
             >
-              Keep checkpoint in Save history
+              {keepLabel}
             </Button>
           )}
           {onExport && (

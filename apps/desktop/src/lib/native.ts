@@ -488,14 +488,15 @@ export const retroArchSetup = {
     unwrapCommand(await commands.getGameRetroarchPlayTargets(gameId)),
   readRecovery: async (copyId: string, sourceSha256: string, kind: RetroArchRecoveryKind) =>
     unwrapCommand(await commands.getRetroarchRecoveryFiles(copyId, sourceSha256, kind)),
-  keepRecoveredCheckpoint: async (
+  keepRecoveredFile: async (
     copyId: string,
     sourceSha256: string,
+    kind: RetroArchRecoveryKind,
     path: string,
     recordSha256: string,
   ) =>
     unwrapCommand(
-      await commands.keepRetroarchRecoveryCheckpoint(copyId, sourceSha256, path, recordSha256),
+      await commands.keepRetroarchRecoveryFile(copyId, sourceSha256, kind, path, recordSha256),
     ),
   exportRecovery: async (
     copyId: string,

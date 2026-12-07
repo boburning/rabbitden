@@ -69,7 +69,7 @@ function setupFixture(profile: RetroArchSetupProfile = 'windows_portable'): Appl
       exportSave: async () => null,
       exportSaveReceipt: async () => null,
       exportRecovery: async () => null,
-      keepRecoveredCheckpoint: async () => null,
+      keepRecoveredFile: async () => null,
       compareSave: async () => null,
       selectFile: async (kind, system) => {
         if (kind === 'executable') return linux ? linuxProgram : program;

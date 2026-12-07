@@ -522,7 +522,7 @@ const temporaryPlayClient = {
     exportSave: async () => null,
     exportSaveReceipt: async () => null,
     exportRecovery,
-    keepRecoveredCheckpoint: async () => null,
+    keepRecoveredFile: async () => null,
     compareSave: async () => null,
     readSaved: async () => ({
       executable: 'C:\\Example\\retroarch.exe',
@@ -5015,6 +5015,85 @@ const cartridgeSave = {
   capturedAt: observedAt,
   sizeBytes: 8192,
   sha256: 'f'.repeat(64),
+};
+const recoveredCartridgeSave = { ...cartridgeSave, id: 'e'.repeat(32), sha256: 'b'.repeat(64) };
+
+export const KeepVerifiedCartridgeSaveWithoutSelectingIt: Story = {
+  loaders: [
+    async () => {
+      let kept = false;
+      const record = 'd'.repeat(64);
+      const keep = fn<NonNullable<ApplicationClient['retroArchSetup']>['keepRecoveredFile']>(
+        async () => {
+          kept = true;
+          return recoveredCartridgeSave;
+        },
+      );
+      const client = {
+        ...temporaryPlayClient,
+        id: 'library-keep-recovered-cartridge-save',
+        retroArchSetup: {
+          ...temporaryPlayClient.retroArchSetup,
+          readRecovery: async (_copy: string, _source: string, kind: string) => ({
+            files:
+              kind === 'cartridge_save'
+                ? [
+                    {
+                      path: recoveryPath,
+                      savedSha256: recoveredCartridgeSave.sha256,
+                      sizeBytes: recoveredCartridgeSave.sizeBytes,
+                      recoveryRecordSha256: record,
+                    },
+                  ]
+                : [],
+            truncated: false,
+            changed: 0,
+            unreadable: 0,
+          }),
+          readHistory: async () => ({
+            snapshots: kept ? [recoveredCartridgeSave, cartridgeSave] : [cartridgeSave],
+            nextBefore: null,
+          }),
+          keepRecoveredFile: keep,
+        },
+      } satisfies ApplicationClient;
+      return { client, keep, record };
+    },
+  ],
+  render: (args, { loaded }) => (
+    <ApplicationScenario {...args} client={loaded.client as ApplicationClient} />
+  ),
+  play: async ({ canvas, userEvent, loaded }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    await userEvent.click(await canvas.findByText('Cartridge saves', { selector: 'summary' }));
+    const saves = canvas.getByRole('combobox', { name: 'Cartridge save' });
+    await waitFor(() =>
+      expect(saves.querySelector(`option[value="${cartridgeSave.id}"]`)).toBeInTheDocument(),
+    );
+    await userEvent.selectOptions(saves, cartridgeSave.id);
+    await userEvent.click(await canvas.findByText('Save recovery files', { selector: 'summary' }));
+    const action = canvas.getByRole('button', { name: 'Keep save in Save history' });
+    await expect(action).toHaveAccessibleDescription(recoveryPath);
+    action.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('Kept the save in Save history.')).toBeVisible();
+    await expect(loaded.keep).toHaveBeenCalledWith(
+      copyId,
+      observation.fileSha256,
+      'cartridge_save',
+      recoveryPath,
+      loaded.record,
+    );
+    await expect(saves).toHaveValue(cartridgeSave.id);
+    await expect(Array.from(saves.querySelectorAll('option'), (option) => option.value)).toEqual([
+      '',
+      recoveredCartridgeSave.id,
+      cartridgeSave.id,
+    ]);
+    await expect(action).toHaveFocus();
+  },
 };
 const checkpoint = {
   ...cartridgeSave,

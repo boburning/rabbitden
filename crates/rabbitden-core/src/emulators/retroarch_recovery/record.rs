@@ -1,4 +1,5 @@
-use super::reader;
+use super::{RetroArchRecoveryKind, reader};
+use crate::emulators::retroarch_session::CHECKPOINT_FORMAT;
 use crate::{
     Channel, Error, Result, RetroArchSaveContext,
     backup::{StagedOutput, file_error},
@@ -19,7 +20,7 @@ pub(super) struct EncodedRecord {
     pub(super) sha256: String,
 }
 
-pub(crate) struct CheckpointWorkspace<'a> {
+pub(crate) struct RecoveryWorkspace<'a> {
     pub(crate) binding: &'a str,
     pub(crate) copy_id: &'a str,
     pub(crate) source_sha256: &'a str,
@@ -40,7 +41,7 @@ pub(crate) fn workspace_binding(database: &Path, channel: Option<Channel>) -> St
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct CheckpointRecoveryRecord {
+pub(crate) struct RecoveryRecord {
     version: u32,
     workspace_binding: String,
     pub(crate) copy_id: String,
@@ -53,9 +54,9 @@ pub(crate) struct CheckpointRecoveryRecord {
     size_bytes: u64,
 }
 
-impl CheckpointRecoveryRecord {
+impl RecoveryRecord {
     pub(crate) fn new(
-        workspace: CheckpointWorkspace<'_>,
+        workspace: RecoveryWorkspace<'_>,
         file_name: &str,
         captured_at: String,
         launch_order: i64,
@@ -76,10 +77,23 @@ impl CheckpointRecoveryRecord {
         }
     }
 
+    pub(super) fn kind(&self) -> Result<RetroArchRecoveryKind> {
+        match self.context.format.as_str() {
+            "srm" => Ok(RetroArchRecoveryKind::CartridgeSave),
+            CHECKPOINT_FORMAT => Ok(RetroArchRecoveryKind::Checkpoint),
+            _ => Err(record_error()),
+        }
+    }
+
     /// The original capture and a retry after failure publish the same snapshot ID.
     pub(crate) fn snapshot_id(&self) -> String {
         let mut hash = Sha256::new();
-        hash.update(b"rabbitden-checkpoint-recovery-v1");
+        let domain: &[u8] = if self.context.format == CHECKPOINT_FORMAT {
+            b"rabbitden-checkpoint-recovery-v1"
+        } else {
+            b"rabbitden-cartridge-save-recovery-v1"
+        };
+        hash.update(domain);
         hash.update(self.workspace_binding.as_bytes());
         hash.update(self.copy_id.as_bytes());
         hash.update(self.source_sha256.as_bytes());
@@ -90,7 +104,8 @@ impl CheckpointRecoveryRecord {
 
     fn belongs_to(
         &self,
-        workspace: CheckpointWorkspace<'_>,
+        workspace: RecoveryWorkspace<'_>,
+        kind: RetroArchRecoveryKind,
         saved_sha256: &str,
         size_bytes: u64,
     ) -> bool {
@@ -101,16 +116,18 @@ impl CheckpointRecoveryRecord {
             && self.saved_sha256 == saved_sha256
             && self.size_bytes == size_bytes
             && self.launch_order > 0
-            && self.context.format == super::super::retroarch_session::CHECKPOINT_FORMAT
+            && self.kind().is_ok_and(|record_kind| record_kind == kind)
     }
 }
 
 pub(super) fn record_path(payload: &Path) -> PathBuf {
-    payload.with_extension("auto.recovery.json")
+    let mut path = payload.as_os_str().to_owned();
+    path.push(".recovery.json");
+    path.into()
 }
 
 pub(super) fn record_error() -> Error {
-    Error::InvalidSaveSnapshot("The checkpoint recovery record could not be verified")
+    Error::InvalidSaveSnapshot("The save recovery record could not be verified")
 }
 
 pub(super) fn is_record_sha256(hash: &str) -> bool {
@@ -120,7 +137,7 @@ pub(super) fn is_record_sha256(hash: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
-pub(super) fn encode(record: &CheckpointRecoveryRecord) -> Result<EncodedRecord> {
+pub(super) fn encode(record: &RecoveryRecord) -> Result<EncodedRecord> {
     let bytes = serde_json::to_vec(record).map_err(|_| record_error())?;
     if bytes.len() as u64 > MAX_RECORD_BYTES {
         return Err(record_error());
@@ -131,14 +148,15 @@ pub(super) fn encode(record: &CheckpointRecoveryRecord) -> Result<EncodedRecord>
 
 pub(super) fn read(
     payload: &Path,
-    workspace: CheckpointWorkspace<'_>,
+    kind: RetroArchRecoveryKind,
+    workspace: RecoveryWorkspace<'_>,
     saved_sha256: &str,
     size_bytes: u64,
-) -> Result<(CheckpointRecoveryRecord, String)> {
+) -> Result<(RecoveryRecord, String)> {
     let expected_sha256 = payload
         .file_name()
         .and_then(|name| name.to_str())
-        .and_then(|name| name.strip_suffix(".state.auto"))
+        .and_then(|name| name.strip_suffix(kind.suffix()))
         .and_then(|name| name.rsplit_once('-'))
         .map(|(_, sha256)| sha256)
         .filter(|sha256| is_record_sha256(sha256))
@@ -155,9 +173,8 @@ pub(super) fn read(
     {
         return Err(record_error());
     }
-    let record: CheckpointRecoveryRecord =
-        serde_json::from_slice(&bytes).map_err(|_| record_error())?;
-    if !record.belongs_to(workspace, saved_sha256, size_bytes) {
+    let record: RecoveryRecord = serde_json::from_slice(&bytes).map_err(|_| record_error())?;
+    if !record.belongs_to(workspace, kind, saved_sha256, size_bytes) {
         return Err(record_error());
     }
     Ok((record, expected_sha256.into()))

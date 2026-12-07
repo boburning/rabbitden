@@ -957,7 +957,7 @@ export function RetroArchPlay({
                 reportedPath={reportedCheckpoint}
                 allowExport
                 exportDisabled={pending || saveFileBusy}
-                onCheckpointKept={
+                onKept={
                   surface === 'library' && hasCheckpointScope
                     ? async () => {
                         const scope = { queryKey: checkpointPrefix };
@@ -1180,6 +1180,18 @@ export function RetroArchPlay({
             reportedPath={reportedPath}
             allowExport={surface === 'library'}
             exportDisabled={pending || saveFileBusy}
+            onKept={
+              surface === 'library'
+                ? async () => {
+                    const scope = { queryKey: historyKey, exact: true };
+                    await queryClient.cancelQueries(scope);
+                    await Promise.all([
+                      queryClient.invalidateQueries(scope),
+                      refreshSaveHistory(queryClient, clientId),
+                    ]);
+                  }
+                : undefined
+            }
           />
         )}
     </section>
