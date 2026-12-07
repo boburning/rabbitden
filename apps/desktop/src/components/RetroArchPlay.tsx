@@ -936,6 +936,18 @@ export function RetroArchPlay({
                 reportedPath={reportedCheckpoint}
                 allowExport
                 exportDisabled={pending || saveFileBusy}
+                onCheckpointKept={
+                  surface === 'library' && hasCheckpointScope
+                    ? async () => {
+                        const scope = { queryKey: checkpointPrefix };
+                        await queryClient.cancelQueries(scope);
+                        await Promise.all([
+                          queryClient.invalidateQueries(scope),
+                          refreshSaveHistory(queryClient, clientId),
+                        ]);
+                      }
+                    : undefined
+                }
               />
             )}
           </div>

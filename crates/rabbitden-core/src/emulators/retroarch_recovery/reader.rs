@@ -125,5 +125,6 @@ fn verify_candidate(candidate: RecoveryCandidate, remaining: &mut u64) -> Recove
         path: path.into(),
         saved_sha256: candidate.checksum,
         size_bytes: size_bytes as u32,
+        checkpoint_record_sha256: None,
     })
 }

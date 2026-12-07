@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
 import { Button } from '@/components/ui/button';
 
@@ -20,6 +20,7 @@ export function RetroArchRecoveryFiles({
   reportedPath,
   allowExport,
   exportDisabled,
+  onCheckpointKept,
 }: {
   service: RetroArchSetupClient;
   copyId: string;
@@ -32,6 +33,7 @@ export function RetroArchRecoveryFiles({
   reportedPath: string | null;
   allowExport: boolean;
   exportDisabled: boolean;
+  onCheckpointKept?: (() => Promise<void>) | undefined;
 }) {
   const summary = useRef<HTMLElement>(null);
   const [engaged, setEngaged] = useState(false);
@@ -59,15 +61,28 @@ export function RetroArchRecoveryFiles({
       }
     },
   });
+  const keepCheckpoint = useMutation({
+    mutationKey: [...saveFileKey, 'keep-recovery-checkpoint'],
+    mutationFn: (request: Parameters<RetroArchSetupClient['keepRecoveredCheckpoint']>) =>
+      service.keepRecoveredCheckpoint(...request),
+    networkMode: 'always',
+    retry: false,
+    onSuccess: (saved) => (saved ? onCheckpointKept?.() : undefined),
+  });
   const { truncated, changed, unreadable } = recovery.data ?? {};
-  const paths = recovery.isError ? [] : (recovery.data?.files.map((file) => file.path) ?? []);
+  const files = recovery.isError ? [] : (recovery.data?.files ?? []);
   const completeRead = recovery.data && !recovery.isError && !recovery.isFetching && !truncated;
-  const absentPath = reportedPath && !paths.includes(reportedPath) ? reportedPath : null;
+  const absentPath =
+    reportedPath && !files.some((file) => file.path === reportedPath) ? reportedPath : null;
   const awaitingVerification = completeRead ? null : absentPath;
   const reportedFileUnavailable = completeRead && absentPath;
   const currentExport =
     exportFile.variables?.[0] === copyId && exportFile.variables[1] === sourceSha256
       ? exportFile
+      : null;
+  const currentKeep =
+    keepCheckpoint.variables?.[0] === copyId && keepCheckpoint.variables[1] === sourceSha256
+      ? keepCheckpoint
       : null;
   let exportMessage: string | null = null;
   if (currentExport?.isPending) {
@@ -93,7 +108,10 @@ export function RetroArchRecoveryFiles({
     changed ||
     unreadable ||
     recovery.isError;
-  if (!paths.length && !hasNotice && !engaged) {
+  const operationAvailable = () =>
+    !queryClient.isMutating({ mutationKey: playKey }) &&
+    !queryClient.isMutating({ mutationKey: saveFileKey });
+  if (!files.length && !hasNotice && !engaged) {
     if (!checkpoint || !active) return null;
     if (recovery.isLoading) return <p role="status">Checking for recovery files…</p>;
     if (recovery.isSuccess) return <p role="status">No recovery files found for this copy.</p>;
@@ -110,22 +128,28 @@ export function RetroArchRecoveryFiles({
       <summary ref={summary} onFocus={() => setEngaged(true)}>
         {checkpoint ? 'Checkpoint recovery files' : 'Save recovery files'}
       </summary>
-      {paths.length > 0 && (
+      {files.length > 0 && (
         <ul className="ra-recovery-files">
-          {paths.map((path) => (
+          {files.map(({ path, checkpointRecordSha256 }) => (
             <RecoveryFile
               key={path}
               path={path}
               summary={summary}
               exportDisabled={exportDisabled}
               exportLabel={checkpoint ? 'Export recovery checkpoint' : 'Export recovery save'}
+              onKeep={
+                onCheckpointKept && checkpointRecordSha256
+                  ? () => {
+                      if (operationAvailable()) {
+                        keepCheckpoint.mutate([copyId, sourceSha256, path, checkpointRecordSha256]);
+                      }
+                    }
+                  : undefined
+              }
               onExport={
                 allowExport
                   ? (path) => {
-                      if (
-                        !queryClient.isMutating({ mutationKey: playKey }) &&
-                        !queryClient.isMutating({ mutationKey: saveFileKey })
-                      ) {
+                      if (operationAvailable()) {
                         exportFile.mutate([copyId, sourceSha256, kind, path]);
                       }
                     }
@@ -137,6 +161,15 @@ export function RetroArchRecoveryFiles({
       )}
       <div role="status">
         {exportMessage && <p className="ra-recovery-result">{exportMessage}</p>}
+        {currentKeep?.isPending && <p>Keeping the recovered checkpoint…</p>}
+        {currentKeep?.error && <p>{errorMessage(currentKeep.error)}</p>}
+        {currentKeep?.isSuccess && (
+          <p>
+            {currentKeep.data
+              ? 'Kept the checkpoint in Save history.'
+              : 'Could not keep this checkpoint on this device.'}
+          </p>
+        )}
         {reportedFileUnavailable && (
           <p>The latest session file could not be verified for export.</p>
         )}
@@ -156,7 +189,7 @@ export function RetroArchRecoveryFiles({
             <p className="path-text">{displayPath(awaitingVerification)}</p>
           </>
         )}
-        {!paths.length && !hasNotice && <p>No recovery files found for this copy.</p>}
+        {!files.length && !hasNotice && <p>No recovery files found for this copy.</p>}
       </div>
     </details>
   );
@@ -168,15 +201,26 @@ function RecoveryFile({
   exportDisabled,
   exportLabel,
   onExport,
+  onKeep,
 }: {
   path: string;
   summary: RefObject<HTMLElement | null>;
   exportDisabled: boolean;
   exportLabel: string;
   onExport: ((path: string) => void) | undefined;
+  onKeep: (() => void) | undefined;
 }) {
   const pathId = useId();
   const row = useRef<HTMLLIElement>(null);
+  const keepAction = useCallback(
+    (button: HTMLButtonElement | null) => {
+      if (!button) return;
+      return () => {
+        if (document.activeElement === button) summary.current?.focus();
+      };
+    },
+    [summary],
+  );
   useLayoutEffect(() => {
     const item = row.current;
     const target = summary.current;
@@ -192,18 +236,35 @@ function RecoveryFile({
         </span>
         <CopyText value={displayPath(path)} label="recovery file path" />
       </div>
-      {onExport && (
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          aria-describedby={pathId}
-          disabled={exportDisabled}
-          focusableWhenDisabled
-          onClick={() => onExport(path)}
-        >
-          {exportLabel}
-        </Button>
+      {(onKeep || onExport) && (
+        <div className="flex flex-wrap gap-2">
+          {onKeep && (
+            <Button
+              ref={keepAction}
+              type="button"
+              size="sm"
+              aria-describedby={pathId}
+              disabled={exportDisabled}
+              focusableWhenDisabled
+              onClick={onKeep}
+            >
+              Keep checkpoint in Save history
+            </Button>
+          )}
+          {onExport && (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              aria-describedby={pathId}
+              disabled={exportDisabled}
+              focusableWhenDisabled
+              onClick={() => onExport(path)}
+            >
+              {exportLabel}
+            </Button>
+          )}
+        </div>
       )}
     </li>
   );

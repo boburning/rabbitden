@@ -1344,6 +1344,41 @@ async fn export_retroarch_recovery_file(
 
 #[tauri::command]
 #[specta::specta]
+async fn keep_retroarch_recovery_checkpoint(
+    state: State<'_, AppState>,
+    copy_id: String,
+    source_sha256: String,
+    selected: String,
+    record_sha256: String,
+) -> Result<Option<rabbitden_core::SaveSnapshot>, CommandError> {
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    {
+        let LibraryLocation::Channel(channel) = state.location else {
+            return Ok(None);
+        };
+        state
+            .library()
+            .await?
+            .keep_recovered_retroarch_checkpoint(
+                Some(channel),
+                copy_id,
+                source_sha256,
+                selected.into(),
+                record_sha256,
+            )
+            .await
+            .map(Some)
+            .map_err(CommandError::inventory)
+    }
+    #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
+    {
+        let _ = (state, copy_id, source_sha256, selected, record_sha256);
+        Ok(None)
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn get_retroarch_save_history(
     state: State<'_, AppState>,
     copy_id: String,
@@ -1904,6 +1939,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             save_retroarch_files,
             get_retroarch_recovery_files,
             export_retroarch_recovery_file,
+            keep_retroarch_recovery_checkpoint,
             get_retroarch_save_history,
             compare_retroarch_save,
             export_retroarch_save,

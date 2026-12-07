@@ -207,7 +207,9 @@ pub(crate) use save_snapshots::MAX_SAVE_BYTES;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) use save_snapshots::export_verified_recovery_save;
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-pub(crate) use save_snapshots::{LaunchCheckpoint, LaunchOwner};
+pub(crate) use save_snapshots::{
+    LaunchCheckpoint, LaunchOwner, SaveBytes, capture_verified_recovery_file,
+};
 pub use save_snapshots::{
     RetroArchSaveContext, SaveComparison, SaveFileExport, SaveHistoryCopyState, SaveHistoryEntry,
     SaveHistoryPage, SaveHistorySelection, SaveRestore, SaveSnapshot, SaveSnapshotComparison,

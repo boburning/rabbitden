@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "INSERT INTO save_snapshots\n                (id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256, content, context)\n               SELECT lower(hex(randomblob(16))), id, coalesce(?, sha256), ?, ?, ?, ?, ?,\n                      CASE WHEN ? IS NULL THEN ? ELSE json_set(?, '$.launchOrder', ?) END\n               FROM library_entries WHERE id = ?\n               AND (? IS NULL OR (\n                   sha256 = ?\n                   AND ? > (SELECT invalid_through_order FROM retroarch_play_order WHERE singleton = 1)\n               ))\n               AND (? IS NULL OR (\n                   sha256 = ?\n                   AND EXISTS (\n                       SELECT 1 FROM library_roots\n                       WHERE library_roots.id = library_entries.root_id\n                         AND library_roots.storage_kind = 'desktop_directory'\n                   )\n               ))\n               RETURNING id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256,\n                         context as \"context: Json<RetroArchSaveContext>\"",
+  "query": "INSERT INTO save_snapshots\n                (id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256, content, context)\n               SELECT coalesce(?, lower(hex(randomblob(16)))), id, coalesce(?, sha256), ?, ?, ?, ?, ?,\n                      CASE WHEN ? IS NULL THEN ? ELSE json_set(?, '$.launchOrder', ?) END\n               FROM library_entries WHERE id = ?\n               AND (? IS NULL OR (\n                   sha256 = ?\n                   AND EXISTS (SELECT 1 FROM retroarch_play_order\n                       WHERE singleton = 1 AND ? > invalid_through_order AND ? <= last_order)\n               ))\n               AND (? IS NULL OR (\n                   sha256 = ?\n                   AND EXISTS (\n                       SELECT 1 FROM library_roots\n                       WHERE library_roots.id = library_entries.root_id\n                         AND library_roots.storage_kind = 'desktop_directory'\n                   )\n               ))\n               RETURNING id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256,\n                         context as \"context: Json<RetroArchSaveContext>\"",
   "describe": {
     "columns": [
       {
@@ -93,7 +93,7 @@
       }
     ],
     "parameters": {
-      "Right": 16
+      "Right": 18
     },
     "nullable": [
       false,
@@ -106,5 +106,5 @@
       true
     ]
   },
-  "hash": "2c1207461596da62258842fcb6de20b8fe0cc78d9af533078965ef772d07ab80"
+  "hash": "8b93b90089797dadb98f7a39c2e3d08e9747964b8b9822ddd775ee6b04532464"
 }

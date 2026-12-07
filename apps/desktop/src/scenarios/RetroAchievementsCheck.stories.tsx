@@ -521,6 +521,7 @@ const temporaryPlayClient = {
     exportSave: async () => null,
     exportSaveReceipt: async () => null,
     exportRecovery,
+    keepRecoveredCheckpoint: async () => null,
     compareSave: async () => null,
     readSaved: async () => ({
       executable: 'C:\\Example\\retroarch.exe',

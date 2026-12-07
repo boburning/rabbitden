@@ -192,6 +192,7 @@ const setup = {
   exportSave: async () => null,
   exportSaveReceipt: async () => null,
   exportRecovery: async () => null,
+  keepRecoveredCheckpoint: async () => null,
   compareSave: async () => null,
   readRecovery: async () => ({ files: [], truncated: false, changed: 0, unreadable: 0 }),
   readHistory: async () => ({ snapshots: [], nextBefore: null }),
@@ -530,6 +531,107 @@ const recentTarget = {
   raHash: 'c'.repeat(32),
   listingCaptureSha256: 'b'.repeat(64),
 } as const;
+
+const recoveredCheckpoint = {
+  id: 'synthetic-recovered-checkpoint',
+  copyId: recentTarget.copyId,
+  copySha256: recentTarget.sourceSha256,
+  fileName: 'cartridge.state.auto',
+  capturedAt: '2026-12-03T12:00:00Z',
+  sizeBytes: 823432,
+  sha256: 'd'.repeat(64),
+};
+const recoveryPath = '/fixture/recovery/retained.state.auto';
+const recoveryRecord = 'f'.repeat(64);
+const keepRecovered = fn<SetupClient['keepRecoveredCheckpoint']>();
+let checkpointKept = false;
+
+export const LibraryKeepsAReviewedCheckpointRecoveryRecord: Story = {
+  args: {
+    client: {
+      ...client,
+      id: 'linux-super-nintendo-recover-checkpoint',
+      readCapabilities: async () => ({
+        ...(await client.readCapabilities()),
+        retroarchSetup: true,
+        retroarchSetupProfile: 'linux_x11',
+        retroarchSuperNintendoTemporaryPlay: true,
+      }),
+      retroArchSetup: {
+        ...setup,
+        readCheckpoint: async (copyId, sourceSha256) =>
+          checkpointKept &&
+          copyId === recoveredCheckpoint.copyId &&
+          sourceSha256 === recoveredCheckpoint.copySha256
+            ? recoveredCheckpoint
+            : null,
+        readRecovery: async () => ({
+          files: [
+            {
+              path: '/fixture/recovery/export-only.state.auto',
+              savedSha256: recoveredCheckpoint.sha256,
+              sizeBytes: recoveredCheckpoint.sizeBytes,
+            },
+            {
+              path: recoveryPath,
+              savedSha256: recoveredCheckpoint.sha256,
+              sizeBytes: recoveredCheckpoint.sizeBytes,
+              checkpointRecordSha256: recoveryRecord,
+            },
+          ],
+          truncated: false,
+          changed: 0,
+          unreadable: 0,
+        }),
+        keepRecoveredCheckpoint: keepRecovered,
+      },
+    },
+  },
+  beforeEach: () => {
+    identities.clear();
+    checkpointKept = false;
+    keepRecovered.mockReset();
+    keepRecovered.mockRejectedValueOnce(new Error('The recovery record changed.'));
+    keepRecovered.mockImplementation(async () => {
+      checkpointKept = true;
+      return recoveredCheckpoint;
+    });
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orchard World.SMC' }),
+    );
+    await userEvent.click(await canvas.findByRole('button', { name: 'Check file' }));
+    await expect(await canvas.findByText('Listed as compatible')).toBeVisible();
+    await userEvent.click(canvas.getByText('Checkpoint', { selector: 'summary' }));
+    await userEvent.click(
+      await canvas.findByText('Checkpoint recovery files', { selector: 'summary' }),
+    );
+    await expect(
+      canvas.getAllByRole('button', { name: 'Export recovery checkpoint' }),
+    ).toHaveLength(2);
+    const keep = canvas.getByRole('button', { name: 'Keep checkpoint in Save history' });
+    keep.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('The recovery record changed.')).toBeVisible();
+    await expect(keep).toHaveFocus();
+    await expect(
+      canvas.queryByRole('button', { name: 'Continue playing' }),
+    ).not.toBeInTheDocument();
+
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('Kept the checkpoint in Save history.')).toBeVisible();
+    await expect(await canvas.findByRole('button', { name: 'Continue playing' })).toBeVisible();
+    await expect(keep).toHaveFocus();
+    await expect(keepRecovered).toHaveBeenLastCalledWith(
+      recentTarget.copyId,
+      recentTarget.sourceSha256,
+      recoveryPath,
+      recoveryRecord,
+    );
+  },
+};
+
 const readRecentPlay = fn<SetupClient['readRecentPlay']>();
 
 async function saveRecentCheck(captureSha256 = recentTarget.listingCaptureSha256) {
