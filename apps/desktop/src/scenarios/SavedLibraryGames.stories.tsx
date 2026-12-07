@@ -7,6 +7,13 @@ import { ApplicationError } from '../lib/errors';
 import { emptyLibrary } from '../lib/library-state';
 import { ApplicationScenario } from './ApplicationScenario';
 import { createPagedLibraryScenario, unavailableAchievementDates } from './library-scenarios';
+import {
+  notificationDefaults,
+  notifications,
+  resetNotificationProfiles,
+  saveNotification,
+  storeNotification,
+} from './notification-profiles-fixture';
 
 type SavedGames = NonNullable<ApplicationClient['savedLibraryGames']>;
 type SavedGame = Awaited<ReturnType<SavedGames['page']>>['games'][number];
@@ -190,6 +197,55 @@ export const ChooseLaunchModeForTheSavedGame: Story = {
       [first.gameId, 'casual'],
       [first.gameId, 'casual'],
       [first.gameId, null],
+      [first.gameId, null],
+    ]);
+  },
+};
+
+export const SetNotificationChoicesForTheSavedGame: Story = {
+  args: {
+    client: { ...savedGameClient, notificationProfiles: notifications },
+    initialEntry: `/game/${first.gameId}`,
+  },
+  beforeEach: () => {
+    resetNotificationProfiles();
+    // A broader profile that this game inherits from.
+    storeNotification(null, null, {
+      ...Object.fromEntries(Object.keys(notificationDefaults).map((name) => [name, null])),
+      placement: 'top_left',
+    } as Parameters<typeof storeNotification>[2]);
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole('heading', { name: first.title })).toBeVisible();
+    const section = within(
+      await canvas.findByRole('region', { name: 'Achievement notifications' }),
+    );
+    const effective = (name: string) =>
+      section.getByText(name, { selector: 'dt' }).nextElementSibling;
+    await expect(await section.findByRole('heading', { name: 'This game' })).toBeVisible();
+    await expect(effective('Placement')).toHaveTextContent('Top left · Everywhere profile');
+    // The game is fixed here; other profiles are listed on the RetroAchievements screen.
+    await expect(section.queryByRole('textbox', { name: /game ID/ })).not.toBeInTheDocument();
+    await expect(
+      section.queryByRole('heading', { name: 'Saved profiles' }),
+    ).not.toBeInTheDocument();
+
+    await userEvent.click(section.getByRole('button', { name: 'Create profile' }));
+    await expect(section.getByRole('heading', { name: 'Draft for this game' })).toHaveFocus();
+    await userEvent.selectOptions(section.getByRole('combobox', { name: 'Size' }), 'large');
+    await userEvent.click(section.getByRole('button', { name: 'Save profile' }));
+    await expect(await section.findByText('Notification profile saved.')).toBeVisible();
+    await expect(effective('Size')).toHaveTextContent('Large · Game profile');
+
+    // A device name narrows the profile to this game on that device.
+    await userEvent.type(section.getByRole('textbox', { name: 'Device name' }), 'Handheld');
+    await userEvent.click(section.getByRole('button', { name: 'Open profile' }));
+    await expect(
+      await section.findByRole('heading', { name: 'This game on Handheld' }),
+    ).toBeVisible();
+    await expect(effective('Size')).toHaveTextContent('Large · Game profile');
+    await expect(section.getByRole('button', { name: 'Create profile' })).toBeVisible();
+    await expect(saveNotification.mock.calls.map((call) => [call[0], call[1]])).toEqual([
       [first.gameId, null],
     ]);
   },
