@@ -154,8 +154,9 @@ pub struct TrackedObservation {
     /// means no successful sign-in was logged.
     pub display_name_matches: Option<bool>,
     pub game: TrackedGameState,
-    /// Whether the identified hash and game, and the loaded game, match the
-    /// prepared copy. `None` means the log identified no game.
+    /// Whether the identified hash and game, and the loaded game if one was
+    /// logged, match the prepared copy. An unrecognized file is `Some(false)`;
+    /// `None` means the log neither identified nor rejected a game.
     pub game_matches_copy: Option<bool>,
     pub loaded: Option<TrackedGameLoad>,
     /// A later line enabled spectator mode, so no unlocks are submitted.
@@ -379,6 +380,14 @@ mod tests {
         );
         assert!(!observe(&other_hash, "PlayerOne").tracked);
 
+        let without_load = RECOGNIZED.replace(
+            "[INFO] [RCHEEVOS] Game 30164 loaded, hardcore disabled\n",
+            "",
+        );
+        let observation = observe(&without_load, "PlayerOne");
+        assert_eq!(observation.game_matches_copy, Some(true));
+        assert!(!observation.tracked);
+
         let truncated = observe_tracking(
             RECOGNIZED,
             true,
@@ -503,6 +512,10 @@ mod tests {
             "cheevos_hardcore_mode_enable = \"false\"\n",
             "config_save_on_exit = \"false\"\n",
             "cheevos_custom_host = \"\"\n",
+            "frontend_log_level = \"1\"\n",
+            "log_to_file = \"false\"\n",
+            "network_cmd_enable = \"false\"\n",
+            "stdin_cmd_enable = \"false\"\n",
             "cheevos_username = \"PlayerOne\"\n",
             "cheevos_token = \"FixtureToken0001\"\n",
         ] {

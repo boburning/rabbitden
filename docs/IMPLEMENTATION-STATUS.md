@@ -8,7 +8,14 @@ Original bootstrap recorded 2026-12-02. Product: **RAbbitDen**. CLI: **RADen**, 
 
 The receipt reports the host, sign-in, display-name match, the identified game and its match with the prepared copy, loaded mode, spectator mode, log truncation and early deletion. A tracked result needs the complete log. A recorded rejection, or a sign-in without the official HTTPS host, deletes the stored sign-in if it is unchanged.
 
-Unit tests use lines from the spike's redacted logs. A runner test checks that only a tracked session with the stored sign-in passes the session gates. Clippy and the RetroArch tests pass on the Windows x64 host. A native tracked session with a real account has not run, so the config deletion, the observations and the leftover-secret scan through this path remain unverified. The post-session profile lookup for a changed display name, set loading and the desktop flow are not implemented.
+Unit tests use lines from the spike's redacted logs. A runner test checks that only a tracked session with the stored sign-in passes the session gates. Clippy and the tracked and RetroArch unit tests pass on the Windows x64 host. A native tracked session with a real account has not run, so the config deletion, the observations and the leftover-secret scan through this path remain unverified. These are not implemented:
+
+- the post-session profile lookup for a changed display name;
+- WF-05 latching of a wrong-game or unrecognized result until a matching session;
+- set loading evidence;
+- the desktop flow.
+
+Log volume with unlocks and in long sessions is not measured against the 128 KiB limit. A truncated log is never reported as tracked.
 
 ## Set up a tracked RetroArch sign-in in RADen — 2026-12-07
 

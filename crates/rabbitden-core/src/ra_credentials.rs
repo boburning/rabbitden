@@ -114,32 +114,34 @@ impl RaCredentialStore {
     /// Read the stored pair for a tracked RetroArch session.
     #[cfg(all(windows, target_arch = "x86_64", feature = "ra-web-api"))]
     pub(crate) async fn load_tracked_retroarch(&self) -> Result<TrackedRetroArchCredential> {
-        #[derive(serde::Deserialize)]
-        struct StoredPair {
-            account_ulid: String,
-            user: String,
-            token: String,
-        }
-        self.with_store(|service| {
-            let secret = match native_entry(service, TRACKED_RETROARCH_ACCOUNT)?.get_secret() {
-                Ok(secret) => Zeroizing::new(secret),
-                Err(keyring_core::Error::NoEntry) => {
-                    return Err(Error::InvalidCredentialInput(
-                        "Set up tracked RetroArch play with raden ra-credentials set-up-tracked",
-                    ));
-                }
-                Err(_) => return Err(Error::CredentialStoreUnavailable),
-            };
-            let pair: StoredPair = serde_json::from_slice(&secret).map_err(|_| {
-                Error::InvalidCredentialInput(
-                    "Set up tracked RetroArch play again with raden ra-credentials set-up-tracked",
-                )
-            })?;
-            Ok(TrackedRetroArchCredential {
-                account_ulid: pair.account_ulid,
-                user: pair.user,
-                token: Zeroizing::new(pair.token),
-            })
+        self.with_store(read_tracked_retroarch).await
+    }
+
+    /// Delete the stored pair only if it is still the pair a session used, so
+    /// a setup during the session keeps its newer pair. The read, comparison
+    /// and deletion run in one credential-store call.
+    #[cfg(all(windows, target_arch = "x86_64", feature = "ra-web-api"))]
+    pub(crate) async fn remove_tracked_retroarch_if_unchanged(
+        &self,
+        used: &TrackedRetroArchCredential,
+    ) -> Result<bool> {
+        let used = TrackedRetroArchCredential {
+            account_ulid: used.account_ulid.clone(),
+            user: used.user.clone(),
+            token: used.token.clone(),
+        };
+        self.with_store(move |service| {
+            let current = read_tracked_retroarch(service)?;
+            if current.account_ulid != used.account_ulid
+                || current.user != used.user
+                || current.token != used.token
+            {
+                return Ok(false);
+            }
+            match native_entry(service, TRACKED_RETROARCH_ACCOUNT)?.delete_credential() {
+                Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(true),
+                Err(_) => Err(Error::CredentialStoreUnavailable),
+            }
         })
         .await
     }
@@ -209,6 +211,35 @@ impl RaCredentialStore {
             .await
             .map_err(|_| Error::CredentialStoreUnavailable)?
     }
+}
+
+#[cfg(all(windows, target_arch = "x86_64", feature = "ra-web-api"))]
+fn read_tracked_retroarch(service: &str) -> Result<TrackedRetroArchCredential> {
+    #[derive(serde::Deserialize)]
+    struct StoredPair {
+        account_ulid: String,
+        user: String,
+        token: String,
+    }
+    let secret = match native_entry(service, TRACKED_RETROARCH_ACCOUNT)?.get_secret() {
+        Ok(secret) => Zeroizing::new(secret),
+        Err(keyring_core::Error::NoEntry) => {
+            return Err(Error::InvalidCredentialInput(
+                "Set up tracked RetroArch play with raden ra-credentials set-up-tracked",
+            ));
+        }
+        Err(_) => return Err(Error::CredentialStoreUnavailable),
+    };
+    let pair: StoredPair = serde_json::from_slice(&secret).map_err(|_| {
+        Error::InvalidCredentialInput(
+            "Set up tracked RetroArch play again with raden ra-credentials set-up-tracked",
+        )
+    })?;
+    Ok(TrackedRetroArchCredential {
+        account_ulid: pair.account_ulid,
+        user: pair.user,
+        token: Zeroizing::new(pair.token),
+    })
 }
 
 fn valid_key(key: &[u8]) -> bool {

@@ -468,12 +468,10 @@ pub async fn play_retroarch_game_boy_tracked(
         // Delete only the pair this session used: a setup during the session
         // may already have stored a new one. A failure here leaves the pair
         // stored, and the next session reports the same evidence again.
-        let unchanged = store
-            .load_tracked_retroarch()
+        receipt.tracked_sign_in_removed = store
+            .remove_tracked_retroarch_if_unchanged(&sign_in)
             .await
-            .is_ok_and(|current| current.token == sign_in.token);
-        receipt.tracked_sign_in_removed =
-            unchanged && store.remove_tracked_retroarch().await.is_ok();
+            .unwrap_or(false);
     }
     drop(sign_in);
     Ok(result)
@@ -894,7 +892,7 @@ pub(super) async fn run_retroarch_content(
     #[cfg(windows)]
     if tracked_session && !workspace.has_recovery_lease() {
         return Err(Error::InvalidEmulatorInstallation(
-            "Tracked play needs a workspace folder that Windows can recover after a crash. Choose a data folder on an NTFS drive",
+            "Tracked play needs a session folder that Windows can recover after a crash. Keep RAbbitDen's local cache folder in %LOCALAPPDATA% on a drive that reports file IDs, such as NTFS",
         ));
     }
     let directory =

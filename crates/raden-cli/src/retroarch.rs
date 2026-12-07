@@ -355,8 +355,10 @@ fn exit_code(result: &RetroArchSessionResult, session: RetroArchSession) -> u8 {
         result,
         RetroArchSessionResult::ProcessExited { receipt, .. }
             if receipt.play_record_warning.is_some()
-                || matches!(session, RetroArchSession::TemporaryPlay)
-                    && receipt.cleanup_warning.is_some()
+                || matches!(
+                    session,
+                    RetroArchSession::TemporaryPlay | RetroArchSession::TrackedCasual
+                ) && receipt.cleanup_warning.is_some()
     );
     let untracked = matches!(session, RetroArchSession::TrackedCasual)
         && !matches!(
@@ -405,7 +407,9 @@ fn print_tracking(tracking: &rabbitden_core::TrackedObservation, removed: bool) 
         }
         TrackedGameState::Unknown => {}
     }
-    if tracking.game_matches_copy == Some(false) {
+    if matches!(tracking.game, TrackedGameState::Identified { .. })
+        && tracking.game_matches_copy == Some(false)
+    {
         eprintln!("The game RetroArch reported does not match the prepared copy.");
     }
     if tracking.log_truncated {
@@ -414,7 +418,7 @@ fn print_tracking(tracking: &rabbitden_core::TrackedObservation, removed: bool) 
     if tracking.sign_in != TrackedSignInState::NotAttempted && !tracking.configuration_deleted_early
     {
         eprintln!(
-            "RADen could not delete the session configuration when sign-in started. It is removed with the session folder."
+            "RADen could not delete the session configuration when sign-in started. It is removed with the session folder unless a cleanup warning follows."
         );
     }
     if tracking.tracked {
