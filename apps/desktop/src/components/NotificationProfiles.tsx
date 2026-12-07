@@ -1,10 +1,3 @@
-import type {
-  NotificationChoiceSource,
-  NotificationChoices_Serialize,
-  NotificationPlacement,
-  NotificationSize,
-  NotificationText,
-} from '@rabbitden/contracts/native';
 import {
   type InfiniteData,
   type UseInfiniteQueryResult,
@@ -17,16 +10,23 @@ import {
 import { useId, useRef, useState } from 'react';
 
 import { ApplicationError, errorMessage } from '../lib/errors';
-import type { NotificationProfilesClient } from '../lib/library-queries';
+import type {
+  NotificationProfilePage,
+  NotificationProfilesClient,
+  NotificationProfileView,
+} from '../lib/library-queries';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { NativeSelect } from './ui/native-select';
 
 type Scope = { gameId: number | null; device: string | null };
-type Choices = NotificationChoices_Serialize;
+type Effective = NotificationProfileView['effective'];
+type Choices = NonNullable<NotificationProfileView['profile']>['choices'];
+type NotificationPlacement = Effective['placement']['value'];
+type NotificationSize = Effective['size']['value'];
+type NotificationText = Effective['text']['value'];
+type NotificationChoiceSource = Effective['size']['source'];
 type Draft = { choices: Choices; expectedUpdatedAt: string | null };
-type View = Awaited<ReturnType<NotificationProfilesClient['view']>>;
-type Page = Awaited<ReturnType<NotificationProfilesClient['list']>>;
 type ChoiceName = keyof Choices;
 
 const EVERYWHERE: Scope = { gameId: null, device: null };
@@ -160,7 +160,7 @@ export function NotificationProfiles({
     // Refresh after a refusal too, so the saved profile is visible beside the kept draft.
     onSettled: () => queryClient.invalidateQueries({ queryKey: allKey }),
   });
-  const current: View | undefined = view.isSuccess ? view.data : undefined;
+  const current: NotificationProfileView | undefined = view.isSuccess ? view.data : undefined;
   const profile = current?.profile ?? null;
   const available = () => !queryClient.isMutating({ mutationKey, exact: true });
 
@@ -451,7 +451,7 @@ function SavedProfiles({
   disabled,
   onOpen,
 }: {
-  query: UseInfiniteQueryResult<InfiniteData<Page, unknown>>;
+  query: UseInfiniteQueryResult<InfiniteData<NotificationProfilePage, unknown>>;
   disabled: boolean;
   onOpen: (scope: Scope) => void;
 }) {
