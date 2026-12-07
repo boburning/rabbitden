@@ -2309,6 +2309,32 @@ input[type='search']::-webkit-search-cancel-button {
   white-space: normal;
   text-align: start;
 }
+.smart-shelf-editor {
+  display: grid;
+  gap: 0.45rem;
+  max-inline-size: 28rem;
+}
+.smart-shelf-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.smart-shelf-conflict {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.smart-shelf-conflict :is(h4, dl) {
+  margin: 0;
+}
+.smart-shelf-conflict dt {
+  color: var(--muted);
+}
+.smart-shelf-conflict dd {
+  margin-inline-start: 0;
+}
 .manual-shelf-state {
   display: block;
   color: var(--muted);

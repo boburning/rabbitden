@@ -437,6 +437,7 @@ export type NotificationProfilePage = Awaited<ReturnType<NotificationProfilesCli
 export type RaPlayerGoalClient = NonNullable<ApplicationClient['raPlayerGoal']>;
 export type SavedRaGoalsClient = NonNullable<ApplicationClient['savedRaGoals']>;
 export type ManualShelvesClient = NonNullable<ApplicationClient['manualShelves']>;
+export type SmartShelvesClient = NonNullable<ApplicationClient['smartShelves']>;
 export type ShelfChecklistExportClient = NonNullable<
   ApplicationClient['exportShelfChecklistReference']
 >;

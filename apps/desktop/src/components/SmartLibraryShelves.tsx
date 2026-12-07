@@ -2,16 +2,15 @@ import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, Link, useLocation, useRouter } from '@tanstack/react-router';
 import { useEffect, useId, useRef, type MouseEvent } from 'react';
 
-import type { useApplication } from '../lib/application-context';
 import { ApplicationError, errorMessage } from '../lib/errors';
-import { applicationKeys } from '../lib/library-queries';
+import { applicationKeys, type SmartShelvesClient } from '../lib/library-queries';
 import { validateLibrarySearch } from '../lib/library-search';
 import { LibraryPageNavigation } from './LibraryPageNavigation';
+import { SmartShelfAuthoring } from './SmartShelfEditor';
 import { Button } from './ui/button';
 
 const library = getRouteApi('/library');
-type SmartShelves = NonNullable<ReturnType<typeof useApplication>['client']['smartShelves']>;
-type Props = { clientId: string; service: SmartShelves };
+type Props = { clientId: string; service: SmartShelvesClient };
 
 export function SmartLibraryShelves(props: Props) {
   const id = useId();
@@ -180,6 +179,25 @@ function SmartShelfBrowser({ clientId, service, shelf }: Props & { shelf: string
           </Button>
         </div>
       )}
+      {data?.kind === 'matches' && (
+        <>
+          <h3>{data.page.shelf.name}</h3>
+          <p>
+            {data.page.shelf.systemId ? `RA system ${data.page.shelf.systemId}` : 'All systems'}
+            {data.page.shelf.query && ` · Search for “${data.page.shelf.query}”`}
+          </p>
+        </>
+      )}
+      <SmartShelfAuthoring
+        key={JSON.stringify([shelf, after])}
+        clientId={clientId}
+        service={service}
+        canCreate={data?.kind === 'list'}
+        rule={data?.kind === 'matches' ? data.page.shelf : null}
+        onClose={() => heading.current?.focus({ preventScroll: true })}
+        onChecked={() => moveTo('all')}
+        onSaved={(saved) => moveTo(saved.shelfId)}
+      />
       {data?.kind === 'list' &&
         (data.page.shelves.length > 0 ? (
           <ul>
@@ -196,11 +214,6 @@ function SmartShelfBrowser({ clientId, service, shelf }: Props & { shelf: string
         ))}
       {data?.kind === 'matches' && (
         <>
-          <h3>{data.page.shelf.name}</h3>
-          <p>
-            {data.page.shelf.systemId ? `RA system ${data.page.shelf.systemId}` : 'All systems'}
-            {data.page.shelf.query && ` · Search for “${data.page.shelf.query}”`}
-          </p>
           {data.page.games.length > 0 ? (
             <ul>
               {data.page.games.map((game) => (
