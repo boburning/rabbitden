@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO notification_profiles (\n             game_id, device_label, placement, size, badge, text, sound,\n             challenge_indicators, measured_progress, leaderboard_notices, updated_at\n         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\n         ON CONFLICT(game_id, device_label) DO UPDATE SET\n             placement = excluded.placement,\n             size = excluded.size,\n             badge = excluded.badge,\n             text = excluded.text,\n             sound = excluded.sound,\n             challenge_indicators = excluded.challenge_indicators,\n             measured_progress = excluded.measured_progress,\n             leaderboard_notices = excluded.leaderboard_notices,\n             updated_at = excluded.updated_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 11
+    },
+    "nullable": []
+  },
+  "hash": "a526fd7d2d69eafd8c1f0bfba403538fa02e8821e612c35fb977a588bd8decca"
+}

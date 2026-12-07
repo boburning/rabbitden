@@ -39,6 +39,7 @@ mod cached_game_icon;
 mod cartridge_patch;
 mod folder_watch;
 mod manual_save;
+mod notification_profiles;
 mod ppsspp_play;
 mod ra_account;
 mod ra_checklist;
@@ -1843,6 +1844,10 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             ra_credentials::remove_ra_web_api_key,
             ra_launch_mode::get_launch_mode_preference,
             ra_launch_mode::save_launch_mode_preference,
+            notification_profiles::get_notification_profile_view,
+            notification_profiles::get_notification_profiles,
+            notification_profiles::get_notification_presets,
+            notification_profiles::save_notification_profile,
             identify_ra_copy,
             cartridge_patch::verify_prepared_copy_receipt,
             cartridge_patch::open_prepared_copy_receipt,

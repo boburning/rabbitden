@@ -99,6 +99,11 @@ export const commands = {
 	removeRaWebApiKey: (options?: InvokeOptions) => typedError<RaCredentialStatus, CommandError_Serialize>(__TAURI_INVOKE("remove_ra_web_api_key", undefined, options)),
 	getLaunchModePreference: (gameId: number | null, options?: InvokeOptions) => typedError<LaunchModePreference_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_launch_mode_preference", { gameId }, options)),
 	saveLaunchModePreference: (gameId: number | null, mode: PlayMode | null, options?: InvokeOptions) => typedError<null, CommandError_Serialize>(__TAURI_INVOKE("save_launch_mode_preference", { gameId, mode }, options)),
+	getNotificationProfileView: (gameId: number | null, device: string | null, options?: InvokeOptions) => typedError<NotificationProfileView_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_notification_profile_view", { gameId, device }, options)),
+	getNotificationProfiles: (after: string | null, options?: InvokeOptions) => typedError<NotificationProfilePage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_notification_profiles", { after }, options)),
+	getNotificationPresets: (options?: InvokeOptions) => typedError<NotificationPresetChoices_Serialize[], CommandError_Serialize>(__TAURI_INVOKE("get_notification_presets", undefined, options)),
+	/**  Replace one scope's choices from an edited draft. Empty choices remove the profile. */
+	saveNotificationProfile: (gameId: number | null, device: string | null, choices: NotificationChoices_Deserialize, expectedUpdatedAt: string | null, options?: InvokeOptions) => typedError<NotificationProfileSave_Serialize, CommandError_Serialize>(__TAURI_INVOKE("save_notification_profile", { gameId, device, choices, expectedUpdatedAt }, options)),
 	identifyRaCopy: (copyId: string, systemId: number, options?: InvokeOptions) => typedError<RaIdentification_Serialize, CommandError_Serialize>(__TAURI_INVOKE("identify_ra_copy", { copyId, systemId }, options)),
 	verifyPreparedCopyReceipt: (receipt: string, candidate: string, options?: InvokeOptions) => typedError<RaPreparedVerificationState_Serialize, CommandError_Serialize>(__TAURI_INVOKE("verify_prepared_copy_receipt", { receipt, candidate }, options)),
 	openPreparedCopyReceipt: (receipt: string, sourceCopyId: string, sourceSha256: string, options?: InvokeOptions) => typedError<RaPreparedCopyOpen_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("open_prepared_copy_receipt", { receipt, sourceCopyId, sourceSha256 }, options)),
@@ -732,8 +737,57 @@ export type DiscUsbExtremeSelection_Serialize = {
 
 export type DiscWbfsExtent = "shorter_than_declared" | "matches_declared_length" | "longer_than_declared";
 
+export type EffectiveNotificationChoice<T> = {
+	value: T,
+	source: NotificationChoiceSource,
+};
+
+/**
+ *  Resolved display choices for a game and device, with the scope that supplied each one.
+ *  These are local preferences. Nothing here configures an emulator or RetroAchievements.
+ */
+export type EffectiveNotificationProfile = EffectiveNotificationProfile_Serialize | EffectiveNotificationProfile_Deserialize;
+
+/**
+ *  Resolved display choices for a game and device, with the scope that supplied each one.
+ *  These are local preferences. Nothing here configures an emulator or RetroAchievements.
+ */
+export type EffectiveNotificationProfile_Deserialize = {
+	scope: NotificationScope_Deserialize,
+	/**  Saved scopes that match the request, narrowest first. Each choice names its own source. */
+	matchingScopes: NotificationScope_Deserialize[],
+	placement: EffectiveNotificationChoice<NotificationPlacement>,
+	size: EffectiveNotificationChoice<NotificationSize>,
+	badge: EffectiveNotificationChoice<boolean>,
+	text: EffectiveNotificationChoice<NotificationText>,
+	sound: EffectiveNotificationChoice<boolean>,
+	challengeIndicators: EffectiveNotificationChoice<boolean>,
+	measuredProgress: EffectiveNotificationChoice<boolean>,
+	leaderboardNotices: EffectiveNotificationChoice<boolean>,
+	appliedToEmulator: boolean,
+};
+
+/**
+ *  Resolved display choices for a game and device, with the scope that supplied each one.
+ *  These are local preferences. Nothing here configures an emulator or RetroAchievements.
+ */
+export type EffectiveNotificationProfile_Serialize = {
+	scope: NotificationScope_Serialize,
+	/**  Saved scopes that match the request, narrowest first. Each choice names its own source. */
+	matchingScopes: NotificationScope_Serialize[],
+	placement: EffectiveNotificationChoice<NotificationPlacement>,
+	size: EffectiveNotificationChoice<NotificationSize>,
+	badge: EffectiveNotificationChoice<boolean>,
+	text: EffectiveNotificationChoice<NotificationText>,
+	sound: EffectiveNotificationChoice<boolean>,
+	challengeIndicators: EffectiveNotificationChoice<boolean>,
+	measuredProgress: EffectiveNotificationChoice<boolean>,
+	leaderboardNotices: EffectiveNotificationChoice<boolean>,
+	appliedToEmulator: boolean,
+};
+
 /**  Stable machine-readable application failures shared by CLI and native IPC. */
-export type ErrorCode = "data_directory_unavailable" | "invalid_root" | "root_not_found" | "root_binding_changed" | "root_path_in_use" | "rebind_incomplete" | "unsupported_path" | "filesystem_error" | "database_error" | "migration_error" | "invalid_stored_data" | "invalid_library_page" | "invalid_ra_library_shelf" | "invalid_ra_game_wrap_up" | "invalid_notification_profile" | "invalid_copy_relink" | "invalid_scan_job_page" | "invalid_scan_issue_page" | "library_changed" | "backup_destination_in_use" | "invalid_save_snapshot" | "invalid_disc_playlist" | "invalid_emulator_installation" | "invalid_emulator_content" | "emulator_window_unavailable" | "invalid_workspace_backup" | "workspace_is_backup" | "workspace_restore_unavailable" | "workspace_restore_changed" | "diagnostic_preview_changed" | "diagnostic_destination_in_use" | "scan_in_progress" | "scan_cancelled" | "scan_job_not_found" | "scan_job_not_retryable" | "scan_task_error" | "credential_store_unavailable" | "invalid_credential_input" | "invalid_ra_account_identifier" | "invalid_ra_index_page" | "invalid_ra_subset_choice" | "invalid_ra_checklist_link" | "ra_web_api_key_missing" | "ra_web_api_access_denied" | "ra_web_api_rate_limited" | "ra_web_api_record_unavailable" | "ra_web_api_unavailable" | "ra_web_api_invalid_response";
+export type ErrorCode = "data_directory_unavailable" | "invalid_root" | "root_not_found" | "root_binding_changed" | "root_path_in_use" | "rebind_incomplete" | "unsupported_path" | "filesystem_error" | "database_error" | "migration_error" | "invalid_stored_data" | "invalid_library_page" | "invalid_ra_library_shelf" | "invalid_ra_game_wrap_up" | "invalid_notification_profile" | "notification_profile_changed" | "invalid_copy_relink" | "invalid_scan_job_page" | "invalid_scan_issue_page" | "library_changed" | "backup_destination_in_use" | "invalid_save_snapshot" | "invalid_disc_playlist" | "invalid_emulator_installation" | "invalid_emulator_content" | "emulator_window_unavailable" | "invalid_workspace_backup" | "workspace_is_backup" | "workspace_restore_unavailable" | "workspace_restore_changed" | "diagnostic_preview_changed" | "diagnostic_destination_in_use" | "scan_in_progress" | "scan_cancelled" | "scan_job_not_found" | "scan_job_not_retryable" | "scan_task_error" | "credential_store_unavailable" | "invalid_credential_input" | "invalid_ra_account_identifier" | "invalid_ra_index_page" | "invalid_ra_subset_choice" | "invalid_ra_checklist_link" | "ra_web_api_key_missing" | "ra_web_api_access_denied" | "ra_web_api_rate_limited" | "ra_web_api_record_unavailable" | "ra_web_api_unavailable" | "ra_web_api_invalid_response";
 
 export type FolderWatchStatus = { state: "idle" } | { state: "watching"; rootId: string; notifications: boolean } | { state: "stopping"; rootId: string } | { state: "stopped"; rootId: string; message: string };
 
@@ -922,6 +976,135 @@ export type ManualShelfGamePage_Serialize = {
 	games: ManualShelfGame[],
 	nextAfterPosition: string | null,
 };
+
+/**  Where an effective choice came from. `Default` means no saved profile sets it. */
+export type NotificationChoiceSource = "default" | "everywhere" | "device" | "game" | "game_on_device";
+
+/**  Saved display choices. `None` inherits from a broader scope. */
+export type NotificationChoices = NotificationChoices_Serialize | NotificationChoices_Deserialize;
+
+/**  Saved display choices. `None` inherits from a broader scope. */
+export type NotificationChoices_Deserialize = {
+	placement?: NotificationPlacement | null,
+	size?: NotificationSize | null,
+	badge?: boolean | null,
+	text?: NotificationText | null,
+	sound?: boolean | null,
+	challengeIndicators?: boolean | null,
+	measuredProgress?: boolean | null,
+	leaderboardNotices?: boolean | null,
+};
+
+/**  Saved display choices. `None` inherits from a broader scope. */
+export type NotificationChoices_Serialize = {
+	placement: NotificationPlacement | null,
+	size: NotificationSize | null,
+	badge: boolean | null,
+	text: NotificationText | null,
+	sound: boolean | null,
+	challengeIndicators: boolean | null,
+	measuredProgress: boolean | null,
+	leaderboardNotices: boolean | null,
+};
+
+export type NotificationPlacement = "top_left" | "top_center" | "top_right" | "bottom_left" | "bottom_center" | "bottom_right";
+
+/**  A starting point that fills the content choices when a profile is saved. */
+export type NotificationPreset = "quiet_story" | "achievement_hunt" | "leaderboard_session";
+
+/**  A preset and the content choices it fills. */
+export type NotificationPresetChoices = NotificationPresetChoices_Serialize | NotificationPresetChoices_Deserialize;
+
+/**  A preset and the content choices it fills. */
+export type NotificationPresetChoices_Deserialize = {
+	preset: NotificationPreset,
+	choices: NotificationChoices_Deserialize,
+};
+
+/**  A preset and the content choices it fills. */
+export type NotificationPresetChoices_Serialize = {
+	preset: NotificationPreset,
+	choices: NotificationChoices_Serialize,
+};
+
+export type NotificationProfile = NotificationProfile_Serialize | NotificationProfile_Deserialize;
+
+export type NotificationProfilePage = NotificationProfilePage_Serialize | NotificationProfilePage_Deserialize;
+
+export type NotificationProfilePage_Deserialize = {
+	profiles: NotificationProfile_Deserialize[],
+	nextAfter?: string | null,
+};
+
+export type NotificationProfilePage_Serialize = {
+	profiles: NotificationProfile_Serialize[],
+	nextAfter: string | null,
+};
+
+/**  The saved result. A profile whose choices all inherit is removed. */
+export type NotificationProfileSave = NotificationProfileSave_Serialize | NotificationProfileSave_Deserialize;
+
+/**  The saved result. A profile whose choices all inherit is removed. */
+export type NotificationProfileSave_Deserialize = {
+	scope: NotificationScope_Deserialize,
+	profile?: NotificationProfile_Deserialize | null,
+	removed: boolean,
+};
+
+/**  The saved result. A profile whose choices all inherit is removed. */
+export type NotificationProfileSave_Serialize = {
+	scope: NotificationScope_Serialize,
+	profile: NotificationProfile_Serialize | null,
+	removed: boolean,
+};
+
+/**  The exact profile for one scope and the effective choices there, read together. */
+export type NotificationProfileView = NotificationProfileView_Serialize | NotificationProfileView_Deserialize;
+
+/**  The exact profile for one scope and the effective choices there, read together. */
+export type NotificationProfileView_Deserialize = {
+	profile?: NotificationProfile_Deserialize | null,
+	effective: EffectiveNotificationProfile_Deserialize,
+};
+
+/**  The exact profile for one scope and the effective choices there, read together. */
+export type NotificationProfileView_Serialize = {
+	profile: NotificationProfile_Serialize | null,
+	effective: EffectiveNotificationProfile_Serialize,
+};
+
+export type NotificationProfile_Deserialize = {
+	scope: NotificationScope_Deserialize,
+	choices: NotificationChoices_Deserialize,
+	updatedAt: string,
+};
+
+export type NotificationProfile_Serialize = {
+	scope: NotificationScope_Serialize,
+	choices: NotificationChoices_Serialize,
+	updatedAt: string,
+};
+
+export type NotificationScope = NotificationScope_Serialize | NotificationScope_Deserialize;
+
+/**  The scope a profile applies to. Broader scopes are inherited by narrower ones. */
+export type NotificationScopeKind = "everywhere" | "device" | "game" | "game_on_device";
+
+export type NotificationScope_Deserialize = {
+	kind: NotificationScopeKind,
+	gameId?: number | null,
+	device?: string | null,
+};
+
+export type NotificationScope_Serialize = {
+	kind: NotificationScopeKind,
+	gameId: number | null,
+	device: string | null,
+};
+
+export type NotificationSize = "small" | "medium" | "large";
+
+export type NotificationText = "title_and_description" | "title_only" | "hidden";
 
 export type PbpDiscDetails = {
 	discHeaderOffsets: string[],

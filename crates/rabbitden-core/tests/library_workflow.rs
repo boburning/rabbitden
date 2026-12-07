@@ -1,9 +1,11 @@
 use rabbitden_core::{
     AndroidInventoryFile, Availability, Compatibility, Error, ErrorCode, Library, LibraryLocation,
-    LibraryPageRequest, PlayMode, WorkspaceRestoreTarget, backup_restore_destination,
-    fingerprint::fingerprint_reader, inspect_portable_library, inspect_workspace_backup,
-    preview_workspace_replacement, preview_workspace_replacement_undo, preview_workspace_restore,
-    replace_workspace, restore_workspace_backup, storage::DocumentTree, undo_workspace_replacement,
+    LibraryPageRequest, NotificationChoiceSource, NotificationChoices, NotificationProfileChange,
+    NotificationScope, NotificationSize, PlayMode, WorkspaceRestoreTarget,
+    backup_restore_destination, fingerprint::fingerprint_reader, inspect_portable_library,
+    inspect_workspace_backup, preview_workspace_replacement, preview_workspace_replacement_undo,
+    preview_workspace_restore, replace_workspace, restore_workspace_backup, storage::DocumentTree,
+    undo_workspace_replacement,
 };
 use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 use std::{fs, num::NonZeroU32};
@@ -102,6 +104,84 @@ async fn launch_mode_overrides_keep_their_scope_and_survive_workspace_restore() 
     assert_eq!(
         library.launch_mode_preference(game).await.unwrap(),
         preference
+    );
+}
+
+#[tokio::test]
+async fn a_notification_draft_cannot_replace_a_newer_saved_profile() {
+    let (_temp, _, library) = setup().await;
+    let location = LibraryLocation::Explicit(library.database_path().into());
+    let game = NonZeroU32::new(762);
+    let scope = NotificationScope::new(game, Some("Handheld")).unwrap();
+    let large = NotificationChoices {
+        size: Some(NotificationSize::Large),
+        ..NotificationChoices::default()
+    };
+    let changed = |result: rabbitden_core::Result<_>| {
+        assert_eq!(
+            result.unwrap_err().code(),
+            ErrorCode::NotificationProfileChanged
+        );
+    };
+
+    let created = location
+        .replace_notification_profile(&scope, large.clone(), None)
+        .await
+        .unwrap();
+    let opened = created.profile.unwrap().updated_at;
+    // A second draft that also started from "no profile" is refused.
+    changed(
+        location
+            .replace_notification_profile(&scope, NotificationChoices::default(), None)
+            .await,
+    );
+
+    // A change saved elsewhere after the draft opened makes the draft stale.
+    location
+        .save_notification_profile(
+            &scope,
+            NotificationProfileChange {
+                sound: rabbitden_core::NotificationChoiceChange::Set(false),
+                ..NotificationProfileChange::default()
+            },
+        )
+        .await
+        .unwrap();
+    changed(
+        location
+            .replace_notification_profile(&scope, NotificationChoices::default(), Some(&opened))
+            .await,
+    );
+    let view = location
+        .notification_profile_view(game, Some(" Handheld "))
+        .await
+        .unwrap();
+    let current = view.profile.unwrap();
+    assert_eq!(current.choices.sound, Some(false));
+    assert_eq!(view.effective.size.value, NotificationSize::Large);
+    assert_eq!(
+        view.effective.size.source,
+        NotificationChoiceSource::GameOnDevice
+    );
+
+    // The current version may replace it; empty choices remove the profile.
+    let removed = location
+        .replace_notification_profile(
+            &scope,
+            NotificationChoices::default(),
+            Some(&current.updated_at),
+        )
+        .await
+        .unwrap();
+    assert!(removed.removed && removed.profile.is_none());
+    let view = location
+        .notification_profile_view(game, Some("Handheld"))
+        .await
+        .unwrap();
+    assert!(view.profile.is_none());
+    assert_eq!(
+        view.effective.size.source,
+        NotificationChoiceSource::Default
     );
 }
 

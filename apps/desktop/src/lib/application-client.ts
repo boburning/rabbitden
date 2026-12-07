@@ -35,6 +35,7 @@ import {
   isNative,
   launchModePreference,
   locateCartridge,
+  notificationProfiles,
   nesPatchPreparation,
   portableFolders,
   ppssppPlay,
@@ -151,6 +152,7 @@ export interface ApplicationClient {
   readonly retroAchievements: typeof retroAchievements | null;
   readonly retroAchievementsCredentials: typeof retroAchievementsCredentials | null;
   readonly launchModePreference: typeof launchModePreference | null;
+  readonly notificationProfiles: typeof notificationProfiles | null;
   readonly retroAchievementsProfiles: typeof retroAchievementsProfiles | null;
   readonly retroAchievementsSets: typeof retroAchievementsSets | null;
   readonly previewRaChecklistLink: typeof previewRaChecklistLink | null;
@@ -262,6 +264,7 @@ const nativeClient: ApplicationClient = {
   retroAchievements,
   retroAchievementsCredentials,
   launchModePreference,
+  notificationProfiles,
   retroAchievementsProfiles,
   retroAchievementsSets,
   previewRaChecklistLink,
@@ -408,6 +411,7 @@ export function createFixtureClient(
     retroAchievements: null,
     retroAchievementsCredentials: null,
     launchModePreference: null,
+    notificationProfiles: null,
     retroAchievementsProfiles: null,
     retroAchievementsSets: null,
     previewRaChecklistLink: null,

@@ -163,9 +163,9 @@ pub use store::{
 pub use store::{
     EffectiveNotificationChoice, EffectiveNotificationProfile, NotificationChoiceChange,
     NotificationChoiceSource, NotificationChoices, NotificationPlacement, NotificationPreset,
-    NotificationProfile, NotificationProfileChange, NotificationProfilePage,
-    NotificationProfileSave, NotificationScope, NotificationScopeKind, NotificationSize,
-    NotificationText,
+    NotificationPresetChoices, NotificationProfile, NotificationProfileChange,
+    NotificationProfilePage, NotificationProfileSave, NotificationProfileView, NotificationScope,
+    NotificationScopeKind, NotificationSize, NotificationText, notification_presets,
 };
 pub use store::{LastRetroArchPlay, RetroArchPlayTarget, RetroArchPlayTargetSystem};
 #[cfg(feature = "ra-public-html")]

@@ -1,7 +1,7 @@
 use super::ra_public_set_routes::route_database_path;
 use crate::{Error, LibraryLocation, Result, schema};
 use jiff::Timestamp;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::{Sqlite, SqliteConnection, Transaction};
 use std::num::NonZeroU32;
 
@@ -33,7 +33,8 @@ const DEFAULTS: DefaultChoices = DefaultChoices {
     leaderboard_notices: false,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum NotificationPlacement {
     TopLeft,
@@ -44,7 +45,8 @@ pub enum NotificationPlacement {
     BottomRight,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum NotificationSize {
     Small,
@@ -52,7 +54,8 @@ pub enum NotificationSize {
     Large,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum NotificationText {
     TitleAndDescription,
@@ -61,7 +64,9 @@ pub enum NotificationText {
 }
 
 /// A starting point that fills the content choices when a profile is saved.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(rename_all = "snake_case")]
 pub enum NotificationPreset {
     QuietStory,
     AchievementHunt,
@@ -70,6 +75,7 @@ pub enum NotificationPreset {
 
 /// The scope a profile applies to. Broader scopes are inherited by narrower ones.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum NotificationScopeKind {
     Everywhere,
@@ -80,6 +86,7 @@ pub enum NotificationScopeKind {
 
 /// Where an effective choice came from. `Default` means no saved profile sets it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum NotificationChoiceSource {
     Default,
@@ -101,6 +108,7 @@ impl From<NotificationScopeKind> for NotificationChoiceSource {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct NotificationScope {
     kind: NotificationScopeKind,
@@ -166,7 +174,8 @@ impl NotificationScope {
 }
 
 /// Saved display choices. `None` inherits from a broader scope.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct NotificationChoices {
     pub placement: Option<NotificationPlacement>,
@@ -209,7 +218,33 @@ impl NotificationChoices {
     }
 }
 
+/// A preset and the content choices it fills.
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationPresetChoices {
+    pub preset: NotificationPreset,
+    pub choices: NotificationChoices,
+}
+
+/// The presets offered to players, in display order.
+pub fn notification_presets() -> Vec<NotificationPresetChoices> {
+    [
+        NotificationPreset::QuietStory,
+        NotificationPreset::AchievementHunt,
+        NotificationPreset::LeaderboardSession,
+    ]
+    .into_iter()
+    .map(|preset| {
+        let mut choices = NotificationChoices::default();
+        choices.apply_preset(preset);
+        NotificationPresetChoices { preset, choices }
+    })
+    .collect()
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct NotificationProfile {
     pub scope: NotificationScope,
@@ -286,6 +321,7 @@ impl NotificationProfileChange {
 
 /// The saved result. A profile whose choices all inherit is removed.
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct NotificationProfileSave {
     pub scope: NotificationScope,
@@ -294,6 +330,7 @@ pub struct NotificationProfileSave {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct NotificationProfilePage {
     pub profiles: Vec<NotificationProfile>,
@@ -301,6 +338,7 @@ pub struct NotificationProfilePage {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct EffectiveNotificationChoice<T> {
     pub value: T,
@@ -310,6 +348,7 @@ pub struct EffectiveNotificationChoice<T> {
 /// Resolved display choices for a game and device, with the scope that supplied each one.
 /// These are local preferences. Nothing here configures an emulator or RetroAchievements.
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct EffectiveNotificationProfile {
     pub scope: NotificationScope,
@@ -324,6 +363,15 @@ pub struct EffectiveNotificationProfile {
     pub measured_progress: EffectiveNotificationChoice<bool>,
     pub leaderboard_notices: EffectiveNotificationChoice<bool>,
     pub applied_to_emulator: bool,
+}
+
+/// The exact profile for one scope and the effective choices there, read together.
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationProfileView {
+    pub profile: Option<NotificationProfile>,
+    pub effective: EffectiveNotificationProfile,
 }
 
 struct StoredProfile {
@@ -427,65 +475,23 @@ impl LibraryLocation {
     ) -> Result<EffectiveNotificationProfile> {
         let requested = NotificationScope::new(game_id, device)?;
         let mut read = self.open_notification_profiles().await?;
-        let game = requested.stored_game();
-        let device = requested.stored_device();
-        let rows = sqlx::query_as!(
-            StoredProfile,
-            "SELECT game_id, device_label, placement, size, badge, text, sound,
-                    challenge_indicators, measured_progress, leaderboard_notices, updated_at
-             FROM notification_profiles
-             WHERE game_id IN (0, ?) AND device_label IN ('', ?)",
-            game,
-            device,
-        )
-        .fetch_all(&mut *read)
-        .await?;
+        let effective = read_effective(&mut read, requested).await?;
         read.commit().await?;
-        let mut layers = rows
-            .into_iter()
-            .map(StoredProfile::decode)
-            .collect::<Result<Vec<_>>>()?;
-        // Narrowest first. The kind order is the documented precedence.
-        layers.sort_by_key(|layer| std::cmp::Reverse(layer.scope.kind));
+        Ok(effective)
+    }
 
-        fn resolve<T: Copy>(
-            layers: &[NotificationProfile],
-            default: T,
-            choice: impl Fn(&NotificationChoices) -> Option<T>,
-        ) -> EffectiveNotificationChoice<T> {
-            layers
-                .iter()
-                .find_map(|layer| {
-                    choice(&layer.choices).map(|value| EffectiveNotificationChoice {
-                        value,
-                        source: layer.scope.kind.into(),
-                    })
-                })
-                .unwrap_or(EffectiveNotificationChoice {
-                    value: default,
-                    source: NotificationChoiceSource::Default,
-                })
-        }
-
-        Ok(EffectiveNotificationProfile {
-            placement: resolve(&layers, DEFAULTS.placement, |c| c.placement),
-            size: resolve(&layers, DEFAULTS.size, |c| c.size),
-            badge: resolve(&layers, DEFAULTS.badge, |c| c.badge),
-            text: resolve(&layers, DEFAULTS.text, |c| c.text),
-            sound: resolve(&layers, DEFAULTS.sound, |c| c.sound),
-            challenge_indicators: resolve(&layers, DEFAULTS.challenge_indicators, |c| {
-                c.challenge_indicators
-            }),
-            measured_progress: resolve(&layers, DEFAULTS.measured_progress, |c| {
-                c.measured_progress
-            }),
-            leaderboard_notices: resolve(&layers, DEFAULTS.leaderboard_notices, |c| {
-                c.leaderboard_notices
-            }),
-            matching_scopes: layers.into_iter().map(|layer| layer.scope).collect(),
-            scope: requested,
-            applied_to_emulator: false,
-        })
+    /// Read the exact profile and its effective result from one snapshot.
+    pub async fn notification_profile_view(
+        &self,
+        game_id: Option<NonZeroU32>,
+        device: Option<&str>,
+    ) -> Result<NotificationProfileView> {
+        let requested = NotificationScope::new(game_id, device)?;
+        let mut read = self.open_notification_profiles().await?;
+        let profile = read_profile(&mut read, &requested).await?;
+        let effective = read_effective(&mut read, requested).await?;
+        read.commit().await?;
+        Ok(NotificationProfileView { profile, effective })
     }
 
     /// Change the choices saved for one scope in a single transaction.
@@ -507,66 +513,30 @@ impl LibraryLocation {
             .map(|profile| profile.choices.clone())
             .unwrap_or_default();
         change.apply(&mut choices);
-        let game = scope.stored_game();
-        let device = scope.stored_device();
-        if choices.is_empty() {
-            sqlx::query!(
-                "DELETE FROM notification_profiles WHERE game_id = ? AND device_label = ?",
-                game,
-                device,
-            )
-            .execute(&mut *write)
-            .await?;
-            write.commit().await?;
-            return Ok(NotificationProfileSave {
-                scope: scope.clone(),
-                profile: None,
-                removed: existing.is_some(),
-            });
-        }
-        let updated_at = Timestamp::now().to_string();
-        let placement = choices.placement.map(placement_name);
-        let size = choices.size.map(size_name);
-        let text = choices.text.map(text_name);
-        sqlx::query!(
-            "INSERT INTO notification_profiles (
-                 game_id, device_label, placement, size, badge, text, sound,
-                 challenge_indicators, measured_progress, leaderboard_notices, updated_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT(game_id, device_label) DO UPDATE SET
-                 placement = excluded.placement,
-                 size = excluded.size,
-                 badge = excluded.badge,
-                 text = excluded.text,
-                 sound = excluded.sound,
-                 challenge_indicators = excluded.challenge_indicators,
-                 measured_progress = excluded.measured_progress,
-                 leaderboard_notices = excluded.leaderboard_notices,
-                 updated_at = excluded.updated_at",
-            game,
-            device,
-            placement,
-            size,
-            choices.badge,
-            text,
-            choices.sound,
-            choices.challenge_indicators,
-            choices.measured_progress,
-            choices.leaderboard_notices,
-            updated_at,
-        )
-        .execute(&mut *write)
-        .await?;
+        let saved = write_choices(&mut write, scope, existing.is_some(), choices).await?;
         write.commit().await?;
-        Ok(NotificationProfileSave {
-            scope: scope.clone(),
-            profile: Some(NotificationProfile {
-                scope: scope.clone(),
-                choices,
-                updated_at,
-            }),
-            removed: false,
-        })
+        Ok(saved)
+    }
+
+    /// Replace one scope's choices from an edited draft. `expected_updated_at` is the
+    /// version the draft started from, or `None` when no profile existed. A different
+    /// saved version is refused, so a newer change is not overwritten.
+    /// Replacing with no choices removes the profile.
+    pub async fn replace_notification_profile(
+        &self,
+        scope: &NotificationScope,
+        choices: NotificationChoices,
+        expected_updated_at: Option<&str>,
+    ) -> Result<NotificationProfileSave> {
+        let library = self.open().await?;
+        let mut write = library.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let existing = read_profile(&mut write, scope).await?;
+        if existing.as_ref().map(|profile| profile.updated_at.as_str()) != expected_updated_at {
+            return Err(Error::NotificationProfileChanged);
+        }
+        let saved = write_choices(&mut write, scope, existing.is_some(), choices).await?;
+        write.commit().await?;
+        Ok(saved)
     }
 
     /// Remove one scope's profile so it inherits every choice. Returns whether one existed.
@@ -600,6 +570,134 @@ impl LibraryLocation {
         }
         Ok(read)
     }
+}
+
+async fn write_choices(
+    write: &mut SqliteConnection,
+    scope: &NotificationScope,
+    existed: bool,
+    choices: NotificationChoices,
+) -> Result<NotificationProfileSave> {
+    let game = scope.stored_game();
+    let device = scope.stored_device();
+    if choices.is_empty() {
+        sqlx::query!(
+            "DELETE FROM notification_profiles WHERE game_id = ? AND device_label = ?",
+            game,
+            device,
+        )
+        .execute(&mut *write)
+        .await?;
+        return Ok(NotificationProfileSave {
+            scope: scope.clone(),
+            profile: None,
+            removed: existed,
+        });
+    }
+    let updated_at = Timestamp::now().to_string();
+    let placement = choices.placement.map(placement_name);
+    let size = choices.size.map(size_name);
+    let text = choices.text.map(text_name);
+    sqlx::query!(
+        "INSERT INTO notification_profiles (
+             game_id, device_label, placement, size, badge, text, sound,
+             challenge_indicators, measured_progress, leaderboard_notices, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(game_id, device_label) DO UPDATE SET
+             placement = excluded.placement,
+             size = excluded.size,
+             badge = excluded.badge,
+             text = excluded.text,
+             sound = excluded.sound,
+             challenge_indicators = excluded.challenge_indicators,
+             measured_progress = excluded.measured_progress,
+             leaderboard_notices = excluded.leaderboard_notices,
+             updated_at = excluded.updated_at",
+        game,
+        device,
+        placement,
+        size,
+        choices.badge,
+        text,
+        choices.sound,
+        choices.challenge_indicators,
+        choices.measured_progress,
+        choices.leaderboard_notices,
+        updated_at,
+    )
+    .execute(&mut *write)
+    .await?;
+    Ok(NotificationProfileSave {
+        scope: scope.clone(),
+        profile: Some(NotificationProfile {
+            scope: scope.clone(),
+            choices,
+            updated_at,
+        }),
+        removed: false,
+    })
+}
+
+async fn read_effective(
+    read: &mut SqliteConnection,
+    requested: NotificationScope,
+) -> Result<EffectiveNotificationProfile> {
+    let game = requested.stored_game();
+    let device = requested.stored_device();
+    let rows = sqlx::query_as!(
+        StoredProfile,
+        "SELECT game_id, device_label, placement, size, badge, text, sound,
+                challenge_indicators, measured_progress, leaderboard_notices, updated_at
+         FROM notification_profiles
+         WHERE game_id IN (0, ?) AND device_label IN ('', ?)",
+        game,
+        device,
+    )
+    .fetch_all(&mut *read)
+    .await?;
+    let mut layers = rows
+        .into_iter()
+        .map(StoredProfile::decode)
+        .collect::<Result<Vec<_>>>()?;
+    // Narrowest first. The kind order is the documented precedence.
+    layers.sort_by_key(|layer| std::cmp::Reverse(layer.scope.kind));
+
+    fn resolve<T: Copy>(
+        layers: &[NotificationProfile],
+        default: T,
+        choice: impl Fn(&NotificationChoices) -> Option<T>,
+    ) -> EffectiveNotificationChoice<T> {
+        layers
+            .iter()
+            .find_map(|layer| {
+                choice(&layer.choices).map(|value| EffectiveNotificationChoice {
+                    value,
+                    source: layer.scope.kind.into(),
+                })
+            })
+            .unwrap_or(EffectiveNotificationChoice {
+                value: default,
+                source: NotificationChoiceSource::Default,
+            })
+    }
+
+    Ok(EffectiveNotificationProfile {
+        placement: resolve(&layers, DEFAULTS.placement, |c| c.placement),
+        size: resolve(&layers, DEFAULTS.size, |c| c.size),
+        badge: resolve(&layers, DEFAULTS.badge, |c| c.badge),
+        text: resolve(&layers, DEFAULTS.text, |c| c.text),
+        sound: resolve(&layers, DEFAULTS.sound, |c| c.sound),
+        challenge_indicators: resolve(&layers, DEFAULTS.challenge_indicators, |c| {
+            c.challenge_indicators
+        }),
+        measured_progress: resolve(&layers, DEFAULTS.measured_progress, |c| c.measured_progress),
+        leaderboard_notices: resolve(&layers, DEFAULTS.leaderboard_notices, |c| {
+            c.leaderboard_notices
+        }),
+        matching_scopes: layers.into_iter().map(|layer| layer.scope).collect(),
+        scope: requested,
+        applied_to_emulator: false,
+    })
 }
 
 async fn read_profile(

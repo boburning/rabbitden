@@ -114,9 +114,9 @@ pub(crate) use ra_identity::GAME_BOY_ADVANCE_SYSTEM_ID;
 pub use notification_profiles::{
     EffectiveNotificationChoice, EffectiveNotificationProfile, NotificationChoiceChange,
     NotificationChoiceSource, NotificationChoices, NotificationPlacement, NotificationPreset,
-    NotificationProfile, NotificationProfileChange, NotificationProfilePage,
-    NotificationProfileSave, NotificationScope, NotificationScopeKind, NotificationSize,
-    NotificationText,
+    NotificationPresetChoices, NotificationProfile, NotificationProfileChange,
+    NotificationProfilePage, NotificationProfileSave, NotificationProfileView, NotificationScope,
+    NotificationScopeKind, NotificationSize, NotificationText, notification_presets,
 };
 pub use ra_game_wrap_ups::{
     RaGameWrapUp, RaGameWrapUpPage, RaGameWrapUpReceipt, RaGameWrapUpSummary,
