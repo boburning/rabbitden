@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM ra_working_on WHERE position IN (?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "4fa9eecae6a756c2b4ca1730c6321d71bd25d83a09a3cebca83e62ebf22c7f1f"
+}

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT order_token FROM ra_working_on_order_tokens\n             WHERE account_ulid = ? AND game_id = ? AND set_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "order_token",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_working_on_order_tokens",
+            "name": "order_token"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d368b9761c92014f6b03b747a8f4ed6f3451adac59b5c3a7fee3c27735820d41"
+}

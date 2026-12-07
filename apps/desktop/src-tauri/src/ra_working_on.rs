@@ -1,6 +1,7 @@
 use super::{AppState, CommandError};
 use rabbitden_core::{
-    ErrorCode, Library, RaWorkingOnAdd, RaWorkingOnNoteSave, RaWorkingOnPage, capabilities,
+    ErrorCode, Library, RaWorkingOnAdd, RaWorkingOnMove, RaWorkingOnMoveDirection,
+    RaWorkingOnNoteSave, RaWorkingOnPage, capabilities,
 };
 use std::num::NonZeroU32;
 use tauri::State;
@@ -62,6 +63,23 @@ pub(super) async fn remove_ra_working_on(
     desktop_library(&state)
         .await?
         .remove_selected_ra_working_on(&account_ulid, game_id, set_id, achievement_id)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn move_ra_working_on(
+    game_id: NonZeroU32,
+    set_id: NonZeroU32,
+    account_ulid: String,
+    achievement_id: NonZeroU32,
+    direction: RaWorkingOnMoveDirection,
+    state: State<'_, AppState>,
+) -> Result<RaWorkingOnMove, CommandError> {
+    desktop_library(&state)
+        .await?
+        .move_selected_ra_working_on(&account_ulid, game_id, set_id, achievement_id, direction)
         .await
         .map_err(CommandError::inventory)
 }

@@ -8,7 +8,9 @@ use sqlx::SqliteConnection;
 use std::{collections::HashSet, num::NonZeroU32};
 
 mod notes;
+mod order;
 pub use notes::RaWorkingOnNoteSave;
+pub use order::{RaWorkingOnMove, RaWorkingOnMoveDirection};
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -45,6 +47,8 @@ struct Cursor {
     game_id: NonZeroU32,
     set_id: NonZeroU32,
     position: i64,
+    #[serde(default)]
+    order_token: Option<String>,
 }
 
 impl LibraryLocation {
@@ -107,6 +111,17 @@ impl LibraryLocation {
 
         let account_ulid =
             working_on_account(&mut read, account, expected_selected_account).await?;
+        let game = i64::from(game_id.get());
+        let set = i64::from(set_id.get());
+        let order_token = sqlx::query_scalar!(
+            "SELECT order_token FROM ra_working_on_order_tokens
+             WHERE account_ulid = ? AND game_id = ? AND set_id = ?",
+            account_ulid,
+            game,
+            set,
+        )
+        .fetch_optional(&mut *read)
+        .await?;
         let after_position = match cursor {
             None => 0,
             Some(cursor) => {
@@ -126,11 +141,14 @@ impl LibraryLocation {
                 {
                     return Err(invalid());
                 }
+                if cursor.order_token != order_token {
+                    return Err(Error::InvalidLibraryPage(
+                        "Working on order changed. Start again from the first page.",
+                    ));
+                }
                 cursor.position
             }
         };
-        let game = i64::from(game_id.get());
-        let set = i64::from(set_id.get());
         let fetch_limit = i64::from(page_size) + 1;
         let mut rows = sqlx::query!(
             "SELECT position, achievement_id FROM ra_working_on
@@ -163,6 +181,7 @@ impl LibraryLocation {
                     game_id,
                     set_id,
                     position: row.position,
+                    order_token,
                 })?);
             }
         }

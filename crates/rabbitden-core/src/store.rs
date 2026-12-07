@@ -170,7 +170,10 @@ pub use ra_supported_files::{
     RaSupportedFileSource, RaSupportedFiles,
 };
 pub use ra_system_roster::{RaSystemRoster, RaSystemRosterEntry, RaSystemRosterImport};
-pub use ra_working_on::{RaWorkingOnAdd, RaWorkingOnEntry, RaWorkingOnNoteSave, RaWorkingOnPage};
+pub use ra_working_on::{
+    RaWorkingOnAdd, RaWorkingOnEntry, RaWorkingOnMove, RaWorkingOnMoveDirection,
+    RaWorkingOnNoteSave, RaWorkingOnPage,
+};
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub(crate) use save_snapshots::MAX_SAVE_BYTES;
 #[cfg(all(windows, target_arch = "x86_64"))]

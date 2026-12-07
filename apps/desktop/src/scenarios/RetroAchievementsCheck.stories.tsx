@@ -2607,6 +2607,7 @@ export const GameReassessesAfterProgressRefreshDuringTheFirstRead: Story = {
 };
 
 type WorkingOnClient = NonNullable<ApplicationClient['raWorkingOn']>;
+const leaveWorkingOnOrder: WorkingOnClient['move'] = async () => 'at_boundary';
 const workingOnProfile = fn<GoalProfiles['selected']>(async () => goalProfile);
 const nextWorkingOnPage = 'base-working-on-page-2';
 const readWorkingOn = fn<WorkingOnClient['read']>(async (gameId, setId, account, cursor) => ({
@@ -2625,6 +2626,112 @@ const readWorkingOn = fn<WorkingOnClient['read']>(async (gameId, setId, account,
   nextCursor: account === accountUlid && setId === 70 && !cursor ? nextWorkingOnPage : null,
 }));
 
+let orderedWorkingOn = [7001, 7002, 7003];
+const readOrderedWorkingOn = fn<WorkingOnClient['read']>(async (gameId, setId, account, cursor) => {
+  const index = cursor === 'third' ? 2 : cursor === 'second' ? 1 : 0;
+  const achievementId = orderedWorkingOn[index]!;
+  return {
+    gameId,
+    setId,
+    accountUlid: account,
+    entries: [{ achievementId, publishedInSavedSet: achievementId === 7002 ? null : true }],
+    nextCursor: index === 0 ? 'second' : index === 1 ? 'third' : null,
+  };
+});
+const moveWorkingOn = fn<WorkingOnClient['move']>(async () => {
+  orderedWorkingOn = [7002, 7001, 7003];
+  return 'moved';
+});
+
+export const ReordersWorkingOnAcrossPages: Story = {
+  args: {
+    initialEntry: `/game/${owningGameId}`,
+    client: {
+      ...gamePageClient,
+      retroAchievementsSets: { read: async (gameId) => setCapture(gameId), refresh: refreshSets },
+      retroAchievementsProfiles: {
+        selected: workingOnProfile,
+        find: async () => goalProfile,
+        select: async () => goalProfile,
+      },
+      raWorkingOn: {
+        read: readOrderedWorkingOn,
+        move: moveWorkingOn,
+        remove: async () => false,
+        add: async () => 'membership_unavailable',
+      },
+    },
+  },
+  beforeEach: () => {
+    readSavedGame.mockReset();
+    workingOnProfile.mockClear();
+    readOrderedWorkingOn.mockClear();
+    moveWorkingOn.mockClear();
+    orderedWorkingOn = [7001, 7002, 7003];
+  },
+  play: async ({ canvas, userEvent }) => {
+    const plan = within(await canvas.findByRole('region', { name: 'Working on' }));
+    await userEvent.click(await plan.findByRole('button', { name: 'Reorder objectives' }));
+    await expect(
+      plan.getByRole('button', { name: 'Move earlier, achievement 7001' }),
+    ).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(plan.getByRole('button', { name: 'Next page' }));
+    const move = await plan.findByRole('button', { name: 'Move earlier, achievement 7002' });
+    await expect(plan.getByText('Saved set membership unavailable.')).toBeVisible();
+
+    moveWorkingOn.mockRejectedValueOnce(
+      new ApplicationError({
+        code: 'database_error',
+        message: 'The order write was interrupted.',
+      }),
+    );
+    await userEvent.click(move);
+    await expect(await plan.findByText(/The order write was interrupted/)).toBeVisible();
+    await expect(move).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await plan.findByText('Moved achievement 7002.')).toBeVisible();
+    await expect(plan.getByRole('heading', { name: 'Working on' })).toHaveFocus();
+    await expect(moveWorkingOn).toHaveBeenLastCalledWith(
+      owningGameId,
+      70,
+      accountUlid,
+      7002,
+      'earlier',
+    );
+    await expect(readOrderedWorkingOn).toHaveBeenLastCalledWith(
+      owningGameId,
+      70,
+      accountUlid,
+      null,
+    );
+    await expect(plan.queryByText('Achievement 7001')).not.toBeInTheDocument();
+    await expect(
+      await plan.findByRole('button', { name: 'Move earlier, achievement 7002' }),
+    ).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(plan.getByRole('button', { name: 'Done reordering' }));
+    await expect(
+      plan.getByRole('button', { name: 'Remove achievement 7002 from Working on' }),
+    ).toBeVisible();
+
+    readOrderedWorkingOn.mockRejectedValueOnce(
+      new ApplicationError({
+        code: 'invalid_library_page',
+        message: 'Working on order changed. Start again from the first page.',
+      }),
+    );
+    await userEvent.click(plan.getByRole('button', { name: 'Next page' }));
+    await expect(await plan.findByText(/Working on order changed/)).toBeVisible();
+    await userEvent.click(plan.getByRole('button', { name: 'Retry objectives' }));
+    await expect(await plan.findByText('Achievement 7002')).toBeVisible();
+    await expect(readOrderedWorkingOn).toHaveBeenLastCalledWith(
+      owningGameId,
+      70,
+      accountUlid,
+      null,
+    );
+  },
+};
+
 export const GameReadsWorkingOnForTheViewedSetAndProfile: Story = {
   args: {
     initialEntry: `/game/${owningGameId}`,
@@ -2637,6 +2744,7 @@ export const GameReadsWorkingOnForTheViewedSetAndProfile: Story = {
         select: async () => goalProfile,
       },
       raWorkingOn: {
+        move: leaveWorkingOnOrder,
         read: readWorkingOn,
         remove: async () => false,
         add: async () => 'membership_unavailable',
@@ -2738,6 +2846,7 @@ export const GameRemovesAnObjectiveFromTheExactWorkingOnPage: Story = {
         select: async () => goalProfile,
       },
       raWorkingOn: {
+        move: leaveWorkingOnOrder,
         read: readWorkingOnRemoval,
         remove: removeWorkingOnObjective,
         add: async () => 'membership_unavailable',
@@ -2875,6 +2984,7 @@ export const GameAddsAnObjectiveToTheViewedWorkingOnSet: Story = {
         select: async () => goalProfile,
       },
       raWorkingOn: {
+        move: leaveWorkingOnOrder,
         read: readWorkingOnAddition,
         remove: async () => false,
         add: addWorkingOnObjective,
@@ -3000,6 +3110,7 @@ export const GameEditsOnePrivateWorkingOnNote: Story = {
         select: async () => goalProfile,
       },
       raWorkingOn: {
+        move: leaveWorkingOnOrder,
         read: async (gameId, setId, account, cursor) => {
           const page = await readWorkingOn(gameId, setId, account, cursor);
           return setId === 70 && account === accountUlid && cursor === null

@@ -26,6 +26,7 @@ import {
   type RaPlayerGoalKind,
   type RaPreparedCopy,
   type RaPreparedCopyOpenRequest,
+  type RaWorkingOnMoveDirection,
   type RestoreDestination,
   type SaveComparison,
   type RetroArchFiles,
@@ -1020,6 +1021,16 @@ export const raPlayerGoal = {
 };
 
 export const raWorkingOn = {
+  move: async (
+    gameId: number,
+    setId: number,
+    accountUlid: string,
+    achievementId: number,
+    direction: RaWorkingOnMoveDirection,
+  ) =>
+    unwrapCommand(
+      await commands.moveRaWorkingOn(gameId, setId, accountUlid, achievementId, direction),
+    ),
   remove: async (gameId: number, setId: number, accountUlid: string, achievementId: number) =>
     unwrapCommand(await commands.removeRaWorkingOn(gameId, setId, accountUlid, achievementId)),
   add: async (gameId: number, setId: number, accountUlid: string, achievementId: number) =>
