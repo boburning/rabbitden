@@ -341,6 +341,8 @@ pub struct WorkspaceInventoryComparison {
     pub roots: InventoryDifferenceCounts,
     pub files: InventoryDifferenceCounts,
     pub save_snapshots: InventoryDifferenceCounts,
+    pub practice_plans: InventoryDifferenceCounts,
+    pub practice_attempts: InventoryDifferenceCounts,
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
