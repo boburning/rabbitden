@@ -39,6 +39,7 @@ export const commands = {
 	reconnectAndroidFolder: (rootId: string, options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("reconnect_android_folder", { rootId }, options)),
 	getRaPublicCatalogSystems: (after: number | null, options?: InvokeOptions) => typedError<RaPublicCatalogSystems_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_public_catalog_systems", { after }, options)),
 	getRaPublicCatalogPage: (request: RaPublicCatalogRequest_Deserialize, options?: InvokeOptions) => typedError<RaPublicCatalogBrowsePage_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_public_catalog_page", { request }, options)),
+	getRaPublicCatalogComparison: (systemId: number, gameIds: number[], options?: InvokeOptions) => typedError<RaPublicCatalogComparison_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_public_catalog_comparison", { systemId, gameIds }, options)),
 	drawRaPublicCatalogGame: (systemId: number, query: string | null, achievements: RaCatalogAchievementFilter, options?: InvokeOptions) => typedError<RaPublicCatalogBrowsePage_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("draw_ra_public_catalog_game", { systemId, query, achievements }, options)),
 	importSavedRaPublicCatalog: (files: string[], capturedAt: string, options?: InvokeOptions) => typedError<RaPublicCatalogImportReceipt, CommandError_Serialize>(__TAURI_INVOKE("import_saved_ra_public_catalog", { files, capturedAt }, options)),
 	importSavedRaHashPage: (file: string, capturedAt: string, options?: InvokeOptions) => typedError<RaPublicHashPageImportReceipt, CommandError_Serialize>(__TAURI_INVOKE("import_saved_ra_hash_page", { file, capturedAt }, options)),
@@ -2043,6 +2044,30 @@ export type RaPublicCatalogBrowsePage_Serialize = {
 	matchingGames: number,
 	games: RaPublicSystemGame_Serialize[],
 	nextCursor: string | null,
+};
+
+export type RaPublicCatalogComparison = RaPublicCatalogComparison_Serialize | RaPublicCatalogComparison_Deserialize;
+
+export type RaPublicCatalogComparisonEntry = RaPublicCatalogComparisonEntry_Serialize | RaPublicCatalogComparisonEntry_Deserialize;
+
+export type RaPublicCatalogComparisonEntry_Deserialize = {
+	gameId: number,
+	game?: RaPublicSystemGame_Deserialize | null,
+};
+
+export type RaPublicCatalogComparisonEntry_Serialize = {
+	gameId: number,
+	game: RaPublicSystemGame_Serialize | null,
+};
+
+export type RaPublicCatalogComparison_Deserialize = {
+	catalog: RaPublicCatalogSummary,
+	selections: RaPublicCatalogComparisonEntry_Deserialize[],
+};
+
+export type RaPublicCatalogComparison_Serialize = {
+	catalog: RaPublicCatalogSummary,
+	selections: RaPublicCatalogComparisonEntry_Serialize[],
 };
 
 export type RaPublicCatalogImportReceipt = {

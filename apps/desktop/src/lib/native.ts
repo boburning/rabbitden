@@ -186,6 +186,8 @@ export const publicCatalog = {
     unwrapCommand(await commands.getRaPublicCatalogSystems(after)),
   page: async (request: RaPublicCatalogRequest) =>
     unwrapCommand(await commands.getRaPublicCatalogPage(request)),
+  compare: async (systemId: number, gameIds: number[]) =>
+    unwrapCommand(await commands.getRaPublicCatalogComparison(systemId, gameIds)),
   draw: async ({
     systemId,
     query,

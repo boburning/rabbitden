@@ -432,6 +432,7 @@ export const capabilitiesQueryOptions = (client: ApplicationClient) =>
   });
 
 export type RetroAchievementsSetsClient = NonNullable<ApplicationClient['retroAchievementsSets']>;
+export type PublicCatalogClient = NonNullable<ApplicationClient['publicCatalog']>;
 export type RaContentAdvisoriesClient = NonNullable<ApplicationClient['raContentAdvisories']>;
 export type LaunchModeClient = NonNullable<ApplicationClient['launchModePreference']>;
 export type NotificationProfilesClient = NonNullable<ApplicationClient['notificationProfiles']>;

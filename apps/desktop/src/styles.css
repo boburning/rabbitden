@@ -2497,6 +2497,58 @@ input[type='search']::-webkit-search-cancel-button {
   border-block-start: 1px solid var(--line);
 }
 
+.catalog-game-compare {
+  min-block-size: 2.75rem;
+  margin: 0 0.75rem 0.55rem;
+}
+
+.catalog-game-compare[aria-pressed='true'] {
+  background: var(--surface-hover);
+}
+
+.catalog-comparison-link form {
+  display: grid;
+  justify-items: start;
+  gap: 0.4rem;
+  inline-size: min(100%, 27rem);
+  margin-block-start: 0.5rem;
+}
+
+.catalog-comparison-link input {
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.catalog-share-link {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.4rem;
+  align-items: start;
+  overflow-wrap: anywhere;
+}
+
+.catalog-share-link .copy-error {
+  grid-column: 1 / -1;
+}
+
+.catalog-comparison-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: start;
+  gap: 0.4rem 0.75rem;
+  padding: 0.65rem 0.75rem;
+}
+
+.catalog-comparison-row .catalog-game-id {
+  display: block;
+  text-align: start;
+}
+
+.catalog-comparison-row p {
+  margin: 0;
+}
+
 :is(.library-finish-goals, .manual-shelves, .smart-shelves) {
   margin-block: 0 1rem;
   overflow-wrap: anywhere;

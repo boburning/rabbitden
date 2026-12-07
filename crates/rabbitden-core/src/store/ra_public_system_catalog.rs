@@ -134,6 +134,7 @@ pub struct RaPublicCatalogBrowsePage {
     pub next_cursor: Option<String>,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RaPublicCatalogComparison {
@@ -141,6 +142,7 @@ pub struct RaPublicCatalogComparison {
     pub selections: Vec<RaPublicCatalogComparisonEntry>,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RaPublicCatalogComparisonEntry {
