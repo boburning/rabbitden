@@ -1,4 +1,4 @@
-import type { RaPublicCatalogSummary } from '@rabbitden/contracts';
+import type { RaPublicCatalogRequest, RaPublicCatalogSummary } from '@rabbitden/contracts';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { expect, fireEvent, fn, waitFor } from 'storybook/test';
@@ -34,6 +34,19 @@ const games = [
 ];
 const system = { systemId: catalog.systemId, systemName: catalog.systemName };
 
+function filterCatalog({
+  query,
+  achievements,
+}: Pick<RaPublicCatalogRequest, 'query' | 'achievements'>) {
+  return games.filter(
+    (game) =>
+      (query === null ||
+        game.title.toLowerCase().includes(query.toLowerCase()) ||
+        String(game.gameId) === query) &&
+      (achievements === 'any' || (achievements === 'published') === game.publishedAchievements > 0),
+  );
+}
+
 function catalogFixture(fail: boolean): ApplicationClient {
   let firstRead = fail;
   return {
@@ -47,19 +60,22 @@ function catalogFixture(fail: boolean): ApplicationClient {
           firstRead = false;
           throw new Error('Synthetic catalog read failure');
         }
-        const filtered = games.filter(
-          (game) =>
-            (query === null ||
-              game.title.toLowerCase().includes(query.toLowerCase()) ||
-              String(game.gameId) === query) &&
-            (achievements === 'any' ||
-              (achievements === 'published') === game.publishedAchievements > 0),
-        );
+        const filtered = filterCatalog({ query, achievements });
         return {
           catalog,
           matchingGames: filtered.length,
           games: filtered.slice(cursor ? 1 : 0, cursor ? 2 : 1),
           nextCursor: !cursor && filtered.length > 1 ? 'fixture-next' : null,
+        };
+      },
+      draw: async (request) => {
+        if (request.systemId !== system.systemId) return null;
+        const filtered = filterCatalog(request);
+        return {
+          catalog,
+          matchingGames: filtered.length,
+          games: filtered.slice(-1),
+          nextCursor: null,
         };
       },
     },
@@ -91,6 +107,145 @@ export const BrowseSavedResults: Story = {
     await expect(await canvas.findByText('Evening Colors')).toBeVisible();
     await userEvent.type(canvas.getByRole('searchbox', { name: 'Search' }), 'different');
     await expect(await canvas.findByRole('heading', { name: 'No matching games' })).toBeVisible();
+  },
+};
+
+type CatalogService = NonNullable<ApplicationClient['publicCatalog']>;
+
+function catalogDrawFixture() {
+  const fixture = catalogFixture(false);
+  const service = fixture.publicCatalog;
+  if (!service) throw new Error('The saved public catalog fixture is required.');
+  const draw = fn<CatalogService['draw']>(service.draw);
+  return {
+    client: {
+      ...fixture,
+      retroAchievements: createPagedLibraryScenario({ raChecks: true }).retroAchievements,
+      publicCatalog: { ...service, draw },
+    },
+    history: createMemoryHistory({ initialEntries: ['/discover?system=4&q=n'] }),
+    draw,
+    service,
+  };
+}
+
+export const DrawFromEveryMatchingSavedPage: Story = {
+  loaders: [() => ({ fixture: catalogDrawFixture() })],
+  render: (args, { loaded }) => {
+    const fixture = loaded.fixture as ReturnType<typeof catalogDrawFixture>;
+    return <ApplicationScenario {...args} client={fixture.client} history={fixture.history} />;
+  },
+  play: async ({ canvas, userEvent, loaded }) => {
+    const fixture = loaded.fixture as ReturnType<typeof catalogDrawFixture>;
+    await expect(await canvas.findByRole('link', { name: 'Evening Colors' })).toBeVisible();
+    await expect(canvas.queryByRole('link', { name: 'A Walk at Dawn' })).not.toBeInTheDocument();
+    const random = canvas.getByRole('button', { name: 'Random' });
+    random.focus();
+    await userEvent.keyboard('{Enter}');
+    const otherPage = await canvas.findByRole('link', { name: 'A Walk at Dawn' });
+    await expect(otherPage).toHaveAttribute('href', '/game/82');
+    await expect(fixture.draw).toHaveBeenCalledTimes(1);
+    await expect(fixture.draw).toHaveBeenCalledWith({
+      systemId: 4,
+      query: 'n',
+      achievements: 'any',
+    });
+    await expect(random).toHaveFocus();
+    otherPage.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('RetroAchievements game 82')).toBeVisible();
+    fixture.history.back();
+    await expect(await canvas.findByRole('link', { name: 'Evening Colors' })).toBeVisible();
+    await expect(canvas.getByRole('searchbox', { name: 'Search' })).toHaveValue('n');
+    await expect(canvas.getByRole('button', { name: 'Next page' })).toBeEnabled();
+    const filter = canvas.getByRole('combobox', { name: 'Achievements' });
+    await userEvent.selectOptions(filter, 'published');
+    await userEvent.click(await canvas.findByRole('button', { name: 'Random' }));
+    await waitFor(() =>
+      expect(fixture.draw).toHaveBeenLastCalledWith({
+        systemId: 4,
+        query: 'n',
+        achievements: 'published',
+      }),
+    );
+    const search = canvas.getByRole('searchbox', { name: 'Search' });
+    await userEvent.clear(search);
+    await userEvent.type(search, 'missing');
+    await expect(await canvas.findByText('Random needs at least one matching game.')).toBeVisible();
+    await expect(canvas.getByRole('button', { name: 'Random' })).toBeDisabled();
+  },
+};
+
+export const DrawRecoversFromFailedAndChangedCaptures: Story = {
+  loaders: [
+    () => {
+      const fixture = catalogDrawFixture();
+      fixture.draw.mockRejectedValueOnce(new Error('Synthetic draw read failure'));
+      fixture.draw.mockImplementationOnce(async (request) => {
+        const picked = await fixture.service.draw(request);
+        return picked
+          ? { ...picked, catalog: { ...picked.catalog, captureSha256: 'b'.repeat(64) } }
+          : null;
+      });
+      return { fixture };
+    },
+  ],
+  render: (args, { loaded }) => {
+    const fixture = loaded.fixture as ReturnType<typeof catalogDrawFixture>;
+    return <ApplicationScenario {...args} client={fixture.client} history={fixture.history} />;
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole('link', { name: 'Evening Colors' })).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Random' }));
+    await expect(await canvas.findByText('Couldn’t draw a game. Try Random again.')).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Next page' }));
+    await expect(await canvas.findByRole('link', { name: 'A Walk at Dawn' })).toBeVisible();
+    const random = canvas.getByRole('button', { name: 'Random' });
+    random.focus();
+    await userEvent.keyboard('{Enter}');
+    const reload = await canvas.findByRole('button', { name: 'Reload catalog' });
+    await expect(canvas.queryByText('Random pick', { exact: false })).not.toBeInTheDocument();
+    await expect(random).toHaveAttribute('aria-disabled', 'true');
+    await expect(random).toHaveFocus();
+    await userEvent.tab();
+    await expect(reload).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByRole('link', { name: 'Evening Colors' })).toBeVisible();
+    await expect(canvas.getByRole('heading', { name: 'Discover' })).toHaveFocus();
+    const recovered = canvas.getByRole('button', { name: 'Random' });
+    await expect(recovered).toBeEnabled();
+    await expect(recovered).not.toHaveAttribute('aria-disabled');
+    await userEvent.click(recovered);
+    await expect(await canvas.findByRole('link', { name: 'A Walk at Dawn' })).toBeVisible();
+  },
+};
+
+export const DrawRecoversWhenTheSavedCaptureWasRemoved: Story = {
+  loaders: [
+    () => {
+      const fixture = catalogDrawFixture();
+      let missing = false;
+      fixture.draw.mockImplementationOnce(async () => {
+        missing = true;
+        return null;
+      });
+      fixture.client.publicCatalog.page = async (request) =>
+        missing ? null : fixture.service.page(request);
+      return { fixture };
+    },
+  ],
+  render: (args, { loaded }) => {
+    const fixture = loaded.fixture as ReturnType<typeof catalogDrawFixture>;
+    return <ApplicationScenario {...args} client={fixture.client} history={fixture.history} />;
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole('link', { name: 'Evening Colors' })).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Random' }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'Reload catalog' }));
+    await expect(
+      await canvas.findByRole('heading', { name: 'No catalog saved for this system' }),
+    ).toBeVisible();
+    await expect(canvas.getByRole('heading', { name: 'Discover' })).toHaveFocus();
   },
 };
 
@@ -281,6 +436,7 @@ export const WaitsForTheSystemsListBeforeRestoringTheTitle: Story = {
             return { systems: [system], nextSystemId: null };
           },
           page: readColdCatalog,
+          draw: async () => null,
         },
       }}
     />
@@ -326,6 +482,7 @@ function emptyCatalogFixture(): ApplicationClient {
         throw new Error('Synthetic refresh failure');
       },
       page: async () => null,
+      draw: async () => null,
     },
   };
 }
@@ -379,6 +536,7 @@ export const ImportSavedPagesAndKeepCatalogAfterRefusal: Story = {
             systems: async () =>
               published ? saved.systems(null) : { systems: [], nextSystemId: null },
             page: saved.page,
+            draw: saved.draw,
           },
         }}
       />
@@ -491,6 +649,7 @@ export const ImportReplacesAnUnfinishedCatalogRead: Story = {
           publicCatalog: {
             systems: saved.systems,
             page: async (request) => (published ? saved.page(request) : earlierPage),
+            draw: saved.draw,
           },
         }}
       />

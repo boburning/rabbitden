@@ -1,5 +1,8 @@
 use crate::{AppState, CommandError};
-use rabbitden_core::{RaPublicCatalogBrowsePage, RaPublicCatalogRequest, RaPublicCatalogSystems};
+use rabbitden_core::{
+    RaCatalogAchievementFilter, RaPublicCatalogBrowsePage, RaPublicCatalogRequest,
+    RaPublicCatalogSystems,
+};
 use serde::Serialize;
 use specta::Type;
 use tauri::State;
@@ -28,6 +31,22 @@ pub(crate) async fn get_ra_public_catalog_page(
         .library()
         .await?
         .ra_public_catalog_browse_page(request)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn draw_ra_public_catalog_game(
+    system_id: u32,
+    query: Option<String>,
+    achievements: RaCatalogAchievementFilter,
+    state: State<'_, AppState>,
+) -> Result<Option<RaPublicCatalogBrowsePage>, CommandError> {
+    state
+        .library()
+        .await?
+        .draw_ra_public_catalog_browse_game(system_id, query, achievements)
         .await
         .map_err(CommandError::inventory)
 }

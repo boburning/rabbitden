@@ -86,6 +86,22 @@ pub struct RaPublicCatalogRequest {
     pub cursor: Option<String>,
 }
 
+impl RaPublicCatalogRequest {
+    fn for_draw(
+        system_id: u32,
+        query: Option<String>,
+        achievements: RaCatalogAchievementFilter,
+    ) -> Self {
+        Self {
+            system_id,
+            query,
+            achievements,
+            page_size: 1,
+            cursor: None,
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RaPublicCatalogPage {
@@ -454,13 +470,7 @@ impl Library {
         query: Option<String>,
         achievements: RaCatalogAchievementFilter,
     ) -> Result<Option<RaPublicCatalogPage>> {
-        let request = RaPublicCatalogRequest {
-            system_id,
-            query,
-            achievements,
-            page_size: 1,
-            cursor: None,
-        };
+        let request = RaPublicCatalogRequest::for_draw(system_id, query, achievements);
         self.read_ra_public_catalog_report(request, CatalogSelection::Draw)
             .await
     }
@@ -507,6 +517,20 @@ impl Library {
     ) -> Result<Option<RaPublicCatalogBrowsePage>> {
         Ok(self
             .read_ra_public_catalog_page(request, false, CatalogSelection::Page)
+            .await?
+            .map(|(page, _)| page))
+    }
+
+    /// Draw one game from the full saved result and return its bounded capture summary.
+    pub async fn draw_ra_public_catalog_browse_game(
+        &self,
+        system_id: u32,
+        query: Option<String>,
+        achievements: RaCatalogAchievementFilter,
+    ) -> Result<Option<RaPublicCatalogBrowsePage>> {
+        let request = RaPublicCatalogRequest::for_draw(system_id, query, achievements);
+        Ok(self
+            .read_ra_public_catalog_page(request, false, CatalogSelection::Draw)
             .await?
             .map(|(page, _)| page))
     }
