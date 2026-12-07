@@ -1,6 +1,6 @@
 use crate::{
-    ActiveRetroArchPlay, RetroArchPlayScope, RetroArchSystem, SaveFileExport, SaveRestore,
-    SaveSnapshotPage,
+    ActiveRetroArchPlay, RetroArchFiles, RetroArchPlayScope, RetroArchSystem, SaveFileExport,
+    SaveRestore, SaveSnapshotPage,
 };
 use crate::{
     Channel, ErrorCode, Library, RaHashStatus, RaPreparation, RaPreparedPatch, Result, SaveSnapshot,
@@ -161,6 +161,7 @@ pub struct SavedRetroArchPlay<'a> {
     pub session: RetroArchSession,
     pub input_snapshot_id: Option<&'a str>,
     pub reviewed_checkpoint_sha256: Option<&'a str>,
+    pub reviewed_setup: &'a RetroArchFiles,
     pub expected_owner_game_id: Option<u32>,
     pub require_unowned: bool,
 }
@@ -188,6 +189,7 @@ pub enum RetroArchProbePatch<'a> {
 pub enum RetroArchPlayResult {
     UnsupportedPlatform,
     SetupRequired,
+    SetupChanged,
     AlreadyRunning,
     CopyRejected {
         reason: RaHashStatus,
@@ -218,6 +220,7 @@ pub async fn play_saved_retroarch(
             session,
             input_snapshot_id,
             reviewed_checkpoint_sha256,
+            reviewed_setup,
             expected_owner_game_id,
             require_unowned,
         } = play;
@@ -237,6 +240,9 @@ pub async fn play_saved_retroarch(
         let Some(files) = crate::read_retroarch_setup(channel, system.into()).await? else {
             return Ok(RetroArchPlayResult::SetupRequired);
         };
+        if !files.matches_launch_files(reviewed_setup) {
+            return Ok(RetroArchPlayResult::SetupChanged);
+        }
         #[cfg(target_os = "linux")]
         let cancelled = active.cancelled();
         #[cfg(windows)]
@@ -291,6 +297,7 @@ pub async fn play_saved_retroarch_game_boy_color(
             session,
             input_snapshot_id,
             reviewed_checkpoint_sha256,
+            reviewed_setup,
             expected_owner_game_id,
             require_unowned,
         } = play;
@@ -303,6 +310,9 @@ pub async fn play_saved_retroarch_game_boy_color(
         let Some(files) = crate::read_retroarch_setup(channel, system.into()).await? else {
             return Ok(RetroArchPlayResult::SetupRequired);
         };
+        if !files.matches_launch_files(reviewed_setup) {
+            return Ok(RetroArchPlayResult::SetupChanged);
+        }
         #[cfg(target_os = "linux")]
         let cancelled = active.cancelled();
         #[cfg(windows)]
@@ -351,6 +361,7 @@ pub struct SavedRawCartridgePlay<'a> {
     pub session: RetroArchSession,
     pub input_snapshot_id: Option<&'a str>,
     pub reviewed_checkpoint_sha256: Option<&'a str>,
+    pub reviewed_setup: &'a RetroArchFiles,
     pub expected_owner_game_id: Option<u32>,
     pub require_unowned: bool,
 }
@@ -371,6 +382,7 @@ pub async fn play_saved_raw_cartridge(
         session,
         input_snapshot_id,
         reviewed_checkpoint_sha256,
+        reviewed_setup,
         expected_owner_game_id,
         require_unowned,
     } = play;
@@ -388,6 +400,9 @@ pub async fn play_saved_raw_cartridge(
     let Some(files) = crate::read_retroarch_setup(channel, cartridge.into()).await? else {
         return Ok(RetroArchPlayResult::SetupRequired);
     };
+    if !files.matches_launch_files(reviewed_setup) {
+        return Ok(RetroArchPlayResult::SetupChanged);
+    }
     // Windows ends the emulator through the session job when the app closes.
     #[cfg(target_os = "linux")]
     let cancelled = active.cancelled();

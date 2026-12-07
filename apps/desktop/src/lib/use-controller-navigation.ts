@@ -87,18 +87,19 @@ export function useControllerNavigation(
       const active = document.activeElement;
       const drawer = drawerRef.current;
       const drawerOwnsFocus = !!drawer?.contains(active) && !drawer.closest(hidden);
-      const scope = drawerOwnsFocus ? drawer : shellRef.current;
+      const modal = active?.closest<HTMLElement>(
+        '[role="dialog"], [role="alertdialog"], dialog[open]',
+      );
+      const dialog = modal?.hasAttribute('data-controller-dialog') ? modal : null;
+      const scope = drawerOwnsFocus ? drawer : (dialog ?? shellRef.current);
       if (!scope || scope.closest(hidden)) return;
       if (active !== document.body && !scope.contains(active)) return;
-      if (
-        active?.closest('[role="dialog"], [role="alertdialog"], dialog[open]') &&
-        !drawerOwnsFocus
-      ) {
-        return;
-      }
+      if (modal && !drawerOwnsFocus && !dialog) return;
       if (action === 'back') {
-        const close = closeDrawerRef.current;
-        if (drawerOwnsFocus && close && available(close)) close.click();
+        const close = drawerOwnsFocus
+          ? closeDrawerRef.current
+          : dialog?.querySelector<HTMLElement>('[data-slot="sheet-close"]');
+        if (close && available(close)) close.click();
         return;
       }
       if (action === 'select') {

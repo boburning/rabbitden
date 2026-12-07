@@ -21,6 +21,7 @@ import {
   fixtureScanReport,
   unavailableAchievementDates,
 } from './library-scenarios';
+import { confirmRetroArchLaunch, findRetroArchLaunchReview } from './retroarch-scenarios';
 
 const meta = {
   component: ApplicationScenario,
@@ -570,14 +571,29 @@ export const LinuxNesTemporaryPlay: Story = {
     await expect(canvas.getByText('Cartridge saves', { exact: true })).toBeVisible();
     await expect(canvas.getByText('Checkpoint', { selector: 'summary' })).toBeVisible();
     await userEvent.click(play);
+    const review = await findRetroArchLaunchReview();
+    const request = within(review);
+    await expect(temporaryPlay).not.toHaveBeenCalled();
+    await expect(request.getByText('Orbit Runner.nes')).toBeVisible();
+    await expect(request.getByText('/opt/fceumm_libretro.so')).toBeVisible();
+    await expect(request.getByText('Tracking off')).toBeVisible();
+    await expect(request.getByRole('button', { name: 'Back' })).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(play).toHaveFocus());
+    await expect(temporaryPlay).not.toHaveBeenCalled();
+    await userEvent.keyboard('{Enter}');
+    await confirmRetroArchLaunch(userEvent);
     await expect(temporaryPlay).toHaveBeenCalledWith(
-      copyId,
-      observation.fileSha256,
-      compatible.listing.pageGameId,
-      'temporary_play',
-      null,
-      'nes_famicom',
-      null,
+      expect.objectContaining({
+        copyId: copyId,
+        sourceSha256: observation.fileSha256,
+        pageGameId: compatible.listing.pageGameId,
+        session: 'temporary_play',
+        inputSnapshotId: null,
+        system: 'nes_famicom',
+        expectedOwnerGameId: null,
+        reviewedSetup: { executable: '/opt/retroarch', core: '/opt/fceumm_libretro.so' },
+      }),
     );
     await expect(
       await canvas.findByText(
@@ -673,6 +689,20 @@ export const ControllerSelectsCopyAndPlays: Story = {
       await nextFrame();
       await expect(temporaryPlay).not.toHaveBeenCalled();
       await press(0);
+      const earlierReview = await findRetroArchLaunchReview();
+      await waitFor(() =>
+        expect(within(earlierReview).getByRole('button', { name: 'Back' })).toHaveFocus(),
+      );
+      await press(1);
+      await waitFor(() => expect(earlierReview).not.toBeInTheDocument());
+      await expect(play).toHaveFocus();
+      await expect(temporaryPlay).not.toHaveBeenCalled();
+      await press(0);
+      const review = within(await findRetroArchLaunchReview());
+      await waitFor(() => expect(review.getByRole('button', { name: 'Back' })).toHaveFocus());
+      await press(14);
+      await expect(review.getByRole('button', { name: 'Start RetroArch' })).toHaveFocus();
+      await press(0);
       await expect(
         await canvas.findByText(
           'The public listing could not be confirmed. Check the file again before playing.',
@@ -680,13 +710,15 @@ export const ControllerSelectsCopyAndPlays: Story = {
       ).toBeVisible();
       await expect(temporaryPlay).toHaveBeenCalledTimes(1);
       await expect(temporaryPlay).toHaveBeenCalledWith(
-        copyId,
-        observation.fileSha256,
-        compatible.listing.pageGameId,
-        'temporary_play',
-        null,
-        'nes_famicom',
-        null,
+        expect.objectContaining({
+          copyId: copyId,
+          sourceSha256: observation.fileSha256,
+          pageGameId: compatible.listing.pageGameId,
+          session: 'temporary_play',
+          inputSnapshotId: null,
+          system: 'nes_famicom',
+          expectedOwnerGameId: null,
+        }),
       );
       canvas.getByRole('button', { name: 'Close file details' }).focus();
       await press(0);
@@ -741,6 +773,7 @@ export const ReturnToTheOpenRetroArchWindow: Story = {
     const play = await canvas.findByRole('button', { name: 'Play temporarily' });
     play.focus();
     await userEvent.keyboard('{Enter}');
+    await confirmRetroArchLaunch(userEvent);
     try {
       const active = await canvas.findByRole('button', { name: 'Return to session' });
       await expect(active).toBe(play);
@@ -830,6 +863,7 @@ export const DesktopExplainsAnUnconfirmedRetroArchRun: Story = {
   },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(await canvas.findByRole('button', { name: 'Play' }));
+    await confirmRetroArchLaunch(userEvent);
     await expect(
       await canvas.findByText('RetroArch closed before RAbbitDen could confirm play.'),
     ).toBeVisible();
@@ -878,14 +912,17 @@ export const LinuxHomeReopensTheVerifiedNesCopy: Story = {
       canvas.getByRole('checkbox', { name: 'Keep a new cartridge save' }),
     ).not.toBeChecked();
     await userEvent.click(await canvas.findByRole('button', { name: 'Play temporarily' }));
+    await confirmRetroArchLaunch(userEvent);
     await expect(temporaryPlay).toHaveBeenCalledWith(
-      homeTarget.copyId,
-      homeTarget.sourceSha256,
-      homeTarget.pageGameId,
-      'temporary_play',
-      null,
-      'nes_famicom',
-      null,
+      expect.objectContaining({
+        copyId: homeTarget.copyId,
+        sourceSha256: homeTarget.sourceSha256,
+        pageGameId: homeTarget.pageGameId,
+        session: 'temporary_play',
+        inputSnapshotId: null,
+        system: 'nes_famicom',
+        expectedOwnerGameId: null,
+      }),
     );
     await expect(await canvas.findByText(/The selected copy could not be verified/)).toBeVisible();
     await expect(canvas.getByRole('heading', { name: 'Orbit Runner.nes', level: 2 })).toBeVisible();
@@ -952,6 +989,7 @@ export const HomeReturnsToTheLibrarySession: Story = {
         }),
     );
     await userEvent.click(await canvas.findByRole('button', { name: 'Play temporarily' }));
+    await confirmRetroArchLaunch(userEvent);
     try {
       await userEvent.click(canvas.getByRole('link', { name: 'Home' }));
       await expect(await canvas.findByRole('heading', { name: 'Home' })).toBeVisible();
@@ -1009,14 +1047,17 @@ export const HomeStartsARecentCopyWithoutACheckpoint: Story = {
     const play = await canvas.findByRole('button', { name: /^Play$/ });
     play.focus();
     await userEvent.keyboard('{Enter}');
+    await confirmRetroArchLaunch(userEvent);
     await expect(temporaryPlay).toHaveBeenCalledWith(
-      copyId,
-      observation.fileSha256,
-      compatible.listing.pageGameId,
-      'temporary_play',
-      null,
-      'nes_famicom',
-      null,
+      expect.objectContaining({
+        copyId: copyId,
+        sourceSha256: observation.fileSha256,
+        pageGameId: compatible.listing.pageGameId,
+        session: 'temporary_play',
+        inputSnapshotId: null,
+        system: 'nes_famicom',
+        expectedOwnerGameId: null,
+      }),
     );
     await expect(canvas.queryByText('Saved achievement progress')).not.toBeInTheDocument();
     await expect(readProgress).not.toHaveBeenCalled();
@@ -1472,15 +1513,18 @@ export const HomeChoosesACheckedGameAndReturnsToLastPlayed: Story = {
     const play = await canvas.findByRole('button', { name: 'Play' });
     await waitFor(() => expect(play).toHaveFocus());
     await userEvent.keyboard('{Enter}');
+    await confirmRetroArchLaunch(userEvent);
     await waitFor(() =>
       expect(temporaryPlay).toHaveBeenCalledWith(
-        copyId,
-        observation.fileSha256,
-        compatible.listing.pageGameId,
-        'temporary_play',
-        null,
-        'nes_famicom',
-        chosenGame.gameId,
+        expect.objectContaining({
+          copyId: copyId,
+          sourceSha256: observation.fileSha256,
+          pageGameId: compatible.listing.pageGameId,
+          session: 'temporary_play',
+          inputSnapshotId: null,
+          system: 'nes_famicom',
+          expectedOwnerGameId: chosenGame.gameId,
+        }),
       ),
     );
     await expect(temporaryPlay).toHaveBeenCalledTimes(1);
@@ -1849,6 +1893,7 @@ function gameReturnAfterRecheck(
       const play = await canvas.findByRole('button', { name: 'Play' });
       play.focus();
       await userEvent.keyboard('{Enter}');
+      await confirmRetroArchLaunch(userEvent);
       try {
         const active = await canvas.findByRole('button', { name: 'Return to session' });
         await expect(active).toBe(play);
@@ -1963,15 +2008,18 @@ export const PlayTheUniqueCheckedCopyFromADirectGameLink: Story = {
     const play = setup.getByRole('button', { name: 'Play' });
     play.focus();
     await userEvent.keyboard('{Enter}');
+    await confirmRetroArchLaunch(userEvent);
     await waitFor(() =>
       expect(temporaryPlay).toHaveBeenCalledWith(
-        copyId,
-        observation.fileSha256,
-        compatible.listing.pageGameId,
-        'temporary_play',
-        null,
-        'nes_famicom',
-        owningGameId,
+        expect.objectContaining({
+          copyId: copyId,
+          sourceSha256: observation.fileSha256,
+          pageGameId: compatible.listing.pageGameId,
+          session: 'temporary_play',
+          inputSnapshotId: null,
+          system: 'nes_famicom',
+          expectedOwnerGameId: owningGameId,
+        }),
       ),
     );
     await expect(temporaryPlay).toHaveBeenCalledTimes(1);
@@ -2070,6 +2118,7 @@ export const ReassignedGameDoesNotBorrowTheActiveSession: Story = {
         }),
     );
     await userEvent.click(await canvas.findByRole('button', { name: 'Play' }));
+    await confirmRetroArchLaunch(userEvent);
     try {
       await canvas.findByRole('button', { name: 'Return to session' });
       reassign();
@@ -2150,6 +2199,7 @@ export const EndingTheSessionWaitsForCurrentCopyEvidence: Story = {
     let releaseLookup: () => void = () => {};
     try {
       await userEvent.click(await canvas.findByRole('button', { name: 'Play' }));
+      await confirmRetroArchLaunch(userEvent);
       const active = await canvas.findByRole('button', { name: 'Return to session' });
       active.focus();
       const previousReads = identity.mock.calls.length;
@@ -2344,15 +2394,18 @@ export const PlayTheCheckedLibraryCopyFromTheGamePage: Story = {
     });
     play.focus();
     await userEvent.keyboard('{Enter}');
+    await confirmRetroArchLaunch(userEvent);
     await waitFor(() =>
       expect(temporaryPlay).toHaveBeenCalledWith(
-        copyId,
-        observation.fileSha256,
-        compatible.listing.pageGameId,
-        'temporary_play',
-        null,
-        'nes_famicom',
-        owningGameId,
+        expect.objectContaining({
+          copyId: copyId,
+          sourceSha256: observation.fileSha256,
+          pageGameId: compatible.listing.pageGameId,
+          session: 'temporary_play',
+          inputSnapshotId: null,
+          system: 'nes_famicom',
+          expectedOwnerGameId: owningGameId,
+        }),
       ),
     );
 
@@ -4797,6 +4850,7 @@ export const TemporaryPlayRechecksListing: Story = {
     );
     play.focus();
     await userEvent.keyboard('{Enter}');
+    await confirmRetroArchLaunch(userEvent);
     let reopened: HTMLElement;
     try {
       await expect(await canvas.findByText(/Waiting for RetroArch/)).toBeVisible();
@@ -4816,13 +4870,15 @@ export const TemporaryPlayRechecksListing: Story = {
     ).toBeVisible();
     await expect(temporaryPlay).toHaveBeenCalledTimes(1);
     await expect(temporaryPlay).toHaveBeenCalledWith(
-      copyId,
-      observation.fileSha256,
-      compatible.listing.pageGameId,
-      'temporary_play',
-      null,
-      'nes_famicom',
-      null,
+      expect.objectContaining({
+        copyId: copyId,
+        sourceSha256: observation.fileSha256,
+        pageGameId: compatible.listing.pageGameId,
+        session: 'temporary_play',
+        inputSnapshotId: null,
+        system: 'nes_famicom',
+        expectedOwnerGameId: null,
+      }),
     );
     await expect(reopened).toHaveFocus();
     const save = canvas.getByRole('checkbox', { name: 'Keep a new cartridge save' });
@@ -4832,14 +4888,17 @@ export const TemporaryPlayRechecksListing: Story = {
     const keep = canvas.getByRole('button', { name: 'Play and keep a save' });
     keep.focus();
     await userEvent.keyboard('{Enter}');
+    await confirmRetroArchLaunch(userEvent);
     await expect(temporaryPlay).toHaveBeenLastCalledWith(
-      copyId,
-      observation.fileSha256,
-      compatible.listing.pageGameId,
-      'record_local_save',
-      null,
-      'nes_famicom',
-      null,
+      expect.objectContaining({
+        copyId: copyId,
+        sourceSha256: observation.fileSha256,
+        pageGameId: compatible.listing.pageGameId,
+        session: 'record_local_save',
+        inputSnapshotId: null,
+        system: 'nes_famicom',
+        expectedOwnerGameId: null,
+      }),
     );
   },
 };
@@ -4880,6 +4939,68 @@ const checkpointRead = fn<NonNullable<ApplicationClient['retroArchSetup']>['read
 const checkpointPlay = fn<NonNullable<ApplicationClient['retroArchSetup']>['play']>(async () => ({
   state: 'interrupted',
 }));
+
+const previousCheckpointSetup = {
+  executable: 'C:\\Example\\retroarch.exe',
+  core: 'C:\\Example\\fceumm_libretro.dll',
+};
+const replacementCheckpointSetup = {
+  executable: 'C:\\Replacement\\retroarch.exe',
+  core: 'C:\\Replacement\\fceumm_libretro.dll',
+};
+const readChangedCheckpointSetup =
+  fn<NonNullable<ApplicationClient['retroArchSetup']>['readSaved']>();
+
+export const ReviewAChangedSetupBeforeContinuing: Story = {
+  args: {
+    client: {
+      ...temporaryPlayClient,
+      retroArchSetup: {
+        ...temporaryPlayClient.retroArchSetup,
+        readSaved: readChangedCheckpointSetup,
+        readCheckpoint: async () => checkpoint,
+        play: checkpointPlay,
+      },
+    },
+  },
+  beforeEach: () => {
+    readChangedCheckpointSetup.mockReset().mockResolvedValue(previousCheckpointSetup);
+    checkpointPlay.mockReset().mockResolvedValue({ state: 'interrupted' });
+    checkpointPlay.mockImplementationOnce(async () => {
+      readChangedCheckpointSetup.mockResolvedValue(replacementCheckpointSetup);
+      return { state: 'setup_changed' };
+    });
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    await userEvent.click(await canvas.findByRole('button', { name: 'Continue playing' }));
+    await expect(
+      await canvas.findByText('RetroArch setup changed. Review the launch again.'),
+    ).toBeVisible();
+    await expect(checkpointPlay).toHaveBeenCalledTimes(1);
+    await expect(checkpointPlay).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        reviewedSetup: previousCheckpointSetup,
+        inputSnapshotId: checkpoint.id,
+      }),
+    );
+    await userEvent.click(await canvas.findByRole('button', { name: 'Review launch' }));
+    const review = within(await findRetroArchLaunchReview());
+    await expect(review.getByText(/Replacement.*retroarch\.exe/)).toBeVisible();
+    await expect(review.getByText(/^Saved /)).toHaveAttribute('datetime', checkpoint.capturedAt);
+    await expect(checkpointPlay).toHaveBeenCalledTimes(1);
+    await confirmRetroArchLaunch(userEvent);
+    await expect(checkpointPlay).toHaveBeenCalledTimes(2);
+    await expect(checkpointPlay).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        reviewedSetup: replacementCheckpointSetup,
+        inputSnapshotId: checkpoint.id,
+      }),
+    );
+  },
+};
 
 export const ContinueFromVerifiedCheckpoint: Story = {
   args: {
@@ -4951,13 +5072,15 @@ export const ContinueFromVerifiedCheckpoint: Story = {
       await userEvent.keyboard('{Enter}');
       await expect(checkpointPlay).toHaveBeenCalledTimes(1);
       await expect(checkpointPlay).toHaveBeenCalledWith(
-        copyId,
-        observation.fileSha256,
-        compatible.listing.pageGameId,
-        'record_checkpoint',
-        checkpoint.id,
-        'nes_famicom',
-        null,
+        expect.objectContaining({
+          copyId: copyId,
+          sourceSha256: observation.fileSha256,
+          pageGameId: compatible.listing.pageGameId,
+          session: 'record_checkpoint',
+          inputSnapshotId: checkpoint.id,
+          system: 'nes_famicom',
+          expectedOwnerGameId: null,
+        }),
       );
     } finally {
       completeRead();
@@ -4966,24 +5089,29 @@ export const ContinueFromVerifiedCheckpoint: Story = {
     await userEvent.keyboard('{Enter}');
     await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
     await expect(checkpointPlay).toHaveBeenLastCalledWith(
-      copyId,
-      observation.fileSha256,
-      compatible.listing.pageGameId,
-      'record_checkpoint',
-      next.id,
-      'nes_famicom',
-      null,
+      expect.objectContaining({
+        copyId: copyId,
+        sourceSha256: observation.fileSha256,
+        pageGameId: compatible.listing.pageGameId,
+        session: 'record_checkpoint',
+        inputSnapshotId: next.id,
+        system: 'nes_famicom',
+        expectedOwnerGameId: null,
+      }),
     );
     await userEvent.click(await canvas.findByText('Checkpoint', { selector: 'summary' }));
     await userEvent.click(await canvas.findByRole('button', { name: 'Play from start' }));
+    await confirmRetroArchLaunch(userEvent);
     await expect(checkpointPlay).toHaveBeenLastCalledWith(
-      copyId,
-      observation.fileSha256,
-      compatible.listing.pageGameId,
-      'temporary_play',
-      null,
-      'nes_famicom',
-      null,
+      expect.objectContaining({
+        copyId: copyId,
+        sourceSha256: observation.fileSha256,
+        pageGameId: compatible.listing.pageGameId,
+        session: 'temporary_play',
+        inputSnapshotId: null,
+        system: 'nes_famicom',
+        expectedOwnerGameId: null,
+      }),
     );
   },
 };
@@ -5038,15 +5166,18 @@ export const ReviewADamagedCheckpointBeforeStartingFresh: Story = {
       await userEvent.tab();
       await expect(fresh).toHaveFocus();
       await userEvent.keyboard('{Enter}');
+      await confirmRetroArchLaunch(userEvent);
       await expect(checkpointPlay).toHaveBeenCalledTimes(1);
       await expect(checkpointPlay).toHaveBeenCalledWith(
-        copyId,
-        observation.fileSha256,
-        compatible.listing.pageGameId,
-        'temporary_play',
-        null,
-        'nes_famicom',
-        owningGameId,
+        expect.objectContaining({
+          copyId: copyId,
+          sourceSha256: observation.fileSha256,
+          pageGameId: compatible.listing.pageGameId,
+          session: 'temporary_play',
+          inputSnapshotId: null,
+          system: 'nes_famicom',
+          expectedOwnerGameId: owningGameId,
+        }),
       );
     } finally {
       focusManager.setFocused(undefined);
@@ -5225,14 +5356,17 @@ export const RestoreAnEarlierCartridgeSave: Story = {
     await expect(temporaryPlay).not.toHaveBeenCalled();
     start.focus();
     await userEvent.keyboard('{Enter}');
+    await confirmRetroArchLaunch(userEvent);
     await expect(temporaryPlay).toHaveBeenCalledWith(
-      copyId,
-      observation.fileSha256,
-      compatible.listing.pageGameId,
-      'record_local_save',
-      inputSaveId,
-      'nes_famicom',
-      null,
+      expect.objectContaining({
+        copyId: copyId,
+        sourceSha256: observation.fileSha256,
+        pageGameId: compatible.listing.pageGameId,
+        session: 'record_local_save',
+        inputSnapshotId: inputSaveId,
+        system: 'nes_famicom',
+        expectedOwnerGameId: null,
+      }),
     );
     await expect(start).toHaveFocus();
     try {
@@ -6595,15 +6729,18 @@ export const ReviewAndSaveAListedPatch: Story = {
     const play = await canvas.findByRole('button', { name: 'Play temporarily' });
     await waitFor(() => expect(play).not.toHaveAttribute('aria-disabled', 'true'));
     await userEvent.click(play);
+    await confirmRetroArchLaunch(userEvent);
     await waitFor(() =>
       expect(temporaryPlay).toHaveBeenCalledWith(
-        preparedEntry.id,
-        preparedEntry.sha256,
-        catalogReview.pageGameId,
-        'temporary_play',
-        null,
-        'nes_famicom',
-        null,
+        expect.objectContaining({
+          copyId: preparedEntry.id,
+          sourceSha256: preparedEntry.sha256,
+          pageGameId: catalogReview.pageGameId,
+          session: 'temporary_play',
+          inputSnapshotId: null,
+          system: 'nes_famicom',
+          expectedOwnerGameId: null,
+        }),
       ),
     );
     await expect(open).not.toBeInTheDocument();
@@ -6871,15 +7008,18 @@ export const CheckTheGameBoyCartridge: Story = {
     try {
       play.focus();
       await userEvent.keyboard('{Enter}');
+      await confirmRetroArchLaunch(userEvent);
       await expect(temporaryPlay).toHaveBeenCalledTimes(1);
       await expect(temporaryPlay).toHaveBeenCalledWith(
-        gameBoyCopyId,
-        gameBoyObservation.fileSha256,
-        gameBoyListing.listing.pageGameId,
-        'temporary_play',
-        null,
-        'game_boy',
-        gameBoyOwner.gameId,
+        expect.objectContaining({
+          copyId: gameBoyCopyId,
+          sourceSha256: gameBoyObservation.fileSha256,
+          pageGameId: gameBoyListing.listing.pageGameId,
+          session: 'temporary_play',
+          inputSnapshotId: null,
+          system: 'game_boy',
+          expectedOwnerGameId: gameBoyOwner.gameId,
+        }),
       );
       await expect(play).toHaveFocus();
       await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
@@ -7201,15 +7341,18 @@ export const LinuxGameBoyPlaysAndContinuesFromCheckpoint: Story = {
     );
     try {
       await userEvent.click(play);
+      await confirmRetroArchLaunch(userEvent);
       await expect(temporaryPlay).toHaveBeenCalledTimes(1);
       await expect(temporaryPlay).toHaveBeenCalledWith(
-        gameBoyCopyId,
-        gameBoyObservation.fileSha256,
-        gameBoyListing.listing.pageGameId,
-        'temporary_play',
-        null,
-        'game_boy',
-        gameBoyOwner.gameId,
+        expect.objectContaining({
+          copyId: gameBoyCopyId,
+          sourceSha256: gameBoyObservation.fileSha256,
+          pageGameId: gameBoyListing.listing.pageGameId,
+          session: 'temporary_play',
+          inputSnapshotId: null,
+          system: 'game_boy',
+          expectedOwnerGameId: gameBoyOwner.gameId,
+        }),
       );
       await expect(
         await canvas.findByText('Close the RetroArch window when you finish playing.'),
@@ -7238,14 +7381,17 @@ export const LinuxGameBoyPlaysAndContinuesFromCheckpoint: Story = {
       };
     });
     await userEvent.click(checkpointPlay);
+    await confirmRetroArchLaunch(userEvent);
     await expect(temporaryPlay).toHaveBeenLastCalledWith(
-      gameBoyCopyId,
-      gameBoyObservation.fileSha256,
-      gameBoyListing.listing.pageGameId,
-      'record_checkpoint',
-      null,
-      'game_boy',
-      gameBoyOwner.gameId,
+      expect.objectContaining({
+        copyId: gameBoyCopyId,
+        sourceSha256: gameBoyObservation.fileSha256,
+        pageGameId: gameBoyListing.listing.pageGameId,
+        session: 'record_checkpoint',
+        inputSnapshotId: null,
+        system: 'game_boy',
+        expectedOwnerGameId: gameBoyOwner.gameId,
+      }),
     );
     await expect(await canvas.findByText('Saved a checkpoint for this game.')).toBeVisible();
     const resume = await canvas.findByRole('button', { name: 'Continue playing' });
@@ -7259,25 +7405,30 @@ export const LinuxGameBoyPlaysAndContinuesFromCheckpoint: Story = {
     );
     await userEvent.click(resume);
     await expect(temporaryPlay).toHaveBeenLastCalledWith(
-      gameBoyCopyId,
-      gameBoyObservation.fileSha256,
-      gameBoyListing.listing.pageGameId,
-      'record_checkpoint',
-      gameBoyCheckpoint.id,
-      'game_boy',
-      gameBoyOwner.gameId,
+      expect.objectContaining({
+        copyId: gameBoyCopyId,
+        sourceSha256: gameBoyObservation.fileSha256,
+        pageGameId: gameBoyListing.listing.pageGameId,
+        session: 'record_checkpoint',
+        inputSnapshotId: gameBoyCheckpoint.id,
+        system: 'game_boy',
+        expectedOwnerGameId: gameBoyOwner.gameId,
+      }),
     );
     const startFresh = canvas.getByRole('button', { name: 'Play from start' });
     await waitFor(() => expect(startFresh).not.toHaveAttribute('aria-disabled', 'true'));
     await userEvent.click(startFresh);
+    await confirmRetroArchLaunch(userEvent);
     await expect(temporaryPlay).toHaveBeenLastCalledWith(
-      gameBoyCopyId,
-      gameBoyObservation.fileSha256,
-      gameBoyListing.listing.pageGameId,
-      'temporary_play',
-      null,
-      'game_boy',
-      gameBoyOwner.gameId,
+      expect.objectContaining({
+        copyId: gameBoyCopyId,
+        sourceSha256: gameBoyObservation.fileSha256,
+        pageGameId: gameBoyListing.listing.pageGameId,
+        session: 'temporary_play',
+        inputSnapshotId: null,
+        system: 'game_boy',
+        expectedOwnerGameId: gameBoyOwner.gameId,
+      }),
     );
     await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
     await userEvent.click(
@@ -7381,14 +7532,17 @@ export const LinuxGameBoyOpensAndExportsACartridgeSave: Story = {
       },
     });
     await userEvent.click(resume);
+    await confirmRetroArchLaunch(userEvent);
     await expect(temporaryPlay).toHaveBeenLastCalledWith(
-      gameBoyCopyId,
-      gameBoyObservation.fileSha256,
-      gameBoyListing.listing.pageGameId,
-      'record_local_save',
-      linuxGameBoySave.id,
-      'game_boy',
-      gameBoyOwner.gameId,
+      expect.objectContaining({
+        copyId: gameBoyCopyId,
+        sourceSha256: gameBoyObservation.fileSha256,
+        pageGameId: gameBoyListing.listing.pageGameId,
+        session: 'record_local_save',
+        inputSnapshotId: linuxGameBoySave.id,
+        system: 'game_boy',
+        expectedOwnerGameId: gameBoyOwner.gameId,
+      }),
     );
     await expect(
       await canvas.findByText(
@@ -7452,13 +7606,15 @@ export const LinuxHomeContinuesTheVerifiedGameBoyCopy: Story = {
     try {
       await userEvent.click(resume);
       await expect(temporaryPlay).toHaveBeenLastCalledWith(
-        gameBoyCopyId,
-        gameBoyObservation.fileSha256,
-        gameBoyListing.listing.pageGameId,
-        'record_checkpoint',
-        checkpoint.id,
-        'game_boy',
-        gameBoyOwner.gameId,
+        expect.objectContaining({
+          copyId: gameBoyCopyId,
+          sourceSha256: gameBoyObservation.fileSha256,
+          pageGameId: gameBoyListing.listing.pageGameId,
+          session: 'record_checkpoint',
+          inputSnapshotId: checkpoint.id,
+          system: 'game_boy',
+          expectedOwnerGameId: gameBoyOwner.gameId,
+        }),
       );
       await expect(
         await canvas.findByText('Close the RetroArch window when you finish playing.'),
@@ -7555,14 +7711,17 @@ export const HomeStartsAndContinuesTheRecentGameBoyCopy: Story = {
     });
     play.focus();
     await userEvent.keyboard('{Enter}');
+    await confirmRetroArchLaunch(userEvent);
     await expect(temporaryPlay).toHaveBeenCalledWith(
-      gameBoyCopyId,
-      gameBoyObservation.fileSha256,
-      gameBoyListing.listing.pageGameId,
-      'temporary_play',
-      null,
-      'game_boy',
-      gameBoyOwner.gameId,
+      expect.objectContaining({
+        copyId: gameBoyCopyId,
+        sourceSha256: gameBoyObservation.fileSha256,
+        pageGameId: gameBoyListing.listing.pageGameId,
+        session: 'temporary_play',
+        inputSnapshotId: null,
+        system: 'game_boy',
+        expectedOwnerGameId: gameBoyOwner.gameId,
+      }),
     );
     await waitFor(() =>
       expect(canvas.getByRole('link', { name: 'View achievements' })).toHaveAttribute(
@@ -7578,14 +7737,17 @@ export const HomeStartsAndContinuesTheRecentGameBoyCopy: Story = {
       receipt: { ...linuxGameBoyReceipt, session: 'temporary_play' },
     });
     await userEvent.keyboard('{Enter}');
+    await confirmRetroArchLaunch(userEvent);
     await expect(temporaryPlay).toHaveBeenLastCalledWith(
-      gameBoyCopyId,
-      gameBoyObservation.fileSha256,
-      gameBoyListing.listing.pageGameId,
-      'temporary_play',
-      null,
-      'game_boy',
-      newOwnerId,
+      expect.objectContaining({
+        copyId: gameBoyCopyId,
+        sourceSha256: gameBoyObservation.fileSha256,
+        pageGameId: gameBoyListing.listing.pageGameId,
+        session: 'temporary_play',
+        inputSnapshotId: null,
+        system: 'game_boy',
+        expectedOwnerGameId: newOwnerId,
+      }),
     );
     await expect(play).toHaveFocus();
 
@@ -7609,13 +7771,15 @@ export const HomeStartsAndContinuesTheRecentGameBoyCopy: Story = {
       await expect(resume).toHaveFocus();
       await userEvent.keyboard('{Enter}');
       await expect(temporaryPlay).toHaveBeenLastCalledWith(
-        gameBoyCopyId,
-        gameBoyObservation.fileSha256,
-        gameBoyListing.listing.pageGameId,
-        'record_checkpoint',
-        gameBoyCheckpoint.id,
-        'game_boy',
-        newOwnerId,
+        expect.objectContaining({
+          copyId: gameBoyCopyId,
+          sourceSha256: gameBoyObservation.fileSha256,
+          pageGameId: gameBoyListing.listing.pageGameId,
+          session: 'record_checkpoint',
+          inputSnapshotId: gameBoyCheckpoint.id,
+          system: 'game_boy',
+          expectedOwnerGameId: newOwnerId,
+        }),
       );
       await expect(temporaryPlay).toHaveBeenCalledTimes(3);
     } finally {
@@ -7661,13 +7825,15 @@ export const LinuxHomeContinuesFromAnExactNesCheckpoint: Story = {
     resume.focus();
     await userEvent.keyboard('{Enter}');
     await expect(checkpointPlay).toHaveBeenCalledWith(
-      homeTarget.copyId,
-      homeTarget.sourceSha256,
-      homeTarget.pageGameId,
-      'record_checkpoint',
-      checkpoint.id,
-      'nes_famicom',
-      null,
+      expect.objectContaining({
+        copyId: homeTarget.copyId,
+        sourceSha256: homeTarget.sourceSha256,
+        pageGameId: homeTarget.pageGameId,
+        session: 'record_checkpoint',
+        inputSnapshotId: checkpoint.id,
+        system: 'nes_famicom',
+        expectedOwnerGameId: null,
+      }),
     );
   },
 };
@@ -7734,14 +7900,17 @@ export const LinuxHomePlaysFromAnEarlierNesCartridgeSave: Story = {
     const resume = await canvas.findByRole('button', { name: 'Play from selected save' });
     resume.focus();
     await userEvent.keyboard('{Enter}');
+    await confirmRetroArchLaunch(userEvent);
     await expect(playLinuxNesSave).toHaveBeenCalledWith(
-      homeTarget.copyId,
-      homeTarget.sourceSha256,
-      homeTarget.pageGameId,
-      'record_local_save',
-      cartridgeSave.id,
-      'nes_famicom',
-      null,
+      expect.objectContaining({
+        copyId: homeTarget.copyId,
+        sourceSha256: homeTarget.sourceSha256,
+        pageGameId: homeTarget.pageGameId,
+        session: 'record_local_save',
+        inputSnapshotId: cartridgeSave.id,
+        system: 'nes_famicom',
+        expectedOwnerGameId: null,
+      }),
     );
     await expect(
       await canvas.findByText(
@@ -7801,15 +7970,18 @@ export const LinuxGamePlaysFromAnEarlierNesCartridgeSave: Story = {
     const resume = play.getByRole('button', { name: 'Play from selected save' });
     resume.focus();
     await userEvent.keyboard('{Enter}');
+    await confirmRetroArchLaunch(userEvent);
     await waitFor(() =>
       expect(playLinuxNesSave).toHaveBeenCalledWith(
-        homeTarget.copyId,
-        homeTarget.sourceSha256,
-        homeTarget.pageGameId,
-        'record_local_save',
-        cartridgeSave.id,
-        'nes_famicom',
-        owningGameId,
+        expect.objectContaining({
+          copyId: homeTarget.copyId,
+          sourceSha256: homeTarget.sourceSha256,
+          pageGameId: homeTarget.pageGameId,
+          session: 'record_local_save',
+          inputSnapshotId: cartridgeSave.id,
+          system: 'nes_famicom',
+          expectedOwnerGameId: owningGameId,
+        }),
       ),
     );
     await expect(resume).toHaveFocus();
@@ -8134,15 +8306,18 @@ export const LinuxGameBoyColorTemporaryPlay: Story = {
     await expect(readGameBoyColorRecovery).not.toHaveBeenCalled();
     play.focus();
     await userEvent.keyboard('{Enter}');
+    await confirmRetroArchLaunch(userEvent);
     await expect(temporaryPlay).toHaveBeenCalledWith(
-      gameBoyColorCopyId,
-      gameBoyColorObservation.fileSha256,
-      gameBoyColorIdentity.listing.pageGameId,
-      'temporary_play',
-      null,
-      'game_boy',
-      null,
-      gameBoyColorIdentity.listing.captureSha256,
+      expect.objectContaining({
+        copyId: gameBoyColorCopyId,
+        sourceSha256: gameBoyColorObservation.fileSha256,
+        pageGameId: gameBoyColorIdentity.listing.pageGameId,
+        session: 'temporary_play',
+        inputSnapshotId: null,
+        system: 'game_boy',
+        expectedOwnerGameId: null,
+        rawListingCaptureSha256: gameBoyColorIdentity.listing.captureSha256,
+      }),
     );
     await expect(
       await canvas.findByText(
@@ -8206,15 +8381,18 @@ export const LinuxGameBoyColorResumesASelectedCartridgeSave: Story = {
     const play = canvas.getByRole('button', { name: 'Play from selected save' });
     play.focus();
     await userEvent.keyboard('{Enter}');
+    await confirmRetroArchLaunch(userEvent);
     await expect(resumeColorSave).toHaveBeenCalledWith(
-      gameBoyColorCopyId,
-      gameBoyColorObservation.fileSha256,
-      gameBoyColorIdentity.listing.pageGameId,
-      'record_local_save',
-      colorSnapshot.id,
-      'game_boy',
-      null,
-      gameBoyColorIdentity.listing.captureSha256,
+      expect.objectContaining({
+        copyId: gameBoyColorCopyId,
+        sourceSha256: gameBoyColorObservation.fileSha256,
+        pageGameId: gameBoyColorIdentity.listing.pageGameId,
+        session: 'record_local_save',
+        inputSnapshotId: colorSnapshot.id,
+        system: 'game_boy',
+        expectedOwnerGameId: null,
+        rawListingCaptureSha256: gameBoyColorIdentity.listing.captureSha256,
+      }),
     );
     await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
     await expect(play).toHaveFocus();
@@ -8230,7 +8408,7 @@ const readColorCheckpoint = fn<NonNullable<ApplicationClient['retroArchSetup']>[
   async () => null,
 );
 const playColorCheckpoint = fn<NonNullable<ApplicationClient['retroArchSetup']>['play']>(
-  async (_copy, _sha, _page, session, inputSnapshotId) => {
+  async ({ session, inputSnapshotId }) => {
     readColorCheckpoint.mockResolvedValue(colorCheckpoint);
     return {
       state: 'process_exited',
@@ -8293,14 +8471,16 @@ export const LinuxHomeContinuesTheVerifiedGameBoyColorCopy: Story = {
     await userEvent.click(resume);
     await expect(temporaryPlay).toHaveBeenCalledTimes(1);
     await expect(temporaryPlay).toHaveBeenLastCalledWith(
-      gameBoyColorCopyId,
-      gameBoyColorObservation.fileSha256,
-      gameBoyColorIdentity.listing.pageGameId,
-      'record_checkpoint',
-      colorCheckpoint.id,
-      'game_boy',
-      null,
-      gameBoyColorIdentity.listing.captureSha256,
+      expect.objectContaining({
+        copyId: gameBoyColorCopyId,
+        sourceSha256: gameBoyColorObservation.fileSha256,
+        pageGameId: gameBoyColorIdentity.listing.pageGameId,
+        session: 'record_checkpoint',
+        inputSnapshotId: colorCheckpoint.id,
+        system: 'game_boy',
+        expectedOwnerGameId: null,
+        rawListingCaptureSha256: gameBoyColorIdentity.listing.captureSha256,
+      }),
     );
     await waitFor(() => expect(resume).not.toBeInTheDocument());
     await expect(canvas.getByRole('heading', { name: 'Home' })).toHaveFocus();
@@ -8309,14 +8489,16 @@ export const LinuxHomeContinuesTheVerifiedGameBoyColorCopy: Story = {
     await userEvent.click(refreshed);
     await expect(temporaryPlay).toHaveBeenCalledTimes(2);
     await expect(temporaryPlay).toHaveBeenLastCalledWith(
-      gameBoyColorCopyId,
-      gameBoyColorObservation.fileSha256,
-      gameBoyColorIdentity.listing.pageGameId,
-      'record_checkpoint',
-      colorCheckpoint.id,
-      'game_boy',
-      null,
-      refreshedColorTarget.listingCaptureSha256,
+      expect.objectContaining({
+        copyId: gameBoyColorCopyId,
+        sourceSha256: gameBoyColorObservation.fileSha256,
+        pageGameId: gameBoyColorIdentity.listing.pageGameId,
+        session: 'record_checkpoint',
+        inputSnapshotId: colorCheckpoint.id,
+        system: 'game_boy',
+        expectedOwnerGameId: null,
+        rawListingCaptureSha256: refreshedColorTarget.listingCaptureSha256,
+      }),
     );
     await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
     await expect(readWindowsPlayOptions).not.toHaveBeenCalled();
@@ -8351,14 +8533,16 @@ export const WindowsHomeContinuesTheVerifiedGameBoyColorCopy: Story = {
     resume.focus();
     await userEvent.keyboard('{Enter}');
     await expect(temporaryPlay).toHaveBeenCalledWith(
-      homeColorTarget.copyId,
-      homeColorTarget.sourceSha256,
-      homeColorTarget.pageGameId,
-      'record_checkpoint',
-      colorCheckpoint.id,
-      'game_boy',
-      null,
-      homeColorTarget.listingCaptureSha256,
+      expect.objectContaining({
+        copyId: homeColorTarget.copyId,
+        sourceSha256: homeColorTarget.sourceSha256,
+        pageGameId: homeColorTarget.pageGameId,
+        session: 'record_checkpoint',
+        inputSnapshotId: colorCheckpoint.id,
+        system: 'game_boy',
+        expectedOwnerGameId: null,
+        rawListingCaptureSha256: homeColorTarget.listingCaptureSha256,
+      }),
     );
     await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
     await expect(resume).toHaveFocus();
@@ -8423,14 +8607,16 @@ export const LinuxHomeKeepsTheChosenGameBoyColorSession: Story = {
       await userEvent.click(resume);
       await waitFor(() =>
         expect(temporaryPlay).toHaveBeenLastCalledWith(
-          gameBoyColorCopyId,
-          gameBoyColorObservation.fileSha256,
-          gameBoyColorIdentity.listing.pageGameId,
-          'record_checkpoint',
-          colorCheckpoint.id,
-          'game_boy',
-          owningGameId,
-          gameBoyColorIdentity.listing.captureSha256,
+          expect.objectContaining({
+            copyId: gameBoyColorCopyId,
+            sourceSha256: gameBoyColorObservation.fileSha256,
+            pageGameId: gameBoyColorIdentity.listing.pageGameId,
+            session: 'record_checkpoint',
+            inputSnapshotId: colorCheckpoint.id,
+            system: 'game_boy',
+            expectedOwnerGameId: owningGameId,
+            rawListingCaptureSha256: gameBoyColorIdentity.listing.captureSha256,
+          }),
         ),
       );
       await userEvent.click(canvas.getByRole('link', { name: 'Home' }));
@@ -8488,29 +8674,34 @@ export const LinuxGameBoyColorCapturesAndResumesACheckpoint: Story = {
     const capture = canvas.getByRole('button', { name: 'Play and keep a checkpoint' });
     await waitFor(() => expect(capture).not.toHaveAttribute('aria-disabled', 'true'));
     await userEvent.click(capture);
+    await confirmRetroArchLaunch(userEvent);
     await expect(playColorCheckpoint).toHaveBeenLastCalledWith(
-      gameBoyColorCopyId,
-      gameBoyColorObservation.fileSha256,
-      gameBoyColorIdentity.listing.pageGameId,
-      'record_checkpoint',
-      null,
-      'game_boy',
-      null,
-      gameBoyColorIdentity.listing.captureSha256,
+      expect.objectContaining({
+        copyId: gameBoyColorCopyId,
+        sourceSha256: gameBoyColorObservation.fileSha256,
+        pageGameId: gameBoyColorIdentity.listing.pageGameId,
+        session: 'record_checkpoint',
+        inputSnapshotId: null,
+        system: 'game_boy',
+        expectedOwnerGameId: null,
+        rawListingCaptureSha256: gameBoyColorIdentity.listing.captureSha256,
+      }),
     );
     await expect(await canvas.findByText('Saved a checkpoint for this game.')).toBeVisible();
     const resume = await canvas.findByRole('button', { name: 'Continue playing' });
     await waitFor(() => expect(resume).not.toHaveAttribute('aria-disabled', 'true'));
     await userEvent.click(resume);
     await expect(playColorCheckpoint).toHaveBeenLastCalledWith(
-      gameBoyColorCopyId,
-      gameBoyColorObservation.fileSha256,
-      gameBoyColorIdentity.listing.pageGameId,
-      'record_checkpoint',
-      colorCheckpoint.id,
-      'game_boy',
-      null,
-      gameBoyColorIdentity.listing.captureSha256,
+      expect.objectContaining({
+        copyId: gameBoyColorCopyId,
+        sourceSha256: gameBoyColorObservation.fileSha256,
+        pageGameId: gameBoyColorIdentity.listing.pageGameId,
+        session: 'record_checkpoint',
+        inputSnapshotId: colorCheckpoint.id,
+        system: 'game_boy',
+        expectedOwnerGameId: null,
+        rawListingCaptureSha256: gameBoyColorIdentity.listing.captureSha256,
+      }),
     );
     await expect(canvas.getByRole('button', { name: 'Play from start' })).toBeVisible();
     await userEvent.click(canvas.getByText('Session details', { selector: 'summary' }));
@@ -8599,17 +8790,20 @@ export const WindowsGameBoyColorReturnsToItsWindowAndReopensTheSelectedSave: Sto
     );
     play.focus();
     await userEvent.keyboard('{Enter}');
+    await confirmRetroArchLaunch(userEvent);
     try {
       const active = await canvas.findByRole('button', { name: 'Return to session' });
       await expect(temporaryPlay).toHaveBeenCalledWith(
-        gameBoyColorCopyId,
-        gameBoyColorObservation.fileSha256,
-        gameBoyColorIdentity.listing.pageGameId,
-        'temporary_play',
-        null,
-        'game_boy',
-        null,
-        gameBoyColorIdentity.listing.captureSha256,
+        expect.objectContaining({
+          copyId: gameBoyColorCopyId,
+          sourceSha256: gameBoyColorObservation.fileSha256,
+          pageGameId: gameBoyColorIdentity.listing.pageGameId,
+          session: 'temporary_play',
+          inputSnapshotId: null,
+          system: 'game_boy',
+          expectedOwnerGameId: null,
+          rawListingCaptureSha256: gameBoyColorIdentity.listing.captureSha256,
+        }),
       );
       await expect(readActiveWindow).toHaveBeenCalledWith(
         gameBoyColorCopyId,
@@ -8636,15 +8830,18 @@ export const WindowsGameBoyColorReturnsToItsWindowAndReopensTheSelectedSave: Sto
     const resume = canvas.getByRole('button', { name: 'Play from selected save' });
     resume.focus();
     await userEvent.keyboard('{Enter}');
+    await confirmRetroArchLaunch(userEvent);
     await expect(temporaryPlay).toHaveBeenLastCalledWith(
-      gameBoyColorCopyId,
-      gameBoyColorObservation.fileSha256,
-      gameBoyColorIdentity.listing.pageGameId,
-      'record_local_save',
-      colorSnapshot.id,
-      'game_boy',
-      null,
-      gameBoyColorIdentity.listing.captureSha256,
+      expect.objectContaining({
+        copyId: gameBoyColorCopyId,
+        sourceSha256: gameBoyColorObservation.fileSha256,
+        pageGameId: gameBoyColorIdentity.listing.pageGameId,
+        session: 'record_local_save',
+        inputSnapshotId: colorSnapshot.id,
+        system: 'game_boy',
+        expectedOwnerGameId: null,
+        rawListingCaptureSha256: gameBoyColorIdentity.listing.captureSha256,
+      }),
     );
     await expect(canvas.queryByText('Checkpoint', { selector: 'summary' })).not.toBeInTheDocument();
   },
@@ -8783,18 +8980,21 @@ export const GameBoyColorTemporaryPlayFromTheOwningGame: Story = {
     const action = await canvas.findByRole('button', { name: 'Play temporarily' });
     action.focus();
     await userEvent.keyboard('{Enter}');
+    await confirmRetroArchLaunch(userEvent);
     try {
       await expect(await canvas.findByRole('button', { name: 'Return to session' })).toBeVisible();
       await expect(temporaryPlay).toHaveBeenCalledTimes(1);
       await expect(temporaryPlay).toHaveBeenCalledWith(
-        target.copyId,
-        target.sourceSha256,
-        target.pageGameId,
-        'temporary_play',
-        null,
-        'game_boy',
-        owningGameId,
-        target.listingCaptureSha256,
+        expect.objectContaining({
+          copyId: target.copyId,
+          sourceSha256: target.sourceSha256,
+          pageGameId: target.pageGameId,
+          session: 'temporary_play',
+          inputSnapshotId: null,
+          system: 'game_boy',
+          expectedOwnerGameId: owningGameId,
+          rawListingCaptureSha256: target.listingCaptureSha256,
+        }),
       );
       history.push(`/game/${otherGameId}`);
       await expect(await canvas.findByRole('heading', { name: 'A different game' })).toBeVisible();
@@ -8998,6 +9198,7 @@ export const LinuxGameBoyAdvanceRequiresACurrentRawListing: Story = {
     await expect(canvas.queryByRole('checkbox', { name: 'Keep a new cartridge save' })).toBeNull();
     try {
       await userEvent.click(launch);
+      await confirmRetroArchLaunch(userEvent);
       await expect(
         await canvas.findByText('Close the RetroArch window when you finish playing.'),
       ).toBeVisible();
@@ -9109,6 +9310,7 @@ export const WindowsGameBoyAdvanceReturnsToItsWindow: Story = {
     );
     launch.focus();
     await userEvent.keyboard('{Enter}');
+    await confirmRetroArchLaunch(userEvent);
     try {
       const active = await canvas.findByRole('button', { name: 'Return to session' });
       await expect(active).toHaveFocus();
@@ -9167,7 +9369,7 @@ export const WindowsGameBoyAdvanceReturnsToItsWindow: Story = {
       await expect(await canvas.findByRole('heading', { name: 'Session' })).toHaveFocus();
       await expect(canvas.getByText('A RetroArch launch is in progress.')).toBeVisible();
       await expect(canvas.getByText('Orchard Circuit.GBA')).toBeVisible();
-      await expect(canvas.getByText('Temporary play', { exact: true })).toBeVisible();
+      await expect(canvas.getByText('Start fresh with temporary saves')).toBeVisible();
       await expect(
         canvas.getByText('Emulator and RetroAchievements observations are unavailable here.'),
       ).toBeVisible();
@@ -9193,14 +9395,16 @@ export const WindowsGameBoyAdvanceReturnsToItsWindow: Story = {
     const savedHome = loaded.savedHome as ReturnType<typeof homeGameChoiceFixture>;
     await expect(savedHome.write).not.toHaveBeenCalled();
     await expect(playWindowsGameBoyAdvance).toHaveBeenCalledWith(
-      'synthetic-gba',
-      expect.any(String),
-      compatible.listing.pageGameId,
-      'temporary_play',
-      null,
-      'game_boy_advance',
-      owningGameId,
-      expect.any(String),
+      expect.objectContaining({
+        copyId: 'synthetic-gba',
+        sourceSha256: homeGameBoyAdvanceTarget.sourceSha256,
+        pageGameId: compatible.listing.pageGameId,
+        session: 'temporary_play',
+        inputSnapshotId: null,
+        system: 'game_boy_advance',
+        expectedOwnerGameId: owningGameId,
+        rawListingCaptureSha256: homeGameBoyAdvanceTarget.listingCaptureSha256,
+      }),
     );
     await expect(playWindowsGameBoyAdvance).toHaveBeenCalledTimes(1);
   },
@@ -9251,14 +9455,16 @@ export const HomeContinuesTheCheckedGameBoyAdvanceCheckpoint: Story = {
     await userEvent.keyboard('{Enter}');
     await expect(playHomeGameBoyAdvance).toHaveBeenCalledTimes(1);
     await expect(playHomeGameBoyAdvance).toHaveBeenCalledWith(
-      'synthetic-gba',
-      homeGameBoyAdvanceTarget.sourceSha256,
-      compatible.listing.pageGameId,
-      'record_checkpoint',
-      checkpoint.id,
-      'game_boy_advance',
-      null,
-      compatible.listing.captureSha256,
+      expect.objectContaining({
+        copyId: 'synthetic-gba',
+        sourceSha256: homeGameBoyAdvanceTarget.sourceSha256,
+        pageGameId: compatible.listing.pageGameId,
+        session: 'record_checkpoint',
+        inputSnapshotId: checkpoint.id,
+        system: 'game_boy_advance',
+        expectedOwnerGameId: null,
+        rawListingCaptureSha256: compatible.listing.captureSha256,
+      }),
     );
     await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
     playHomeGameBoyAdvance.mockImplementationOnce(async () => {
@@ -9287,7 +9493,7 @@ const readGameBoyAdvanceCheckpoint = fn<
   NonNullable<ApplicationClient['retroArchSetup']>['readCheckpoint']
 >(async () => null);
 const playGameBoyAdvanceCheckpoint = fn<NonNullable<ApplicationClient['retroArchSetup']>['play']>(
-  async (id, sha, pageId, session, inputSnapshotId) => {
+  async ({ copyId: id, sourceSha256: sha, pageGameId: pageId, session, inputSnapshotId }) => {
     const saved = { ...checkpoint, copyId: id, copySha256: sha, sizeBytes: 528_472 };
     readGameBoyAdvanceCheckpoint.mockImplementation(async (_copy, _sha, page) =>
       page === pageId ? saved : null,
@@ -9357,37 +9563,40 @@ export const WindowsGameBoyAdvanceKeepsAndResumesACheckpoint: Story = {
     const capture = await canvas.findByRole('button', { name: 'Play and keep a checkpoint' });
     await waitFor(() => expect(capture).not.toHaveAttribute('aria-disabled', 'true'));
     await userEvent.click(capture);
+    await confirmRetroArchLaunch(userEvent);
     const resume = await canvas.findByRole('button', { name: 'Continue playing' });
     await waitFor(() => expect(resume).not.toHaveAttribute('aria-disabled', 'true'));
     await expect(resume).toHaveFocus();
     const launched = playGameBoyAdvanceCheckpoint.mock.lastCall;
-    await expect(launched).toEqual([
-      'synthetic-gba',
-      expect.any(String),
-      compatible.listing.pageGameId,
-      'record_checkpoint',
-      null,
-      'game_boy_advance',
-      null,
-      compatible.listing.captureSha256,
-    ]);
+    await expect(launched?.[0]).toMatchObject({
+      copyId: 'synthetic-gba',
+      sourceSha256: homeGameBoyAdvanceTarget.sourceSha256,
+      pageGameId: compatible.listing.pageGameId,
+      session: 'record_checkpoint',
+      inputSnapshotId: null,
+      system: 'game_boy_advance',
+      expectedOwnerGameId: null,
+      rawListingCaptureSha256: compatible.listing.captureSha256,
+    });
     await expect(readGameBoyAdvanceCheckpoint).toHaveBeenLastCalledWith(
       'synthetic-gba',
-      launched?.[1],
+      launched?.[0]?.sourceSha256,
       compatible.listing.pageGameId,
       observation.raHash,
       'game_boy_advance',
     );
     await userEvent.keyboard('{Enter}');
     await expect(playGameBoyAdvanceCheckpoint).toHaveBeenLastCalledWith(
-      'synthetic-gba',
-      launched?.[1],
-      compatible.listing.pageGameId,
-      'record_checkpoint',
-      checkpoint.id,
-      'game_boy_advance',
-      null,
-      compatible.listing.captureSha256,
+      expect.objectContaining({
+        copyId: 'synthetic-gba',
+        sourceSha256: launched?.[0]?.sourceSha256,
+        pageGameId: compatible.listing.pageGameId,
+        session: 'record_checkpoint',
+        inputSnapshotId: checkpoint.id,
+        system: 'game_boy_advance',
+        expectedOwnerGameId: null,
+        rawListingCaptureSha256: compatible.listing.captureSha256,
+      }),
     );
     await userEvent.click(await canvas.findByText('Session details', { selector: 'summary' }));
     await expect(await canvas.findByText('Confirmed by RetroArch')).toBeVisible();
@@ -9400,7 +9609,7 @@ export const WindowsGameBoyAdvanceKeepsAndResumesACheckpoint: Story = {
       await waitFor(() =>
         expect(readGameBoyAdvanceCheckpoint).toHaveBeenCalledWith(
           'synthetic-gba',
-          launched?.[1],
+          launched?.[0]?.sourceSha256,
           refreshed,
           observation.raHash,
           'game_boy_advance',
@@ -9596,6 +9805,7 @@ export const HomeKeepsThePinnedCopyRecoveryAfterALaunchRefusal: Story = {
     await waitFor(() => expect(play).not.toHaveAttribute('aria-disabled', 'true'));
     try {
       await userEvent.click(play);
+      await confirmRetroArchLaunch(userEvent);
       await expect(await canvas.findByText('Waiting for RetroArch.')).toBeVisible();
       await expect(play).toBeInTheDocument();
       await expect(canvas.getByRole('heading', { name: indexedGame.title })).toBeVisible();

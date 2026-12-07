@@ -37,8 +37,8 @@ import {
   type RestoreDestination,
   type SaveComparison,
   type RetroArchFiles,
+  type RetroArchPlayRequest_Deserialize,
   type RetroArchRecoveryKind,
-  type RetroArchSession,
   type RetroArchSetupSystem,
 } from '@rabbitden/contracts/native';
 import { convertFileSrc, isTauri } from '@tauri-apps/api/core';
@@ -619,32 +619,8 @@ export const retroArchSetup = {
     unwrapCommand(
       await commands.returnToRetroarchWindow(copyId, sourceSha256, pageGameId, sessionId),
     ),
-  play: async (
-    copyId: string,
-    sourceSha256: string,
-    pageGameId: number,
-    session: Exclude<RetroArchSession, 'headless_probe'>,
-    inputSnapshotId: string | null,
-    system: RetroArchSetupSystem,
-    expectedOwnerGameId: number | null,
-    rawListingCaptureSha256: string | null = null,
-    requireUnowned?: boolean,
-    reviewedCheckpointSha256?: string,
-  ) =>
-    unwrapCommand(
-      await commands.playRetroarch({
-        copyId,
-        sourceSha256,
-        pageGameId,
-        session,
-        inputSnapshotId,
-        system,
-        expectedOwnerGameId,
-        rawListingCaptureSha256,
-        ...(requireUnowned ? { requireUnowned } : {}),
-        ...(reviewedCheckpointSha256 ? { reviewedCheckpointSha256 } : {}),
-      }),
-    ),
+  play: async (request: RetroArchPlayRequest_Deserialize) =>
+    unwrapCommand(await commands.playRetroarch(request)),
 };
 
 function choosePreparationReceipt() {

@@ -12,6 +12,13 @@ import { useCallback, useId, useLayoutEffect, useRef, useState, type MouseEvent 
 
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
+import {
+  Sheet,
+  SheetClose,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+} from '@/components/ui/sheet';
 
 import { ApplicationError, errorMessage } from '../lib/errors';
 import { displayPath, folderName, formatDate } from '../lib/format';
@@ -34,9 +41,18 @@ import {
   type SavedSnapshot,
 } from '../lib/library-queries';
 import { RetroArchRecoveryFiles } from './RetroArchRecoveryFiles';
+import { RetroArchRequestDetails } from './RetroArchRequestDetails';
 
 type PlayResult = Awaited<ReturnType<RetroArchSetupClient['play']>>;
-type PlaySession = Parameters<RetroArchSetupClient['play']>[3];
+type PlayCommand = Parameters<RetroArchSetupClient['play']>[0];
+type LaunchRequest = {
+  command: PlayCommand;
+  fileName: string;
+  savedStartAt: string | null;
+  checkpointPrefix: readonly unknown[];
+  outcomeKey: readonly unknown[];
+  playTarget: RetroArchPlayTarget | null;
+};
 
 export function RetroArchPlay({
   clientId,
@@ -88,6 +104,8 @@ export function RetroArchPlay({
     reviewedContext?.format === 'retroarch_state_auto' ? reviewedSave?.id : undefined;
   const [keepLocalSaveSelected, setKeepLocalSave] = useState(reviewingCartridgeSave);
   const [keepCheckpointSelected, setKeepCheckpoint] = useState(false);
+  const [review, setReview] = useState<LaunchRequest | null>(null);
+  const confirmedReview = useRef<LaunchRequest | null>(null);
   const [checkpointOpen, setCheckpointOpen] = useState(reviewedCheckpointId !== undefined);
   const [saveHistoryOpen, setSaveHistoryOpen] = useState(reviewingCartridgeSave);
   const [snapshotId, setSnapshotId] = useState(
@@ -194,15 +212,11 @@ export function RetroArchPlay({
       },
     },
     select: (mutation) => {
-      const request = mutation.state.variables;
+      const captured = retroArchLaunchFromRequest(mutation.state.variables);
       return {
         id: mutation.mutationId,
-        captured: retroArchLaunchFromRequest(request),
-        keepsCartridgeSave:
-          typeof request === 'object' &&
-          request !== null &&
-          'session' in request &&
-          request.session === 'record_local_save',
+        captured,
+        keepsCartridgeSave: captured?.session === 'record_local_save',
       };
     },
   }).at(-1);
@@ -281,67 +295,34 @@ export function RetroArchPlay({
   });
   const launch = useMutation({
     mutationKey,
-    mutationFn: (request: {
-      page: number;
-      system: RetroArchSetupSystem;
-      session: PlaySession;
-      inputSnapshotId: string | null;
-      checkpointPrefix: readonly unknown[];
-      outcomeKey: readonly unknown[];
-      playTarget: RetroArchPlayTarget | null;
-      ownerGameId: number | null;
-      requireUnowned: boolean;
-      reviewedCheckpointSha256: string | undefined;
-      listingCaptureSha256?: string | undefined;
-    }) => {
-      const options: [
-        capture?: string | null,
-        requireUnowned?: boolean,
-        reviewedCheckpointSha256?: string,
-      ] = request.reviewedCheckpointSha256
-        ? [
-            request.listingCaptureSha256 ?? null,
-            request.requireUnowned,
-            request.reviewedCheckpointSha256,
-          ]
-        : request.requireUnowned
-          ? [request.listingCaptureSha256 ?? null, true]
-          : request.listingCaptureSha256
-            ? [request.listingCaptureSha256]
-            : [];
-      return service.play(
-        copyId,
-        sourceSha256,
-        request.page,
-        request.session,
-        request.inputSnapshotId,
-        request.system,
-        request.ownerGameId,
-        ...options,
-      );
-    },
+    mutationFn: ({ command }: LaunchRequest) => service.play(command),
     networkMode: 'always',
     onSuccess: async (result) => {
-      if (result.state !== 'setup_required') return;
-      await queryClient.cancelQueries({ queryKey: savedOptions.queryKey, exact: true });
-      queryClient.setQueryData(savedOptions.queryKey, null);
+      const setup = { queryKey: savedOptions.queryKey, exact: true };
+      if (result.state === 'setup_changed') {
+        await queryClient.invalidateQueries(setup);
+      } else if (result.state === 'setup_required') {
+        await queryClient.cancelQueries(setup);
+        queryClient.setQueryData(savedOptions.queryKey, null);
+      }
     },
     onSettled: async (result, error, request) => {
+      const { session, expectedOwnerGameId: ownerGameId, requireUnowned } = request.command;
       queryClient.setQueryData<RetroArchPlayOutcome>(request.outcomeKey, {
         result,
         error,
-        session: request.session,
+        session,
       });
       const copyRefused = retroArchCopyRefused(result, error);
       onCopyRecoveryChange?.(copyRefused ? request.playTarget : null);
-      if (copyRefused && (request.ownerGameId !== null || request.requireUnowned)) {
+      if (copyRefused && (ownerGameId != null || requireUnowned)) {
         const checks = [
           { queryKey: [...applicationKeys.raCopyChecks(clientId), copyId] },
-          ...(request.ownerGameId === null
+          ...(ownerGameId == null
             ? []
             : [
                 {
-                  queryKey: [...applicationKeys.raGamePlayTargets(clientId), request.ownerGameId],
+                  queryKey: [...applicationKeys.raGamePlayTargets(clientId), ownerGameId],
                   exact: true,
                 },
               ]),
@@ -382,7 +363,7 @@ export function RetroArchPlay({
       }
       if (
         checkpointStored ||
-        (request.session === 'record_checkpoint' &&
+        (session === 'record_checkpoint' &&
           error instanceof ApplicationError &&
           error.code === 'invalid_save_snapshot')
       ) {
@@ -416,11 +397,12 @@ export function RetroArchPlay({
     checkpointCapture?.state === 'failed' ? checkpointCapture.retainedFile : null;
   const canExportCheckpoint = surface !== 'home' && (!gameBoyColor || surface === 'library');
   const setupRequired = saved.data === null;
+  const reviewChangedSetup = play?.result?.state === 'setup_changed';
   const needsCopyCheck = rawCartridge
     ? retroArchCopyRefused(play?.result, play?.error ?? null)
     : surface !== 'library' &&
       (expectedOwnerGameId !== undefined || homeColor) &&
-      launch.variables?.ownerGameId === (expectedOwnerGameId ?? null) &&
+      launch.variables?.command.expectedOwnerGameId === (expectedOwnerGameId ?? null) &&
       retroArchCopyRefused(launch.data, launch.error);
   const canReviewSave = reviewingCartridgeSave
     ? hasSaveScope
@@ -517,6 +499,8 @@ export function RetroArchPlay({
             : null;
 
   const primaryAction = useRef<HTMLButtonElement>(null);
+  const returnFromReview = useRef<HTMLElement | null>(null);
+  const backFromReview = useRef<HTMLButtonElement>(null);
   const sessionLinkRef = useCallback((link: HTMLAnchorElement | null) => {
     if (!link) return;
     return () => {
@@ -535,13 +519,12 @@ export function RetroArchPlay({
     if (!primaryDisabled && primaryAction.current) onPrimaryAction?.(primaryAction.current);
   }, [onPrimaryAction, primaryDisabled]);
 
+  function canSubmitPlay() {
+    return canStart && !isFileCheckPending?.() && !queryClient.isMutating({ mutationKey: playKey });
+  }
+
   function startPlay(fromCheckpoint: boolean) {
-    if (
-      !canStart ||
-      pageGameId === undefined ||
-      isFileCheckPending?.() ||
-      queryClient.isMutating({ mutationKey: playKey })
-    ) {
+    if (!canSubmitPlay() || pageGameId === undefined || !saved.data) {
       return;
     }
     const id = fromCheckpoint ? resumePoint?.id : null;
@@ -551,21 +534,59 @@ export function RetroArchPlay({
       : id || keepCheckpoint
         ? 'record_checkpoint'
         : 'temporary_play';
-    launch.mutate({
-      page: pageGameId,
-      system,
-      session,
-      inputSnapshotId: id ?? (hasSelection ? snapshotId : null),
+    const request: LaunchRequest = {
+      command: {
+        copyId,
+        sourceSha256,
+        pageGameId,
+        system,
+        session,
+        inputSnapshotId: id ?? (hasSelection ? snapshotId : null),
+        expectedOwnerGameId: expectedOwnerGameId ?? null,
+        requireUnowned: expectedOwnerGameId === null,
+        ...(id != null &&
+          id === reviewedCheckpointId &&
+          resumePoint && {
+            reviewedCheckpointSha256: resumePoint.sha256,
+          }),
+        rawListingCaptureSha256: listingCaptureSha256 ?? null,
+        reviewedSetup: { executable: saved.data.executable, core: saved.data.core },
+      },
+      fileName,
+      savedStartAt:
+        (fromCheckpoint
+          ? resumePoint?.capturedAt
+          : hasSelection
+            ? selectedSave?.capturedAt
+            : undefined) ?? null,
       checkpointPrefix,
       outcomeKey,
-      ownerGameId: expectedOwnerGameId ?? null,
-      requireUnowned: expectedOwnerGameId === null,
-      reviewedCheckpointSha256:
-        id != null && id === reviewedCheckpointId ? resumePoint?.sha256 : undefined,
-      listingCaptureSha256,
       playTarget: playTarget ?? null,
-    });
+    };
+    if (fromCheckpoint && reviewedCheckpointId === undefined && !reviewChangedSetup) {
+      launch.mutate(request);
+    } else {
+      returnFromReview.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setReview(request);
+    }
   }
+
+  function reviewInputsChanged(command: PlayCommand) {
+    return (
+      !canStart ||
+      command.copyId !== copyId ||
+      command.sourceSha256 !== sourceSha256 ||
+      command.pageGameId !== pageGameId ||
+      command.system !== system ||
+      command.rawListingCaptureSha256 !== (listingCaptureSha256 ?? null) ||
+      command.expectedOwnerGameId !== (expectedOwnerGameId ?? null) ||
+      command.requireUnowned !== (expectedOwnerGameId === null) ||
+      command.reviewedSetup.executable !== saved.data?.executable ||
+      command.reviewedSetup.core !== saved.data?.core
+    );
+  }
+  const reviewChanged = review !== null && reviewInputsChanged(review.command);
 
   return (
     <section className="ra-play">
@@ -632,7 +653,9 @@ export function RetroArchPlay({
                 : resumePoint
                   ? reviewedCheckpointId
                     ? 'Play from selected checkpoint'
-                    : 'Continue playing'
+                    : reviewChangedSetup
+                      ? 'Review launch'
+                      : 'Continue playing'
                   : shouldKeepCheckpoint
                     ? 'Play and keep a checkpoint'
                     : hasCheckpointScope && checkpoint.isPending
@@ -643,6 +666,85 @@ export function RetroArchPlay({
                         ? 'Play'
                         : 'Play temporarily'}
       </Button>
+      <Sheet
+        open={review !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            confirmedReview.current = null;
+            setReview(null);
+          }
+        }}
+        onOpenChangeComplete={(open) => {
+          const confirmed = confirmedReview.current;
+          if (open || !confirmed) return;
+          confirmedReview.current = null;
+          if (reviewInputsChanged(confirmed.command)) {
+            setReview(confirmed);
+          } else if (canSubmitPlay()) {
+            launch.mutate(confirmed);
+          }
+        }}
+      >
+        <SheetContent
+          className="retroarch-launch-review"
+          data-controller-dialog=""
+          initialFocus={backFromReview}
+          finalFocus={() =>
+            returnFromReview.current?.isConnected ? returnFromReview.current : primaryAction.current
+          }
+          showCloseButton={false}
+        >
+          <header>
+            <SheetTitle>Review RetroArch launch</SheetTitle>
+            <SheetDescription>Your original game and saves stay in their folders.</SheetDescription>
+          </header>
+          <div className="retroarch-launch-review-details">
+            {review && (
+              <RetroArchRequestDetails
+                fileName={review.fileName}
+                copyId={review.command.copyId}
+                sourceSha256={review.command.sourceSha256}
+                pageGameId={review.command.pageGameId}
+                session={review.command.session}
+                inputSnapshotId={review.command.inputSnapshotId ?? null}
+                savedStartAt={review.savedStartAt}
+                setup={review.command.reviewedSetup}
+              />
+            )}
+          </div>
+          <footer>
+            {reviewChanged && (
+              <p role="status">The launch details changed. Open the review again.</p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                disabled={reviewChanged || primaryDisabled}
+                focusableWhenDisabled
+                onClick={() => {
+                  if (!review || reviewChanged || primaryDisabled || !canSubmitPlay()) return;
+                  confirmedReview.current = review;
+                  setReview(null);
+                }}
+              >
+                Start RetroArch
+              </Button>
+              <SheetClose
+                render={
+                  <Button
+                    ref={backFromReview}
+                    type="button"
+                    variant="secondary"
+                    aria-label="Back"
+                  />
+                }
+              >
+                Back
+              </SheetClose>
+            </div>
+          </footer>
+        </SheetContent>
+      </Sheet>
       {canViewSession && (
         <Link ref={sessionLinkRef} className="text-button" to="/session" onClick={onViewSession}>
           View current session
@@ -1100,6 +1202,8 @@ function playFeedback(result: PlayResult): string | null {
       return 'This RetroArch session is unavailable on this device.';
     case 'setup_required':
       return null;
+    case 'setup_changed':
+      return 'RetroArch setup changed. Review the launch again.';
     case 'already_running':
       return 'Another RetroArch session is in progress.';
     case 'copy_rejected':

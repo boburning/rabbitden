@@ -798,7 +798,7 @@ export const retroArchRawCartridgePlayKey = (
 export type RetroArchPlayOutcome = {
   result: Awaited<ReturnType<RetroArchSetupClient['play']>> | undefined;
   error: Error | null;
-  session: Parameters<RetroArchSetupClient['play']>[3];
+  session: Parameters<RetroArchSetupClient['play']>[0]['session'];
 };
 
 export function retroArchCopyRefused(result: RetroArchPlayOutcome['result'], error: Error | null) {
@@ -809,10 +809,18 @@ export function retroArchCopyRefused(result: RetroArchPlayOutcome['result'], err
   );
 }
 
+function retroArchLaunchCommand(request: unknown): object | undefined {
+  if (!request || typeof request !== 'object' || !('command' in request)) return undefined;
+  if (!request.command || typeof request.command !== 'object') return undefined;
+  return request.command;
+}
+
 export function retroArchLaunchOwner(request: unknown): number | null | undefined {
-  if (!request || typeof request !== 'object' || !('ownerGameId' in request)) return undefined;
-  if (typeof request.ownerGameId === 'number') return request.ownerGameId;
-  if ('requireUnowned' in request && request.requireUnowned === true) return null;
+  const command = retroArchLaunchCommand(request);
+  if (!command) return undefined;
+  if ('expectedOwnerGameId' in command && typeof command.expectedOwnerGameId === 'number')
+    return command.expectedOwnerGameId;
+  if ('requireUnowned' in command && command.requireUnowned === true) return null;
   return undefined;
 }
 
@@ -820,11 +828,15 @@ export function retroArchLaunchFromRequest(request: unknown):
   | {
       target: RetroArchPlayTarget;
       ownerGameId: number | null | undefined;
-      session: Parameters<RetroArchSetupClient['play']>[3] | undefined;
-      hasSavedStart: boolean;
+      session: Parameters<RetroArchSetupClient['play']>[0]['session'] | undefined;
+      inputSnapshotId: string | null;
+      savedStartAt: string | null;
+      setup: { executable: string; core: string } | undefined;
     }
   | undefined {
   if (!request || typeof request !== 'object' || !('playTarget' in request)) return undefined;
+  const command = retroArchLaunchCommand(request);
+  if (!command) return undefined;
   const target = request.playTarget;
   if (!target || typeof target !== 'object') return undefined;
   const capture = 'listingCaptureSha256' in target ? target.listingCaptureSha256 : undefined;
@@ -848,7 +860,8 @@ export function retroArchLaunchFromRequest(request: unknown):
       ? capture === undefined
       : typeof capture === 'string' || (target.system === 'game_boy' && capture === undefined))
   ) {
-    const session = 'session' in request ? request.session : undefined;
+    const session = 'session' in command ? command.session : undefined;
+    const setup = 'reviewedSetup' in command ? command.reviewedSetup : undefined;
     return {
       target: {
         copyId: target.copyId,
@@ -866,7 +879,23 @@ export function retroArchLaunchFromRequest(request: unknown):
         session === 'record_checkpoint'
           ? session
           : undefined,
-      hasSavedStart: 'inputSnapshotId' in request && typeof request.inputSnapshotId === 'string',
+      inputSnapshotId:
+        'inputSnapshotId' in command && typeof command.inputSnapshotId === 'string'
+          ? command.inputSnapshotId
+          : null,
+      savedStartAt:
+        'savedStartAt' in request && typeof request.savedStartAt === 'string'
+          ? request.savedStartAt
+          : null,
+      setup:
+        setup &&
+        typeof setup === 'object' &&
+        'executable' in setup &&
+        typeof setup.executable === 'string' &&
+        'core' in setup &&
+        typeof setup.core === 'string'
+          ? { executable: setup.executable, core: setup.core }
+          : undefined,
     };
   }
   return undefined;
