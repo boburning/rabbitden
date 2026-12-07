@@ -429,6 +429,9 @@ export const capabilitiesQueryOptions = (client: ApplicationClient) =>
 export type RetroAchievementsSetsClient = NonNullable<ApplicationClient['retroAchievementsSets']>;
 export type RaContentAdvisoriesClient = NonNullable<ApplicationClient['raContentAdvisories']>;
 export type LaunchModeClient = NonNullable<ApplicationClient['launchModePreference']>;
+export type NotificationProfilesClient = NonNullable<ApplicationClient['notificationProfiles']>;
+export type NotificationProfileView = Awaited<ReturnType<NotificationProfilesClient['view']>>;
+export type NotificationProfilePage = Awaited<ReturnType<NotificationProfilesClient['list']>>;
 export type RaPlayerGoalClient = NonNullable<ApplicationClient['raPlayerGoal']>;
 export type SavedRaGoalsClient = NonNullable<ApplicationClient['savedRaGoals']>;
 export type ManualShelvesClient = NonNullable<ApplicationClient['manualShelves']>;

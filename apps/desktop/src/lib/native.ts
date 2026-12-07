@@ -19,6 +19,7 @@ import {
   commands,
   events,
   type CommandError,
+  type NotificationChoices,
   type PlayMode,
   type RaAchievementProgressFilter,
   type RaCatalogPatchReview,
@@ -1148,6 +1149,24 @@ export const launchModePreference = {
   save: async (gameId: number | null, mode: PlayMode | null): Promise<void> => {
     unwrapCommand(await commands.saveLaunchModePreference(gameId, mode));
   },
+};
+
+export const notificationProfiles = {
+  view: async (gameId: number | null, device: string | null) =>
+    unwrapCommand(await commands.getNotificationProfileView(gameId, device)),
+  list: async (after: string | null) =>
+    unwrapCommand(await commands.getNotificationProfiles(after)),
+  presets: async () => unwrapCommand(await commands.getNotificationPresets()),
+  /** Replace the draft's scope only if it still has the version the draft opened. */
+  replace: async (
+    gameId: number | null,
+    device: string | null,
+    choices: NotificationChoices,
+    expectedUpdatedAt: string | null,
+  ) =>
+    unwrapCommand(
+      await commands.replaceNotificationProfile(gameId, device, choices, expectedUpdatedAt),
+    ),
 };
 
 export const retroAchievementsProfiles = {

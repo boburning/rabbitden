@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
 import { LaunchModeSetting } from '../components/LaunchModeSetting';
+import { NotificationProfiles } from '../components/NotificationProfiles';
 import type { ApplicationClient } from '../lib/application-client';
 import { useApplication } from '../lib/application-context';
 import { ApplicationError, errorMessage } from '../lib/errors';
@@ -26,6 +27,7 @@ export function RetroAchievementsSetup() {
     select: ({ resolvedLocation }) => resolvedLocation?.hash === 'web-api-key',
   });
   const preference = capabilities.data?.localInventory && client.launchModePreference;
+  const notifications = capabilities.data?.localInventory && client.notificationProfiles;
 
   return (
     <div className="ra-setup-workspace">
@@ -41,6 +43,7 @@ export function RetroAchievementsSetup() {
       </header>
       <div className="ra-setup-sections">
         {preference && <LaunchModeSetting clientId={client.id} service={preference} />}
+        {notifications && <NotificationProfiles clientId={client.id} service={notifications} />}
         {!client.retroAchievementsCredentials ||
         capabilities.data?.raWebApiCredentials === false ? (
           <p>Manage RetroAchievements progress settings in the desktop app.</p>

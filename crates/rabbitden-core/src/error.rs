@@ -28,6 +28,7 @@ pub enum ErrorCode {
     InvalidRaLibraryShelf,
     InvalidRaGameWrapUp,
     InvalidNotificationProfile,
+    NotificationProfileChanged,
     InvalidCopyRelink,
     InvalidScanJobPage,
     InvalidScanIssuePage,
@@ -81,6 +82,7 @@ impl std::fmt::Display for ErrorCode {
             Self::InvalidRaLibraryShelf => "invalid_ra_library_shelf",
             Self::InvalidRaGameWrapUp => "invalid_ra_game_wrap_up",
             Self::InvalidNotificationProfile => "invalid_notification_profile",
+            Self::NotificationProfileChanged => "notification_profile_changed",
             Self::InvalidCopyRelink => "invalid_copy_relink",
             Self::InvalidScanJobPage => "invalid_scan_job_page",
             Self::InvalidScanIssuePage => "invalid_scan_issue_page",
@@ -205,6 +207,10 @@ pub enum Error {
     InvalidRaGameWrapUp(&'static str),
     #[error("{0}")]
     InvalidNotificationProfile(&'static str),
+    #[error(
+        "This notification profile changed after you opened it. Review the saved profile before changing it."
+    )]
+    NotificationProfileChanged,
     #[error("{0}")]
     InvalidCopyRelink(&'static str),
     #[error("Cannot read this scan history page: {0}")]
@@ -300,6 +306,7 @@ impl Error {
             Self::InvalidRaLibraryShelf(_) => ErrorCode::InvalidRaLibraryShelf,
             Self::InvalidRaGameWrapUp(_) => ErrorCode::InvalidRaGameWrapUp,
             Self::InvalidNotificationProfile(_) => ErrorCode::InvalidNotificationProfile,
+            Self::NotificationProfileChanged => ErrorCode::NotificationProfileChanged,
             Self::InvalidCopyRelink(_) => ErrorCode::InvalidCopyRelink,
             Self::InvalidScanJobPage(_) => ErrorCode::InvalidScanJobPage,
             Self::InvalidScanIssuePage(_) => ErrorCode::InvalidScanIssuePage,

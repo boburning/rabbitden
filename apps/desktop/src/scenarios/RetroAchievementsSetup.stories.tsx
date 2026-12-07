@@ -680,3 +680,209 @@ export const ChooseLibraryProgressProfile: Story = {
     await expect(clear).toHaveFocus();
   },
 };
+
+type Notifications = NonNullable<ApplicationClient['notificationProfiles']>;
+type NotificationView = Awaited<ReturnType<Notifications['view']>>;
+type SavedChoices = NonNullable<NotificationView['profile']>['choices'];
+const notificationDefaults = {
+  placement: 'bottom_right',
+  size: 'medium',
+  badge: true,
+  text: 'title_and_description',
+  sound: true,
+  challengeIndicators: true,
+  measuredProgress: true,
+  leaderboardNotices: false,
+} as const;
+const savedNotifications = new Map<string, { choices: SavedChoices; updatedAt: string }>();
+let notificationClock = 0;
+const notificationKey = (gameId: number | null, device: string | null) =>
+  `${gameId ?? 0}/${device ?? ''}`;
+const notificationScope = (gameId: number | null, device: string | null) => ({
+  kind:
+    gameId !== null && device !== null
+      ? ('game_on_device' as const)
+      : gameId !== null
+        ? ('game' as const)
+        : device !== null
+          ? ('device' as const)
+          : ('everywhere' as const),
+  gameId,
+  device,
+});
+function storeNotification(gameId: number | null, device: string | null, choices: SavedChoices) {
+  const updatedAt = `2026-12-07T00:00:${String(++notificationClock).padStart(2, '0')}Z`;
+  savedNotifications.set(notificationKey(gameId, device), { choices, updatedAt });
+  return { scope: notificationScope(gameId, device), choices, updatedAt };
+}
+const notificationProfile = (gameId: number | null, device: string | null) => {
+  const saved = savedNotifications.get(notificationKey(gameId, device));
+  return saved ? { scope: notificationScope(gameId, device), ...saved } : null;
+};
+const saveNotification = fn<Notifications['replace']>(
+  async (gameId, device, choices, expectedUpdatedAt) => {
+    const existing = notificationProfile(gameId, device);
+    if ((existing?.updatedAt ?? null) !== expectedUpdatedAt) {
+      throw new ApplicationError({
+        code: 'notification_profile_changed',
+        message: 'This notification profile changed after you opened it.',
+      });
+    }
+    const full = Object.fromEntries(
+      Object.keys(notificationDefaults).map((name) => [
+        name,
+        (choices as Record<string, unknown>)[name] ?? null,
+      ]),
+    ) as SavedChoices;
+    if (Object.values(full).every((value) => value === null)) {
+      savedNotifications.delete(notificationKey(gameId, device));
+      return { scope: notificationScope(gameId, device), profile: null, removed: !!existing };
+    }
+    return {
+      scope: notificationScope(gameId, device),
+      profile: storeNotification(gameId, device, full),
+      removed: false,
+    };
+  },
+);
+const notifications: Notifications = {
+  view: async (gameId, device) => {
+    // Narrowest first, as Core orders the matching scopes.
+    const layers = [
+      notificationProfile(gameId, device),
+      gameId === null ? null : notificationProfile(gameId, null),
+      device === null ? null : notificationProfile(null, device),
+      notificationProfile(null, null),
+    ].filter((layer, index, all) => layer !== null && all.indexOf(layer) === index);
+    const resolve = (name: keyof typeof notificationDefaults) => {
+      const layer = layers.find((item) => item?.choices[name] !== null);
+      return layer
+        ? { value: layer.choices[name], source: layer.scope.kind }
+        : { value: notificationDefaults[name], source: 'default' as const };
+    };
+    const effective = Object.fromEntries(
+      Object.keys(notificationDefaults).map((name) => [
+        name,
+        resolve(name as keyof typeof notificationDefaults),
+      ]),
+    );
+    return {
+      profile: notificationProfile(gameId, device),
+      effective: {
+        ...(effective as unknown as Omit<
+          NotificationView['effective'],
+          'scope' | 'matchingScopes' | 'appliedToEmulator'
+        >),
+        scope: notificationScope(gameId, device),
+        matchingScopes: layers.flatMap((layer) => (layer ? [layer.scope] : [])),
+        appliedToEmulator: false,
+      },
+    };
+  },
+  list: async () => ({
+    profiles: [...savedNotifications.keys()].sort().flatMap((key) => {
+      const [game, device] = key.split('/');
+      const profile = notificationProfile(Number(game) || null, device || null);
+      return profile ? [profile] : [];
+    }),
+    nextAfter: null,
+  }),
+  presets: async () => [
+    {
+      preset: 'quiet_story',
+      choices: {
+        placement: null,
+        size: null,
+        badge: true,
+        text: 'title_only',
+        sound: false,
+        challengeIndicators: false,
+        measuredProgress: false,
+        leaderboardNotices: false,
+      },
+    },
+  ],
+  replace: saveNotification,
+};
+
+export const KeepNotificationProfilesPerScope: Story = {
+  args: {
+    client: {
+      ...desktopFixture,
+      readCapabilities: async () => ({
+        ...(await desktopFixture.readCapabilities()),
+        localInventory: true,
+      }),
+      notificationProfiles: notifications,
+    },
+  },
+  beforeEach: () => {
+    savedNotifications.clear();
+    notificationClock = 0;
+    saveNotification.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const section = within(
+      await canvas.findByRole('region', { name: 'Achievement notifications' }),
+    );
+    await expect(section.getByText(/does not apply them to an emulator/)).toBeVisible();
+    await expect(await section.findByText('No notification profiles are saved.')).toBeVisible();
+    const effective = (name: string) =>
+      section.getByText(name, { selector: 'dt' }).nextElementSibling;
+    const placement = () => effective('Placement');
+    await expect(placement()).toHaveTextContent('Bottom right · Default');
+
+    // A preset fills the content choices; placement stays as chosen in the draft.
+    await userEvent.click(section.getByRole('button', { name: 'Create profile' }));
+    await expect(section.getByRole('heading', { name: 'Draft for Everywhere' })).toHaveFocus();
+    await userEvent.selectOptions(section.getByRole('combobox', { name: 'Placement' }), 'top_left');
+    // Choosing a preset changes nothing until it is applied.
+    const presetField = await section.findByRole('combobox', { name: 'Preset' });
+    await expect(presetField).toBeEnabled();
+    await userEvent.selectOptions(presetField, 'quiet_story');
+    await expect(section.getByRole('combobox', { name: 'Sound' })).toHaveValue('inherit');
+    await userEvent.click(section.getByRole('button', { name: 'Fill from preset' }));
+    await expect(section.getByRole('combobox', { name: 'Sound' })).toHaveValue('false');
+    await expect(section.getByText(/Filled the draft from Quiet story/)).toBeVisible();
+    await expect(section.getByRole('combobox', { name: 'Placement' })).toHaveValue('top_left');
+    await userEvent.click(section.getByRole('button', { name: 'Save profile' }));
+    await expect(await section.findByText('Notification profile saved.')).toBeVisible();
+    await expect(section.getByRole('button', { name: 'Edit profile' })).toHaveFocus();
+    await expect(placement()).toHaveTextContent('Top left · Everywhere profile');
+
+    // A device inherits Everywhere until it sets its own choice.
+    await userEvent.type(section.getByRole('textbox', { name: 'Device name' }), 'Handheld');
+    await userEvent.click(section.getByRole('button', { name: 'Open profile' }));
+    await expect(await section.findByRole('heading', { name: 'Device Handheld' })).toBeVisible();
+    await expect(placement()).toHaveTextContent('Top left · Everywhere profile');
+    // Unsubmitted scope text is replaced by the open profile's scope when a draft starts.
+    await userEvent.type(section.getByRole('textbox', { name: 'RetroAchievements game ID' }), '5');
+    await userEvent.click(await section.findByRole('button', { name: 'Create profile' }));
+    await expect(section.getByRole('textbox', { name: 'RetroAchievements game ID' })).toHaveValue(
+      '',
+    );
+    await expect(section.getByRole('textbox', { name: 'Device name' })).toHaveValue('Handheld');
+    await userEvent.selectOptions(section.getByRole('combobox', { name: 'Size' }), 'large');
+    // Another window saves this device first, so the draft is refused and kept.
+    storeNotification(null, 'Handheld', { ...notificationDefaults, size: 'small' });
+    await userEvent.click(section.getByRole('button', { name: 'Save profile' }));
+    await expect(await section.findByText(/your draft was not saved/)).toBeVisible();
+    await expect(section.getByRole('combobox', { name: 'Size' })).toHaveValue('large');
+    await expect(effective('Size')).toHaveTextContent('Small · Device profile');
+    await userEvent.click(section.getByRole('button', { name: 'Cancel' }));
+    await expect(section.getByRole('button', { name: 'Edit profile' })).toHaveFocus();
+
+    // Removing the device profile restores inheritance.
+    await userEvent.click(await section.findByRole('button', { name: 'Remove profile' }));
+    await expect(await section.findByText(/Profile removed/)).toBeVisible();
+    await expect(effective('Size')).toHaveTextContent('Medium · Default');
+    await userEvent.click(await section.findByRole('button', { name: 'Everywhere' }));
+    await expect(await section.findByRole('heading', { name: 'Everywhere' })).toBeVisible();
+    await expect(section.getByRole('textbox', { name: 'Device name' })).toHaveValue('');
+    await expect(saveNotification.mock.calls.map((call) => call[1])).toEqual([
+      null,
+      'Handheld',
+      'Handheld',
+    ]);
+  },
+};

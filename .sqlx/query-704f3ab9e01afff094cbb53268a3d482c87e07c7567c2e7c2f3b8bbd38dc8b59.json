@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT game_id, device_label, placement, size, badge, text, sound,\n                    challenge_indicators, measured_progress, leaderboard_notices, updated_at\n             FROM notification_profiles\n             WHERE game_id IN (0, ?) AND device_label IN ('', ?)",
+  "query": "SELECT game_id, device_label, placement, size, badge, text, sound,\n                challenge_indicators, measured_progress, leaderboard_notices, updated_at\n         FROM notification_profiles\n         WHERE game_id IN (0, ?) AND device_label IN ('', ?)",
   "describe": {
     "columns": [
       {
@@ -142,5 +142,5 @@
       false
     ]
   },
-  "hash": "869e520af8caac2cd65ba70ed92fb32a88ad3a3629051c6fb2f03f1566dbf250"
+  "hash": "704f3ab9e01afff094cbb53268a3d482c87e07c7567c2e7c2f3b8bbd38dc8b59"
 }
