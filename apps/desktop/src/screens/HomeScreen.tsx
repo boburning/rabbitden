@@ -168,8 +168,8 @@ function HomeFeature(props: HomePlayProps) {
         />
       )}
       {launch && (
-        <Link ref={sessionLinkRef} className="text-button" to="/session">
-          View current session
+        <Link ref={sessionLinkRef} className="button primary" to="/session">
+          Return to session
         </Link>
       )}
       {homeGameChoice && savedLibraryGames && (

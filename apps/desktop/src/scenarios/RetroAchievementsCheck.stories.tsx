@@ -998,9 +998,14 @@ export const HomeReturnsToTheLibrarySession: Story = {
       await expect(
         await canvas.findByRole('heading', { name: 'Orbit Runner.nes', level: 2 }),
       ).toBeVisible();
-      const active = await canvas.findByRole('button', { name: 'Return to session' });
+      const active = await canvas.findByRole('link', { name: 'Return to session' });
+      await expect(canvas.queryByRole('button', { name: 'Return to session' })).toBeNull();
       active.focus();
       await userEvent.keyboard('{Enter}');
+      await expect(await canvas.findByRole('heading', { name: 'Session' })).toHaveFocus();
+      await expect(canvas.getByText('Orbit Runner.nes')).toBeVisible();
+      await expect(returnToWindow).not.toHaveBeenCalled();
+      await userEvent.click(await canvas.findByRole('button', { name: 'Show RetroArch window' }));
       await expect(
         await canvas.findByText('Select RetroArch on the Windows taskbar.'),
       ).toBeVisible();
@@ -1012,6 +1017,8 @@ export const HomeReturnsToTheLibrarySession: Story = {
       );
       await expect(temporaryPlay).toHaveBeenCalledTimes(1);
       await expect(readRecentPlay).toHaveBeenCalledTimes(1);
+      await userEvent.click(canvas.getByRole('link', { name: 'Return to Home' }));
+      await expect(await canvas.findByRole('link', { name: 'Return to session' })).toBeVisible();
       windowOpen = false;
       finish?.();
       await expect(
@@ -2040,7 +2047,7 @@ export const SessionReadsTheRunningRequestWithoutASubmission: Story = {
       await canvas.findByRole('heading', { name: 'Last checked launch request' }),
     ).toBeVisible();
     await userEvent.click(canvas.getByRole('link', { name: 'Return to Home' }));
-    const active = await canvas.findByRole('link', { name: 'View current session' });
+    const active = await canvas.findByRole('link', { name: 'Return to session' });
     await expect(
       canvas.getByText('Could not check the current session. Open Session to check again.'),
     ).toBeVisible();
@@ -9392,7 +9399,7 @@ export const WindowsGameBoyAdvanceReturnsToItsWindow: Story = {
   },
   play: async ({ canvas, userEvent, loaded }) => {
     await expect(await canvas.findByRole('heading', { name: 'Pinned Home game' })).toBeVisible();
-    await expect(canvas.queryByRole('link', { name: 'View current session' })).toBeNull();
+    await expect(canvas.queryByRole('link', { name: 'Return to session' })).toBeNull();
     await userEvent.click(canvas.getByRole('link', { name: /^Library/ }));
     await userEvent.click(
       await canvas.findByRole('button', { name: 'View details for Orchard Circuit.GBA' }),
@@ -9458,9 +9465,13 @@ export const WindowsGameBoyAdvanceReturnsToItsWindow: Story = {
         canvas.queryByRole('heading', { name: 'Pinned Home game' }),
       ).not.toBeInTheDocument();
       await expect(canvas.queryByRole('button', { name: 'Change game' })).not.toBeInTheDocument();
-      const returnFromHome = await canvas.findByRole('button', { name: 'Return to session' });
+      const returnFromHome = await canvas.findByRole('link', { name: 'Return to session' });
       returnFromHome.focus();
       await userEvent.keyboard('{Enter}');
+      await expect(await canvas.findByRole('heading', { name: 'Session' })).toHaveFocus();
+      await expect(returnToGameBoyAdvanceWindow).toHaveBeenCalledTimes(1);
+      const showWindow = await canvas.findByRole('button', { name: 'Show RetroArch window' });
+      await userEvent.click(showWindow);
       await expect(returnToGameBoyAdvanceWindow).toHaveBeenCalledWith(
         'synthetic-gba',
         expect.any(String),
@@ -9468,8 +9479,24 @@ export const WindowsGameBoyAdvanceReturnsToItsWindow: Story = {
         29,
       );
       await expect(returnToGameBoyAdvanceWindow).toHaveBeenCalledTimes(2);
-      await userEvent.click(canvas.getByRole('link', { name: 'View current session' }));
-      await expect(await canvas.findByRole('heading', { name: 'Session' })).toHaveFocus();
+      await expect(showWindow).toHaveFocus();
+      readGameBoyAdvanceWindow.mockRejectedValue(new Error('Window read failed'));
+      try {
+        await expect(
+          await canvas.findByText(
+            'Could not check the RetroArch window. Select RetroArch on the Windows taskbar.',
+          ),
+        ).toBeVisible();
+        await expect(canvas.queryByRole('button', { name: 'Show RetroArch window' })).toBeNull();
+        await expect(canvas.getByRole('heading', { name: 'Session' })).toHaveFocus();
+      } finally {
+        readGameBoyAdvanceWindow.mockImplementation(async () =>
+          gameBoyAdvanceWindowOpen ? 29 : null,
+        );
+      }
+      await expect(
+        await canvas.findByRole('button', { name: 'Show RetroArch window' }),
+      ).toBeVisible();
       await expect(canvas.getByText('A RetroArch launch is in progress.')).toBeVisible();
       await expect(canvas.getByText('Orchard Circuit.GBA')).toBeVisible();
       await expect(canvas.getByText('Start fresh with temporary saves')).toBeVisible();
