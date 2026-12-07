@@ -8,8 +8,13 @@ use std::num::NonZeroU32;
 mod package;
 mod plan;
 mod trigger;
+mod user_trigger;
 
 pub use trigger::{StudioTriggerCheck, StudioTriggerStatus, validate_studio_trigger_file};
+pub use user_trigger::{
+    StudioUserTriggerExport, StudioUserTriggerReview, export_studio_user_trigger,
+    review_studio_user_trigger,
+};
 
 pub use package::{
     StudioDraftPackage, StudioDraftPackageExport, StudioDraftPackageReview, StudioDraftPlan,

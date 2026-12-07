@@ -25,37 +25,44 @@ pub enum StudioTriggerStatus {
 /// Check one local trigger using the pinned authoring rules without a workspace or console map.
 pub async fn validate_studio_trigger_file(path: &Path) -> Result<StudioTriggerCheck> {
     let path = path.to_owned();
-    tokio::task::spawn_blocking(move || {
-        const TOO_LARGE: &str = "Choose a trigger text file of at most 4 KiB";
-        let definition = read_notes_file(&path, TOO_LARGE, Error::InvalidStudioProject)?;
-        if definition.len() > MAX_TRIGGER_BYTES {
-            return Err(Error::InvalidStudioProject(TOO_LARGE));
+    tokio::task::spawn_blocking(move || check_trigger(&read_trigger(&path)?)).await?
+}
+
+pub(super) fn read_trigger(path: &Path) -> Result<String> {
+    const TOO_LARGE: &str = "Choose a trigger text file of at most 4 KiB";
+    let mut definition = read_notes_file(path, TOO_LARGE, Error::InvalidStudioProject)?;
+    if definition.len() > MAX_TRIGGER_BYTES {
+        return Err(Error::InvalidStudioProject(TOO_LARGE));
+    }
+    if let Some(expression) = definition
+        .strip_suffix("\r\n")
+        .or_else(|| definition.strip_suffix('\n'))
+    {
+        definition.truncate(expression.len());
+    }
+    Ok(definition)
+}
+
+pub(super) fn check_trigger(expression: &str) -> Result<StudioTriggerCheck> {
+    let status = match validate_trigger(expression) {
+        Ok(TriggerCheck::Valid) => StudioTriggerStatus::Valid,
+        Ok(TriggerCheck::SyntaxError(message)) => StudioTriggerStatus::SyntaxError { message },
+        Ok(TriggerCheck::ValidationFinding(message)) => {
+            StudioTriggerStatus::ValidationFinding { message }
         }
-        let expression = definition
-            .strip_suffix("\r\n")
-            .or_else(|| definition.strip_suffix('\n'))
-            .unwrap_or(&definition);
-        let status = match validate_trigger(expression) {
-            Ok(TriggerCheck::Valid) => StudioTriggerStatus::Valid,
-            Ok(TriggerCheck::SyntaxError(message)) => StudioTriggerStatus::SyntaxError { message },
-            Ok(TriggerCheck::ValidationFinding(message)) => {
-                StudioTriggerStatus::ValidationFinding { message }
-            }
-            Err(TriggerCheckError::InvalidInput) => {
-                return Err(Error::InvalidStudioProject(
-                    "Use one nonempty ASCII line of serialized trigger text",
-                ));
-            }
-            Err(TriggerCheckError::Unavailable) => {
-                return Err(Error::InvalidStudioProject(
-                    "The rcheevos trigger check is unavailable",
-                ));
-            }
-        };
-        Ok(StudioTriggerCheck {
-            engine_version: VERSION,
-            status,
-        })
+        Err(TriggerCheckError::InvalidInput) => {
+            return Err(Error::InvalidStudioProject(
+                "Use one nonempty ASCII line of serialized trigger text",
+            ));
+        }
+        Err(TriggerCheckError::Unavailable) => {
+            return Err(Error::InvalidStudioProject(
+                "The rcheevos trigger check is unavailable",
+            ));
+        }
+    };
+    Ok(StudioTriggerCheck {
+        engine_version: VERSION,
+        status,
     })
-    .await?
 }

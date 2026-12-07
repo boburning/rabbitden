@@ -3,7 +3,8 @@ use clap::{Args, Subcommand};
 use rabbitden_core::{
     LibraryLocation, Result, StudioAttentionItem, StudioPlanSectionEdit, StudioProject,
     StudioProjectContext, StudioProjectEdit, StudioProjectReferenceEdit, StudioSetPlanEdit,
-    StudioTriggerStatus, read_studio_plan_section, review_studio_draft_package,
+    StudioTriggerStatus, StudioUserTriggerReview, export_studio_user_trigger,
+    read_studio_plan_section, review_studio_draft_package, review_studio_user_trigger,
     validate_studio_trigger_file,
 };
 use std::{
@@ -15,6 +16,20 @@ use std::{
 pub(crate) enum Request {
     /// Check one local serialized trigger with the pinned rcheevos validator.
     ValidateTrigger { file: PathBuf },
+    /// Review one quoted trigger replacement in a local User.txt file.
+    ReviewUserTrigger(UserTriggerSelection),
+    /// Write the reviewed trigger change to an unused User.txt path.
+    ExportUserTrigger {
+        #[command(flatten)]
+        selection: UserTriggerSelection,
+        output: PathBuf,
+        /// Source SHA-256 from review-user-trigger.
+        #[arg(long)]
+        source_sha256: String,
+        /// Edited output SHA-256 from review-user-trigger.
+        #[arg(long)]
+        output_sha256: String,
+    },
     /// Create an independent local draft.
     Create {
         title: String,
@@ -67,6 +82,16 @@ pub(crate) enum Request {
     Archive { project_id: String },
     /// Return an archived draft to the active inventory.
     Restore { project_id: String },
+}
+
+#[derive(Args)]
+pub(crate) struct UserTriggerSelection {
+    /// Local UTF-8 User.txt document, up to 1 MiB.
+    source: PathBuf,
+    /// Physical line number of the numbered achievement row.
+    line: NonZeroU32,
+    /// Text file containing one replacement trigger expression.
+    replacement: PathBuf,
 }
 
 #[derive(Subcommand)]
@@ -162,7 +187,9 @@ impl ProjectEditArguments {
 
 pub(crate) async fn run(location: &LibraryLocation, request: Request, json: bool) -> Result<u8> {
     let project = match request {
-        Request::ValidateTrigger { .. } => unreachable!("trigger checks use no workspace"),
+        Request::ValidateTrigger { .. }
+        | Request::ReviewUserTrigger(_)
+        | Request::ExportUserTrigger { .. } => unreachable!("local trigger files use no workspace"),
         Request::Create { title, context } => {
             location
                 .create_studio_project(
@@ -411,6 +438,75 @@ pub(crate) async fn run(location: &LibraryLocation, request: Request, json: bool
         print_project(&project);
     }
     Ok(0)
+}
+
+pub(crate) async fn review_user_trigger(
+    selection: &UserTriggerSelection,
+    json: bool,
+) -> Result<u8> {
+    let review =
+        review_studio_user_trigger(&selection.source, selection.line, &selection.replacement)
+            .await?;
+    if json {
+        emit_json(&review)?;
+    } else {
+        print_user_trigger_review(&review);
+    }
+    Ok(0)
+}
+
+pub(crate) async fn export_user_trigger(
+    selection: &UserTriggerSelection,
+    output: &Path,
+    source_sha256: &str,
+    output_sha256: &str,
+    json: bool,
+) -> Result<u8> {
+    let export = export_studio_user_trigger(
+        &selection.source,
+        selection.line,
+        &selection.replacement,
+        output,
+        source_sha256,
+        output_sha256,
+    )
+    .await?;
+    if json {
+        emit_json(&export)?;
+    } else {
+        println!(
+            "Saved edited User.txt copy · {}",
+            terminal_label(&export.output)
+        );
+        print_user_trigger_review(&export.review);
+        if let Some(error) = export.directory_sync_error {
+            println!(
+                "Could not sync the output directory · {}",
+                terminal_label(&error)
+            );
+        }
+    }
+    Ok(0)
+}
+
+fn print_user_trigger_review(review: &StudioUserTriggerReview) {
+    println!(
+        "Achievement {} · line {}",
+        review.achievement_id, review.line
+    );
+    if let Some(subset) = review.subset_id {
+        println!("Saved subset ID · {subset}");
+    }
+    println!(
+        "Original trigger · {}",
+        terminal_label(&review.original_trigger)
+    );
+    println!(
+        "Replacement trigger · {}",
+        terminal_label(&review.replacement_trigger)
+    );
+    println!("Source SHA-256 · {}", review.source_sha256);
+    println!("Output SHA-256 · {}", review.output_sha256);
 }
 
 pub(crate) async fn validate_trigger(file: &Path, json: bool) -> Result<u8> {
