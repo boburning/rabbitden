@@ -64,20 +64,24 @@ fn malformed_credential_commands_do_not_echo_pasted_arguments() {
 }
 
 #[test]
-fn tracked_setup_without_a_selected_account_fails_without_echoing_the_password() {
+fn tracked_setup_checks_the_selected_account_before_prompting() {
+    // Without a terminal, a prompt would fail with a different error code.
     let directory = TempDir::new().unwrap();
-    let marker = format!("synthetic-password-{}", std::process::id());
     let output = credentials(
         directory.path(),
         &["set-up-tracked", "--username", "playerone"],
-        marker.as_bytes(),
+        &[],
     )
     .unwrap();
     assert!(!output.status.success(), "{output:?}");
     let error = serde_json::from_slice::<Value>(&output.stdout).unwrap();
     assert_eq!(error["error"]["code"], "invalid_ra_account_identifier");
-    assert!(!String::from_utf8_lossy(&output.stdout).contains(&marker));
-    assert!(!String::from_utf8_lossy(&output.stderr).contains(&marker));
+    assert!(
+        error["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("before setting up tracked play")
+    );
 }
 
 #[test]
