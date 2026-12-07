@@ -148,6 +148,9 @@ impl LibraryLocation {
         let reserved = workspace_files(&route_database_path(self)?);
         tokio::task::spawn_blocking(move || {
             let output = available_destination(&destination)?;
+            if output.to_str().is_none() {
+                return Err(Error::UnsupportedPath(output));
+            }
             if reserved.contains(&output) {
                 return Err(Error::BackupDestinationInUse(output));
             }

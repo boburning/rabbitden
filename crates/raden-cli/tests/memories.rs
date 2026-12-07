@@ -162,6 +162,42 @@ fn exports_only_the_reviewed_text_from_selected_memory_highlights() {
     );
     assert_eq!(std::fs::read(&path).unwrap(), original_text.as_bytes());
 
+    let bidi_name = "occupied\u{202e}.txt";
+    std::fs::write(temp.path().join(bidi_name), "existing").unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_raden"))
+        .current_dir(temp.path())
+        .args(["--data-dir", "workspace", "memories", "recap", "export"])
+        .args([
+            "--title",
+            "A week of play",
+            "--from",
+            "2026-12-01",
+            "--through",
+            "2026-12-04",
+            "--note",
+            "A personal line\r\nA second line",
+            second,
+            first,
+            "--include-spoilers",
+            "--reviewed-sha256",
+            text(&preview["sha256"]),
+            "--to",
+            bidi_name,
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(1));
+    let diagnostic = String::from_utf8(result.stderr).unwrap();
+    assert!(
+        diagnostic.contains("occupied\\u{202e}.txt"),
+        "{diagnostic:?}"
+    );
+    assert!(!diagnostic.contains('\u{202e}'));
+    assert_eq!(
+        std::fs::read_to_string(temp.path().join(bidi_name)).unwrap(),
+        "existing"
+    );
+
     run(
         &[
             "edit",
@@ -188,6 +224,67 @@ fn exports_only_the_reviewed_text_from_selected_memory_highlights() {
     assert!(text(&stale["error"]["message"]).contains("Preview it again"));
     assert!(!temp.path().join(stale_path).exists());
     assert!(text(&recap("preview", &options, 0)["text"]).contains("Edited highlight"));
+}
+
+#[cfg(unix)]
+#[test]
+fn refuses_unrepresentable_recap_destinations_before_publication() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::PathBuf};
+
+    let temp = TempDir::new().unwrap();
+    let memory = report(
+        raden(
+            &temp,
+            "workspace",
+            &[
+                "memories",
+                "add",
+                "--day",
+                "2026-12-01",
+                "--title",
+                "A local memory",
+            ],
+        )
+        .unwrap(),
+        0,
+    )
+    .unwrap();
+    let selection = [
+        "--title",
+        "Recap",
+        "--from",
+        "2026-12-01",
+        "--through",
+        "2026-12-01",
+        text(&memory["memoryId"]),
+    ];
+    let preview_args = [&["memories", "recap", "preview"][..], &selection].concat();
+    let preview = report(raden(&temp, "workspace", &preview_args).unwrap(), 0).unwrap();
+    let invalid_parent = PathBuf::from(OsStr::from_bytes(b"nonunicode-\xff"));
+    std::fs::create_dir(temp.path().join(&invalid_parent)).unwrap();
+    for output in [
+        PathBuf::from(OsStr::from_bytes(b"nonunicode-\xff.txt")),
+        invalid_parent.join("recap.txt"),
+    ] {
+        let result = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .args([
+                "--data-dir",
+                "workspace",
+                "--json",
+                "memories",
+                "recap",
+                "export",
+            ])
+            .args(selection)
+            .args(["--reviewed-sha256", text(&preview["sha256"]), "--to"])
+            .arg(&output)
+            .output()
+            .unwrap();
+        let parsed = report(result, 1);
+        assert!(!temp.path().join(&output).exists());
+        assert_eq!(parsed.unwrap()["error"]["code"], "unsupported_path");
+    }
 }
 
 #[test]
