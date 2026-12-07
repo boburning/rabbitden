@@ -4,7 +4,7 @@ use crate::{
     scanner::{self, CollectedScan, CollectionFailure, ScanProgress, ScanRoot},
 };
 use serde::{Deserialize, Serialize};
-use sqlx::{SqliteConnection, SqlitePool};
+use sqlx::{SqliteConnection, SqliteExecutor, SqlitePool};
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -77,12 +77,15 @@ struct ScanRun {
     selected_root: Option<io::Result<ScanRoot>>,
 }
 
-pub(crate) async fn registered_desktop_path(pool: &SqlitePool, root_id: &str) -> Result<String> {
+pub(crate) async fn registered_desktop_path<'connection>(
+    read: impl SqliteExecutor<'connection>,
+    root_id: &str,
+) -> Result<String> {
     sqlx::query_scalar!(
         "SELECT locator FROM library_roots WHERE id = ? AND storage_kind = 'desktop_directory'",
         root_id
     )
-    .fetch_optional(pool)
+    .fetch_optional(read)
     .await?
     .ok_or_else(|| Error::RootNotFound(root_id.into()))
 }
