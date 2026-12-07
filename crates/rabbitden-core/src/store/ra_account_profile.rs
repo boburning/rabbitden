@@ -1,4 +1,4 @@
-use crate::{Error, Library, Result};
+use crate::{Error, Library, Result, paths::try_claim_ra_account_selection};
 use jiff::Timestamp;
 use serde::Serialize;
 #[cfg(feature = "ra-web-api")]
@@ -9,6 +9,7 @@ use {
     },
     serde::Deserialize,
     sha2::{Digest, Sha256},
+    sqlx::{Sqlite, Transaction},
 };
 
 pub(super) const PROFILE_URL: &str = "https://retroachievements.org/API/API_GetUserProfile.php";
@@ -101,25 +102,31 @@ impl Library {
         &self,
         account_ulid: Option<&str>,
     ) -> Result<Option<RaAccountProfile>> {
-        let Some(account_ulid) = account_ulid else {
-            sqlx::query!("DELETE FROM ra_account_selection WHERE singleton = 1")
-                .execute(&self.pool)
-                .await?;
-            return Ok(None);
+        let _selection_guard = try_claim_ra_account_selection(self.database_path())?;
+        let profile = match account_ulid {
+            Some(account_ulid) => Some(self.ra_account_profile(account_ulid).await?.ok_or(
+                Error::InvalidRaAccountIdentifier(
+                    "Refresh the RetroAchievements profile before selecting it",
+                ),
+            )?),
+            None => None,
         };
-        let profile = self.ra_account_profile(account_ulid).await?.ok_or(
-            Error::InvalidRaAccountIdentifier(
-                "Refresh the RetroAchievements profile before selecting it",
-            ),
-        )?;
-        sqlx::query!(
-            "INSERT INTO ra_account_selection (singleton, account_ulid) VALUES (1, ?)
+        let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        if let Some(profile) = &profile {
+            sqlx::query!(
+                "INSERT INTO ra_account_selection (singleton, account_ulid) VALUES (1, ?)
              ON CONFLICT(singleton) DO UPDATE SET account_ulid = excluded.account_ulid",
-            profile.account_ulid
-        )
-        .execute(&self.pool)
-        .await?;
-        Ok(Some(profile))
+                profile.account_ulid
+            )
+            .execute(&mut *write)
+            .await?;
+        } else {
+            sqlx::query!("DELETE FROM ra_account_selection WHERE singleton = 1")
+                .execute(&mut *write)
+                .await?;
+        }
+        write.commit().await?;
+        Ok(profile)
     }
 
     /// Read a cached profile by stable ULID without a network or credential store.
@@ -207,18 +214,30 @@ impl Library {
         started: Timestamp,
     ) -> Result<()> {
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        let previous = sqlx::query!(
-            "SELECT fetched_at FROM ra_account_profiles WHERE account_ulid = ?",
-            profile.account_ulid
-        )
-        .fetch_optional(&mut *write)
-        .await?;
-        if let Some(previous) = previous {
-            require_capture_advances(&previous.fetched_at, started)?;
-        }
-        let untracked = profile.rank_tracking == RaRankTracking::Untracked;
-        sqlx::query!(
-            "INSERT INTO ra_account_profiles (
+        write_account_profile(&mut write, profile, started).await?;
+        write.commit().await?;
+        Ok(())
+    }
+}
+
+#[cfg(feature = "ra-web-api")]
+pub(super) async fn write_account_profile(
+    write: &mut Transaction<'_, Sqlite>,
+    profile: &RaAccountProfile,
+    started: Timestamp,
+) -> Result<()> {
+    let previous = sqlx::query!(
+        "SELECT fetched_at FROM ra_account_profiles WHERE account_ulid = ?",
+        profile.account_ulid
+    )
+    .fetch_optional(&mut **write)
+    .await?;
+    if let Some(previous) = previous {
+        require_capture_advances(&previous.fetched_at, started)?;
+    }
+    let untracked = profile.rank_tracking == RaRankTracking::Untracked;
+    sqlx::query!(
+        "INSERT INTO ra_account_profiles (
                 account_ulid, display_name, hardcore_points, casual_points, untracked,
                 source_url, fetched_at, response_sha256
              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -230,20 +249,18 @@ impl Library {
                 source_url = excluded.source_url,
                 fetched_at = excluded.fetched_at,
                 response_sha256 = excluded.response_sha256",
-            profile.account_ulid,
-            profile.display_name,
-            profile.hardcore_points,
-            profile.casual_points,
-            untracked,
-            profile.source_url,
-            profile.fetched_at,
-            profile.response_sha256,
-        )
-        .execute(&mut *write)
-        .await?;
-        write.commit().await?;
-        Ok(())
-    }
+        profile.account_ulid,
+        profile.display_name,
+        profile.hardcore_points,
+        profile.casual_points,
+        untracked,
+        profile.source_url,
+        profile.fetched_at,
+        profile.response_sha256,
+    )
+    .execute(&mut **write)
+    .await?;
+    Ok(())
 }
 
 /// Fetch and check a profile without saving it, so a caller can decide whether

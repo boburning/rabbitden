@@ -117,7 +117,7 @@ fn resolve_location(location: LibraryLocation) -> Result<LibraryLocation> {
 }
 
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-fn workspace_files(location: &LibraryLocation) -> Result<[std::path::PathBuf; 6]> {
+fn workspace_files(location: &LibraryLocation) -> Result<crate::paths::WorkspaceFiles> {
     Ok(match location {
         LibraryLocation::Channel(channel) => {
             crate::paths::workspace_files(&channel.checked_database_path()?)

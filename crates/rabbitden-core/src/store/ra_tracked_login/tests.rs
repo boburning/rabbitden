@@ -146,6 +146,153 @@ async fn another_account_fails_closed_without_saving_its_profile() {
 }
 
 #[tokio::test]
+async fn changing_the_selected_account_during_setup_rejects_the_response() {
+    use std::time::Duration;
+    use tokio::{
+        io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+        net::TcpListener,
+    };
+
+    let scratch = tempfile::tempdir().unwrap();
+    let library = selected_library(&scratch).await;
+    let other = LibraryLocation::Explicit(scratch.path().join("library.sqlite3"))
+        .open()
+        .await
+        .unwrap();
+    let mut profile = library.selected_ra_account().await.unwrap().unwrap();
+    let original_capture = profile.fetched_at.clone();
+    profile.account_ulid = ANOTHER_ACCOUNT.into();
+    profile.display_name = "PlayerTwo".into();
+    profile.source_url = format!("{PROFILE_URL}?u={ANOTHER_ACCOUNT}");
+    other
+        .publish_account_profile(&profile, original_capture.parse().unwrap())
+        .await
+        .unwrap();
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}{PROFILE_PATH}", listener.local_addr().unwrap());
+    let fixture = async {
+        let (mut connection, _) = listener.accept().await.unwrap();
+        let mut reader = BufReader::new(&mut connection);
+        let mut line = String::new();
+        reader.read_line(&mut line).await.unwrap();
+        assert!(
+            line == format!("GET {PROFILE_PATH}?u=PlayerOne&y={KEY} HTTP/1.1\r\n"),
+            "Request did not send the expected profile lookup"
+        );
+        loop {
+            line.clear();
+            assert_ne!(reader.read_line(&mut line).await.unwrap(), 0);
+            if line == "\r\n" {
+                break;
+            }
+        }
+        other
+            .select_ra_account(Some(ANOTHER_ACCOUNT))
+            .await
+            .unwrap();
+        let body = profile_json(ACCOUNT);
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        connection.write_all(response.as_bytes()).await.unwrap();
+    };
+    let api = RaWebApi::loopback_fixture_client().unwrap();
+    let setup = loopback_post_exchange(
+        LOGIN_PATH,
+        FORM,
+        EXPECTED_FORM,
+        "200 OK",
+        ACCEPTED,
+        |base| {
+            let login = format!("{base}{LOGIN_PATH}");
+            let library = &library;
+            let api = &api;
+            let endpoint = &endpoint;
+            async move {
+                library
+                    .obtain_tracked_retroarch(
+                        api,
+                        Some(&login),
+                        endpoint,
+                        KEY,
+                        "playerone",
+                        Zeroizing::new(b"fixture pass&word".to_vec()),
+                    )
+                    .await
+            }
+        },
+    );
+    let (result, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(setup, fixture)
+    })
+    .await
+    .unwrap();
+
+    assert_eq!(
+        result.unwrap_err().code(),
+        crate::ErrorCode::RaLoginAccountMismatch
+    );
+    let selected = library.selected_ra_account().await.unwrap().unwrap();
+    assert_eq!(selected.account_ulid, ANOTHER_ACCOUNT);
+    let unchanged = library.ra_account_profile(ACCOUNT).await.unwrap().unwrap();
+    assert_eq!(unchanged.fetched_at, original_capture);
+}
+
+#[tokio::test]
+async fn clearing_the_selected_account_blocks_credential_publication() {
+    let scratch = tempfile::tempdir().unwrap();
+    let location = LibraryLocation::Explicit(scratch.path().join("library.sqlite3"));
+    let library = selected_library(&scratch).await;
+    let store = RaCredentialStore::for_workspace(&location).unwrap();
+    let credential = set_up(&library, "200 OK", ACCEPTED, Some(ACCOUNT))
+        .await
+        .unwrap();
+    location
+        .open()
+        .await
+        .unwrap()
+        .select_ra_account(None)
+        .await
+        .unwrap();
+
+    let result = library.publish_tracked_retroarch(&store, credential).await;
+
+    assert_eq!(
+        result.unwrap_err().code(),
+        crate::ErrorCode::RaLoginAccountMismatch
+    );
+    assert!(library.selected_ra_account().await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn credential_publication_blocks_selection_changes_but_allows_other_writes() {
+    let scratch = tempfile::tempdir().unwrap();
+    let library = selected_library(&scratch).await;
+    let other = LibraryLocation::Explicit(scratch.path().join("library.sqlite3"))
+        .open()
+        .await
+        .unwrap();
+    let guard = try_claim_ra_account_selection(library.database_path()).unwrap();
+
+    let error = other.select_ra_account(None).await.unwrap_err();
+    assert_eq!(error.code(), crate::ErrorCode::RaAccountSelectionBusy);
+    other
+        .save_launch_mode(None, Some(crate::PlayMode::Casual))
+        .await
+        .unwrap();
+    let selected = library.selected_ra_account().await.unwrap().unwrap();
+    assert_eq!(selected.account_ulid, ACCOUNT);
+
+    drop(guard);
+    other.select_ra_account(None).await.unwrap();
+    assert!(library.selected_ra_account().await.unwrap().is_none());
+    let mode = library.launch_mode_preference(None).await.unwrap();
+    assert_eq!(mode.workspace_default, Some(crate::PlayMode::Casual));
+}
+
+#[tokio::test]
 async fn rejected_credentials_stop_before_the_account_check() {
     let scratch = tempfile::tempdir().unwrap();
     let library = selected_library(&scratch).await;

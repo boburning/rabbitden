@@ -1,6 +1,6 @@
 use crate::{
     Error, Library, Result, ScanReport,
-    paths::{SCAN_SCRATCH_PREFIX, verify_saved_root_path, workspace_files},
+    paths::{SCAN_SCRATCH_PREFIX, WorkspaceFiles, verify_saved_root_path, workspace_files},
     scan::{self, ScanTarget, desktop_root_binding},
     scanner::{WatchAnchor, open_watch_anchor},
 };
@@ -19,7 +19,7 @@ pub struct DesktopWatchRoot {
     replacement_generation: i64,
     pub(crate) anchor: Arc<WatchAnchor>,
     database: PathBuf,
-    workspace_files: [PathBuf; 6],
+    workspace_files: WorkspaceFiles,
 }
 
 impl DesktopWatchRoot {

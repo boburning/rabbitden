@@ -186,6 +186,14 @@ async fn workspace_replacement_and_undo_move_the_exact_achievement_snapshot() {
     let review = preview_workspace_replacement(&incoming, &preserved, target)
         .await
         .unwrap();
+    let guard = crate::paths::try_claim_ra_account_selection(library.database_path()).unwrap();
+    let error = replace_workspace(&incoming, &preserved, target, &review.fingerprint)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code(), crate::ErrorCode::RaAccountSelectionBusy);
+    assert_eq!(read().await, later);
+    drop(guard);
+
     replace_workspace(&incoming, &preserved, target, &review.fingerprint)
         .await
         .unwrap();
