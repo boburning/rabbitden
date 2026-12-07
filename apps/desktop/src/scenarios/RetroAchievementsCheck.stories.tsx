@@ -2185,7 +2185,7 @@ export const SessionReadsTheRunningRequestWithoutASubmission: Story = {
 };
 
 const readShortLaunch = fn<NonNullable<ApplicationClient['retroArchSetup']>['readActivity']>();
-const readShortLaunchCheckpoint =
+const readShortLaunchSnapshot =
   fn<NonNullable<ApplicationClient['retroArchSetup']>['readCheckpoint']>();
 
 export const HomeRefreshesWhenTheSessionEndsBetweenReads: Story = {
@@ -2197,19 +2197,19 @@ export const HomeRefreshesWhenTheSessionEndsBetweenReads: Story = {
         ...directGamePlayClient.retroArchSetup,
         readActivity: readShortLaunch,
         readRecentPlay: async () => homeTarget,
-        readCheckpoint: readShortLaunchCheckpoint,
+        readCheckpoint: readShortLaunchSnapshot,
       },
     },
   },
   beforeEach: () => {
     readShortLaunch.mockReset().mockResolvedValue({ state: 'preparing' });
-    readShortLaunchCheckpoint.mockReset().mockResolvedValue(null);
+    readShortLaunchSnapshot.mockReset().mockResolvedValue(null);
   },
   play: async ({ canvas }) => {
     const play = await canvas.findByRole('button', { name: 'Play' });
     await expect(play).toHaveAttribute('aria-disabled', 'true');
-    await expect(readShortLaunchCheckpoint).toHaveBeenCalled();
-    readShortLaunchCheckpoint.mockResolvedValue(checkpoint);
+    await expect(readShortLaunchSnapshot).toHaveBeenCalled();
+    readShortLaunchSnapshot.mockResolvedValue(checkpoint);
     readShortLaunch.mockResolvedValue({ state: 'idle' });
     const resume = await canvas.findByRole('button', { name: 'Continue playing' });
     await expect(resume).not.toHaveAttribute('aria-disabled', 'true');
@@ -5626,6 +5626,91 @@ const snapshotHistory = fn<NonNullable<ApplicationClient['retroArchSetup']>['rea
       ? { snapshots: [cartridgeSave], nextBefore: null }
       : { snapshots: [], nextBefore: 'older-saves' },
 );
+
+export const PlayTheEarlierCartridgeSaveSelectedInLibraryHistory: Story = {
+  loaders: [
+    async () => {
+      const copy = sampleLibrary().entries.find((entry) => entry.id === copyId);
+      if (!copy) throw new Error('The fixture needs the tracked NES copy.');
+      const { ownerGameId: _owner, ...recorded } = checkpoint.context;
+      const earlier = {
+        ...cartridgeSave,
+        context: { ...recorded, format: 'srm' },
+      };
+      const readHistory = fn<NonNullable<ApplicationClient['retroArchSetup']>['readHistory']>(
+        async (_copy, _source, _page, _hash, before) =>
+          before
+            ? { snapshots: [earlier], nextBefore: null }
+            : { snapshots: [recoveredCartridgeSave], nextBefore: 'older-saves' },
+      );
+      const launch = fn<NonNullable<ApplicationClient['retroArchSetup']>['play']>(async () => ({
+        state: 'interrupted',
+      }));
+      const client: ApplicationClient = {
+        ...temporaryPlayClient,
+        id: 'play-reviewed-earlier-cartridge-save',
+        saveHistory: {
+          list: async () => ({
+            entries: [
+              {
+                snapshot: earlier,
+                copyFileName: copy.fileName,
+                copyPath: copy.path,
+                copyState: 'current',
+              },
+            ],
+            nextBefore: null,
+          }),
+          open: async (id) => (id === earlier.id ? { entry: copy, snapshot: earlier } : null),
+        },
+        retroArchSetup: { ...temporaryPlayClient.retroArchSetup, readHistory, play: launch },
+      };
+      return { client, readHistory, launch };
+    },
+  ],
+  render: (args, { loaded }) => (
+    <ApplicationScenario {...args} client={loaded.client as ApplicationClient} />
+  ),
+  play: async ({ canvas, userEvent, loaded }) => {
+    await userEvent.click(await canvas.findByText('Save history', { selector: 'summary' }));
+    const row = await canvas.findByRole('button', { name: /^Review saved copy of Orbit Runner/ });
+    row.focus();
+    await userEvent.keyboard('{Enter}');
+    const start = await canvas.findByRole('button', { name: 'Play from selected save' });
+    const choice = await canvas.findByRole('combobox', { name: 'Start with' });
+    await expect(choice).toHaveValue(inputSaveId);
+    await waitFor(() => expect(start).not.toHaveAttribute('aria-disabled', 'true'));
+    start.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(loaded.launch).not.toHaveBeenCalled();
+    await confirmRetroArchLaunch(userEvent);
+    await expect(loaded.launch).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        copyId,
+        inputSnapshotId: inputSaveId,
+        reviewedSnapshotSha256: cartridgeSave.sha256,
+        session: 'record_local_save',
+      }),
+    );
+    await expect(loaded.readHistory).not.toHaveBeenCalledWith(
+      copyId,
+      observation.fileSha256,
+      compatible.listing.pageGameId,
+      observation.raHash,
+      'older-saves',
+    );
+    await userEvent.selectOptions(choice, '');
+    await userEvent.click(canvas.getByRole('button', { name: 'Play and keep a save' }));
+    await confirmRetroArchLaunch(userEvent);
+    await expect(loaded.launch).toHaveBeenLastCalledWith(
+      expect.objectContaining({ inputSnapshotId: null, session: 'record_local_save' }),
+    );
+    const fingerprint: unknown = expect.anything();
+    await expect(loaded.launch).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ reviewedSnapshotSha256: fingerprint }),
+    );
+  },
+};
 
 export const RestoreAnEarlierCartridgeSave: Story = {
   args: {

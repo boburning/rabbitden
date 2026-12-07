@@ -906,7 +906,7 @@ export const LibraryResumesTheEarlierCheckpointSelectedInHistory: Story = {
           expectedOwnerGameId: null,
           rawListingCaptureSha256: recentTarget.listingCaptureSha256,
           requireUnowned: true,
-          reviewedCheckpointSha256: reviewedCheckpoint.sha256,
+          reviewedSnapshotSha256: reviewedCheckpoint.sha256,
         }),
       );
       const sessionLink = { name: 'View current session' };

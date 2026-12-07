@@ -223,7 +223,7 @@ pub(super) struct ManagedRetroArchPlay<'a> {
     pub active: &'a ActiveRetroArchPlay,
     pub expected_owner_game_id: Option<u32>,
     pub require_unowned: bool,
-    pub reviewed_checkpoint_sha256: Option<&'a str>,
+    pub reviewed_snapshot_sha256: Option<&'a str>,
 }
 
 impl RetroArchSession {
@@ -496,13 +496,13 @@ pub(super) async fn run_retroarch_content(
     managed: Option<ManagedRetroArchPlay<'_>>,
     content: RetroArchContent<'_>,
 ) -> Result<RetroArchSessionResult> {
-    let (active, expected_owner_game_id, require_unowned, reviewed_checkpoint_sha256) = managed
+    let (active, expected_owner_game_id, require_unowned, reviewed_snapshot_sha256) = managed
         .map_or((None, None, false, None), |play| {
             (
                 Some(play.active),
                 play.expected_owner_game_id,
                 play.require_unowned,
-                play.reviewed_checkpoint_sha256,
+                play.reviewed_snapshot_sha256,
             )
         });
     #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
@@ -538,12 +538,15 @@ pub(super) async fn run_retroarch_content(
         core,
         input_snapshot_id,
     } = selection;
-    if reviewed_checkpoint_sha256.is_some()
+    if reviewed_snapshot_sha256.is_some()
         && (input_snapshot_id.is_none_or(str::is_empty)
-            || !matches!(session, RetroArchSession::RecordCheckpoint))
+            || !matches!(
+                session,
+                RetroArchSession::RecordLocalSave | RetroArchSession::RecordCheckpoint
+            ))
     {
         return Err(Error::InvalidSaveSnapshot(
-            "Choose a checkpoint from Save history before starting RetroArch",
+            "Choose a save or checkpoint before starting RetroArch",
         ));
     }
     if input_snapshot_id.is_some()
@@ -884,7 +887,7 @@ pub(super) async fn run_retroarch_content(
         } else {
             None
         };
-        let mut staged_checkpoint = None;
+        let mut staged_launch_snapshot = None;
         let save = if let Some((format, file_name, expected_bytes)) = save_file {
             let context = build_save_context(
                 &copy,
@@ -905,8 +908,8 @@ pub(super) async fn run_retroarch_content(
                         &path,
                     )
                     .await?;
-                if save_checkpoint && active.is_some() {
-                    staged_checkpoint = Some(staged_save);
+                if reviewed_snapshot_sha256.is_some() || save_checkpoint && active.is_some() {
+                    staged_launch_snapshot = Some(staged_save);
                 }
                 if let Some(expected_bytes) = expected_bytes {
                     check_cartridge_save_length(&path, expected_bytes).await?;
@@ -927,11 +930,11 @@ pub(super) async fn run_retroarch_content(
                 order,
                 &scope,
                 &copy.ra_hash,
-                staged_checkpoint.as_ref().map(|snapshot| {
+                staged_launch_snapshot.as_ref().map(|snapshot| {
                     (
-                        crate::store::LaunchCheckpoint::from_staged(
+                        crate::store::LaunchSnapshot::from_staged(
                             snapshot,
-                            reviewed_checkpoint_sha256,
+                            reviewed_snapshot_sha256,
                         ),
                         copy.system_id,
                     )
@@ -1007,7 +1010,7 @@ pub(super) async fn run_retroarch_content(
             staged.require_windowed_play_profile(profile)?;
         }
         #[cfg(target_arch = "x86_64")]
-        let mut staged_checkpoint = None;
+        let mut staged_launch_snapshot = None;
         #[cfg(target_arch = "x86_64")]
         if let Some((format, name)) = match session {
             RetroArchSession::RecordLocalSave => Some(("srm", windows::CARTRIDGE_SAVE)),
@@ -1042,8 +1045,8 @@ pub(super) async fn run_retroarch_content(
                         &path,
                     )
                     .await?;
-                if save_checkpoint && active.is_some() {
-                    staged_checkpoint = Some(staged_save);
+                if reviewed_snapshot_sha256.is_some() || save_checkpoint && active.is_some() {
+                    staged_launch_snapshot = Some(staged_save);
                 }
                 if let Some(expected_bytes) = expected_bytes {
                     check_cartridge_save_length(&path, expected_bytes).await?;
@@ -1082,11 +1085,11 @@ pub(super) async fn run_retroarch_content(
                         order,
                         &scope,
                         &copy.ra_hash,
-                        staged_checkpoint.as_ref().map(|snapshot| {
+                        staged_launch_snapshot.as_ref().map(|snapshot| {
                             (
-                                crate::store::LaunchCheckpoint::from_staged(
+                                crate::store::LaunchSnapshot::from_staged(
                                     snapshot,
-                                    reviewed_checkpoint_sha256,
+                                    reviewed_snapshot_sha256,
                                 ),
                                 copy.system_id,
                             )
@@ -1642,7 +1645,7 @@ mod tests {
 
     #[cfg(target_arch = "x86_64")]
     #[tokio::test]
-    async fn reviewed_checkpoint_request_requires_a_selection_in_checkpoint_mode() {
+    async fn reviewed_snapshot_request_requires_a_selection_in_a_save_mode() {
         use super::{
             ManagedRetroArchPlay, RetroArchContent, RetroArchSelection, run_retroarch_content,
         };
@@ -1658,7 +1661,8 @@ mod tests {
         for (input_snapshot_id, session) in [
             (None, RetroArchSession::RecordCheckpoint),
             (Some(""), RetroArchSession::RecordCheckpoint),
-            (Some("selected"), RetroArchSession::RecordLocalSave),
+            (None, RetroArchSession::RecordLocalSave),
+            (Some("selected"), RetroArchSession::TemporaryPlay),
         ] {
             let result = run_retroarch_content(
                 &library,
@@ -1677,7 +1681,7 @@ mod tests {
                     active: &active,
                     expected_owner_game_id: None,
                     require_unowned: false,
-                    reviewed_checkpoint_sha256: Some("selected fingerprint"),
+                    reviewed_snapshot_sha256: Some("selected fingerprint"),
                 }),
                 RetroArchContent::Standard(None),
             )
@@ -1685,7 +1689,7 @@ mod tests {
             assert!(matches!(
                 result,
                 Err(Error::InvalidSaveSnapshot(
-                    "Choose a checkpoint from Save history before starting RetroArch"
+                    "Choose a save or checkpoint before starting RetroArch"
                 ))
             ));
         }
