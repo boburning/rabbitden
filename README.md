@@ -2,7 +2,7 @@
 
 A local-first RetroAchievements launcher and creator toolkit. The native app and **RADen** CLI share a Rust core. Run the CLI with **`raden`**.
 
-RAbbitDen is in early development. The [published prototype](https://retroachievements-hub-concept.boburning.chatgpt.site) shows the intended design and workflows. The [version 28 alignment record](docs/PROTOTYPE-ALIGNMENT.md) connects its current scope to implementation issues. The sections below describe the actual implementation; prototype behavior does not establish native functionality.
+RAbbitDen is in early development. The [published prototype](https://retroachievements-hub-concept.boburning.chatgpt.site/#home) shows the intended design and workflows. The [version 30 alignment record](docs/PROTOTYPE-ALIGNMENT.md) connects its current scope and remaining design gaps to implementation issues. The sections below describe the actual implementation; prototype behavior does not establish native functionality.
 
 ## Development and backlog
 
