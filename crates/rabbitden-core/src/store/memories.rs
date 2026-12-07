@@ -20,6 +20,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod recap;
+pub use recap::{MemoryRecap, MemoryRecapExport, MemoryRecapSelection};
+
 const MAX_TITLE_CHARS: usize = 120;
 /// The largest image a memory keeps, so backups and pages stay bounded.
 pub const MAX_MEMORY_IMAGE_BYTES: usize = 8 * 1024 * 1024;
@@ -445,8 +448,8 @@ fn byte_count(len: usize) -> u32 {
     u32::try_from(len).unwrap_or(u32::MAX)
 }
 
-fn normalize(fields: MemoryFields) -> Result<MemoryFields> {
-    let day = fields.day.trim();
+fn normalize_day(day: &str) -> Result<String> {
+    let day = day.trim();
     // jiff also reads a date with a time part; a memory's day is only the date.
     let parsed: Date = Some(day)
         .filter(|day| day.len() == 10)
@@ -458,9 +461,13 @@ fn normalize(fields: MemoryFields) -> Result<MemoryFields> {
             "Choose a day from the years 0001 to 9999",
         ));
     }
-    let title = fields.title.trim();
+    Ok(day)
+}
+
+fn normalize_title<'a>(title: &'a str, missing: &'static str) -> Result<&'a str> {
+    let title = title.trim();
     if title.is_empty() {
-        return Err(Error::InvalidMemory("Give the memory a title"));
+        return Err(Error::InvalidMemory(missing));
     }
     if title.chars().count() > MAX_TITLE_CHARS {
         return Err(Error::InvalidMemory("Keep the title within 120 characters"));
@@ -470,6 +477,12 @@ fn normalize(fields: MemoryFields) -> Result<MemoryFields> {
             "Use only visible characters and spaces in the title",
         ));
     }
+    Ok(title)
+}
+
+fn normalize(fields: MemoryFields) -> Result<MemoryFields> {
+    let day = normalize_day(&fields.day)?;
+    let title = normalize_title(&fields.title, "Give the memory a title")?;
     if fields.note.len() > MAX_NOTES_BYTES {
         return Err(Error::InvalidMemory("Keep the note within 64 KiB"));
     }

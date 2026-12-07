@@ -21,6 +21,273 @@ fn text(value: &Value) -> &str {
 }
 
 #[test]
+fn exports_only_the_reviewed_text_from_selected_memory_highlights() {
+    let temp = TempDir::new().unwrap();
+    let run = |args: &[&str], code| {
+        report(
+            raden(&temp, "workspace", &[&["memories"][..], args].concat()).unwrap(),
+            code,
+        )
+        .unwrap()
+    };
+    let quiet = run(
+        &[
+            "add",
+            "--day",
+            "2026-12-01",
+            "--title",
+            "Saved first",
+            "--note",
+            "Private memory note",
+            "--game",
+            "762",
+        ],
+        0,
+    );
+    let spoiler = run(
+        &[
+            "add",
+            "--day",
+            "2026-12-04",
+            "--title",
+            "Final surprise",
+            "--spoiler",
+            "on",
+        ],
+        0,
+    );
+    let _ = run(
+        &["add", "--day", "2026-12-02", "--title", "Omitted memory"],
+        0,
+    );
+    let first = text(&quiet["memoryId"]);
+    let second = text(&spoiler["memoryId"]);
+    let recap = |action, extra: &[&str], code| {
+        run(
+            &[
+                &[
+                    "recap",
+                    action,
+                    "--title",
+                    "A week of play",
+                    "--from",
+                    "2026-12-01",
+                    "--through",
+                    "2026-12-04",
+                    "--note",
+                    "A personal line\r\nA second line",
+                    second,
+                    first,
+                ][..],
+                extra,
+            ]
+            .concat(),
+            code,
+        )
+    };
+    let blocked = recap("preview", &[], 1);
+    assert!(text(&blocked["error"]["message"]).contains("contains spoilers"));
+    assert!(!blocked.to_string().contains("Final surprise"));
+    let outside = run(
+        &[
+            "recap",
+            "preview",
+            "--title",
+            "One day",
+            "--from",
+            "2026-12-02",
+            "--through",
+            "2026-12-02",
+            first,
+        ],
+        1,
+    );
+    assert!(text(&outside["error"]["message"]).contains("outside the recap dates"));
+    let duplicate = run(
+        &[
+            "recap",
+            "preview",
+            "--title",
+            "Two selections",
+            "--from",
+            "2026-12-01",
+            "--through",
+            "2026-12-04",
+            first,
+            &first.to_ascii_uppercase(),
+        ],
+        1,
+    );
+    assert!(text(&duplicate["error"]["message"]).contains("only once"));
+    let unsafe_note = run(
+        &[
+            "recap",
+            "preview",
+            "--title",
+            "A note",
+            "--from",
+            "2026-12-01",
+            "--through",
+            "2026-12-04",
+            "--note",
+            "Hidden\u{202e}char",
+            first,
+        ],
+        1,
+    );
+    assert!(text(&unsafe_note["error"]["message"]).contains("visible text"));
+
+    let options = ["--include-spoilers"];
+    let preview = recap("preview", &options, 0);
+    let original_text = text(&preview["text"]);
+    assert_eq!(
+        original_text,
+        "A week of play\nLocal memory recap · 2026-12-01 to 2026-12-04\n\nA personal line\nA second line\n\nSelected memories\n- 2026-12-04 · Final surprise [spoiler]\n- 2026-12-01 · Saved first\n"
+    );
+    assert_eq!(run(&["show", first], 0), quiet);
+    let output = "personal-recap.txt";
+    let arguments = [
+        "--include-spoilers",
+        "--reviewed-sha256",
+        text(&preview["sha256"]),
+        "--to",
+        output,
+    ];
+    assert_eq!(recap("export", &arguments, 0)["sha256"], preview["sha256"]);
+    let path = temp.path().join(output);
+    assert_eq!(std::fs::read(&path).unwrap(), original_text.as_bytes());
+    assert_eq!(
+        recap("export", &arguments, 1)["error"]["code"],
+        "backup_destination_in_use"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), original_text.as_bytes());
+
+    let bidi_name = "occupied\u{202e}.txt";
+    std::fs::write(temp.path().join(bidi_name), "existing").unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_raden"))
+        .current_dir(temp.path())
+        .args(["--data-dir", "workspace", "memories", "recap", "export"])
+        .args([
+            "--title",
+            "A week of play",
+            "--from",
+            "2026-12-01",
+            "--through",
+            "2026-12-04",
+            "--note",
+            "A personal line\r\nA second line",
+            second,
+            first,
+            "--include-spoilers",
+            "--reviewed-sha256",
+            text(&preview["sha256"]),
+            "--to",
+            bidi_name,
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(1));
+    let diagnostic = String::from_utf8(result.stderr).unwrap();
+    assert!(
+        diagnostic.contains("occupied\\u{202e}.txt"),
+        "{diagnostic:?}"
+    );
+    assert!(!diagnostic.contains('\u{202e}'));
+    assert_eq!(
+        std::fs::read_to_string(temp.path().join(bidi_name)).unwrap(),
+        "existing"
+    );
+
+    run(
+        &[
+            "edit",
+            first,
+            "--expected-updated-at",
+            text(&quiet["updatedAt"]),
+            "--title",
+            "Edited highlight",
+        ],
+        0,
+    );
+    let stale_path = "stale.txt";
+    let stale = recap(
+        "export",
+        &[
+            "--include-spoilers",
+            "--reviewed-sha256",
+            text(&preview["sha256"]),
+            "--to",
+            stale_path,
+        ],
+        1,
+    );
+    assert!(text(&stale["error"]["message"]).contains("Preview it again"));
+    assert!(!temp.path().join(stale_path).exists());
+    assert!(text(&recap("preview", &options, 0)["text"]).contains("Edited highlight"));
+}
+
+#[cfg(unix)]
+#[test]
+fn refuses_unrepresentable_recap_destinations_before_publication() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::PathBuf};
+
+    let temp = TempDir::new().unwrap();
+    let memory = report(
+        raden(
+            &temp,
+            "workspace",
+            &[
+                "memories",
+                "add",
+                "--day",
+                "2026-12-01",
+                "--title",
+                "A local memory",
+            ],
+        )
+        .unwrap(),
+        0,
+    )
+    .unwrap();
+    let selection = [
+        "--title",
+        "Recap",
+        "--from",
+        "2026-12-01",
+        "--through",
+        "2026-12-01",
+        text(&memory["memoryId"]),
+    ];
+    let preview_args = [&["memories", "recap", "preview"][..], &selection].concat();
+    let preview = report(raden(&temp, "workspace", &preview_args).unwrap(), 0).unwrap();
+    let invalid_parent = PathBuf::from(OsStr::from_bytes(b"nonunicode-\xff"));
+    std::fs::create_dir(temp.path().join(&invalid_parent)).unwrap();
+    for output in [
+        PathBuf::from(OsStr::from_bytes(b"nonunicode-\xff.txt")),
+        invalid_parent.join("recap.txt"),
+    ] {
+        let result = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .args([
+                "--data-dir",
+                "workspace",
+                "--json",
+                "memories",
+                "recap",
+                "export",
+            ])
+            .args(selection)
+            .args(["--reviewed-sha256", text(&preview["sha256"]), "--to"])
+            .arg(&output)
+            .output()
+            .unwrap();
+        let parsed = report(result, 1);
+        assert!(!temp.path().join(&output).exists());
+        assert_eq!(parsed.unwrap()["error"]["code"], "unsupported_path");
+    }
+}
+
+#[test]
 fn saves_private_memories_with_spoiler_hiding_versions_and_image_copies() {
     let temp = TempDir::new().unwrap();
     let memories = |workspace: &str, args: &[&str], expected| {

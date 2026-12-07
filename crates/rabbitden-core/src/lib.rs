@@ -167,11 +167,11 @@ pub use store::{
 pub use store::{
     EffectiveNotificationChoice, EffectiveNotificationProfile, MAX_MEMORY_IMAGE_BYTES, Memory,
     MemoryFields, MemoryFilter, MemoryImage, MemoryImageChange, MemoryImageExport, MemoryPage,
-    MemorySummary, NotificationChoiceChange, NotificationChoiceSource, NotificationChoices,
-    NotificationPlacement, NotificationPreset, NotificationPresetChoices, NotificationProfile,
-    NotificationProfileChange, NotificationProfilePage, NotificationProfileSave,
-    NotificationProfileView, NotificationScope, NotificationScopeKind, NotificationSize,
-    NotificationText, notification_presets,
+    MemoryRecap, MemoryRecapExport, MemoryRecapSelection, MemorySummary, NotificationChoiceChange,
+    NotificationChoiceSource, NotificationChoices, NotificationPlacement, NotificationPreset,
+    NotificationPresetChoices, NotificationProfile, NotificationProfileChange,
+    NotificationProfilePage, NotificationProfileSave, NotificationProfileView, NotificationScope,
+    NotificationScopeKind, NotificationSize, NotificationText, notification_presets,
 };
 pub use store::{
     LastRetroArchPlay, RetroArchPlayTarget, RetroArchPlayTargetSystem, RetroArchSupportContext,

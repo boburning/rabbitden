@@ -1,8 +1,8 @@
 use crate::{emit_json, terminal_label};
 use clap::{Args, Subcommand, ValueEnum};
 use rabbitden_core::{
-    Error, LibraryLocation, Memory, MemoryFields, MemoryFilter, MemoryImageChange, MemorySummary,
-    Result,
+    Error, LibraryLocation, Memory, MemoryFields, MemoryFilter, MemoryImageChange,
+    MemoryRecapSelection, MemorySummary, Result,
 };
 use std::{num::NonZeroU32, path::PathBuf};
 
@@ -86,6 +86,63 @@ pub(crate) enum Request {
     },
     /// Write a copy of a memory's image to a new file. This does not publish it.
     ExportImage(ExportArgs),
+    /// Preview or export a personal text recap.
+    Recap {
+        #[command(subcommand)]
+        action: RecapAction,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum RecapAction {
+    /// Show the exact recap and its SHA-256.
+    Preview(RecapSelection),
+    /// Write the reviewed text to a new .txt file.
+    Export {
+        #[command(flatten)]
+        selection: RecapSelection,
+        /// SHA-256 from the recap preview.
+        #[arg(long)]
+        reviewed_sha256: String,
+        /// The new file to create.
+        #[arg(long)]
+        to: PathBuf,
+    },
+}
+
+#[derive(Args)]
+pub(crate) struct RecapSelection {
+    /// The title for this recap.
+    #[arg(long)]
+    title: String,
+    /// First day of the recap, as YYYY-MM-DD.
+    #[arg(long)]
+    from: String,
+    /// Last day of the recap, as YYYY-MM-DD.
+    #[arg(long)]
+    through: String,
+    /// An optional note to include in the recap.
+    #[arg(long)]
+    note: Option<String>,
+    /// Saved memory IDs, in the order to show them.
+    #[arg(required = true, num_args = 1..=25, value_name = "MEMORY_ID")]
+    memory_ids: Vec<String>,
+    /// Include selected memories marked as spoilers.
+    #[arg(long)]
+    include_spoilers: bool,
+}
+
+impl RecapSelection {
+    fn selected(&self) -> MemoryRecapSelection<'_> {
+        MemoryRecapSelection {
+            title: &self.title,
+            from: &self.from,
+            through: &self.through,
+            note: self.note.as_deref(),
+            memory_ids: &self.memory_ids,
+            include_spoilers: self.include_spoilers,
+        }
+    }
 }
 
 #[derive(Args)]
@@ -112,6 +169,41 @@ const LOCAL_ONLY: &str = "Memories are private local records. They are not share
 
 pub(crate) async fn run(location: &LibraryLocation, request: Request, json: bool) -> Result<u8> {
     match request {
+        Request::Recap { action } => match action {
+            RecapAction::Preview(selection) => {
+                let recap = location.preview_memory_recap(&selection.selected()).await?;
+                if json {
+                    emit_json(&recap)?;
+                } else {
+                    print!("{}", recap.text);
+                    println!("\nRecap SHA-256 {}", recap.sha256);
+                }
+            }
+            RecapAction::Export {
+                selection,
+                reviewed_sha256,
+                to,
+            } => {
+                let export = location
+                    .export_memory_recap(&selection.selected(), &reviewed_sha256, &to)
+                    .await?;
+                if json {
+                    emit_json(&export)?;
+                } else {
+                    println!(
+                        "Exported recap to {}.",
+                        terminal_label(&export.path.display().to_string())
+                    );
+                    if let Some(error) = &export.directory_sync_error {
+                        eprintln!(
+                            "The file was created. The operating system could not sync its folder. {}",
+                            terminal_label(error)
+                        );
+                    }
+                }
+                return Ok(u8::from(export.directory_sync_error.is_some()));
+            }
+        },
         Request::Add {
             day,
             title,

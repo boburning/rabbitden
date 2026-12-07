@@ -1441,7 +1441,10 @@ pub fn main_entry() -> ExitCode {
                 let _ = write_json(&result, streaming);
             } else {
                 let message = error.to_string();
-                let message = if matches!(error, Error::Io { .. }) {
+                let message = if matches!(
+                    error,
+                    Error::Io { .. } | Error::BackupDestinationInUse(_) | Error::UnsupportedPath(_)
+                ) {
                     terminal_label(&message)
                 } else {
                     message
