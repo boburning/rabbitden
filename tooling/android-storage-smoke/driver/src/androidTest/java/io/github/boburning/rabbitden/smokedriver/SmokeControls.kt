@@ -4,6 +4,7 @@ package io.github.boburning.rabbitden.smokedriver
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -102,11 +103,21 @@ class SmokeControls {
         val pid = device.executeShellCommand("pidof $appPackage").trim()
         require(pid.matches(Regex("[0-9]+"))) { "Expected a running Library process" }
         awaitControl(appPackage).click()
-        assertTrue(
-            "The system folder picker did not become visible",
-            device.wait(Until.hasObject(By.pkg(pickerPackage)), timeoutMs),
-        )
+        // A visible picker can precede Android saving the activities behind it.
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        val savedTask = device.wait(object : SearchCondition<String>() {
+            override fun apply(searchable: Searchable): String? {
+                if (device.currentPackageName != pickerPackage || !searchable.hasObject(By.pkg(pickerPackage))) {
+                    return null
+                }
+                val remainingMs = deadline - SystemClock.elapsedRealtime()
+                if (remainingMs <= 0) return null
+                val history = device.executeShellCommand("dumpsys -T $remainingMs activity -a activities")
+                return restorablePickerTask(history)?.takeIf { SystemClock.elapsedRealtime() < deadline }
+            }
+        }, timeoutMs) ?: throw AssertionError("The system picker did not open with saved state for its stopped caller")
         assertEquals(pickerPackage, device.currentPackageName)
+        println("Android saved the stopped Library and picker caller in task $savedTask before the process stop")
         // run-as restricts the signal to the debuggable app's own UID. SIGKILL
         // leaves Android's task and result routing intact, unlike force-stop.
         val (stdout, stdin) = instrumentation.uiAutomation.executeShellCommandRw("sh")
@@ -126,6 +137,27 @@ class SmokeControls {
         )
         assertEquals(pickerPackage, device.currentPackageName)
         println("Stopped Library PID $pid while the system picker remained visible")
+    }
+
+    private fun restorablePickerTask(history: String): String? {
+        val activityHeader = Regex(
+            """(?m)^[ \t]*\* Hist[ \t]+#\d+:[ \t]+ActivityRecord\{[^\r\n]*? u\d+ (\S+) (t\d+)\b[^\r\n]*""",
+        )
+        val saved = Regex("""(?m)^[ \t]*mHaveState=true mIcicle=(?!null\b)\S+""")
+        val stopped = Regex("""(?m)^[ \t]*state=STOPPED\b[^\r\n]*\bfinishing=false\b""")
+        val records = activityHeader.findAll(history).toList()
+        val restorable = records.mapIndexedNotNull { index, header ->
+            val end = records.getOrNull(index + 1)?.range?.first ?: history.length
+            val details = history.substring(header.range.last + 1, end)
+            if (saved.containsMatchIn(details) && stopped.containsMatchIn(details)) {
+                header.groupValues[1] to header.groupValues[2]
+            } else {
+                null
+            }
+        }
+        val caller = restorable.singleOrNull { it.first == "$appPackage/.androidlibrary.FolderPickerActivity" }
+        val library = restorable.singleOrNull { it.first == "$appPackage/.MainActivity" }
+        return caller?.second?.takeIf { it == library?.second }
     }
 
     @Test
