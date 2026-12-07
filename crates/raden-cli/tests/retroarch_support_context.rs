@@ -98,6 +98,49 @@ async fn preserves_local_play_evidence_when_saved_listing_context_changes() {
         run("workspace", 0)["currentListing"],
         json!({"state": "same_page", "captureSha256": capture})
     );
+    sqlx::query(
+        "INSERT INTO ra_catalog_captures (system_id, page_game_id, title, captured_at, capture_sha256)
+         SELECT system_id, 0, title, captured_at, capture_sha256
+         FROM ra_catalog_captures WHERE system_id = 7 AND page_game_id = 111",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO ra_catalog_hashes (system_id, page_game_id, ra_hash, labels)
+         VALUES (7, 0, ?, '[]')",
+    )
+    .bind(RA_HASH)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(run("workspace", 1)["error"]["code"], "invalid_stored_data");
+    sqlx::query("DELETE FROM ra_catalog_hashes WHERE system_id = 7 AND page_game_id = 0")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM ra_catalog_captures WHERE system_id = 7 AND page_game_id = 0")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let set_labels =
+        "UPDATE ra_catalog_hashes SET labels = ? WHERE system_id = 7 AND page_game_id = 111";
+    let private_text = "/private/example";
+    sqlx::query(set_labels)
+        .bind(json!(private_text).to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let invalid_labels = run("workspace", 1);
+    assert_eq!(invalid_labels["error"]["code"], "invalid_stored_data");
+    assert!(!invalid_labels.to_string().contains(private_text));
+    sqlx::query(set_labels)
+        .bind("[]")
+        .execute(&pool)
+        .await
+        .unwrap();
+
     import_listing(&library, root, 112, "2026-01-03T00:00:00Z", RA_HASH)
         .await
         .unwrap();

@@ -1,4 +1,4 @@
-use super::{RaListingMatch, normalize_ra_hash, source_url};
+use super::{RaListingMatch, normalize_ra_hash, source_url, valid_labels};
 use crate::{
     Error, LibraryLocation, Result, inventory, schema,
     store::ra_public_set_routes::route_database_path,
@@ -137,14 +137,21 @@ async fn matches_from(
     .await?
     .into_iter()
     .map(|row| {
+        let page_game_id = u32::try_from(row.page_game_id)
+            .ok()
+            .filter(|id| *id > 0)
+            .ok_or_else(|| Error::InvalidStoredValue("Invalid RA listing page ID".into()))?;
+        let labels = serde_json::from_str::<Vec<String>>(&row.labels)
+            .ok()
+            .filter(|labels| valid_labels(labels))
+            .ok_or_else(|| Error::InvalidStoredValue("Invalid saved RA listing labels".into()))?;
         Ok(RaListingMatch {
-            page_game_id: u32::try_from(row.page_game_id)
-                .map_err(|_| Error::InvalidStoredValue("Invalid RA listing page ID".into()))?,
+            page_game_id,
             title: row.title,
             source_url: source_url(row.page_game_id),
             captured_at: row.captured_at,
             capture_sha256: row.capture_sha256,
-            labels: serde_json::from_str(&row.labels)?,
+            labels,
         })
     })
     .collect()
