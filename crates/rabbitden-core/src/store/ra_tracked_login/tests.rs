@@ -50,6 +50,14 @@ fn profile_json(account: &str) -> String {
     .to_string()
 }
 
+fn login_input(password: Zeroizing<Vec<u8>>) -> TrackedLoginInput<'static> {
+    TrackedLoginInput {
+        expected_account_ulid: ACCOUNT,
+        username: "playerone",
+        password,
+    }
+}
+
 /// Run setup against one login response and, when given, one profile response.
 async fn set_up(
     library: &Library,
@@ -74,8 +82,7 @@ async fn set_up(
                         Some(&login),
                         "http://127.0.0.1:9/unused",
                         KEY,
-                        "playerone",
-                        password,
+                        login_input(password),
                     )
                     .await;
             };
@@ -93,8 +100,7 @@ async fn set_up(
                             Some(&login),
                             &format!("{base}{PROFILE_PATH}"),
                             KEY,
-                            "playerone",
-                            password,
+                            login_input(password),
                         )
                         .await
                 },
@@ -217,8 +223,7 @@ async fn changing_the_selected_account_during_setup_rejects_the_response() {
                         Some(&login),
                         endpoint,
                         KEY,
-                        "playerone",
-                        Zeroizing::new(b"fixture pass&word".to_vec()),
+                        login_input(Zeroizing::new(b"fixture pass&word".to_vec())),
                     )
                     .await
             }
@@ -232,7 +237,7 @@ async fn changing_the_selected_account_during_setup_rejects_the_response() {
 
     assert_eq!(
         result.unwrap_err().code(),
-        crate::ErrorCode::RaLoginAccountMismatch
+        crate::ErrorCode::RaLoginProfileChanged
     );
     let selected = library.selected_ra_account().await.unwrap().unwrap();
     assert_eq!(selected.account_ulid, ANOTHER_ACCOUNT);
@@ -261,7 +266,7 @@ async fn clearing_the_selected_account_blocks_credential_publication() {
 
     assert_eq!(
         result.unwrap_err().code(),
-        crate::ErrorCode::RaLoginAccountMismatch
+        crate::ErrorCode::RaLoginProfileChanged
     );
     assert!(library.selected_ra_account().await.unwrap().is_none());
 }
@@ -321,13 +326,39 @@ async fn setup_needs_a_selected_account_before_signing_in() {
             Some("http://127.0.0.1:9/unused"),
             "http://127.0.0.1:9/unused",
             KEY,
-            "playerone",
-            Zeroizing::new(b"fixture".to_vec()),
+            login_input(Zeroizing::new(b"fixture".to_vec())),
         )
         .await
         .unwrap_err();
 
-    assert_eq!(error.code(), crate::ErrorCode::InvalidRaAccountIdentifier);
+    assert_eq!(error.code(), crate::ErrorCode::RaLoginProfileChanged);
+}
+
+#[tokio::test]
+async fn stale_setup_profile_stops_before_sending_the_login() {
+    let scratch = tempfile::tempdir().unwrap();
+    let library = selected_library(&scratch).await;
+    let api = RaWebApi::loopback_fixture_client().unwrap();
+    let input = TrackedLoginInput {
+        expected_account_ulid: ANOTHER_ACCOUNT,
+        ..login_input(Zeroizing::new(b"fixture".to_vec()))
+    };
+
+    let error = library
+        .obtain_tracked_retroarch(
+            &api,
+            Some("http://127.0.0.1:9/unused"),
+            "http://127.0.0.1:9/unused",
+            KEY,
+            input,
+        )
+        .await
+        .unwrap_err();
+
+    assert_eq!(error.code(), crate::ErrorCode::RaLoginProfileChanged);
+    let selected = library.selected_ra_account().await.unwrap().unwrap();
+    assert_eq!(selected.account_ulid, ACCOUNT);
+    assert_eq!(selected.fetched_at, "2026-01-01T00:00:00Z");
 }
 
 #[tokio::test]
@@ -371,8 +402,7 @@ async fn other_failures_are_never_reported_as_rejected_credentials() {
             Some("http://127.0.0.1:9/dorequest.php"),
             "http://127.0.0.1:9/unused",
             KEY,
-            "playerone",
-            Zeroizing::new(b"fixture pass&word".to_vec()),
+            login_input(Zeroizing::new(b"fixture pass&word".to_vec())),
         )
         .await
         .unwrap_err();

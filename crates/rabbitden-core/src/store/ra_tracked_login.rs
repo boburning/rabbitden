@@ -34,6 +34,12 @@ pub struct TrackedRetroArchSetup {
     pub display_name: String,
 }
 
+struct TrackedLoginInput<'a> {
+    expected_account_ulid: &'a str,
+    username: &'a str,
+    password: Zeroizing<Vec<u8>>,
+}
+
 impl LibraryLocation {
     /// Sign in once with the player's password and store the returned token
     /// for tracked RetroArch sessions. The password is used for this request
@@ -41,6 +47,7 @@ impl LibraryLocation {
     pub async fn set_up_tracked_retroarch(
         &self,
         api: &RaWebApi,
+        expected_account_ulid: &str,
         username: &str,
         password: Zeroizing<Vec<u8>>,
     ) -> Result<TrackedRetroArchSetup> {
@@ -50,8 +57,13 @@ impl LibraryLocation {
         let key = std::str::from_utf8(&key_bytes)
             .map_err(|_| Error::InvalidCredentialInput("Replace the locally stored Web API key"))?;
         let library = self.open().await?;
+        let input = TrackedLoginInput {
+            expected_account_ulid,
+            username,
+            password,
+        };
         let credential = library
-            .obtain_tracked_retroarch(api, None, PROFILE_URL, key, username, password)
+            .obtain_tracked_retroarch(api, None, PROFILE_URL, key, input)
             .await?;
         drop(key_bytes);
         library.publish_tracked_retroarch(&store, credential).await
@@ -65,21 +77,21 @@ impl Library {
         login_endpoint: Option<&str>,
         profile_endpoint: &str,
         key: &str,
-        username: &str,
-        password: Zeroizing<Vec<u8>>,
+        input: TrackedLoginInput<'_>,
     ) -> Result<TrackedRetroArchCredential> {
         let selected = self
             .selected_ra_account()
             .await?
-            .ok_or(Error::InvalidRaAccountIdentifier(
-                "Choose a saved profile with raden ra-account select before setting up tracked play",
-            ))?;
-        let request = login_request(username, &password).map_err(|_| {
+            .ok_or(Error::RaLoginProfileChanged)?;
+        if selected.account_ulid != input.expected_account_ulid {
+            return Err(Error::RaLoginProfileChanged);
+        }
+        let request = login_request(input.username, &input.password).map_err(|_| {
             Error::InvalidCredentialInput(
                 "Enter a RetroAchievements username and password of at most 256 bytes each",
             )
         })?;
-        drop(password);
+        drop(input.password);
         let target = login_endpoint.unwrap_or(&request.url);
         let (status, body) = api
             .post_form(
@@ -113,11 +125,11 @@ impl Library {
             )
         })?;
         let (profile, started) = fetch_account_profile(&lookup, api, profile_endpoint, key).await?;
+        let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        require_selected_account(&mut write, &selected.account_ulid).await?;
         if profile.account_ulid != selected.account_ulid {
             return Err(Error::RaLoginAccountMismatch);
         }
-        let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        require_selected_account(&mut write, &profile.account_ulid).await?;
         write_account_profile(&mut write, &profile, started).await?;
         write.commit().await?;
         Ok(TrackedRetroArchCredential {
@@ -152,7 +164,7 @@ async fn require_selected_account(
 ) -> Result<()> {
     match saved_account(connection, None).await {
         Ok(selected) if selected == account_ulid => Ok(()),
-        Ok(_) | Err(Error::InvalidRaAccountIdentifier(_)) => Err(Error::RaLoginAccountMismatch),
+        Ok(_) | Err(Error::InvalidRaAccountIdentifier(_)) => Err(Error::RaLoginProfileChanged),
         Err(error) => Err(error),
     }
 }

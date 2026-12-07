@@ -998,6 +998,12 @@ If the OS credential store prompts during setup, finish or dismiss the prompt be
 
 `raden ra-credentials tracked-status` reports whether a sign-in is stored. `raden ra-credentials remove-tracked` deletes it. Deleting the local copy does not sign out other emulators. RetroAchievements keeps the token valid. Tracked RetroArch sessions themselves are not implemented yet; this setup only stores the sign-in.
 
+### Set up a tracked RetroArch sign-in on desktop
+
+Open **RetroAchievements**, choose a Library progress profile, and save a Web API key. Choose **Set up tracked sign-in** under **Tracked RetroArch sign-in**. Enter your RetroAchievements username and password and choose **Save sign-in**. The app clears the password field on submit and uses the password for one request. If the selected profile has changed since setup opened, setup stops before it sends the password. Check the selected profile and open setup again.
+
+The system credential store keeps the sign-in for this channel. **Remove stored sign-in** deletes the local sign-in and leaves the Web API key available for progress refresh. The sign-in status reports local storage. Checking actual tracked play requires its own emulator evidence.
+
 ### Read progress for one RetroAchievements game
 
 `raden refresh-ra-game-progress <game-id>` uses the saved Web API key to request progress for the selected account and game. RADen saves the published achievement count, total unlocks, and Hardcore unlocks that RetroAchievements reports. The total unlock count includes Hardcore unlocks; do not add the counts together. It also saves the highest game award and the time RetroAchievements granted it, if present. A Beaten award keeps its reported Casual or Hardcore mode. RADen uses the reported award for Completion and Mastery. The 256 KiB response limit includes any achievement details returned by the API. RADen saves the summary and its source details.

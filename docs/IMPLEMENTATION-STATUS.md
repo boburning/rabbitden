@@ -6,7 +6,9 @@ Original bootstrap recorded 2026-12-02. Product: **RAbbitDen**. CLI: **RADen**, 
 
 `raden ra-credentials set-up-tracked` implements the setup in [ADR 0007](architecture/decisions/0007-tracked-retroarch-sessions.md) point 2 for [#24](https://github.com/boburning/rabbitden/issues/24). It sends one rcheevos-built `login2` request with the password from a hidden prompt. It keeps the returned token only when the profile lookup resolves the returned account to the selected account. The returned name, the token and the bound ULID are stored in the OS credential store, and the password is never stored. `tracked-status` and `remove-tracked` report and delete the stored sign-in.
 
-Loopback fixtures cover the accepted, mismatched, rejected and failed sign-ins. A native check with a real account has not run, so live display-name resolution remains unconfirmed. Tracked RetroArch sessions and the desktop setup dialog are not implemented, so the stored sign-in is not used yet.
+Desktop **RetroAchievements** uses the same setup and shows whether a sign-in is stored on the device. Both entry points check that the profile shown when setup began is still selected before sending the password. The desktop form clears its password field on submission and offers removal of the tracked sign-in separately from the Web API key.
+
+Loopback fixtures cover accepted, mismatched, rejected and failed sign-ins. Live display-name resolution remains unconfirmed. Tracked RetroArch launch remains open.
 
 ## Prototype v30 requirement alignment — 2026-12-06
 

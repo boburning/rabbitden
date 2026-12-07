@@ -685,9 +685,16 @@ button {
   display: grid;
   gap: 24px;
 }
-.ra-setup-sections > form + form {
+.ra-setup-sections > .ra-setup-form + .ra-setup-form {
   border-block-start: 1px solid var(--line);
   padding-block-start: 24px;
+}
+.ra-tracked-sign-in-sheet {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.ra-tracked-sign-in-sheet form {
+  justify-self: stretch;
 }
 .ra-setup-form,
 .ra-setup-field {

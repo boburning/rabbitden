@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn, within } from 'storybook/test';
+import { expect, fn, waitFor, within } from 'storybook/test';
 
 import { createFixtureClient, type ApplicationClient } from '../lib/application-client';
 import { ApplicationError } from '../lib/errors';
@@ -600,6 +600,193 @@ const selectProfile = fn<Profiles['select']>(async (accountUlid) => {
   selectedProfile = saved ?? null;
   return selectedProfile;
 });
+
+type TrackedSignIn = NonNullable<ApplicationClient['trackedRetroArchSignIn']>;
+let setupPassword: string;
+let rejectTrackedSignIn: (error: ApplicationError) => void;
+let trackedStatus: Awaited<ReturnType<TrackedSignIn['status']>>;
+const trackedSetup =
+  fn<(accountUlid: string, username: string, passwordMatches: boolean) => void>();
+const removeTrackedSignIn = fn<TrackedSignIn['remove']>(async () => {
+  trackedStatus = 'absent';
+  return trackedStatus;
+});
+
+export const TrackedSignInClearsPasswordAndAllowsRetry: Story = {
+  args: {
+    client: {
+      ...client,
+      id: 'tracked-retroarch-sign-in',
+      retroAchievementsProfiles: {
+        selected: async () => profile,
+        find: async () => profile,
+        select: async () => profile,
+      },
+      trackedRetroArchSignIn: {
+        status: async () => trackedStatus,
+        setUp: (accountUlid, username, password) => {
+          trackedSetup(accountUlid, username, password === setupPassword);
+          if (trackedSetup.mock.calls.length === 1) {
+            return new Promise((_resolve, reject) => {
+              rejectTrackedSignIn = reject;
+            });
+          }
+          trackedStatus = 'stored';
+          return Promise.resolve(trackedStatus);
+        },
+        remove: removeTrackedSignIn,
+      },
+    },
+  },
+  beforeEach: () => {
+    trackedStatus = 'stored';
+    setupPassword = crypto.randomUUID();
+    trackedSetup.mockClear();
+    removeTrackedSignIn.mockClear();
+  },
+  play: async ({ canvas, canvasElement, userEvent }) => {
+    const page = within(canvasElement.ownerDocument.body);
+    const opener = await canvas.findByRole('button', { name: 'Set up tracked sign-in' });
+    await expect(await canvas.findByText('A sign-in is stored on this device.')).toBeVisible();
+    await expect(opener).toBeEnabled();
+    opener.focus();
+    await userEvent.keyboard('{Enter}');
+    let dialog = within(await page.findByRole('dialog', { name: 'Set up tracked sign-in' }));
+    await waitFor(() => expect(dialog.getByLabelText('RetroAchievements username')).toHaveFocus());
+    await userEvent.tab();
+    const cancelled = dialog.getByLabelText('RetroAchievements password');
+    await expect(cancelled).toHaveFocus();
+    await userEvent.paste(setupPassword);
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(opener).toHaveFocus());
+    await expect(trackedSetup).not.toHaveBeenCalled();
+
+    await userEvent.keyboard('{Enter}');
+    dialog = within(await page.findByRole('dialog', { name: 'Set up tracked sign-in' }));
+    const password = dialog.getByLabelText('RetroAchievements password');
+    const submit = dialog.getByRole('button', { name: 'Save sign-in' });
+    await expect(dialog.getByText(/Synthetic progress player/)).toBeVisible();
+    await expect(password).toHaveValue('');
+    await expect(password).toHaveAttribute('type', 'password');
+    await expect(password).toHaveAttribute('autocomplete', 'off');
+    await userEvent.type(dialog.getByLabelText('RetroAchievements username'), 'fixtureUser');
+    password.focus();
+    await userEvent.paste(setupPassword);
+    await userEvent.click(submit);
+    await expect(await dialog.findByText('Saving sign-in…')).toBeVisible();
+    await expect(password).toHaveValue('');
+    await expect(submit).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.keyboard('{Enter}');
+    await expect(trackedSetup.mock.calls).toEqual([[profile.accountUlid, 'fixtureUser', true]]);
+
+    rejectTrackedSignIn(
+      new ApplicationError({
+        code: 'ra_login_rejected',
+        message: 'RetroAchievements did not accept this username and password. Nothing was stored',
+      }),
+    );
+    await expect(
+      await dialog.findByText(/did not accept this username and password/),
+    ).toBeVisible();
+    await expect(password).toHaveValue('');
+    await expect(password).toHaveFocus();
+    await userEvent.paste(setupPassword);
+    await userEvent.click(submit);
+    await expect(await canvas.findByText('Tracked sign-in saved.')).toBeVisible();
+    await waitFor(() => expect(opener).toHaveFocus());
+    await expect(trackedSetup.mock.calls).toEqual([
+      [profile.accountUlid, 'fixtureUser', true],
+      [profile.accountUlid, 'fixtureUser', true],
+    ]);
+
+    const removeSignIn = canvas.getByRole('button', { name: 'Remove stored sign-in' });
+    removeSignIn.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('Tracked sign-in removed.')).toBeVisible();
+    await expect(canvas.getByText('No sign-in is stored on this device.')).toBeVisible();
+    await expect(canvas.getByText('A key is stored on this device.')).toBeVisible();
+    await expect(removeTrackedSignIn).toHaveBeenCalledTimes(1);
+    await expect(removeSignIn).toHaveFocus();
+  },
+};
+
+let trackedProfileRefresh: Promise<RaAccountProfile | null> | null;
+let finishTrackedProfileRefresh: (() => void) | undefined;
+let trackedStatusReads: number;
+const trackedSetupAfterProfileChange = fn<TrackedSignIn['setUp']>(async () => {
+  trackedProfileRefresh = new Promise((resolve) => {
+    finishTrackedProfileRefresh = () => resolve(null);
+  });
+  throw new ApplicationError({
+    code: 'ra_login_profile_changed',
+    message:
+      'The selected RetroAchievements profile changed. Choose a profile and start setup again',
+  });
+});
+
+export const RecheckTrackedSignInAndRecoverFromProfileChange: Story = {
+  args: {
+    client: {
+      ...client,
+      id: 'tracked-retroarch-sign-in-recovery',
+      retroAchievementsProfiles: {
+        selected: async () => trackedProfileRefresh ?? profile,
+        find: async () => profile,
+        select: async () => profile,
+      },
+      trackedRetroArchSignIn: {
+        status: async () => {
+          if (trackedStatusReads++ === 0) throw new Error('The credential store was unavailable.');
+          return 'stored';
+        },
+        setUp: trackedSetupAfterProfileChange,
+        remove: async () => 'absent',
+      },
+    },
+  },
+  beforeEach: () => {
+    trackedProfileRefresh = null;
+    finishTrackedProfileRefresh = undefined;
+    trackedStatusReads = 0;
+    trackedSetupAfterProfileChange.mockClear();
+  },
+  play: async ({ canvas, canvasElement, userEvent }) => {
+    const check = await canvas.findByRole('button', { name: 'Check sign-in status again' });
+    check.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('A sign-in is stored on this device.')).toBeVisible();
+    await expect(canvas.getByRole('heading', { name: 'Tracked RetroArch sign-in' })).toHaveFocus();
+    const opener = canvas.getByRole('button', { name: 'Set up tracked sign-in' });
+    await userEvent.click(opener);
+    const page = within(canvasElement.ownerDocument.body);
+    const dialog = within(await page.findByRole('dialog', { name: 'Set up tracked sign-in' }));
+    await userEvent.type(dialog.getByLabelText('RetroAchievements username'), 'fixtureUser');
+    const password = dialog.getByLabelText('RetroAchievements password');
+    password.focus();
+    await userEvent.paste(crypto.randomUUID());
+    const submit = dialog.getByRole('button', { name: 'Save sign-in' });
+    await userEvent.keyboard('{Enter}');
+    const dismiss = await dialog.findByRole('button', { name: 'Close' });
+    await waitFor(() => expect(dismiss).toHaveFocus());
+    await expect(password).toHaveValue('');
+    await expect(submit).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(opener).toHaveFocus());
+    await expect(opener).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(page.queryByRole('dialog', { name: 'Set up tracked sign-in' })).toBeNull(),
+    );
+    finishTrackedProfileRefresh?.();
+    await expect(
+      await canvas.findByText(/The selected RetroAchievements profile changed/),
+    ).toBeVisible();
+    await expect(canvas.getByText('Choose a Library progress profile above.')).toBeVisible();
+    await expect(opener).toHaveAttribute('aria-disabled', 'true');
+    await expect(canvas.getByText('A sign-in is stored on this device.')).toBeVisible();
+    await expect(trackedSetupAfterProfileChange).toHaveBeenCalledTimes(1);
+  },
+};
 
 export const ChooseLibraryProgressProfile: Story = {
   args: {
