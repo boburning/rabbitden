@@ -7,8 +7,16 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
-import { useCallback, useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { Link, useRouter } from '@tanstack/react-router';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+} from 'react';
 
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
@@ -84,7 +92,7 @@ export function RetroArchPlay({
   allowStart?: boolean;
   isFileCheckPending?: (() => boolean) | undefined;
   onPrimaryAction?: ((action: HTMLElement | null) => void) | undefined;
-  onViewSession?: ((event: MouseEvent<HTMLAnchorElement>) => void) | undefined;
+  onViewSession?: ((event?: MouseEvent<HTMLAnchorElement>) => void) | undefined;
   onCopyRecoveryChange?: ((target: RetroArchPlayTarget | null) => void) | undefined;
   expectedOwnerGameId?: number | null | undefined;
   verifiedUnowned?: boolean;
@@ -103,6 +111,11 @@ export function RetroArchPlay({
   const [keepCheckpointSelected, setKeepCheckpoint] = useState(false);
   const [review, setReview] = useState<LaunchRequest | null>(null);
   const confirmedReview = useRef<LaunchRequest | null>(null);
+  const router = useRouter();
+  const sessionNavigation = useRef<{
+    origin: typeof router.history.location;
+    request: LaunchRequest;
+  } | null>(null);
   const [checkpointOpen, setCheckpointOpen] = useState(reviewedCheckpointId !== undefined);
   const [saveHistoryOpen, setSaveHistoryOpen] = useState(reviewingCartridgeSave);
   const [snapshotId, setSnapshotId] = useState(
@@ -505,6 +518,37 @@ export function RetroArchPlay({
     if (!primaryDisabled && primaryAction.current) onPrimaryAction?.(primaryAction.current);
   }, [onPrimaryAction, primaryDisabled]);
 
+  useEffect(() => {
+    const pending = sessionNavigation.current;
+    if (!pending || launch.variables !== pending.request) return;
+    if (!launch.isPending || router.history.location !== pending.origin) {
+      sessionNavigation.current = null;
+      return;
+    }
+    if (current.isError || !active) return;
+    const { command, playTarget } = pending.request;
+    if (
+      !sameRetroArchPlayTarget(activeRetroArchTarget(active), playTarget ?? undefined) ||
+      active.session !== command.session ||
+      active.inputSnapshotId !== command.inputSnapshotId ||
+      active.setup.executable !== command.reviewedSetup?.executable ||
+      active.setup.core !== command.reviewedSetup?.core ||
+      (command.expectedOwnerGameId !== null &&
+        active.ownerGameId !== command.expectedOwnerGameId) ||
+      (command.requireUnowned && active.ownerGameId !== null)
+    )
+      return;
+
+    sessionNavigation.current = null;
+    onViewSession?.();
+    void router.navigate({ to: '/session' });
+  }, [active, current.isError, launch.isPending, launch.variables, onViewSession, router]);
+
+  function submitLaunch(request: LaunchRequest) {
+    sessionNavigation.current = { origin: router.history.location, request };
+    launch.mutate(request);
+  }
+
   function canSubmitPlay() {
     return (
       canStart &&
@@ -555,7 +599,7 @@ export function RetroArchPlay({
       playTarget: playTarget ?? null,
     };
     if (fromCheckpoint && reviewedCheckpointId === undefined && !reviewChangedSetup) {
-      launch.mutate(request);
+      submitLaunch(request);
     } else {
       returnFromReview.current =
         document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -674,7 +718,7 @@ export function RetroArchPlay({
           if (reviewInputsChanged(confirmed.command)) {
             setReview(confirmed);
           } else if (canSubmitPlay()) {
-            launch.mutate(confirmed);
+            submitLaunch(confirmed);
           }
         }}
         onStart={() => {

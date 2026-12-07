@@ -1996,6 +1996,115 @@ const directGamePlayClient = {
   },
 } satisfies ApplicationClient;
 
+type RetroArchActivity = Awaited<
+  ReturnType<NonNullable<ApplicationClient['retroArchSetup']>['readActivity']>
+>;
+
+async function checkedLaunchFixture() {
+  const history = createMemoryHistory({ initialEntries: ['/library'] });
+  let activity: RetroArchActivity = { state: 'idle' };
+  let end = () => {};
+  let observedState: RetroArchActivity['state'] | undefined;
+  const readActivity = async () => {
+    observedState = activity.state;
+    return activity;
+  };
+  const play = fn<NonNullable<ApplicationClient['retroArchSetup']>['play']>(() => {
+    activity = { state: 'preparing' };
+    return new Promise((resolve) => {
+      end = () => {
+        activity = { state: 'idle' };
+        resolve({ state: 'interrupted' });
+      };
+    });
+  });
+  const setup = await temporaryPlayClient.retroArchSetup.readSaved();
+  return {
+    history,
+    client: {
+      ...temporaryPlayClient,
+      id: 'session-opens-after-checked-launch',
+      retroArchSetup: {
+        ...temporaryPlayClient.retroArchSetup,
+        readActivity,
+        play,
+      },
+    } satisfies ApplicationClient,
+    play,
+    observedState: () => observedState,
+    end: () => end(),
+    run: (sourceSha256: string) => {
+      activity = {
+        state: 'running',
+        request: {
+          scope: { copyId, sourceSha256, pageGameId: compatible.listing.pageGameId },
+          fileName: 'Orbit Runner.nes',
+          system: 'nes_famicom',
+          raHash: observation.raHash,
+          listingCaptureSha256: null,
+          ownerGameId: null,
+          setup,
+          session: 'temporary_play',
+          inputSnapshotId: null,
+        },
+      };
+    },
+  };
+}
+
+export const ACheckedLaunchOpensSessionWithoutInterruptingNavigation: Story = {
+  loaders: [async () => ({ fixture: await checkedLaunchFixture() })],
+  render: (args, { loaded }) => {
+    const { client, history } = loaded.fixture as Awaited<ReturnType<typeof checkedLaunchFixture>>;
+    return <ApplicationScenario {...args} client={client} history={history} />;
+  },
+  play: async ({ canvas, userEvent, loaded }) => {
+    const { history, play, observedState, run, end } = loaded.fixture as Awaited<
+      ReturnType<typeof checkedLaunchFixture>
+    >;
+    const waitForActivity = (state: RetroArchActivity['state']) =>
+      waitFor(() => expect(observedState()).toBe(state));
+
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    try {
+      await userEvent.click(await canvas.findByRole('button', { name: 'Play temporarily' }));
+      await confirmRetroArchLaunch(userEvent);
+      await waitForActivity('preparing');
+      await expect(history.location.pathname).toBe('/library');
+
+      run('e'.repeat(64));
+      await waitForActivity('running');
+      await expect(history.location.pathname).toBe('/library');
+
+      run(observation.fileSha256);
+      await expect(await canvas.findByRole('heading', { name: 'Session' })).toHaveFocus();
+      await expect(canvas.getByText('Orbit Runner.nes')).toBeVisible();
+      await expect(play).toHaveBeenCalledTimes(1);
+      history.back();
+      await expect(await canvas.findByRole('button', { name: 'Close file details' })).toBeVisible();
+      await expect(history.location.pathname).toBe('/library');
+      end();
+      await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
+      await waitForActivity('idle');
+
+      await userEvent.click(await canvas.findByRole('button', { name: 'Play temporarily' }));
+      await confirmRetroArchLaunch(userEvent);
+      await waitForActivity('preparing');
+      await userEvent.click(canvas.getByRole('link', { name: 'Home' }));
+      await expect(await canvas.findByRole('heading', { name: 'Home' })).toHaveFocus();
+      run(observation.fileSha256);
+      await waitForActivity('running');
+      await expect(history.location.pathname).toBe('/home');
+      await expect(canvas.getByRole('link', { name: 'Return to session' })).toBeVisible();
+      await expect(play).toHaveBeenCalledTimes(2);
+    } finally {
+      end();
+    }
+  },
+};
+
 const readRecoveredSession = fn<NonNullable<ApplicationClient['retroArchSetup']>['readActivity']>();
 
 export const SessionReadsTheRunningRequestWithoutASubmission: Story = {
