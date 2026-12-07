@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT entry.id, entry.path, entry.sha256, entry.availability\n             FROM prepared_copy_receipts AS receipt\n             JOIN library_entries AS entry ON entry.id = receipt.output_copy_id\n             WHERE receipt.source_copy_id = ? AND receipt.output_path = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_entries",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "path",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_entries",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "name": "sha256",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_entries",
+            "name": "sha256"
+          }
+        }
+      },
+      {
+        "name": "availability",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_entries",
+            "name": "availability"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "9db7dd5c2ae62d7695dbed982f09d0a303bd428f4eb17e7ed3fb8d1a39588e51"
+}
