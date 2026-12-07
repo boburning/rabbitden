@@ -12,6 +12,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use rabbitden_core::{
+    StudioFixtureExpectation, StudioFixtureObservation, StudioFixtureStatus,
+    replay_studio_trigger_fixture,
+};
+
 #[derive(Subcommand)]
 pub(crate) enum Request {
     /// Check one local serialized trigger with the pinned rcheevos validator.
@@ -82,6 +87,13 @@ pub(crate) enum Request {
     Archive { project_id: String },
     /// Return an archived draft to the active inventory.
     Restore { project_id: String },
+    /// Run a synthetic memory fixture using the pinned frame evaluator.
+    ReplayTrigger {
+        /// File containing one serialized trigger expression.
+        trigger: PathBuf,
+        /// Versioned local JSON fixture with memory bytes and an expected result.
+        fixture: PathBuf,
+    },
 }
 
 #[derive(Args)]
@@ -208,6 +220,7 @@ pub(crate) async fn run(location: &LibraryLocation, request: Request, json: bool
                 .edit_studio_project(&project_id, edit.edit())
                 .await?
         }
+        Request::ReplayTrigger { .. } => unreachable!("fixture replays use no workspace"),
         Request::Archive { project_id } => {
             location
                 .set_studio_project_archived(&project_id, true)
@@ -581,4 +594,55 @@ fn print_context(context: &StudioProjectContext) {
     if !references.is_empty() {
         println!("Draft references · {}", references.join(" · "));
     }
+}
+
+pub(crate) async fn replay_trigger(trigger: &Path, fixture: &Path, json: bool) -> Result<u8> {
+    use StudioFixtureExpectation as Expectation;
+    use StudioFixtureObservation as Observation;
+    use StudioFixtureStatus as Status;
+
+    let replay = replay_studio_trigger_fixture(trigger, fixture).await?;
+    if json {
+        emit_json(&replay)?;
+    } else {
+        let status = match replay.status {
+            Status::Pass => "Pass",
+            Status::Fail => "Fail",
+            Status::NotRun => "Not run",
+            Status::Unsupported => "Unsupported",
+        };
+        println!(
+            "Synthetic fixture · {status} · rcheevos {}",
+            replay.engine_version
+        );
+        println!("Trigger SHA-256 · {}", replay.trigger_sha256);
+        println!("Fixture SHA-256 · {}", replay.fixture_sha256);
+        match replay.expectation {
+            Expectation::NoTrigger => println!("Expected no trigger."),
+            Expectation::TriggerOnFrame { frame } => {
+                println!("Expected a trigger on frame {frame}.")
+            }
+        }
+        match &replay.observation {
+            Observation::NoTrigger => println!("No trigger occurred in the fixture."),
+            Observation::Triggered { frame } => println!("Trigger occurred on frame {frame}."),
+            Observation::MissingMemory {
+                frame,
+                address,
+                width,
+            } => {
+                println!(
+                    "Frame {frame} needs {width} bytes at address 0x{address:08x} outside the fixture."
+                );
+            }
+            Observation::SyntaxError { message } => {
+                println!("Trigger syntax error · {}", terminal_label(message));
+            }
+            Observation::EngineUnavailable => println!("The trigger evaluator could not start."),
+            Observation::UnsupportedFunction => {
+                println!("The fixture evaluator cannot run legacy function operands.");
+            }
+        }
+    }
+    Ok(u8::from(replay.status != Status::Pass))
 }

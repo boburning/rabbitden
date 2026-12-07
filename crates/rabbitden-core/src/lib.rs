@@ -250,6 +250,11 @@ pub use transfer::{
     inspect_portable_copies, inspect_portable_library,
 };
 
+pub use store::{
+    StudioFixtureExpectation, StudioFixtureObservation, StudioFixtureStatus,
+    StudioTriggerFixtureReplay, replay_studio_trigger_fixture,
+};
+
 /// Capabilities reflect implemented adapters, not the prototype's feature list.
 pub fn capabilities() -> Capabilities {
     let retroarch_setup_profile = if cfg!(all(windows, target_arch = "x86_64")) {
