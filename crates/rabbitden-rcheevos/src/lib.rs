@@ -7,11 +7,15 @@ mod arduboy;
 mod cpc_disk;
 mod nintendo_ds;
 mod pc88_disk;
+#[cfg(feature = "retroarch-login")]
+mod retroarch_login;
 pub use apple2_disk::{apple2_disk_extension, hash_apple2_disk};
 pub use arduboy::{arduboy_package_member_extension, hash_arduboy_hex, hash_arduboy_package};
 pub use cpc_disk::hash_cpc_disk;
 pub use nintendo_ds::{NintendoDsHashError, hash_nintendo_ds};
 pub use pc88_disk::hash_pc88_disk;
+#[cfg(feature = "retroarch-login")]
+pub use retroarch_login::{LOGIN_PASSWORD_MAX_BYTES, encode_retroarch_login};
 
 pub const VERSION: &str = "12.5.0";
 /// Revision of RAbbitDen's representation checks, separate from the hash engine.

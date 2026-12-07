@@ -11,7 +11,7 @@ use {
     sha2::{Digest, Sha256},
 };
 
-const PROFILE_URL: &str = "https://retroachievements.org/API/API_GetUserProfile.php";
+pub(super) const PROFILE_URL: &str = "https://retroachievements.org/API/API_GetUserProfile.php";
 #[cfg(feature = "ra-web-api")]
 const MAX_PROFILE_BYTES: usize = 32 * 1024;
 
@@ -195,16 +195,8 @@ impl Library {
         endpoint: &str,
         key: &str,
     ) -> Result<RaAccountProfile> {
-        if contains_identifier_key(lookup, key) {
-            return Err(Error::InvalidRaAccountIdentifier(
-                "Choose an account name or ULID, separate from the Web API key",
-            ));
-        }
         let started = Timestamp::now();
-        let bytes = api
-            .get(&format!("{endpoint}?u={lookup}"), key, MAX_PROFILE_BYTES)
-            .await?;
-        let profile = parse_profile(&bytes, lookup, key, started)?;
+        let profile = fetch_account_profile(lookup, api, endpoint, key, started).await?;
         self.publish_account_profile(&profile, started).await?;
         Ok(profile)
     }
@@ -287,11 +279,30 @@ fn account_lookup(value: &str) -> Result<String> {
         ))
 }
 
+#[cfg(feature = "ra-web-api")]
+pub(super) async fn fetch_account_profile(
+    lookup: &str,
+    api: &RaWebApi,
+    endpoint: &str,
+    key: &str,
+    started: Timestamp,
+) -> Result<RaAccountProfile> {
+    if contains_identifier_key(lookup, key) {
+        return Err(Error::InvalidRaAccountIdentifier(
+            "Choose an account name or ULID, separate from the Web API key",
+        ));
+    }
+    let bytes = api
+        .get(&format!("{endpoint}?u={lookup}"), key, MAX_PROFILE_BYTES)
+        .await?;
+    parse_profile(&bytes, lookup, key, started)
+}
+
 fn profile_source_url(lookup: &str) -> String {
     format!("{PROFILE_URL}?u={lookup}")
 }
 
-fn is_account_name(value: &str) -> bool {
+pub(super) fn is_account_name(value: &str) -> bool {
     (2..=20).contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_alphanumeric())
 }
 

@@ -59,6 +59,25 @@ fn client_builder(https_only: bool) -> ClientBuilder {
 }
 
 impl RaWebApi {
+    pub(crate) async fn retroarch_login(
+        &self,
+        endpoint: &str,
+        body: Zeroizing<Vec<u8>>,
+    ) -> Result<Zeroizing<Vec<u8>>> {
+        // Reqwest owns its copy. Keep the app's encoded request in a clearing buffer.
+        let client = self.client().await?;
+        let request = client
+            .post(endpoint)
+            .header(
+                reqwest::header::CONTENT_TYPE,
+                "application/x-www-form-urlencoded",
+            )
+            .header(reqwest::header::ACCEPT, "application/json")
+            .body(body.to_vec());
+        drop(body);
+        Self::read_response(request, 16 * 1024).await
+    }
+
     async fn client(&self) -> Result<&Client> {
         self.client
             .get_or_try_init(|| async { Self::build(client_builder(true)) })
@@ -278,10 +297,28 @@ where
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::unwrap_used,
-    reason = "fixture setup and transport failures must fail the test"
-)]
+pub(crate) async fn loopback_login_exchange<T, F>(
+    expected_body: &[u8],
+    status: &str,
+    body: &str,
+    request: impl FnOnce(String) -> F,
+) -> T
+where
+    F: std::future::Future<Output = T>,
+{
+    fixture_http_exchange(
+        ("POST /dorequest.php HTTP/1.1\r\n", Some(expected_body)),
+        None,
+        "application/json",
+        status,
+        &format!("Content-Length: {}\r\n", body.len()),
+        body.as_bytes(),
+        request,
+    )
+    .await
+}
+
+#[cfg(test)]
 pub(crate) async fn fixture_exchange<T, F>(
     path: &str,
     header_key: Option<&str>,
@@ -294,9 +331,38 @@ pub(crate) async fn fixture_exchange<T, F>(
 where
     F: std::future::Future<Output = T>,
 {
+    fixture_http_exchange(
+        (&format!("GET {path} HTTP/1.1\r\n"), None),
+        header_key,
+        accept,
+        status,
+        headers,
+        body,
+        request,
+    )
+    .await
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    reason = "fixture setup and transport failures must fail the test"
+)]
+async fn fixture_http_exchange<T, F>(
+    expected: (&str, Option<&[u8]>),
+    header_key: Option<&str>,
+    accept: &str,
+    status: &str,
+    headers: &str,
+    body: &[u8],
+    request: impl FnOnce(String) -> F,
+) -> T
+where
+    F: std::future::Future<Output = T>,
+{
     use std::net::Ipv4Addr;
     use tokio::{
-        io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+        io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
         net::TcpListener,
     };
 
@@ -305,18 +371,20 @@ where
     let mut message =
         format!("HTTP/1.1 {status}\r\nConnection: close\r\n{headers}\r\n").into_bytes();
     message.extend_from_slice(body);
-    let expected = format!("GET {path} HTTP/1.1\r\n");
+    let (expected_line, expected_body) = expected;
     let fixture = async move {
         let (mut connection, _) = listener.accept().await.unwrap();
         let mut reader = BufReader::new(&mut connection);
         let mut line = String::new();
         reader.read_line(&mut line).await.unwrap();
         assert!(
-            line == expected,
+            line == expected_line,
             "Request did not send the expected lookup and authorization"
         );
         let mut authorization_count = 0;
         let mut accept_count = 0;
+        let mut content_length = None;
+        let mut form_content_type = false;
         loop {
             line.clear();
             let bytes = reader.read_line(&mut line).await.unwrap();
@@ -333,6 +401,10 @@ where
                 } else if name.eq_ignore_ascii_case("Accept") {
                     assert_eq!(value.trim(), accept);
                     accept_count += 1;
+                } else if name.eq_ignore_ascii_case("Content-Length") {
+                    content_length = value.trim().parse::<usize>().ok();
+                } else if name.eq_ignore_ascii_case("Content-Type") {
+                    form_content_type = value.trim() == "application/x-www-form-urlencoded";
                 } else {
                     assert!(
                         !name.eq_ignore_ascii_case("Authorization")
@@ -344,6 +416,16 @@ where
         }
         assert_eq!(authorization_count, usize::from(header_key.is_some()));
         assert_eq!(accept_count, 1);
+        if let Some(expected_body) = expected_body {
+            assert!(form_content_type);
+            assert_eq!(content_length, Some(expected_body.len()));
+            let mut sent_body = Zeroizing::new(vec![0; expected_body.len()]);
+            reader.read_exact(&mut sent_body).await.unwrap();
+            assert!(
+                sent_body.as_slice() == expected_body,
+                "Unexpected fixture request body"
+            );
+        }
         let result = connection.write_all(&message).await;
         if let Err(error) = result {
             assert!(matches!(

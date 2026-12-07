@@ -4,6 +4,8 @@ The `vendor` directory contains selected, unmodified files from the official rch
 
 RAbbitDen builds the ROM hashing subset and the ZIP record hasher with disc and encrypted formats disabled. The C entry points select the upstream NES, Game Boy, Game Boy Advance, Game Boy Color, Super Nintendo, Mega Drive, Nintendo 64, PC Engine, Master System, Game Gear, Sega 32X, MSX, Amstrad CPC, Apple II, PC-8000 / PC-8800, Arcade (Neo Geo cartridge), Atari 2600, Atari 7800, Atari Lynx, Atari Jaguar, Nintendo DS, Nintendo DSi, Odyssey2 / Videopac+, Virtual Boy, Sega SG-1000, Neo Geo Pocket / Color, Vectrex, WonderSwan / Color, ColecoVision, Intellivision, Pokémon Mini, Fairchild Channel F, Watara Supervision, Mega Duck, Arduboy, WASM-4, Arcadia 2001, Interton VC 4000, Elektor TV Games Computer, Uzebox, and Famicom Disk System console IDs explicitly. Rust checks each input representation before invoking its selected algorithm. A returned hash still needs an authoritative catalog match. It does not establish that an emulator can run the image.
 
+The optional `retroarch-login` feature adds the unmodified `src/rapi/rc_api_common.c`, `src/rapi/rc_api_user.c`, `src/rc_util.c` and their required headers from the same pinned source. The local bridge calls `rc_api_init_login_request` once to encode a password login body. It clears each request buffer before freeing it. The feature does not expose other Connect operations. Rust owns the HTTPS request and bounds the returned data. [ADR 0007](../../docs/architecture/decisions/0007-tracked-retroarch-sessions.md)
+
 ## Representation checks
 
 `VALIDATOR_REVISION` records changes to these checks separately from the upstream `VERSION`.

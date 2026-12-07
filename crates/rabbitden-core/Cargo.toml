@@ -20,7 +20,7 @@ native-credentials = [
   "dep:zeroize",
 ]
 
-ra-web-api = ["native-credentials", "dep:png", "dep:reqwest"]
+ra-web-api = ["native-credentials", "dep:png", "dep:reqwest", "rabbitden-rcheevos/retroarch-login"]
 
 [[example]]
 name = "export_contracts"

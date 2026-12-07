@@ -114,6 +114,8 @@ pub use store::RaBatchIpsPatch;
 pub use store::RaPublicCatalogImport;
 #[cfg(feature = "ra-public-html")]
 pub use store::RaPublicSetRouteImport;
+#[cfg(feature = "ra-web-api")]
+pub use store::RetroArchAccountStatus;
 pub use store::{
     AndroidInventoryFile, AndroidInventoryFolder, AndroidInventoryPage, AndroidPreparedCartridge,
     AndroidRaPreparation, AndroidTreeAddress, ArchiveReadError, ArchiveReadLimitOverrides,

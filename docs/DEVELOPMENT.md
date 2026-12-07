@@ -966,6 +966,12 @@ In the desktop app, open **RetroAchievements**. Copy the Web API key from **Keys
 
 Use `raden ra-credentials store-key` and paste the key at the hidden prompt. `raden ra-credentials status` reports whether a key is stored, and `raden ra-credentials remove-key` removes it. For automation, pass one key through a private pipe to `store-key --stdin`. The command takes no key argument and prints only storage state. It makes no request to RetroAchievements.
 
+### Save a separate RetroArch sign-in on Windows x64
+
+Select a saved profile with `raden ra-account select <account-ulid>` and store its Web API key with the credential command above. Run `raden retroarch-account setup <username>` and enter the RetroAchievements password at the hidden terminal prompt. RADen sends one login request and uses the Web API key to confirm that the returned display name resolves to the selected account's stable ID. It keeps the returned name and token in the local Windows credential store after the check passes. A failed request or a different account leaves the existing binding as it was.
+
+Run `raden retroarch-account status` to check whether the stored binding matches the selected profile. A stored binding records the local setup result. Live token validity requires a signed-in session. Run `raden retroarch-account remove` to clear the binding while keeping the Web API key. Setup uses one private password prompt and clears its input buffers. See [ADR 0007](architecture/decisions/0007-tracked-retroarch-sessions.md) for the separate launch and acceptance requirements.
+
 The stable and preview channels have separate credential slots. An explicit workspace uses its own slot. Create the workspace directory before selecting it with `--data-dir`. The credential lives in the OS store, outside SQLite, workspace archives, and portable exports. Enter it again on a new device. If the store is unavailable, the signed-out library and recovery commands remain usable. Store status alone does not establish that a key is valid or that an account is signed in.
 
 ### Read a RetroAchievements account profile

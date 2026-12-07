@@ -50,6 +50,8 @@ mod ra_smart_library_shelf;
 mod ra_working_on;
 #[cfg(any(target_os = "linux", windows))]
 mod retroarch;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod retroarch_account;
 mod saves;
 mod studio_projects;
 mod watch;
@@ -563,6 +565,12 @@ enum Command {
     RaCredentials {
         #[command(subcommand)]
         command: credentials::Command,
+    },
+    /// Manage the local account binding for RetroArch.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    RetroarchAccount {
+        #[command(subcommand)]
+        command: retroarch_account::Command,
     },
     /// Import one captured RetroAchievements Supported Game Files response.
     ImportRaSupportedFiles { capture: PathBuf },
@@ -1360,6 +1368,7 @@ pub fn main_entry() -> ExitCode {
                 ErrorKind::DisplayHelp | ErrorKind::DisplayVersion
             ) && let Some(command) = std::env::args_os().skip(1).find(|argument| {
                 argument == "ra-credentials"
+                    || argument == "retroarch-account"
                     || argument == "refresh-ra-supported-files"
                     || argument == "refresh-ra-account-profile"
                     || argument == "ra-account-profile"
@@ -2028,6 +2037,10 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         None => LibraryLocation::Explicit(database),
     };
     let ra_web_api = RaWebApi::default();
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    if let Command::RetroarchAccount { command } = &args.command {
+        return retroarch_account::run(command, &location, &ra_web_api, args.json).await;
+    }
     if let Command::RefreshRaGameIndex {
         system_id,
         offset,
@@ -4009,6 +4022,10 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::Diagnostics { .. } => unreachable!(
             "diagnostics can read an existing workspace without opening it for updates"
         ),
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        Command::RetroarchAccount { .. } => {
+            unreachable!("RetroArch account uses device credentials")
+        }
         Command::RaCredentials { .. }
         | Command::RefreshRaSupportedFiles { .. }
         | Command::RefreshRaAccountProfile { .. }

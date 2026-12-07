@@ -57,6 +57,8 @@ mod ra_subset_preferences;
 mod ra_supported_files;
 mod ra_system_roster;
 mod ra_working_on;
+#[cfg(feature = "ra-web-api")]
+mod retroarch_account;
 mod save_snapshots;
 mod studio_projects;
 mod watch_root;
@@ -125,6 +127,8 @@ pub use ra_game_index::{
 pub use ra_game_sets::{RaGameSet, RaGameSets, RaSetKind};
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub(crate) use ra_identity::GAME_BOY_ADVANCE_SYSTEM_ID;
+#[cfg(feature = "ra-web-api")]
+pub use retroarch_account::RetroArchAccountStatus;
 pub use studio_projects::{
     StudioAttentionItem, StudioDraftPackage, StudioDraftPackageExport, StudioDraftPackageReview,
     StudioDraftPlan, StudioPlanSectionEdit, StudioProject, StudioProjectAttention,
