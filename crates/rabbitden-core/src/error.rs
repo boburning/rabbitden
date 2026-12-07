@@ -167,7 +167,7 @@ pub enum Error {
     #[error("RetroAchievements did not accept this username and password. Nothing was stored")]
     RaLoginRejected,
     #[error(
-        "This RetroAchievements sign-in belongs to a different account than the selected one. Nothing was stored"
+        "This RetroAchievements sign-in does not match the selected profile. Select the matching profile and try again"
     )]
     RaLoginAccountMismatch,
     #[error("The scan root must be an existing directory: {}", shown(.0))]

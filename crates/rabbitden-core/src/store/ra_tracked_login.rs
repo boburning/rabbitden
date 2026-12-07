@@ -3,7 +3,12 @@
 //! RAbbitDen sends one rcheevos `login2` request per setup and submits
 //! nothing. The token is kept only when its account is the selected account.
 
-use super::ra_account_profile::{PROFILE_URL, account_lookup, fetch_account_profile};
+use super::{
+    ra_account_profile::{
+        PROFILE_URL, account_lookup, fetch_account_profile, write_account_profile,
+    },
+    ra_subset_preferences::saved_account,
+};
 use crate::{
     Error, Library, LibraryLocation, RaWebApiFailure, Result,
     ra_credentials::{RaCredentialStore, TrackedRetroArchCredential},
@@ -11,6 +16,7 @@ use crate::{
 };
 use rabbitden_rcheevos::login::{LoginRejection, LoginResponse, login_request, login_response};
 use serde::Serialize;
+use sqlx::{Sqlite, Transaction};
 use zeroize::Zeroizing;
 
 #[cfg(test)]
@@ -39,19 +45,15 @@ impl LibraryLocation {
     ) -> Result<TrackedRetroArchSetup> {
         let store = RaCredentialStore::for_workspace(self)?;
         // The account check needs the Web API key, so check it before signing in.
-        let key = store.load_web_api_key().await?;
-        let key = std::str::from_utf8(&key)
+        let key_bytes = store.load_web_api_key().await?;
+        let key = std::str::from_utf8(&key_bytes)
             .map_err(|_| Error::InvalidCredentialInput("Replace the locally stored Web API key"))?;
-        let credential = self
-            .open()
-            .await?
+        let library = self.open().await?;
+        let credential = library
             .obtain_tracked_retroarch(api, None, PROFILE_URL, key, username, password)
             .await?;
-        store.store_tracked_retroarch(&credential).await?;
-        Ok(TrackedRetroArchSetup {
-            account_ulid: credential.account_ulid.clone(),
-            display_name: credential.user.clone(),
-        })
+        drop(key_bytes);
+        library.publish_tracked_retroarch(store, credential).await
     }
 }
 
@@ -113,11 +115,52 @@ impl Library {
         if profile.account_ulid != selected.account_ulid {
             return Err(Error::RaLoginAccountMismatch);
         }
-        self.publish_account_profile(&profile, started).await?;
+        let mut write = self
+            .begin_tracked_account_write(&profile.account_ulid)
+            .await?;
+        write_account_profile(&mut write, &profile, started).await?;
+        write.commit().await?;
         Ok(TrackedRetroArchCredential {
             account_ulid: profile.account_ulid,
             user,
             token,
         })
+    }
+
+    async fn publish_tracked_retroarch(
+        &self,
+        store: RaCredentialStore,
+        credential: TrackedRetroArchCredential,
+    ) -> Result<TrackedRetroArchSetup> {
+        let library = self.clone();
+        // A native credential write can outlive its awaiting caller. Keep the
+        // selection guarded until the native operation returns, even on cancellation.
+        tokio::spawn(async move {
+            let guard = library
+                .begin_tracked_account_write(&credential.account_ulid)
+                .await?;
+            let result = store.store_tracked_retroarch(&credential).await;
+            // This transaction only holds write intent. It has no database changes to commit.
+            drop(guard);
+            result?;
+            Ok(TrackedRetroArchSetup {
+                account_ulid: credential.account_ulid,
+                display_name: credential.user,
+            })
+        })
+        .await
+        .map_err(|_| Error::CredentialStoreUnavailable)?
+    }
+
+    async fn begin_tracked_account_write(
+        &self,
+        account_ulid: &str,
+    ) -> Result<Transaction<'static, Sqlite>> {
+        let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        match saved_account(&mut write, None).await {
+            Ok(selected) if selected == account_ulid => Ok(write),
+            Ok(_) | Err(Error::InvalidRaAccountIdentifier(_)) => Err(Error::RaLoginAccountMismatch),
+            Err(error) => Err(error),
+        }
     }
 }
