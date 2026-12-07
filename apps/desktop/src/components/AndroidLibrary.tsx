@@ -64,9 +64,12 @@ export function AndroidLibrary({
     queryClient.invalidateQueries({ queryKey: accessKey }, { cancelRefetch: false });
   const recheckGrantedFolder = async (id: string) => {
     // An earlier provider read may have sampled access before the picker saved the grant.
-    await queryClient.refetchQueries(
-      { queryKey: accessKey, fetchStatus: 'fetching' },
-      { cancelRefetch: false },
+    const pendingChecks = queryClient.getQueryCache().findAll({
+      queryKey: accessKey,
+      fetchStatus: 'fetching',
+    });
+    await Promise.allSettled(
+      pendingChecks.map((query) => query.promise).filter((pending) => pending !== undefined),
     );
     await queryClient.invalidateQueries(
       { queryKey: [...accessKey, id], exact: true },
