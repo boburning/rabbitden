@@ -1089,7 +1089,8 @@ button {
 }
 .recovery-comparison th,
 .recovery-comparison td {
-  padding: 5px 8px;
+  padding-block: 5px;
+  padding-inline: clamp(4px, 1.25vw, 8px);
   border-bottom: 1px solid var(--line);
   text-align: end;
 }
@@ -1104,6 +1105,7 @@ button {
   font-weight: 400;
 }
 .recovery-comparison td {
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 .scan-history > summary,

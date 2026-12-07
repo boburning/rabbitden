@@ -5668,6 +5668,14 @@ fn replacement_receipt_output(
 
 fn print_inventory_comparison(comparison: &WorkspaceInventoryComparison) {
     print_difference_counts("Save snapshots", &comparison.save_snapshots);
+    for (label, counts) in [
+        ("Practice plans", &comparison.practice_plans),
+        ("Practice attempts", &comparison.practice_attempts),
+    ] {
+        if counts.only_in_backup > 0 || counts.only_in_destination > 0 || counts.changed > 0 {
+            print_difference_counts(label, counts);
+        }
+    }
     println!("Inventory differences");
     for (label, counts) in [("Folders", &comparison.roots), ("Files", &comparison.files)] {
         print_difference_counts(label, counts);

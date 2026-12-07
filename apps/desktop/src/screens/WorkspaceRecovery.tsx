@@ -538,6 +538,37 @@ function RestoreDetails({ id, plan }: { id: string; plan: WorkspaceRestorePlan }
   );
 }
 
+const differenceRows = [
+  ['Only in backup', 'onlyInBackup'],
+  ['Only in destination', 'onlyInDestination'],
+  ['Changed', 'changed'],
+] as const;
+
+function RecordDifferenceTable({
+  caption,
+  counts,
+}: {
+  caption: string;
+  counts: InventoryDifferenceCounts;
+}) {
+  const rows = differenceRows.filter(([, field]) => counts[field] > 0);
+  if (rows.length === 0) return null;
+
+  return (
+    <table className="recovery-comparison">
+      <caption>{caption}</caption>
+      <tbody>
+        {rows.map(([label, field]) => (
+          <tr key={field}>
+            <th scope="row">{label}</th>
+            <td>{counts[field].toLocaleString()}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 function InventoryComparison({
   comparison,
   pending,
@@ -545,30 +576,20 @@ function InventoryComparison({
   comparison: WorkspaceInventoryComparison;
   pending?: InventoryDifferenceCounts;
 }) {
-  const differences = [
-    ['Only in backup', 'onlyInBackup'],
-    ['Only in destination', 'onlyInDestination'],
-    ['Changed', 'changed'],
-  ] as const;
-  const snapshotDifferences = differences.filter(
-    ([, field]) => comparison.saveSnapshots[field] > 0,
-  );
-
   return (
     <>
-      {snapshotDifferences.length > 0 && (
-        <table className="recovery-comparison">
-          <caption>Save snapshot differences</caption>
-          <tbody>
-            {snapshotDifferences.map(([label, field]) => (
-              <tr key={field}>
-                <th scope="row">{label}</th>
-                <td>{comparison.saveSnapshots[field].toLocaleString()}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+      <RecordDifferenceTable
+        caption="Save snapshot differences"
+        counts={comparison.saveSnapshots}
+      />
+      <RecordDifferenceTable
+        caption="Practice plan differences"
+        counts={comparison.practicePlans}
+      />
+      <RecordDifferenceTable
+        caption="Practice attempt differences"
+        counts={comparison.practiceAttempts}
+      />
       <table className="recovery-comparison">
         <caption>Inventory differences</caption>
         <thead>
@@ -580,7 +601,7 @@ function InventoryComparison({
           </tr>
         </thead>
         <tbody>
-          {differences.map(([label, field]) => (
+          {differenceRows.map(([label, field]) => (
             <tr key={field}>
               <th scope="row">{label}</th>
               <td>{comparison.roots[field].toLocaleString()}</td>
