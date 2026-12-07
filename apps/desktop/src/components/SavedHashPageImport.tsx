@@ -141,7 +141,14 @@ function HashPageReview({ listing }: { listing: RaHashPageReview }) {
       </p>
       {previous ? (
         <p>
-          Saved listing has {plural(previous.hashCount, 'supported hash', 'supported hashes')} from{' '}
+          Saved listing
+          {previous.title !== candidate.title && (
+            <>
+              {' '}
+              for <strong>{previous.title}</strong>
+            </>
+          )}{' '}
+          has {plural(previous.hashCount, 'supported hash', 'supported hashes')} from{' '}
           <CaptureTime value={previous.capturedAt} />.
         </p>
       ) : (
@@ -152,7 +159,13 @@ function HashPageReview({ listing }: { listing: RaHashPageReview }) {
       ) : !listing.wouldUpdate ? (
         <p>This listing is already saved.</p>
       ) : rows.length === 0 ? (
-        <p>Only the capture details changed.</p>
+        <p>
+          {!previous
+            ? 'This page lists no supported hashes.'
+            : previous.title !== candidate.title
+              ? 'The game title changed. The supported hashes are unchanged.'
+              : 'Only the capture details changed.'}
+        </p>
       ) : (
         <p>
           {added.length} added · {removed.length} removed · {changed.length} changed

@@ -892,8 +892,28 @@ export const ReviewSupportedHashesKeepsCatalogContext: Story = {
       },
     };
     reviewHashPage.mockReset();
-    reviewHashPage.mockResolvedValueOnce(null);
-    reviewHashPage.mockResolvedValue(staged);
+    reviewHashPage
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(staged)
+      .mockResolvedValueOnce(staged)
+      .mockResolvedValueOnce({
+        ...staged,
+        listing: {
+          ...staged.listing,
+          candidate: { ...next, title: 'Evening Colors Revised', hashCount: first.hashCount },
+          previous: { ...first, title: 'Evening Colors Original' },
+          added: [],
+        },
+      })
+      .mockResolvedValueOnce({
+        ...staged,
+        listing: {
+          ...staged.listing,
+          candidate: { ...next, title: 'A New Empty Listing', hashCount: 0 },
+          previous: null,
+          added: [],
+        },
+      });
     importHashPage.mockReset();
     importHashPage.mockRejectedValueOnce(
       new Error('The saved listing changed. Review the hash page again before importing.'),
@@ -939,6 +959,17 @@ export const ReviewSupportedHashesKeepsCatalogContext: Story = {
     await expect(search).toHaveValue('Evening');
     await expect(canvas.getByRole('combobox', { name: 'System' })).toHaveValue('4');
     await expect(canvas.getByText('Evening Colors')).toBeVisible();
+
+    await userEvent.click(choose);
+    await expect(await canvas.findByText('Evening Colors Original')).toBeVisible();
+    await expect(canvas.getByRole('heading', { name: 'Evening Colors Revised' })).toBeVisible();
+    await expect(
+      canvas.getByText('The game title changed. The supported hashes are unchanged.'),
+    ).toBeVisible();
+    await userEvent.click(choose);
+    await expect(await canvas.findByText('This page lists no supported hashes.')).toBeVisible();
+    await expect(canvas.getByText('There is no saved listing for this game.')).toBeVisible();
+    await expect(importHashPage).toHaveBeenCalledTimes(2);
   },
 };
 
