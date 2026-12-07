@@ -22,7 +22,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import type { QueryClient } from '@tanstack/react-query';
+import type { QueryClient, QueryFilters } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef } from 'react';
 
 import type { ApplicationClient } from './application-client';
@@ -1003,23 +1003,30 @@ export function useNativeRetroArchActivity(clientId: string, service: RetroArchS
     if (
       current.data.state !== 'idle' ||
       ended.clientId !== clientId ||
-      ended.activity?.state !== 'running' ||
+      ended.activity === undefined ||
+      ended.activity.state === 'idle' ||
       submitting
     )
       return;
-    const { request } = ended.activity;
-    const { copyId, sourceSha256 } = request.scope;
-    const reads = [
-      [...retroArchPlayKey(clientId), copyId, sourceSha256, request.system],
-      ['retroarch-recovery-files', clientId, copyId, sourceSha256],
-      applicationKeys.raGamePlayTargets(clientId),
+    // A short session can finish between reads. If we saw preparation only,
+    // refresh this client's cached save reads without assuming a copy.
+    const request = ended.activity.state === 'running' ? ended.activity.request : undefined;
+    const copy = request ? [request.scope.copyId, request.scope.sourceSha256] : [];
+    const reads: QueryFilters[] = [
+      {
+        queryKey: [...retroArchPlayKey(clientId), ...copy, ...(request ? [request.system] : [])],
+        predicate: ({ queryKey }) =>
+          queryKey.includes('checkpoint') || queryKey.includes('save-history'),
+      },
+      { queryKey: ['retroarch-recovery-files', clientId, ...copy] },
+      { queryKey: applicationKeys.raGamePlayTargets(clientId) },
     ];
     void Promise.all([
       refreshRecentRetroArchPlay(queryClient, clientId),
       refreshSaveHistory(queryClient, clientId),
-      ...reads.map(async (queryKey) => {
-        await queryClient.cancelQueries({ queryKey });
-        await queryClient.invalidateQueries({ queryKey });
+      ...reads.map(async (read) => {
+        await queryClient.cancelQueries(read);
+        await queryClient.invalidateQueries(read);
       }),
     ]);
   }, [clientId, current.data, current.isSuccess, queryClient, submitting]);

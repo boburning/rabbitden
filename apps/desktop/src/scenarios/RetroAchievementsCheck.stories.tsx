@@ -2058,6 +2058,38 @@ export const SessionReadsTheRunningRequestWithoutASubmission: Story = {
   },
 };
 
+const readShortLaunch = fn<NonNullable<ApplicationClient['retroArchSetup']>['readActivity']>();
+const readShortLaunchCheckpoint =
+  fn<NonNullable<ApplicationClient['retroArchSetup']>['readCheckpoint']>();
+
+export const HomeRefreshesWhenTheSessionEndsBetweenReads: Story = {
+  args: {
+    initialEntry: '/home',
+    client: {
+      ...directGamePlayClient,
+      retroArchSetup: {
+        ...directGamePlayClient.retroArchSetup,
+        readActivity: readShortLaunch,
+        readRecentPlay: async () => homeTarget,
+        readCheckpoint: readShortLaunchCheckpoint,
+      },
+    },
+  },
+  beforeEach: () => {
+    readShortLaunch.mockReset().mockResolvedValue({ state: 'preparing' });
+    readShortLaunchCheckpoint.mockReset().mockResolvedValue(null);
+  },
+  play: async ({ canvas }) => {
+    const play = await canvas.findByRole('button', { name: 'Play' });
+    await expect(play).toHaveAttribute('aria-disabled', 'true');
+    await expect(readShortLaunchCheckpoint).toHaveBeenCalled();
+    readShortLaunchCheckpoint.mockResolvedValue(checkpoint);
+    readShortLaunch.mockResolvedValue({ state: 'idle' });
+    const resume = await canvas.findByRole('button', { name: 'Continue playing' });
+    await expect(resume).not.toHaveAttribute('aria-disabled', 'true');
+  },
+};
+
 export const PlayTheUniqueCheckedCopyFromADirectGameLink: Story = {
   args: { initialEntry: `/game/${owningGameId}`, client: directGamePlayClient },
   beforeEach: () => {
