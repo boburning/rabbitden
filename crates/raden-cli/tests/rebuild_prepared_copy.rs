@@ -485,6 +485,15 @@ async fn rebuilds_the_recorded_unpatched_version_at_its_verified_location() {
         assert_eq!(result.status.code(), Some(code), "{result:?}");
         serde_json::from_slice::<Value>(&result.stdout).unwrap()
     };
+    let rebuild_saved = |source_sha256, code| {
+        let stdout = history_command(
+            "workspace",
+            &source.id,
+            &["rebuild", output_text, "--source-sha256", source_sha256],
+            code,
+        );
+        serde_json::from_slice::<Value>(&stdout).unwrap()
+    };
     assert_eq!(rebuild(0)["state"], "prepared");
     assert_eq!(fs::read(&output).unwrap(), image);
 
@@ -560,7 +569,8 @@ async fn rebuilds_the_recorded_unpatched_version_at_its_verified_location() {
     };
     assert_eq!(moved.id, prepared.id);
     assert_eq!(moved.path, relocated.to_str().unwrap());
-    assert_eq!(rebuild(1)["state"], "output_exists");
+    assert_eq!(rebuild_saved(&source.sha256, 1)["state"], "output_exists");
+    assert_eq!(fs::read(&relocated).unwrap(), image);
     assert!(!output.exists());
 
     // A separate matching file at the old path cannot stand in for the relocated copy.
@@ -586,7 +596,35 @@ async fn rebuilds_the_recorded_unpatched_version_at_its_verified_location() {
         RaPreparation::DestinationRecorded { .. }
     ));
     assert!(!relocated.exists());
-    let rebuilt = rebuild(0);
+    let stale_sha256 = "0".repeat(64);
+    let stale = rebuild_saved(&stale_sha256, 1);
+    assert!(
+        stale["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("selected source has changed")
+    );
+    assert!(!relocated.exists());
+    let conflicting_patches = Command::new(env!("CARGO_BIN_EXE_raden"))
+        .current_dir(root)
+        .args([
+            "--data-dir",
+            "workspace",
+            "prepared-copy-history",
+            &source.id,
+            "rebuild",
+            output_text,
+            "--source-sha256",
+            &source.sha256,
+            "--ips-patch",
+            "held.ips",
+            "--catalog-patch",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(conflicting_patches.status.code(), Some(2));
+    assert!(!relocated.exists());
+    let rebuilt = rebuild_saved(&source.sha256, 0);
     assert_eq!(rebuilt["copy"]["output"], relocated.to_str().unwrap());
     assert_eq!(library.library_overview().await.unwrap().revision, before);
     let RaPreparedCopyOpen::Opened { entry: recovered } = reopen().await.unwrap() else {

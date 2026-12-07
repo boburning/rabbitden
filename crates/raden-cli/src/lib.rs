@@ -5,12 +5,12 @@ use rabbitden_core::{
     PortableCopyPage, PortableLibrary, RaAccountGameProgress, RaAccountProfile,
     RaAchievementProgressFilter, RaAchievementProgressPageState, RaAchievementProgressState,
     RaAchievementType, RaCatalogSourceKind, RaGameIndexImport, RaGameOwnership, RaGameSets,
-    RaHashStatus, RaIdentity, RaIdentityState, RaLocalNesPatchFormat, RaOfficialAwardKind,
-    RaOwnerState, RaPatchReference, RaPlayerGoal, RaPlayerGoalAssessment, RaPlayerGoalEvidenceGap,
-    RaPlayerGoalKind, RaPlayerGoalSave, RaRankTracking, RaSavedGameSetProgress,
-    RaSavedSetProgressGap, RaSavedSetProgressState, RaSetKind, RaSupportedFileImport, RaWebApi,
-    ReconciliationProblem, ReconciliationReport, ScanIssuePageRequest, ScanJob, ScanJobPageRequest,
-    ScanReport, WorkspaceBackup, WorkspaceInventoryComparison, WorkspaceReplacementReceipt,
+    RaHashStatus, RaIdentity, RaIdentityState, RaOfficialAwardKind, RaOwnerState, RaPatchReference,
+    RaPlayerGoal, RaPlayerGoalAssessment, RaPlayerGoalEvidenceGap, RaPlayerGoalKind,
+    RaPlayerGoalSave, RaRankTracking, RaSavedGameSetProgress, RaSavedSetProgressGap,
+    RaSavedSetProgressState, RaSetKind, RaSupportedFileImport, RaWebApi, ReconciliationProblem,
+    ReconciliationReport, ScanIssuePageRequest, ScanJob, ScanJobPageRequest, ScanReport,
+    WorkspaceBackup, WorkspaceInventoryComparison, WorkspaceReplacementReceipt,
     WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreStatus,
     WorkspaceRestoreTarget, capabilities, inspect_portable_copies, inspect_portable_library,
     inspect_workspace_backup, preview_workspace_replacement, preview_workspace_replacement_undo,
@@ -19,7 +19,7 @@ use rabbitden_core::{
 };
 use rabbitden_core::{
     DiscMemberVerification, DiscPlaylistTrackReview, DiscReference, RaPatchDownload, RaPreparation,
-    RaPreparedCopyRecoveryInput, inspect_retroarch,
+    inspect_retroarch,
 };
 use rabbitden_core::{RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault, RaSubsetPreference};
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
@@ -750,22 +750,14 @@ enum Command {
         /// Path to the prepared file to check.
         output: PathBuf,
     },
-    /// Find or export a receipt saved when desktop Library prepared a copy.
+    /// See saved preparation receipts, export them or rebuild their copies.
     PreparedCopyHistory(prepared_copy_history::Request),
     /// Rebuild a missing copy from its recorded desktop preparation. Supply a patch option when the receipt used a patch.
-    #[command(group(clap::ArgGroup::new("patch").args(["ips_patch", "bps_patch", "catalog_patch"])))]
     RebuildPreparedCopy {
         /// The exported desktop preparation receipt from this workspace.
         receipt: PathBuf,
-        /// The exact local IPS patch or patch archive used for preparation.
-        #[arg(long, value_name = "FILE")]
-        ips_patch: Option<PathBuf>,
-        /// The exact local BPS patch or patch archive used for preparation.
-        #[arg(long, value_name = "FILE")]
-        bps_patch: Option<PathBuf>,
-        /// Download the original patch from the recorded RAPatches route.
-        #[arg(long)]
-        catalog_patch: bool,
+        #[command(flatten)]
+        patch: prepared_copy_history::RebuildPatchArguments,
     },
     /// Check that a listed cartridge runs in a local RetroArch installation.
     #[cfg(any(target_os = "linux", windows))]
@@ -2335,7 +2327,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         Command::RaWorkingOn(_) => unreachable!("Working on uses its own workspace access"),
         Command::RaGameWrapUps(_) => unreachable!("wrap-ups use their own workspace access"),
-        Command::PreparedCopyHistory(_) => unreachable!("receipt history opens read-only"),
+        Command::PreparedCopyHistory(_) => unreachable!("receipt history opens its own workspace"),
         Command::NotificationProfiles { .. } => {
             unreachable!("notification profiles use their own workspace access")
         }
@@ -3114,25 +3106,8 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             };
             report_ra_preparation(&preparation, args.json)
         }
-        Command::RebuildPreparedCopy {
-            receipt,
-            ips_patch,
-            bps_patch,
-            catalog_patch,
-        } => {
-            let input = match (ips_patch, bps_patch, catalog_patch) {
-                (Some(patch), None, false) => RaPreparedCopyRecoveryInput::LocalNes {
-                    format: RaLocalNesPatchFormat::Ips,
-                    patch,
-                },
-                (None, Some(patch), false) => RaPreparedCopyRecoveryInput::LocalNes {
-                    format: RaLocalNesPatchFormat::Bps,
-                    patch,
-                },
-                (None, None, true) => RaPreparedCopyRecoveryInput::CatalogBps,
-                (None, None, false) => RaPreparedCopyRecoveryInput::FromOriginal,
-                _ => return Err(Error::InvalidStoredValue("Choose one patch route".into())),
-            };
+        Command::RebuildPreparedCopy { receipt, patch } => {
+            let input = patch.recovery_input()?;
             let preparation = library.rebuild_prepared_copy(&receipt, input).await?;
             report_ra_preparation(&preparation, args.json)
         }

@@ -1,7 +1,45 @@
-use crate::{emit_json, terminal_label};
+use crate::{emit_json, report_ra_preparation, terminal_label};
 use clap::{Args, Subcommand};
-use rabbitden_core::{LibraryLocation, RaPreparedCopyHistoryCursor, Result};
+use rabbitden_core::{
+    Error, LibraryLocation, RaLocalNesPatchFormat, RaPreparedCopyHistoryCursor,
+    RaPreparedCopyRecoveryInput, Result,
+};
 use std::path::PathBuf;
+
+#[derive(Args)]
+#[group(id = "patch", multiple = false)]
+pub(crate) struct RebuildPatchArguments {
+    /// The exact local IPS patch or patch archive used for preparation.
+    #[arg(long, value_name = "FILE")]
+    ips_patch: Option<PathBuf>,
+    /// The exact local BPS patch or patch archive used for preparation.
+    #[arg(long, value_name = "FILE")]
+    bps_patch: Option<PathBuf>,
+    /// Download the original patch from the recorded RAPatches route.
+    #[arg(long)]
+    catalog_patch: bool,
+}
+
+impl RebuildPatchArguments {
+    pub(crate) fn recovery_input(self) -> Result<RaPreparedCopyRecoveryInput> {
+        use RaPreparedCopyRecoveryInput as Input;
+
+        let input = match (self.ips_patch, self.bps_patch, self.catalog_patch) {
+            (Some(patch), None, false) => Input::LocalNes {
+                format: RaLocalNesPatchFormat::Ips,
+                patch,
+            },
+            (None, Some(patch), false) => Input::LocalNes {
+                format: RaLocalNesPatchFormat::Bps,
+                patch,
+            },
+            (None, None, true) => Input::CatalogBps,
+            (None, None, false) => Input::FromOriginal,
+            _ => return Err(Error::InvalidStoredValue("Choose one patch route".into())),
+        };
+        Ok(input)
+    }
+}
 
 #[derive(Args)]
 pub(crate) struct Request {
@@ -25,6 +63,16 @@ enum Action {
         recorded_output: String,
         /// Destination JSON file. It must not already exist.
         destination: PathBuf,
+    },
+    /// Rebuild a missing copy from its saved receipt.
+    Rebuild {
+        /// Original output path from the history row.
+        recorded_output: String,
+        /// Source SHA-256 from the selected history row.
+        #[arg(long, value_name = "SHA256")]
+        source_sha256: String,
+        #[command(flatten)]
+        patch: RebuildPatchArguments,
     },
 }
 
@@ -56,6 +104,7 @@ pub(crate) async fn run(location: &LibraryLocation, request: Request, json: bool
                         terminal_label(&copy.listing_title)
                     );
                     println!("  Recorded output · {}", terminal_label(&copy.output));
+                    println!("  Source SHA-256 · {}", copy.source_sha256);
                     if let Some(relocated) = copy.relocated_output {
                         println!("  Current Library path · {}", terminal_label(&relocated));
                     }
@@ -86,6 +135,23 @@ pub(crate) async fn run(location: &LibraryLocation, request: Request, json: bool
                     );
                 }
             }
+        }
+        Action::Rebuild {
+            recorded_output,
+            source_sha256,
+            patch,
+        } => {
+            let input = patch.recovery_input()?;
+            let library = location.open().await?;
+            let preparation = library
+                .rebuild_saved_prepared_copy(
+                    &source_copy_id,
+                    &source_sha256,
+                    &recorded_output,
+                    input,
+                )
+                .await?;
+            return report_ra_preparation(&preparation, json);
         }
     }
     Ok(0)
