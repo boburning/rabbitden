@@ -435,7 +435,9 @@ Use `raden identify-ra-copy <copy-id> --system-id 7` to verify and save an obser
 
 On Windows, a cartridge check compares the opened directory with the saved NTFS folder identity when one is available. If another directory has taken its place, the check returns `root_binding_changed` and leaves saved observations and inventory as they were. Return the registered folder or use **Locate folder** to review a new location before checking again.
 
-When a saved hash matches multiple listings, use `raden ra-listing-matches --system-id <id> <hash>` with the observation’s system and RetroAchievements hash. This reads the saved game IDs, titles, source URLs, and capture fingerprints. Add `--json` for the labels and next cursor, then pass `nextCursor` to `--cursor` with the same system and hash. If the workspace revision changes, start again from the first page. Preparation requires a unique saved match.
+When a saved hash matches multiple listings, open **View saved matching listings** in the Library file details. This reads the saved page IDs, titles, labels, and capture sources without opening the game or contacting RetroAchievements. Use **First page** if the workspace changes between pages. If the first page no longer has multiple matches, Library reloads the saved check. Preparation requires a unique saved match.
+
+In RADen, use `raden ra-listing-matches --system-id <id> <hash>` with the observation’s system and RetroAchievements hash. Add `--json` for the labels and next cursor. Pass `nextCursor` to `--cursor` with the same system and hash.
 
 Use `raden ra-identity-batch --system-id <id> <copy-id>...` to review 1 to 50 selected copies for one system. RADen reads the current catalog and saved observations from one workspace snapshot. The report includes one result per requested copy in the same order, including unavailable copies and copies without an observation. Add `--json` to save the result array. Re-run the same batch after importing a newer catalog capture to see which matches changed. The read leaves saved hashes, inventory and game files as they were.
 

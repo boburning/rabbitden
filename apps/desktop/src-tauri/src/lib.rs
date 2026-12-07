@@ -8,17 +8,17 @@ use rabbitden_core::{
     DiscTocReview, DiscUsbExtremeReview, DiscWbfsExtent, ErrorCode, Library, LibraryLocation,
     LibraryOverview, LibraryPage, LibraryPageRequest, PortableBinding, PortableCopyPage,
     PortableLibrary, RaAchievementProgressFilter, RaAchievementProgressPage, RaGameOwnership,
-    RaIdentification, RaSavedGame, RaSelectedGameProgress, ReconciliationReport, RetroArchFiles,
-    RetroArchPlayResult, RetroArchPlayScope, RetroArchPlayTarget, RetroArchRecoveryFiles,
-    RetroArchRecoveryKind, RetroArchSession, RetroArchSetupCheck, RetroArchSetupSystem,
-    RetroArchSystem, RetroArchWindowReturn, RootRebindReview, SaveComparison, SaveFileExport,
-    SaveRestore, SaveSnapshotPage, SavedRetroArchSetup, ScanActivity, ScanIssuePage,
-    ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest, ScanReport, ScanUpdate,
-    WorkspaceBackup, WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
-    WorkspaceRestoreTarget, backup_restore_destination, capabilities, inspect_portable_copies,
-    inspect_portable_library, preview_workspace_replacement, preview_workspace_replacement_undo,
-    preview_workspace_restore, replace_workspace, restore_workspace_backup,
-    undo_workspace_replacement,
+    RaIdentification, RaListingMatchPage, RaSavedGame, RaSelectedGameProgress,
+    ReconciliationReport, RetroArchFiles, RetroArchPlayResult, RetroArchPlayScope,
+    RetroArchPlayTarget, RetroArchRecoveryFiles, RetroArchRecoveryKind, RetroArchSession,
+    RetroArchSetupCheck, RetroArchSetupSystem, RetroArchSystem, RetroArchWindowReturn,
+    RootRebindReview, SaveComparison, SaveFileExport, SaveRestore, SaveSnapshotPage,
+    SavedRetroArchSetup, ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage,
+    ScanJobPageRequest, ScanReport, ScanUpdate, WorkspaceBackup, WorkspaceReplacementReceipt,
+    WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreTarget,
+    backup_restore_destination, capabilities, inspect_portable_copies, inspect_portable_library,
+    preview_workspace_replacement, preview_workspace_replacement_undo, preview_workspace_restore,
+    replace_workspace, restore_workspace_backup, undo_workspace_replacement,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -727,6 +727,22 @@ async fn get_ra_game_ownership(
         .library()
         .await?
         .ra_game_ownership(&copy_id, system_id)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn get_ra_listing_matches(
+    system_id: u32,
+    ra_hash: String,
+    page_size: u16,
+    cursor: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<RaListingMatchPage, CommandError> {
+    state
+        .location
+        .ra_listing_matches(system_id, &ra_hash, page_size, cursor.as_deref())
         .await
         .map_err(CommandError::inventory)
 }
@@ -1835,6 +1851,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             ra_library_games::remove_saved_library_game,
             ra_library_games::undo_saved_library_game_removal,
             get_ra_game_ownership,
+            get_ra_listing_matches,
             get_ra_saved_game,
             get_ra_saved_game_progress,
             get_ra_saved_achievement_dates,

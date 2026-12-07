@@ -367,6 +367,141 @@ export const SavedResultAndChangedFile: Story = {
   },
 };
 
+const pagedMatchingListings: NonNullable<ApplicationClient['readSavedMatchingListings']> = async (
+  system,
+  raHash,
+  cursor,
+) => ({
+  systemId: system,
+  raHash,
+  revision: '1',
+  listings: cursor
+    ? [
+        {
+          ...compatible.listing,
+          title: 'Another saved listing',
+          pageGameId: 910000003,
+          sourceUrl: 'https://retroachievements.org/game/910000003/hashes',
+        },
+      ]
+    : [compatible.listing],
+  nextCursor: cursor ? null : 'next-listings',
+});
+const readMatchingListings = fn(pagedMatchingListings);
+
+const ambiguousMatchingIdentity: RetroAchievementsClient['read'] = async (copy, system) => ({
+  identity: { copyId: copy, systemId: system, observation, state: 'multiple_listings' },
+  ownership: { state: 'unknown' },
+});
+const readMatchingIdentity = fn(ambiguousMatchingIdentity);
+
+export const ReviewsMatchingListingsAfterACatalogChange: Story = {
+  args: {
+    client: {
+      ...progressClient,
+      retroAchievements: {
+        ...progressClient.retroAchievements,
+        read: readMatchingIdentity,
+      },
+      readSavedMatchingListings: readMatchingListings,
+    },
+  },
+  beforeEach: () => {
+    readMatchingListings.mockReset().mockImplementation(pagedMatchingListings);
+    readMatchingIdentity.mockReset().mockImplementation(ambiguousMatchingIdentity);
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    await expect(await canvas.findByText('Listed on multiple pages')).toBeVisible();
+    await expect(readMatchingListings).not.toHaveBeenCalled();
+    await userEvent.click(
+      canvas.getByText('View saved matching listings', { selector: 'summary' }),
+    );
+    const list = await canvas.findByRole('list', { name: 'Saved matching listings' });
+    await expect(within(list).getByText(compatible.listing.title)).toBeVisible();
+    await expect(readMatchingListings).toHaveBeenCalledWith(systemId, observation.raHash, null);
+
+    readMatchingListings.mockRejectedValueOnce(new Error('Saved listings could not be refreshed.'));
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    try {
+      await expect(await canvas.findByText('Saved listings could not be refreshed.')).toBeVisible();
+      await expect(within(list).getByText(compatible.listing.title)).toBeVisible();
+    } finally {
+      focusManager.setFocused(undefined);
+    }
+    await userEvent.click(canvas.getByRole('button', { name: 'Reload saved listings' }));
+    await waitFor(() =>
+      expect(canvas.getByRole('button', { name: 'Next page' })).not.toHaveAttribute(
+        'aria-disabled',
+        'true',
+      ),
+    );
+
+    readMatchingListings.mockRejectedValueOnce(
+      new ApplicationError({ code: 'library_changed', message: 'The saved cursor expired.' }),
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Next page' }));
+    await expect(
+      await canvas.findByText('The library changed. Start again from the first page.'),
+    ).toBeVisible();
+    await expect(list).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole('button', { name: 'First page' }));
+    await expect(await canvas.findByText('Page 1', { selector: 'p[role="status"]' })).toHaveFocus();
+    await userEvent.click(canvas.getByRole('button', { name: 'Next page' }));
+    await expect(await canvas.findByText('Another saved listing')).toBeVisible();
+    await expect(canvas.queryByText(compatible.listing.title)).not.toBeInTheDocument();
+    await expect(canvas.queryByRole('link', { name: 'View achievements' })).not.toBeInTheDocument();
+
+    const singleListing = {
+      systemId,
+      raHash: observation.raHash,
+      revision: '2',
+      listings: [compatible.listing],
+      nextCursor: null,
+    };
+    readMatchingListings.mockResolvedValueOnce(singleListing);
+    await userEvent.click(canvas.getByRole('button', { name: 'First page' }));
+    await expect(await canvas.findByText('The saved match changed.')).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Reload saved listings' }));
+    const recovered = await canvas.findByRole('list', { name: 'Saved matching listings' });
+    await expect(within(recovered).getByText(compatible.listing.title)).toBeVisible();
+
+    readMatchingListings.mockResolvedValue({
+      ...singleListing,
+      listings: [
+        compatible.listing,
+        { ...compatible.listing, title: 'Another saved listing', pageGameId: 910000003 },
+      ],
+    });
+    canvas.getByRole('button', { name: 'Next page' }).focus();
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    try {
+      await waitFor(() => expect(canvas.queryByRole('button', { name: 'Next page' })).toBeNull());
+      await expect(canvas.getByRole('button', { name: 'Check file' })).toHaveFocus();
+    } finally {
+      focusManager.setFocused(undefined);
+    }
+
+    const disclosure = canvas.getByText('View saved matching listings', { selector: 'summary' });
+    await userEvent.click(disclosure);
+    await waitFor(() =>
+      expect(canvas.queryByRole('list', { name: 'Saved matching listings' })).toBeNull(),
+    );
+    readMatchingListings.mockResolvedValue({ ...singleListing, revision: '3' });
+    readMatchingIdentity.mockResolvedValue({
+      identity: compatible,
+      ownership: { state: 'unknown' },
+    });
+    await userEvent.click(disclosure);
+    await expect(await canvas.findByText('Listed as compatible')).toBeVisible();
+    await expect(canvas.queryByText('View saved matching listings')).not.toBeInTheDocument();
+  },
+};
+
 export const RefreshAfterReopeningDetails: Story = {
   args: { client: progressClient },
   beforeEach: resetProgressScenario,
