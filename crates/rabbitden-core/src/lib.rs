@@ -214,6 +214,11 @@ pub use store::{
     inspect_ra_public_system_game_catalog, inspect_ra_public_system_game_page,
 };
 pub use store::{RaPublicSystemCatalogPage, RaPublicSystemGame};
+#[cfg(feature = "ra-public-html")]
+pub use store::{
+    RaSmartLibraryShelf, RaSmartLibraryShelfEdit, RaSmartLibraryShelfMatches,
+    RaSmartLibraryShelfPage,
+};
 pub use store::{RaSystemRoster, RaSystemRosterEntry, RaSystemRosterImport};
 pub use transfer::{
     PortableBinding, PortableCopy, PortableCopyPage, PortableLibrary, PortableRoot,

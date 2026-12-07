@@ -282,7 +282,7 @@ impl Library {
     }
 }
 
-async fn read_library_game_page(
+pub(super) async fn read_library_game_page(
     connection: &mut SqliteConnection,
     page_size: u16,
     after_game_id: Option<u32>,

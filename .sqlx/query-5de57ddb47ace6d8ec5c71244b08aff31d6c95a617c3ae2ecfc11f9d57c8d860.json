@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT shelf_id, revision, name, system_id, query FROM ra_smart_library_shelves\n             WHERE shelf_id > ? ORDER BY shelf_id LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "shelf_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_smart_library_shelves",
+            "name": "shelf_id"
+          }
+        }
+      },
+      {
+        "name": "revision",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_smart_library_shelves",
+            "name": "revision"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_smart_library_shelves",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "system_id",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_smart_library_shelves",
+            "name": "system_id"
+          }
+        }
+      },
+      {
+        "name": "query",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_smart_library_shelves",
+            "name": "query"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "5de57ddb47ace6d8ec5c71244b08aff31d6c95a617c3ae2ecfc11f9d57c8d860"
+}
