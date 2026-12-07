@@ -1,7 +1,7 @@
 use crate::{emit_json, report_ra_preparation, terminal_label};
 use clap::{Args, Subcommand};
 use rabbitden_core::{
-    ArchiveReadLimitOverrides, Error, LibraryLocation, RaLocalNesPatchFormat,
+    ArchiveReadLimitOverrides, Availability, Error, LibraryLocation, RaLocalNesPatchFormat,
     RaPreparedCopyHistoryCursor, RaPreparedCopyOpen, RaPreparedCopyRecoveryInput, Result,
 };
 use std::path::PathBuf;
@@ -70,6 +70,11 @@ enum Action {
         copy: RecordedCopySelection,
         #[command(flatten)]
         patch: RebuildPatchArguments,
+    },
+    /// Show the recorded output and last stored Library location for a preparation.
+    Status {
+        /// Original output path from the history row.
+        recorded_output: String,
     },
     /// Verify the prepared copy and register it in Library.
     Open(RecordedCopySelection),
@@ -165,6 +170,41 @@ pub(crate) async fn run(
                 .await?;
             return report_ra_preparation(&preparation, json);
         }
+        Action::Status { recorded_output } => {
+            let status = location
+                .saved_prepared_copy_status(&source_copy_id, &recorded_output)
+                .await?;
+            if json {
+                emit_json(&status)?;
+            } else {
+                println!(
+                    "Recorded output · {}",
+                    terminal_label(&status.recorded_output)
+                );
+                println!("Output SHA-256 · {}", status.output_sha256);
+                if let Some(copy) = status.registered_copy {
+                    println!("Library copy ID · {}", terminal_label(&copy.copy_id));
+                    println!(
+                        "Last recorded Library path · {}",
+                        terminal_label(&copy.path)
+                    );
+                    let availability = match copy.last_recorded_availability {
+                        Availability::Present => "present",
+                        Availability::Missing => "missing",
+                    };
+                    println!("Last recorded availability · {availability}");
+                    if !copy.stored_fingerprint_matches_receipt {
+                        println!("Library’s stored fingerprint differs from the receipt.");
+                    } else if copy.last_recorded_availability == Availability::Missing {
+                        println!(
+                            "If you have located the file, run raden relink-cartridge <copy-id> <output-sha256> <found-path> to verify and relink it."
+                        );
+                    }
+                } else {
+                    println!("There is no Library copy registered to this receipt.");
+                }
+            }
+        }
         Action::Open(copy) => {
             let library = location
                 .open()
@@ -214,7 +254,7 @@ fn report_open(outcome: &RaPreparedCopyOpen, json: bool) -> Result<u8> {
             }
             Outcome::OutputMissing => {
                 eprintln!(
-                    "The prepared copy is missing. Check its path and recovery options with list --json."
+                    "The prepared copy is missing. Use status with the recorded output to check its last known location."
                 );
             }
             Outcome::OutputChanged => {

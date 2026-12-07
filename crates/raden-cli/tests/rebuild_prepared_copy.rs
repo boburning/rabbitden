@@ -400,6 +400,8 @@ async fn rebuilds_the_recorded_unpatched_version_at_its_verified_location() {
         .unwrap();
     library.scan(&games).await.unwrap();
     let source = library.snapshot().await.unwrap().entries.remove(0);
+    let adjacent_save = games.join("source.srm");
+    fs::write(&adjacent_save, b"original cartridge save").unwrap();
     let capture = import_listing(&library, root, "2026-01-01T00:00:00Z")
         .await
         .unwrap();
@@ -474,13 +476,29 @@ async fn rebuilds_the_recorded_unpatched_version_at_its_verified_location() {
     };
     let before = library.library_overview().await.unwrap().revision;
     assert_eq!(open_saved(&[], 1)["state"], "output_missing");
-    assert!(open_error(&source.sha256, &[]).contains("recovery options with list --json"));
+    assert!(open_error(&source.sha256, &[]).contains("Use status with the recorded output"));
     let listing = history_command("workspace", &source.id, &["list"], 0);
     let listing: Value = serde_json::from_slice(&listing).unwrap();
     assert_eq!(listing["copies"].as_array().unwrap().len(), 1);
     assert_eq!(listing["copies"][0]["output"], output_text);
     assert!(listing["copies"][0]["relocatedOutput"].is_null());
     assert!(listing["nextBefore"].is_null());
+    let status = |recorded| {
+        let bytes = history_command("workspace", &source.id, &["status", recorded], 0);
+        serde_json::from_slice::<Value>(&bytes).unwrap()
+    };
+    let prepared_status = status(output_text);
+    assert_eq!(prepared_status["recordedOutput"], output_text);
+    assert_eq!(prepared_status["outputSha256"], prepared.sha256);
+    assert_eq!(prepared_status["registeredCopy"]["copyId"], prepared.id);
+    // Reading status does not turn an unscanned filesystem removal into a stored finding.
+    assert_eq!(
+        prepared_status["registeredCopy"]["lastRecordedAvailability"],
+        "present"
+    );
+    history_command("absent", &source.id, &["status", output_text], 1);
+    history_command("workspace", &prepared.id, &["status", output_text], 1);
+    assert!(!root.join("absent").exists());
     let cursor = json!({
         "recordedAt": listing["copies"][0]["recordedAt"],
         "output": output_text,
@@ -579,12 +597,73 @@ async fn rebuilds_the_recorded_unpatched_version_at_its_verified_location() {
         .relink_cartridge(&separate.id, &separate.sha256, separate_location)
         .await
         .unwrap();
-    fs::rename(in_transit, &relocated).unwrap();
-    let moved = library
-        .relink_cartridge(&prepared.id, &prepared.sha256, relocated)
-        .await
+    let read_before = library.library_overview().await.unwrap().revision;
+    let missing = status(output_text);
+    assert_eq!(
+        missing["registeredCopy"],
+        json!({
+            "copyId": prepared.id,
+            "path": output_text,
+            "lastRecordedAvailability": "missing",
+            "storedFingerprintMatchesReceipt": true,
+        })
+    );
+    assert!(status(reserved.to_str().unwrap())["registeredCopy"].is_null());
+    let status_text = Command::new(env!("CARGO_BIN_EXE_raden"))
+        .current_dir(root)
+        .args([
+            "--data-dir",
+            "workspace",
+            "prepared-copy-history",
+            &source.id,
+            "status",
+            output_text,
+        ])
+        .output()
         .unwrap();
-    let relocated = std::path::PathBuf::from(moved.path);
+    assert!(status_text.status.success());
+    assert!(
+        String::from_utf8(status_text.stdout)
+            .unwrap()
+            .contains("run raden relink-cartridge")
+    );
+    assert_eq!(
+        library.library_overview().await.unwrap().revision,
+        read_before
+    );
+
+    let relink = |code| {
+        let result = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(root)
+            .args(["--data-dir", "workspace", "--json", "relink-cartridge"])
+            .arg(missing["registeredCopy"]["copyId"].as_str().unwrap())
+            .arg(missing["outputSha256"].as_str().unwrap())
+            .arg(&relocated)
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(code), "{result:?}");
+        serde_json::from_slice::<Value>(&result.stdout).unwrap()
+    };
+    fs::write(&relocated, b"different cartridge").unwrap();
+    assert_eq!(relink(1)["error"]["code"], "invalid_copy_relink");
+    assert_eq!(
+        library.library_overview().await.unwrap().revision,
+        read_before
+    );
+    assert_eq!(fs::read(&relocated).unwrap(), b"different cartridge");
+    fs::remove_file(&relocated).unwrap();
+    fs::rename(in_transit, &relocated).unwrap();
+    assert_eq!(relink(0)["copyId"], prepared.id);
+    let moved_status = status(output_text);
+    assert_eq!(moved_status["registeredCopy"]["copyId"], prepared.id);
+    assert_eq!(
+        moved_status["registeredCopy"]["path"],
+        relocated.to_str().unwrap()
+    );
+    assert_eq!(
+        moved_status["registeredCopy"]["lastRecordedAvailability"],
+        "present"
+    );
 
     let listing = history_command("workspace", &source.id, &["list"], 0);
     let listing: Value = serde_json::from_slice(&listing).unwrap();
@@ -686,7 +765,7 @@ async fn rebuilds_the_recorded_unpatched_version_at_its_verified_location() {
     assert_eq!(fs::read(&output).unwrap(), image);
     assert_eq!(fs::read(&relocated).unwrap(), image);
     assert_eq!(fs::read(original).unwrap(), image);
-    assert_eq!(fs::read(receipt).unwrap(), receipt_bytes);
+    assert_eq!(fs::read(&receipt).unwrap(), receipt_bytes);
 
     let after_open = library.library_overview().await.unwrap().revision;
     image[16] = 1;
@@ -696,5 +775,43 @@ async fn rebuilds_the_recorded_unpatched_version_at_its_verified_location() {
         library.library_overview().await.unwrap().revision,
         after_open
     );
-    assert_eq!(fs::read(relocated).unwrap(), image);
+    assert_eq!(fs::read(&relocated).unwrap(), image);
+
+    // The same inventory row can later record different bytes at its path.
+    library.scan(&games).await.unwrap();
+    fs::remove_file(&relocated).unwrap();
+    library.scan(&games).await.unwrap();
+    let after_scan = library.library_overview().await.unwrap().revision;
+    let changed = status(output_text);
+    assert_eq!(changed["registeredCopy"]["copyId"], prepared.id);
+    assert_eq!(
+        changed["registeredCopy"]["lastRecordedAvailability"],
+        "missing"
+    );
+    assert_eq!(
+        changed["registeredCopy"]["storedFingerprintMatchesReceipt"],
+        false
+    );
+    let status_text = Command::new(env!("CARGO_BIN_EXE_raden"))
+        .current_dir(root)
+        .args([
+            "--data-dir",
+            "workspace",
+            "prepared-copy-history",
+            &source.id,
+            "status",
+            output_text,
+        ])
+        .output()
+        .unwrap();
+    assert!(status_text.status.success());
+    let status_text = String::from_utf8(status_text.stdout).unwrap();
+    assert!(status_text.contains("stored fingerprint differs from the receipt"));
+    assert!(!status_text.contains("run raden relink-cartridge"));
+    assert_eq!(
+        library.library_overview().await.unwrap().revision,
+        after_scan
+    );
+    assert_eq!(fs::read(&receipt).unwrap(), receipt_bytes);
+    assert_eq!(fs::read(adjacent_save).unwrap(), b"original cartridge save");
 }

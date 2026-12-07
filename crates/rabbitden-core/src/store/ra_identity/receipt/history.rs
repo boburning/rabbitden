@@ -3,8 +3,8 @@ use super::{
     RaPreparedReceiptExport, RecordedRecipe, invalid, write_prepared_copy_receipt,
 };
 use crate::{
-    Error, Library, LibraryLocation, RaPreparation, RaPreparedCopyOpen, Result, schema,
-    store::ra_public_set_routes::route_database_path,
+    Availability, Error, Library, LibraryLocation, RaPreparation, RaPreparedCopyOpen, Result,
+    schema, store::ra_public_set_routes::route_database_path,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::SqliteConnection;
@@ -38,6 +38,24 @@ pub struct RaPreparedCopyHistoryItem {
     pub recorded_at: String,
     pub source_sha256: String,
     pub recovery: Option<RaPreparedCopyRecovery>,
+}
+
+/// Stored evidence for locating the output of one saved preparation.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaSavedPreparedCopyStatus {
+    pub recorded_output: String,
+    pub output_sha256: String,
+    pub registered_copy: Option<RaSavedPreparedCopyRegistration>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaSavedPreparedCopyRegistration {
+    pub copy_id: String,
+    pub path: String,
+    pub last_recorded_availability: Availability,
+    pub stored_fingerprint_matches_receipt: bool,
 }
 
 struct HistoryRow {
@@ -136,6 +154,58 @@ impl LibraryLocation {
         let rows = read_prepared_copy_history(&mut read, source_copy_id, before).await?;
         read.commit().await?;
         prepare_history_page(rows, source_copy_id).await
+    }
+
+    /// Report the saved output and its registered copy from one read-only workspace snapshot.
+    pub async fn saved_prepared_copy_status(
+        &self,
+        source_copy_id: &str,
+        output: &str,
+    ) -> Result<RaSavedPreparedCopyStatus> {
+        let database = route_database_path(self)?;
+        let pool = schema::open_read_only(&database).await?;
+        let mut read = pool.begin().await?;
+        inspect_receipt_workspace(&mut read, &database).await?;
+        let row = read_preparation_receipt(&mut read, source_copy_id, output)
+            .await?
+            .ok_or_else(|| invalid("This preparation is no longer recorded in this workspace"))?;
+        let registration = sqlx::query!(
+            "SELECT entry.id, entry.path, entry.sha256, entry.availability
+             FROM prepared_copy_receipts AS receipt
+             JOIN library_entries AS entry ON entry.id = receipt.output_copy_id
+             WHERE receipt.source_copy_id = ? AND receipt.output_path = ?",
+            source_copy_id,
+            output,
+        )
+        .fetch_optional(&mut *read)
+        .await?;
+        read.commit().await?;
+
+        let copy_id = source_copy_id.to_owned();
+        let receipt = tokio::task::spawn_blocking(move || row.verify(&copy_id)).await??;
+        let output_sha256 = receipt.copy.recorded.output_sha256;
+        let registered_copy = registration
+            .map(|row| {
+                let last_recorded_availability = match row.availability.as_str() {
+                    "present" => Availability::Present,
+                    "missing" => Availability::Missing,
+                    state => {
+                        return Err(Error::InvalidStoredValue(format!("availability {state}")));
+                    }
+                };
+                Ok(RaSavedPreparedCopyRegistration {
+                    copy_id: row.id,
+                    path: row.path,
+                    last_recorded_availability,
+                    stored_fingerprint_matches_receipt: row.sha256 == output_sha256,
+                })
+            })
+            .transpose()?;
+        Ok(RaSavedPreparedCopyStatus {
+            recorded_output: output.to_owned(),
+            output_sha256,
+            registered_copy,
+        })
     }
 
     /// Export the unchanged saved receipt for the exact original copy and recorded output.
