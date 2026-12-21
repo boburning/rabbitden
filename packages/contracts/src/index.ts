@@ -416,6 +416,8 @@ export type WorkspaceInventoryComparison = {
 	roots: InventoryDifferenceCounts,
 	files: InventoryDifferenceCounts,
 	saveSnapshots: InventoryDifferenceCounts,
+	practicePlans: InventoryDifferenceCounts,
+	practiceAttempts: InventoryDifferenceCounts,
 };
 
 export type WorkspaceRestorePlan = {

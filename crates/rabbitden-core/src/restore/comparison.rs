@@ -119,10 +119,34 @@ pub(super) async fn attached_inventory(
          FULL OUTER JOIN incoming.save_snapshots AS saved ON local.id = saved.id",
     )
     .await?;
+    let practice_plans = counts(
+        read,
+        "SELECT count(*) FILTER (WHERE local.id IS NULL),
+                count(*) FILTER (WHERE saved.id IS NULL),
+                count(*) FILTER (WHERE saved.id IS NOT NULL AND local.id IS NOT NULL
+                    AND (saved.snapshot_id IS NOT local.snapshot_id OR saved.title IS NOT local.title
+                         OR saved.created_at IS NOT local.created_at))
+         FROM main.practice_plans AS local
+         FULL OUTER JOIN incoming.practice_plans AS saved ON local.id = saved.id",
+    )
+    .await?;
+    let practice_attempts = counts(
+        read,
+        "SELECT count(*) FILTER (WHERE local.plan_id IS NULL),
+                count(*) FILTER (WHERE saved.plan_id IS NULL),
+                count(*) FILTER (WHERE saved.plan_id IS NOT NULL AND local.plan_id IS NOT NULL
+                    AND (saved.notes IS NOT local.notes OR saved.recorded_at IS NOT local.recorded_at))
+         FROM main.practice_attempts AS local
+         FULL OUTER JOIN incoming.practice_attempts AS saved
+           ON local.plan_id = saved.plan_id AND local.attempt = saved.attempt",
+    )
+    .await?;
     Ok(WorkspaceInventoryComparison {
         roots,
         files,
         save_snapshots,
+        practice_plans,
+        practice_attempts,
     })
 }
 

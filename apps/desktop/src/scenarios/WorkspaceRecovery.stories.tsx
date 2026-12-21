@@ -38,6 +38,8 @@ const occupied = {
     roots: { onlyInBackup: 0, onlyInDestination: 1, changed: 1 },
     files: { onlyInBackup: 2, onlyInDestination: 3, changed: 4 },
     saveSnapshots: { onlyInBackup: 0, onlyInDestination: 1, changed: 0 },
+    practicePlans: { onlyInBackup: 0, onlyInDestination: 1, changed: 0 },
+    practiceAttempts: { onlyInBackup: 0, onlyInDestination: 2, changed: 1 },
   },
 } satisfies WorkspaceRestorePlan;
 
@@ -46,7 +48,14 @@ const reviewChange: RecoveryClient['reviewChange'] = async (request) => ({
   preserved: { ...backup, path: request.currentBackup },
   databasePath: ready.databasePath,
   destinationChannel: request.destination.kind === 'channel' ? request.destination.channel : null,
-  inventoryComparison: occupied.inventoryComparison,
+  inventoryComparison:
+    request.kind === 'replace'
+      ? occupied.inventoryComparison
+      : {
+          ...occupied.inventoryComparison,
+          practicePlans: { onlyInBackup: 1, onlyInDestination: 0, changed: 0 },
+          practiceAttempts: { onlyInBackup: 2, onlyInDestination: 0, changed: 1 },
+        },
   pendingCopyComparison: { onlyInBackup: 1, onlyInDestination: 0, changed: 0 },
   fingerprint: `review-${request.kind}`,
 });
@@ -178,6 +187,8 @@ export const DestinationInUse: Story = {
                 roots: { onlyInBackup: 0, onlyInDestination: 1, changed: 1 },
                 files: { onlyInBackup: 2, onlyInDestination: 3, changed: 4 },
                 saveSnapshots: { onlyInBackup: 0, onlyInDestination: 0, changed: 0 },
+                practicePlans: { onlyInBackup: 0, onlyInDestination: 0, changed: 0 },
+                practiceAttempts: { onlyInBackup: 0, onlyInDestination: 0, changed: 0 },
               }
             : null,
       }),
@@ -192,6 +203,8 @@ export const DestinationInUse: Story = {
     ).toBeVisible();
     await expect(canvas.getByRole('table', { name: 'Inventory differences' })).toBeVisible();
     await expect(canvas.queryByRole('table', { name: 'Save snapshot differences' })).toBeNull();
+    await expect(canvas.queryByRole('table', { name: 'Practice plan differences' })).toBeNull();
+    await expect(canvas.queryByRole('table', { name: 'Practice attempt differences' })).toBeNull();
     await expect(canvas.getByRole('rowheader', { name: 'Only in destination' })).toBeVisible();
     await expect(canvas.getByRole('row', { name: 'Changed 1 4' })).toBeVisible();
     await expect(canvas.getByRole('button', { name: 'Restore workspace' })).toHaveAttribute(
@@ -245,6 +258,17 @@ export const ReplaceAndUndo: Story = {
       snapshotDifferences.getByRole('row', { name: 'Only in destination 1' }),
     ).toBeVisible();
     await expect(snapshotDifferences.queryByRole('rowheader', { name: 'Changed' })).toBeNull();
+    const planDifferences = () =>
+      within(canvas.getByRole('table', { name: 'Practice plan differences' }));
+    const attemptDifferences = () =>
+      within(canvas.getByRole('table', { name: 'Practice attempt differences' }));
+    await expect(
+      planDifferences().getByRole('row', { name: 'Only in destination 1' }),
+    ).toBeVisible();
+    await expect(
+      attemptDifferences().getByRole('row', { name: 'Only in destination 2' }),
+    ).toBeVisible();
+    await expect(attemptDifferences().getByRole('row', { name: 'Changed 1' })).toBeVisible();
     await expect(canvas.getByRole('columnheader', { name: 'Pending copies' })).toBeVisible();
     await expect(appliedChange).not.toHaveBeenCalled();
 
@@ -269,6 +293,8 @@ export const ReplaceAndUndo: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'Undo a replacement' }));
     await userEvent.click(canvas.getByRole('button', { name: 'Review undo' }));
     await expect(await canvas.findByText('Ready to undo.')).toBeVisible();
+    await expect(planDifferences().getByRole('row', { name: 'Only in backup 1' })).toBeVisible();
+    await expect(attemptDifferences().getByRole('row', { name: 'Only in backup 2' })).toBeVisible();
     const undo = canvas.getByRole('button', { name: 'Undo replacement' });
     undo.focus();
     await userEvent.keyboard('{Enter}');

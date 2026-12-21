@@ -139,3 +139,137 @@ fn practice_attempts_keep_the_exact_original_across_replacement_and_undo() {
     assert_eq!(fs::read(&save).unwrap(), b"original save bytes");
     assert_eq!(fs::read(&cartridge).unwrap(), b"new cartridge version");
 }
+
+#[test]
+fn recovery_reviews_divergent_private_practice_data_with_identical_inventory() {
+    let temp = TempDir::new().unwrap();
+    fs::create_dir(temp.path().join("games")).unwrap();
+    fs::write(
+        temp.path().join("games/practice.nes"),
+        b"original cartridge",
+    )
+    .unwrap();
+    fs::write(temp.path().join("original.srm"), b"original save").unwrap();
+    let run = |workspace: &str, args: &[&str]| {
+        let result = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .args(["--data-dir", workspace, "--json"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{args:?} {result:?}");
+        serde_json::from_slice::<Value>(&result.stdout).unwrap()
+    };
+    let live = "workspace";
+    let branch = "separate";
+    run(live, &["scan", "games"]);
+    let library = run(live, &["library"]);
+    let copy_id = library["entries"][0]["id"].as_str().unwrap();
+    let snapshot = run(live, &["save-snapshot", copy_id, "original.srm"]);
+    let snapshot_id = snapshot["id"].as_str().unwrap();
+    let create =
+        |workspace, title| run(workspace, &["practice-plan", "create", snapshot_id, title]);
+    let shared = create(live, "Shared plan");
+    let shared_id = shared["plan"]["id"].as_str().unwrap();
+    run(live, &["backup-workspace", "common.sqlite3"]);
+    fs::create_dir(temp.path().join(branch)).unwrap();
+    let preview = run(live, &["preview-restore", "common.sqlite3", branch]);
+    run(
+        live,
+        &[
+            "restore-workspace",
+            "common.sqlite3",
+            branch,
+            "--fingerprint",
+            preview["fingerprint"].as_str().unwrap(),
+        ],
+    );
+
+    let note = temp.path().join("note.txt");
+    let record = |workspace, plan, text| {
+        fs::write(&note, text).unwrap();
+        run(workspace, &["practice-plan", "record", plan, "note.txt"])
+    };
+    let current = record(live, shared_id, "Private destination note");
+    let incoming = record(branch, shared_id, "Private incoming note");
+    let current_only = create(live, "Private destination plan");
+    let current_only_id = current_only["plan"]["id"].as_str().unwrap();
+    record(live, current_only_id, "Destination only");
+    record(live, current_only_id, "Another destination attempt");
+    let incoming_only = create(branch, "Private incoming plan");
+    record(
+        branch,
+        incoming_only["plan"]["id"].as_str().unwrap(),
+        "Incoming only",
+    );
+    run(live, &["backup-workspace", "preserved.sqlite3"]);
+    run(branch, &["backup-workspace", "incoming.sqlite3"]);
+
+    let compare = |command, archive, backup_flag, other, attempts| {
+        let review = run(live, &[command, archive, live, backup_flag, other]);
+        let counts = &review["inventoryComparison"];
+        let expected_counts = |backup, destination, changed| serde_json::json!({"onlyInBackup": backup, "onlyInDestination": destination, "changed": changed});
+        for key in ["roots", "files", "saveSnapshots"] {
+            assert_eq!(counts[key], expected_counts(0, 0, 0));
+        }
+        assert_eq!(counts["practicePlans"], expected_counts(1, 1, 0));
+        assert_eq!(counts["practiceAttempts"], attempts);
+        assert!(!review.to_string().contains("Private"));
+        review
+    };
+
+    let replacement = compare(
+        "preview-replace",
+        "incoming.sqlite3",
+        "--preserved-backup",
+        "preserved.sqlite3",
+        serde_json::json!({"onlyInBackup": 1, "onlyInDestination": 2, "changed": 1}),
+    );
+    run(
+        live,
+        &[
+            "replace-workspace",
+            "incoming.sqlite3",
+            live,
+            "--preserved-backup",
+            "preserved.sqlite3",
+            "--fingerprint",
+            replacement["fingerprint"].as_str().unwrap(),
+        ],
+    );
+    assert_eq!(
+        run(live, &["practice-plan", "attempts", shared_id])["attempts"][0],
+        incoming
+    );
+
+    let undo = compare(
+        "preview-undo-replacement",
+        "preserved.sqlite3",
+        "--installed-backup",
+        "incoming.sqlite3",
+        serde_json::json!({"onlyInBackup": 2, "onlyInDestination": 1, "changed": 1}),
+    );
+    run(
+        live,
+        &[
+            "undo-replacement",
+            "preserved.sqlite3",
+            live,
+            "--installed-backup",
+            "incoming.sqlite3",
+            "--fingerprint",
+            undo["fingerprint"].as_str().unwrap(),
+        ],
+    );
+    assert_eq!(
+        run(live, &["practice-plan", "attempts", shared_id])["attempts"][0],
+        current
+    );
+    assert_eq!(
+        run(live, &["practice-plan", "attempts", current_only_id])["attempts"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}
